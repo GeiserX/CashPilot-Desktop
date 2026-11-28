@@ -91,6 +91,7 @@ GPU-intensive computing services. Requires compatible hardware.
 | [Golem Network](https://golem.network) | ✅ | ❌ | 20GB | Crypto (GLM) | Active |
 | [io.net](https://io.net) | ✅ | ✅ | N/A | Crypto (IO) | Active |
 | [Kryptex Pool (Pearl)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Beta |
+| [Kryptex Pool (Quantus)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Beta |
 | [Nosana](https://nosana.io) | ✅ | ✅ | 50GB | Crypto (NOS) | Active |
 | [Salad](https://salad.io) | ✅ | ✅ | N/A | PayPal, Gift Cards | Active |
 | [SRBMiner-Multi (GPU mining)](https://github.com/doktor83/SRBMiner-Multi/releases) | ✅ | ✅ (NVIDIA) | N/A | Crypto (PRL, ZANO or RVN), paid by your pool | Beta |

@@ -176,8 +176,8 @@ A service is refused, with the reason, when its catalog entry needs:
 - terms that forbid running it in a container (`requirements.container_prohibited`).
 
 With today's catalog that rules out EarnApp (its terms), Bitping, Mysterium,
-Storj, Sia, Anyone Protocol, and the two GPU miners, SRBMiner-Multi and Kryptex
-Pool (Pearl). Services that need UDP do not work through SOCKS5 or HTTP
+Storj, Sia, Anyone Protocol, and the three GPU miners: SRBMiner-Multi, Kryptex
+Pool (Pearl) and Kryptex Pool (Quantus). Services that need UDP do not work through SOCKS5 or HTTP
 CONNECT; a Tailscale exit node carries UDP.
 
 Some terms forbid proxies or VPNs but leave the risk to you:

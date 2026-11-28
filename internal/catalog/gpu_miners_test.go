@@ -11,13 +11,15 @@ import (
 	"testing"
 )
 
-// The two GPU miners are the web files byte for byte: SRBMiner-Multi at
-// GeiserX/CashPilot 6111922 (#843) and KRig on Kryptex Pool at 9b13204 (#841). If a
-// web entry changes, vendor it with catalogsync, check the tests below still
-// describe it, and update its sum in the same PR.
+// The GPU miners are the web files byte for byte: SRBMiner-Multi at
+// GeiserX/CashPilot 6111922 (#843), KRig for Pearl on Kryptex Pool at 9b13204 (#841)
+// and KRig for Quantus on Kryptex Pool. If a web entry changes, vendor it with
+// catalogsync, check the tests below still describe it, and update its sum in the
+// same PR.
 var gpuMinerWebSHA256 = map[string]string{
-	"srbminer-multi": "b34d0e7f87920017eb3052e65d07c51912bf3dfca93b704502cb563766c4f5b4",
-	"kryptex-pearl":  "c2f6590c05062c5ed63c4476572edf9abc050bc4c94dad11a089af5670f5b231",
+	"srbminer-multi":  "b34d0e7f87920017eb3052e65d07c51912bf3dfca93b704502cb563766c4f5b4",
+	"kryptex-pearl":   "c2f6590c05062c5ed63c4476572edf9abc050bc4c94dad11a089af5670f5b231",
+	"kryptex-quantus": "1b3b2e796407258c11f048e446688c6cbbabe1600aa6f6eb8edaed19a22590b0",
 }
 
 func TestGPUMinersAreTheWebFiles(t *testing.T) {
@@ -41,8 +43,9 @@ func TestGPUMinersLoadWithTheirGrantFeeAndPayout(t *testing.T) {
 		fee   float64
 		model string
 	}{
-		"srbminer-multi": {2, "external"},
-		"kryptex-pearl":  {0, "internal"},
+		"srbminer-multi":  {2, "external"},
+		"kryptex-pearl":   {0, "internal"},
+		"kryptex-quantus": {0, "internal"},
 	} {
 		svc := mustGet(t, cat, slug)
 		if problems := GPUProblems(svc); len(problems) > 0 {
@@ -66,6 +69,16 @@ func TestGPUMinersLoadWithTheirGrantFeeAndPayout(t *testing.T) {
 	}
 	if !strings.Contains(kryptex.Requirements.Note, "Volta (sm_70) or newer") {
 		t.Errorf("kryptex-pearl requirements note %q lost KRig's GPU limit", kryptex.Requirements.Note)
+	}
+	quantus := mustGet(t, cat, "kryptex-quantus")
+	if quantus.Referral.SignupURL != "https://pool.kryptex.com/?ref=2444cca8" || quantus.Referral.Code != "2444cca8" {
+		t.Errorf("kryptex-quantus signup %q code %q: the referral link must stay", quantus.Referral.SignupURL, quantus.Referral.Code)
+	}
+	if quantus.Docker.Image != kryptex.Docker.Image {
+		t.Errorf("kryptex-quantus image %q, want the pinned KRig image %q", quantus.Docker.Image, kryptex.Docker.Image)
+	}
+	if !strings.Contains(quantus.Docker.Command, "--coin quantus") || !strings.Contains(quantus.Docker.Command, "stratum+ssl://qtc.kryptex.network:8049") {
+		t.Errorf("kryptex-quantus command %q does not mine Quantus over TLS", quantus.Docker.Command)
 	}
 }
 
