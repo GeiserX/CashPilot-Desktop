@@ -18,6 +18,10 @@
 //  11. A FLEET REDRAW NEVER OVERWRITES ANOTHER VIEW, and keeps the open editor's draft.
 //  12. A SERVICE WHOSE TERMS FORBID A PROXY SHOWS ITS OWNER TICK, AND DEPLOY SENDS ONLY
 //      THE CHOSEN SERVICE'S CHECKED TICKS.
+//  13. AN ISOLATED COPY: EACH TICK SAYS WHAT IT LOWERS, A UDP SERVICE SAYS ONLY A
+//      TAILSCALE EXIT NODE CARRIES IT, A COPY ADDED WITH A CAPABILITY OR THE TUN DEVICE
+//      IS BADGED "reduced isolation" AND OFFERS WITHDRAW, AND A TRIPPED COPY SAYS ITS
+//      WATCHDOG STOPPED IT.
 //
 //   node scripts/proxies_check.mjs      # against ./.harness-build
 
@@ -158,6 +162,33 @@ for (const status of [{ kind: "busy", text: "Deploying through Gate..." }, { kin
   check("RULE 12: deploy sends the chosen service's tick", JSON.stringify(chosenAcks(ticks, "honeygain")) === '["account_risk"]');
   check("RULE 12: and no tick of another service", chosenAcks(ticks, "earner").length === 0);
   check("RULE 12: an unchecked tick is not sent", chosenAcks([{ checked: false, slug: "honeygain", value: "account_risk" }], "honeygain").length === 0);
+}
+
+// 13. Isolated copies.
+{
+  const mysterium = { slug: "mysterium", name: "Mysterium", refusal: "", needs: ["net_admin", "tun_device", "no_inbound"], udp: true };
+  const bitping = { slug: "bitping", name: "Bitping", refusal: "", needs: ["net_raw"], udp: false };
+  const form = renderProxiesSection({ ...state, candidates: [mysterium, bitping] }, null);
+  for (const [key, words] of [["net_admin", "It holds NET_ADMIN"], ["tun_device", "this computer&#039;s /dev/net/tun"], ["no_inbound", "nobody can reach it"], ["net_raw", "It holds NET_RAW"]]) {
+    const label = form.match(new RegExp(`<label[^>]*><input type="checkbox" data-proxy-ack-for="[a-z]+" value="${key}">[^<]*</label>`))?.[0] || "";
+    check(`RULE 13: the ${key} tick is offered in its own words`, label.includes(words), label || form);
+  }
+  check("RULE 13: no tick shows its bare key", !/value="(net_admin|net_raw|tun_device|no_inbound)"> (net_admin|net_raw|tun_device|no_inbound)</.test(form), form);
+  check("RULE 13: a UDP service says only a Tailscale exit node carries it", /data-proxy-udp-for="mysterium">Mysterium: It needs UDP, so only a Tailscale exit node can carry it/.test(form), form);
+  check("RULE 13: a service with no UDP says nothing of it", !form.includes('data-proxy-udp-for="bitping"'), form);
+
+  const copy = (extra) => renderProxyCard({ ...proxy, copies: [{ slug: "bitping", name: "Bitping", status: "running", tunnelStatus: "running", exitIp: "203.0.113.7", exitCountry: "NL", stoppedByCap: false, ...extra }] });
+  const reduced = copy({ reduced: ["net_raw"] });
+  check("RULE 13: a copy with a capability is badged", reduced.includes(">reduced isolation</span>"), reduced);
+  check("RULE 13: the badge says what it holds and how to take it back", /title="It holds NET_RAW[^"]*Withdraw removes this copy/.test(reduced), reduced);
+  check("RULE 13: its remove button says Withdraw", /data-proxy-copy-remove="3" data-slug="bitping">Withdraw</.test(reduced), reduced);
+  const plain = copy({ reduced: [] });
+  check("RULE 13: a copy with no such tick has no badge and a Remove button", !plain.includes("reduced isolation") && /data-proxy-copy-remove="3" data-slug="bitping">Remove</.test(plain), plain);
+  check("RULE 13: a copy from an older backend (no field) has no badge", !copy({}).includes("reduced isolation"));
+  const tripped = copy({ status: "exited", tunnelStatus: "exited", tripped: true });
+  check("RULE 13: a tripped copy says its watchdog stopped it", tripped.includes("The watchdog of its tunnel stopped it") && tripped.includes("It stays stopped until you start it."), tripped);
+  check("RULE 13: a tripped copy offers Start", tripped.includes('data-proxy-copy-start="3"'), tripped);
+  check("RULE 13: a copy that is not tripped says nothing of a watchdog", !plain.includes("watchdog"));
 }
 
 if (failures) {

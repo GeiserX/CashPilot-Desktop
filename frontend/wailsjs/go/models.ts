@@ -1821,6 +1821,7 @@ export namespace main {
 	    proxies: RouteProxy[];
 	    refusals: Record<string, string>;
 	    needs: Record<string, string[]>;
+	    udp: Record<string, boolean>;
 	    recorded: Record<string, number>;
 	    running: Record<string, number>;
 	    proxiedOnly: boolean;
@@ -1834,6 +1835,7 @@ export namespace main {
 	        this.proxies = this.convertValues(source["proxies"], RouteProxy);
 	        this.refusals = source["refusals"];
 	        this.needs = source["needs"];
+	        this.udp = source["udp"];
 	        this.recorded = source["recorded"];
 	        this.running = source["running"];
 	        this.proxiedOnly = source["proxiedOnly"];
@@ -2859,6 +2861,7 @@ export namespace main {
 	    name: string;
 	    refusal: string;
 	    needs: string[];
+	    udp: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new ProxyCandidate(source);
@@ -2870,6 +2873,7 @@ export namespace main {
 	        this.name = source["name"];
 	        this.refusal = source["refusal"];
 	        this.needs = source["needs"];
+	        this.udp = source["udp"];
 	    }
 	}
 	export class ProxiesState {
@@ -3361,6 +3365,8 @@ export namespace proxies {
 	    exitIp: string;
 	    exitCountry: string;
 	    stoppedByCap: boolean;
+	    tripped: boolean;
+	    reduced: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new CopyView(source);
@@ -3375,6 +3381,8 @@ export namespace proxies {
 	        this.exitIp = source["exitIp"];
 	        this.exitCountry = source["exitCountry"];
 	        this.stoppedByCap = source["stoppedByCap"];
+	        this.tripped = source["tripped"];
+	        this.reduced = source["reduced"];
 	    }
 	}
 	export class TestResult {

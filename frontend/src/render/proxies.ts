@@ -70,9 +70,16 @@ export function capText(p: ProxyView): string {
 function copyRow(proxyId: number, c: ProxyCopyView, capped: boolean, blocked: string): string {
   const running = c.status === "running";
   const status = c.stoppedByCap ? t("proxies.stoppedByCap") : c.status;
+  // What its owner ticked that lowers its isolation (a capability, the tun device),
+  // and how to take it back: Withdraw removes the copy and keeps its volumes. The
+  // account risk and the no-inbound tick lower no isolation, so they get no badge.
+  const reduced = c.reduced || [];
+  const badge = reduced.length
+    ? ` <span class="badge" title="${escapeHtml([...reduced.map(ackText), t("proxies.withdrawHint")].join(" "))}">${ht("proxies.reduced")}</span>`
+    : "";
   return `
     <li class="proxy-copy" data-proxy-copy="${escapeHtml(c.slug)}">
-      <span><strong>${escapeHtml(c.name || c.slug)}</strong> &middot; ${escapeHtml(status)} &middot; ${ht("proxies.copyExit", { ip: raw(exitText(c.exitIp, c.exitCountry)) })}</span>
+      <span><strong>${escapeHtml(c.name || c.slug)}</strong> &middot; ${escapeHtml(status)} &middot; ${ht("proxies.copyExit", { ip: raw(exitText(c.exitIp, c.exitCountry)) })}${badge}</span>
       <span class="device-actions">
         ${running
           ? `<button class="secondary compact-btn" data-proxy-copy-stop="${proxyId}" data-slug="${escapeHtml(c.slug)}">${ht("proxies.stop")}</button>`
@@ -81,8 +88,9 @@ function copyRow(proxyId: number, c: ProxyCopyView, capped: boolean, blocked: st
             ? `<button class="secondary compact-btn" disabled title="${ht("proxies.cappedStartTitle")}">${ht("proxies.start")}</button>`
             // A proxied copy is a container on this computer: Start waits for Docker.
             : `<button class="secondary compact-btn" data-proxy-copy-start="${proxyId}" data-slug="${escapeHtml(c.slug)}"${blocked ? ` disabled title="${escapeHtml(blocked)}"` : ""}>${ht("proxies.start")}</button>`}
-        <button class="danger compact-btn" data-proxy-copy-remove="${proxyId}" data-slug="${escapeHtml(c.slug)}">${ht("proxies.remove")}</button>
+        <button class="danger compact-btn" data-proxy-copy-remove="${proxyId}" data-slug="${escapeHtml(c.slug)}">${reduced.length ? ht("proxies.withdraw") : ht("proxies.remove")}</button>
       </span>
+      ${c.tripped ? `<p class="tip">${ht("proxies.tripped")}</p>` : ""}
     </li>`;
 }
 
@@ -223,11 +231,16 @@ export function renderProxiesSection(state: ProxiesState, editing: ProxyView | "
   const options = candidates
     .map((c) => `<option value="${escapeHtml(c.slug)}" ${c.refusal ? "disabled" : ""}>${c.refusal ? ht("proxies.candidateRefused", { name: c.name, refusal: c.refusal }) : escapeHtml(c.name)}</option>`)
     .join("");
-  // The ticks a service needs behind a proxy (Honeygain's account risk); Deploy sends
-  // only the chosen service's ticks, and the backend refuses the copy without them.
+  // The ticks a service needs behind a proxy (Honeygain's account risk, a capability
+  // that lowers its isolation, inbound ports nobody reaches); Deploy sends only the
+  // chosen service's ticks, and the backend refuses the copy without them. A service
+  // that needs UDP says that only a Tailscale exit node carries it.
   const acks = candidates
     .filter((c) => !c.refusal)
-    .flatMap((c) => (c.needs || []).map((key) => `<label class="muted compact-copy"><input type="checkbox" data-proxy-ack-for="${escapeHtml(c.slug)}" value="${escapeHtml(key)}"> ${escapeHtml(ackText(key))}</label>`))
+    .flatMap((c) => [
+      ...(c.udp ? [`<p class="muted compact-copy" data-proxy-udp-for="${escapeHtml(c.slug)}">${escapeHtml(c.name)}: ${ht("proxies.udpHint")}</p>`] : []),
+      ...(c.needs || []).map((key) => `<label class="muted compact-copy"><input type="checkbox" data-proxy-ack-for="${escapeHtml(c.slug)}" value="${escapeHtml(key)}"> ${escapeHtml(ackText(key))}</label>`),
+    ])
     .join("");
   const proxyOptions = proxies.map((p) => `<option value="${p.id}" ${p.cap.cappedAt ? "disabled" : ""}>${p.cap.cappedAt ? ht("proxies.proxyCapped", { name: p.name }) : escapeHtml(p.name)}</option>`).join("");
   const runForm = proxies.length && candidates.some((c) => !c.refusal)

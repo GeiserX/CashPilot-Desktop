@@ -8,12 +8,13 @@ import (
 )
 
 // The Proxies section reads what the bindings return: a proxy without its secrets,
-// each deployed service with why it cannot go behind a proxy, and a plain reason when
+// each deployed service with why it cannot go behind a proxy or what it needs there
+// (its ticks, and a Tailscale exit node for one that needs UDP), and a plain reason when
 // the tunnel image cannot be used (here a floating override, which is refused).
 func TestProxiesStateNeverCarriesSecretsAndSaysWhatCannotRun(t *testing.T) {
 	app := newAppUnderTest(t)
 	t.Setenv("CASHPILOT_TUNNEL_IMAGE", "drumsergio/cashpilot-tunnel:latest")
-	for _, slug := range []string{"honeygain", "mysterium"} {
+	for _, slug := range []string{"honeygain", "mysterium", "storj"} {
 		if err := app.store.UpsertDeployment(store.Deployment{Slug: slug, Name: "cashpilot-" + slug, Status: "running", Runtime: "existing-docker"}); err != nil {
 			t.Fatal(err)
 		}
@@ -39,18 +40,30 @@ func TestProxiesStateNeverCarriesSecretsAndSaysWhatCannotRun(t *testing.T) {
 	if refusals["honeygain"] != "" {
 		t.Fatalf("honeygain can run behind a proxy, got %q", refusals["honeygain"])
 	}
-	if !strings.Contains(refusals["mysterium"], "cannot") {
-		t.Fatalf("mysterium runs only behind the LAN fence and cannot, got %q", refusals["mysterium"])
+	if !strings.Contains(refusals["storj"], "cannot") {
+		t.Fatalf("storj publishes a port and cannot, got %q", refusals["storj"])
+	}
+	if refusals["mysterium"] != "" {
+		t.Fatalf("mysterium runs in an isolated tunnel, got %q", refusals["mysterium"])
 	}
 	needs := map[string][]string{}
+	udp := map[string]bool{}
 	for _, c := range state.Candidates {
 		needs[c.Slug] = c.Needs
+		udp[c.Slug] = c.UDP
+	}
+	if !udp["mysterium"] || udp["honeygain"] {
+		t.Fatalf("only Mysterium needs UDP, so only it says a Tailscale exit node: %v", udp)
 	}
 	if len(needs["honeygain"]) != 1 || needs["honeygain"][0] != "account_risk" {
 		t.Fatalf("Honeygain's copy form asks its account-risk tick, got %v", needs["honeygain"])
 	}
-	if len(needs["mysterium"]) != 0 {
-		t.Fatalf("a service with no proxy_risk asks no tick, got %v", needs["mysterium"])
+	if got := strings.Join(needs["mysterium"], ","); got != "net_admin,tun_device,no_inbound" {
+		t.Fatalf("Mysterium's copy form asks a tick for each thing that lowers its isolation, got %v", needs["mysterium"])
+	}
+	// The Route box on the setup card says the same of UDP.
+	if route := app.routeState(app.catalog.ListVisible()); !route.UDP["mysterium"] || route.UDP["honeygain"] {
+		t.Fatalf("route UDP: %v", route.UDP)
 	}
 	// The binding passes the owner's ticks on: without account_risk the copy is refused.
 	if _, err := app.DeployProxiedCopy("honeygain", view.ID, nil); err == nil || !strings.Contains(err.Error(), "must acknowledge") {

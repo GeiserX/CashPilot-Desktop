@@ -199,6 +199,10 @@ export interface ProxyCopyView {
   exitIp: string;
   exitCountry: string;
   stoppedByCap: boolean;
+  // Its tunnel's watchdog stopped it; only the owner's Start runs it again.
+  tripped?: boolean;
+  // The ticks it was added with that lower its isolation, for the badge.
+  reduced?: string[] | null;
 }
 
 export interface ProxyView {
@@ -227,6 +231,8 @@ export interface ProxyCandidate {
   refusal: string;
   // The ticks a copy needs (proxies.Acknowledgements), one checkbox each.
   needs?: string[] | null;
+  // It needs UDP, so only a Tailscale exit node can carry it.
+  udp?: boolean;
 }
 
 export interface ProxiesState {
@@ -637,6 +643,8 @@ export interface RouteState {
   refusals: Record<string, string> | null;
   // Per service that needs any, the ticks a route needs, one checkbox each.
   needs?: Record<string, string[]> | null;
+  // Per service that needs UDP: only a Tailscale exit node can carry it.
+  udp?: Record<string, boolean> | null;
   recorded: Record<string, number> | null;
   running: Record<string, number> | null;
   proxiedOnly: boolean;

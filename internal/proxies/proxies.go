@@ -32,11 +32,30 @@ const DefaultThresholdPct = 90
 // GB is the decimal gigabyte providers sell.
 const GB = 1_000_000_000
 
-// ForbiddenCaps are the capabilities a proxied earner may never hold. It shares its
-// tunnel's network namespace, so NET_ADMIN could flush the tunnel's firewall or put
-// back a default route, NET_RAW could send frames out of the real interface past the
-// output hook, and SYS_ADMIN covers both.
+// ForbiddenCaps are the capabilities a proxied earner may never hold in a namespace
+// that holds a tunnel's firewall. NET_ADMIN could flush that firewall or put back a
+// default route, NET_RAW could send frames out of the real interface past the output
+// hook, and SYS_ADMIN covers both.
 var ForbiddenCaps = map[string]bool{"NET_ADMIN": true, "NET_RAW": true, "SYS_ADMIN": true, "ALL": true}
+
+// IsolatedCaps are the forbidden capabilities an earner may still hold behind a proxy,
+// in an isolated tunnel of its own and once its owner ticks each (Acknowledgements):
+// its namespace holds no firewall, and its only way out is a gate whose firewall it
+// cannot reach. The web app has the same set (app/constants.PROXIED_ISOLATED_CAPS).
+var IsolatedCaps = map[string]bool{"NET_ADMIN": true, "NET_RAW": true}
+
+// IsolatedDevice is the one host device an earner may get behind a proxy, in an
+// isolated tunnel and once its owner ticks it.
+const IsolatedDevice = "/dev/net/tun"
+
+// The owner's ticks for an earner that lowers its isolation behind a proxy, under the
+// web app's keys (app/proxies.ACK_KEYS).
+const (
+	AckNetAdmin  = "net_admin"
+	AckNetRaw    = "net_raw"
+	AckTunDevice = "tun_device"
+	AckNoInbound = "no_inbound"
+)
 
 var (
 	hostRE     = regexp.MustCompile(`^[A-Za-z0-9.-]{1,253}$`)
@@ -296,6 +315,11 @@ type CopyView struct {
 	ExitIP       string `json:"exitIp"`
 	ExitCountry  string `json:"exitCountry"`
 	StoppedByCap bool   `json:"stoppedByCap"`
+	// Tripped is a copy its tunnel watchdog stopped; it waits for its owner's Start.
+	Tripped bool `json:"tripped"`
+	// Reduced are its ticks that lower its isolation (ReducedIsolation), for the
+	// "reduced isolation" badge.
+	Reduced []string `json:"reduced"`
 }
 
 // View is what the UI receives for a proxy. Secrets appear only as "set".
@@ -383,10 +407,14 @@ func Refusal(svc catalog.Service) string {
 	if strings.HasPrefix(dc.NetworkMode, "container:") {
 		return i18n.T("go.proxies.refusal.containerNetwork", "name", name)
 	}
-	if dc.FenceGated {
+	// A fence-gated service holds NET_ADMIN, so it runs in an isolated tunnel, whose
+	// namespace reaches only its gate: never the LAN, this machine or the tailnet.
+	if dc.FenceGated && !NeedsIsolation(dc.CapAdd, dc.Devices) {
 		return i18n.T("go.proxies.refusal.fenceGated", "name", name)
 	}
-	if dc.PublishesPorts() {
+	// Only static ports refuse it. A copy publishes nothing: a WebUI port stays
+	// unpublished, and an inbound UDP range is a tick (AckNoInbound), as on the web.
+	if len(dc.Ports) > 0 {
 		return i18n.T("go.proxies.refusal.ports", "name", name)
 	}
 	// A copy gets named volumes of its own (runtime earnerCreate); a host folder
@@ -396,8 +424,10 @@ func Refusal(svc catalog.Service) string {
 			return i18n.T("go.proxies.refusal.volumes", "name", name)
 		}
 	}
-	if len(dc.Devices) > 0 {
-		return i18n.T("go.proxies.refusal.devices", "name", name)
+	for _, d := range dc.Devices {
+		if DevicePath(d) != IsolatedDevice {
+			return i18n.T("go.proxies.refusal.devices", "name", name)
+		}
 	}
 	if dc.GPU != nil {
 		return i18n.T("go.proxies.refusal.gpu", "name", name)
@@ -405,7 +435,7 @@ func Refusal(svc catalog.Service) string {
 	if dc.Privileged {
 		return i18n.T("go.proxies.refusal.privileged", "name", name)
 	}
-	if risky := RiskyCaps(dc.CapAdd); len(risky) > 0 {
+	if risky := ReachPastCaps(dc.CapAdd); len(risky) > 0 {
 		return i18n.T("go.proxies.refusal.caps", "name", name, "caps", strings.Join(risky, ", "))
 	}
 	// Terms that forbid running it in a container (EarnApp) forbid a proxied copy too:
@@ -422,18 +452,103 @@ func Refusal(svc catalog.Service) string {
 	return ""
 }
 
+// KindRefusal says why svc cannot run through a proxy of this kind, or "". A service
+// with an inbound UDP range carries its traffic over UDP, which a SOCKS5 or HTTP
+// proxy does not pass; a Tailscale exit node does.
+func KindRefusal(svc catalog.Service, kind string) string {
+	if NeedsUDP(svc) && kind != "tailscale" {
+		name := svc.Name
+		if name == "" {
+			name = svc.Slug
+		}
+		return i18n.T("go.proxies.refusal.udpNeedsTailscale", "name", name)
+	}
+	return ""
+}
+
+// NeedsUDP is whether svc needs inbound UDP ports (Mysterium's VPN range).
+func NeedsUDP(svc catalog.Service) bool {
+	return svc.Docker.UDPPortRange != nil
+}
+
 // AckAccountRisk is the owner's tick that the provider may suspend the account of a
 // service whose terms forbid proxies (requirements.proxy_risk). The web UI asks the
 // same tick under the same key (app/proxies.ACK_KEYS).
 const AckAccountRisk = "account_risk"
 
-// Acknowledgements are the ticks svc needs before it runs through a proxy, in order;
-// empty for none.
+// Acknowledgements are the ticks svc needs before it runs through a proxy, in the
+// web app's order (app/proxies.ACK_KEYS); empty for none.
 func Acknowledgements(svc catalog.Service) []string {
-	if svc.Requirements.ProxyRisk != nil {
-		return []string{AckAccountRisk}
+	caps := map[string]bool{}
+	for _, c := range svc.Docker.CapAdd {
+		caps[capName(c)] = true
 	}
-	return []string{}
+	tun := false
+	for _, d := range svc.Docker.Devices {
+		tun = tun || DevicePath(d) == IsolatedDevice
+	}
+	out := []string{}
+	for _, need := range []struct {
+		key string
+		on  bool
+	}{
+		{AckNetAdmin, caps["NET_ADMIN"]},
+		{AckNetRaw, caps["NET_RAW"]},
+		{AckTunDevice, tun},
+		{AckNoInbound, NeedsUDP(svc)},
+		{AckAccountRisk, svc.Requirements.ProxyRisk != nil},
+	} {
+		if need.on {
+			out = append(out, need.key)
+		}
+	}
+	return out
+}
+
+// ReducedIsolation are the ticks among given that lower a copy's isolation, for the
+// "reduced isolation" badge, as the web shows it: a capability or the tun device. The
+// account risk and the no-inbound tick lower no isolation, so neither counts.
+func ReducedIsolation(given []string) []string {
+	out := []string{}
+	for _, g := range given {
+		if g == AckNetAdmin || g == AckNetRaw || g == AckTunDevice {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// MissingText is what a refusal for the missing ticks says: Honeygain's account risk
+// alone keeps its own words, anything else asks for every line of the warning.
+func MissingText(svc catalog.Service, missing []string) string {
+	name := svc.Name
+	if name == "" {
+		name = svc.Slug
+	}
+	if len(missing) == 1 && missing[0] == AckAccountRisk {
+		return i18n.T("go.proxies.ack.accountRisk", "name", name)
+	}
+	return i18n.T("go.proxies.ack.tickEach", "name", name)
+}
+
+// NeedsIsolation is whether an earner with these capabilities and devices runs only
+// in an isolated tunnel (NET_ADMIN, NET_RAW or /dev/net/tun).
+func NeedsIsolation(caps, devices []string) bool {
+	for _, c := range caps {
+		if IsolatedCaps[capName(c)] {
+			return true
+		}
+	}
+	return len(devices) > 0
+}
+
+// DevicePath is the host path of a device mapping ("/dev/net/tun:/dev/net/tun:rwm").
+func DevicePath(d string) string {
+	return strings.TrimRight(strings.SplitN(strings.TrimSpace(d), ":", 2)[0], "/")
+}
+
+func capName(c string) string {
+	return strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(c)), "CAP_")
 }
 
 // MissingAcknowledgements are the ticks svc needs that given lacks.
@@ -467,10 +582,19 @@ func CopyVolume(source string, proxyID int64) string {
 
 // RiskyCaps are the forbidden capabilities among caps, upper-cased, sorted.
 func RiskyCaps(caps []string) []string {
+	return pickCaps(caps, func(name string) bool { return ForbiddenCaps[name] })
+}
+
+// ReachPastCaps are the capabilities among caps that no proxied earner may hold, not
+// even in an isolated tunnel (SYS_ADMIN, ALL): they reach past any namespace.
+func ReachPastCaps(caps []string) []string {
+	return pickCaps(caps, func(name string) bool { return ForbiddenCaps[name] && !IsolatedCaps[name] })
+}
+
+func pickCaps(caps []string, pick func(string) bool) []string {
 	seen := map[string]bool{}
 	for _, c := range caps {
-		name := strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(c)), "CAP_")
-		if ForbiddenCaps[name] {
+		if name := capName(c); pick(name) {
 			seen[name] = true
 		}
 	}

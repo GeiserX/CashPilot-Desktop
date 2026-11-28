@@ -1193,11 +1193,19 @@ func (s *Store) migrate() error {
 	}
 	// After proxiesDDL, which makes the table on a new database. A copy recorded
 	// before this column has no ticks (services.copyTickRefusal).
-	if has, err := s.columnExists("proxied_copies", "acknowledged"); err != nil {
-		return err
-	} else if !has {
-		if _, err := s.execWrite(`ALTER TABLE proxied_copies ADD COLUMN acknowledged TEXT NOT NULL DEFAULT ''`); err != nil {
+	for _, col := range []struct{ name, ddl string }{
+		{"acknowledged", `ALTER TABLE proxied_copies ADD COLUMN acknowledged TEXT NOT NULL DEFAULT ''`},
+		// A copy recorded before these has no stop mark: its tunnel has Docker's
+		// unless-stopped, which keeps the owner's stop itself (runtime sidecarCreate).
+		{"stopped_by_owner", `ALTER TABLE proxied_copies ADD COLUMN stopped_by_owner INTEGER NOT NULL DEFAULT 0`},
+		{"tripped", `ALTER TABLE proxied_copies ADD COLUMN tripped INTEGER NOT NULL DEFAULT 0`},
+	} {
+		if has, err := s.columnExists("proxied_copies", col.name); err != nil {
 			return err
+		} else if !has {
+			if _, err := s.execWrite(col.ddl); err != nil {
+				return err
+			}
 		}
 	}
 	if _, err = s.execWrite(routesDDL); err != nil {

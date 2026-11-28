@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
+	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 )
 
@@ -52,6 +54,10 @@ type fakeContainer struct {
 	state     string
 	startedAt string
 	files     map[string]string
+	// exitCode is what inspect reports once it exited (TripExit for a trip).
+	exitCode int
+	// networks are the networks it was connected to after its create.
+	networks []string
 }
 
 // fakeTunnelDocker is a daemon for the proxied-copy logic: it records every call in
@@ -84,10 +90,16 @@ type fakeTunnelDocker struct {
 	tunnelFences   int
 	runningAtFence []int
 	tunnelFenceErr func(attempt int) error
+	// nets are the gate networks: name -> tag.
+	nets map[string]string
+	// podmanDaemon makes podman answer true.
+	podmanDaemon bool
+	// gateNotReady makes a gate never write its ready file.
+	gateNotReady bool
 }
 
 func newFakeTunnelDocker() *fakeTunnelDocker {
-	return &fakeTunnelDocker{containers: map[string]*fakeContainer{}, exit: `{"ip":"203.0.113.7","country":"NL"}`}
+	return &fakeTunnelDocker{containers: map[string]*fakeContainer{}, nets: map[string]string{}, exit: `{"ip":"203.0.113.7","country":"NL"}`}
 }
 
 func (f *fakeTunnelDocker) find(ref string) *fakeContainer {
@@ -162,7 +174,7 @@ func (f *fakeTunnelDocker) start(_ context.Context, id string) error {
 		return errors.New("no such container")
 	}
 	f.clock++
-	c.state, c.startedAt = "running", fmt.Sprintf("2026-11-04T00:00:%02dZ", f.clock)
+	c.state, c.startedAt, c.exitCode = "running", fmt.Sprintf("2026-11-04T00:00:%02dZ", f.clock), 0
 	f.record("start " + c.name)
 	return nil
 }
@@ -229,13 +241,21 @@ func (f *fakeTunnelDocker) inspect(_ context.Context, ref string) (container.Ins
 	if c == nil {
 		return container.InspectResponse{}, false, nil
 	}
-	return container.InspectResponse{
-		ID:      c.id,
-		Name:    "/" + c.name,
-		State:   &container.State{Status: container.ContainerState(c.state), StartedAt: c.startedAt},
-		Config:  c.opts.Config,
-		Created: time.Unix(f.created, 0).UTC().Format(time.RFC3339Nano),
-	}, true, nil
+	ins := container.InspectResponse{
+		ID:         c.id,
+		Name:       "/" + c.name,
+		State:      &container.State{Status: container.ContainerState(c.state), StartedAt: c.startedAt, ExitCode: c.exitCode},
+		Config:     c.opts.Config,
+		HostConfig: c.opts.HostConfig,
+		Created:    time.Unix(f.created, 0).UTC().Format(time.RFC3339Nano),
+	}
+	if len(c.networks) > 0 {
+		ins.NetworkSettings = &container.NetworkSettings{Networks: map[string]*network.EndpointSettings{}}
+		for i, n := range c.networks {
+			ins.NetworkSettings.Networks[n] = &network.EndpointSettings{IPAddress: netip.AddrFrom4([4]byte{10, 99, 0, byte(2 + i)})}
+		}
+	}
+	return ins, true, nil
 }
 func (f *fakeTunnelDocker) list(_ context.Context, _ ...string) ([]container.Summary, error) {
 	f.mu.Lock()
@@ -257,6 +277,9 @@ func (f *fakeTunnelDocker) readFile(_ context.Context, id, path string) (string,
 		return "", errors.New("no such file")
 	}
 	if c == nil || c.state != "running" || path != tunnelReadyFile || f.exit == "" || c.opts.Config.Labels[LabelRole] != RoleTunnel {
+		return "", errors.New("no such file")
+	}
+	if f.gateNotReady && c.opts.Config.Labels[LabelGateOf] != "" {
 		return "", errors.New("no such file")
 	}
 	return f.exit + "\n", nil
@@ -286,6 +309,61 @@ func (f *fakeTunnelDocker) logsTail(context.Context, string, int) string {
 func (f *fakeTunnelDocker) netCounters(context.Context, string) (*uint64, *uint64) {
 	rx, tx := uint64(1000), uint64(500)
 	return &rx, &tx
+}
+
+func (f *fakeTunnelDocker) gateNetwork(_ context.Context, name, tag string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if have, ok := f.nets[name]; ok {
+		if have != tag {
+			return errors.New("taken")
+		}
+		return nil
+	}
+	f.nets[name] = tag
+	f.record("network " + name)
+	return nil
+}
+func (f *fakeTunnelDocker) connect(_ context.Context, net, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.find(id)
+	if c == nil {
+		return errors.New("no such container")
+	}
+	if _, ok := f.nets[net]; !ok {
+		return errors.New("no such network")
+	}
+	c.networks = append(c.networks, net)
+	f.record("connect " + c.name + " " + net)
+	return nil
+}
+func (f *fakeTunnelDocker) removeNetwork(_ context.Context, name, tag string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.nets[name] == tag {
+		delete(f.nets, name)
+		f.record("rmnet " + name)
+	}
+	return nil
+}
+func (f *fakeTunnelDocker) gateNetworks(context.Context) ([]gateNet, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []gateNet
+	for name, tag := range f.nets {
+		out = append(out, gateNet{name: name, tag: tag, created: time.Unix(f.created, 0)})
+	}
+	return out, nil
+}
+func (f *fakeTunnelDocker) podman(context.Context) bool { return f.podmanDaemon }
+
+// trip makes a running container exit as cp-watch makes it exit.
+func (f *fakeTunnelDocker) trip(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.containers[name]
+	c.state, c.exitCode = "exited", TripExit
 }
 
 func (f *fakeTunnelDocker) callList() []string {
@@ -669,7 +747,7 @@ func TestStopStartRemoveTouchOnlyTheirOwnPair(t *testing.T) {
 	if f.containers["cashpilot-earner-p3"].state != "exited" || f.containers["cashpilot-tunnel-earner-p3"].state != "exited" {
 		t.Fatal("stop stops both")
 	}
-	if _, err := startProxied(ctx, f, "earner", 3, 0, testSpec(), ""); err != nil {
+	if _, err := startProxied(ctx, f, "earner", 3, 0, testSpec(), "", false); err != nil {
 		t.Fatal(err)
 	}
 	calls := f.callList()
@@ -767,7 +845,7 @@ func TestStartWritesTheProxyAsStoredNow(t *testing.T) {
 	}
 	edited := testSpec()
 	edited.Password, edited.Port = "n3w", 7100
-	if _, err := startProxied(ctx, f, "earner", 3, 0, edited, "192.0.2.9"); err != nil {
+	if _, err := startProxied(ctx, f, "earner", 3, 0, edited, "192.0.2.9", false); err != nil {
 		t.Fatal(err)
 	}
 	files := f.containers["cashpilot-tunnel-earner-p3"].files
@@ -791,7 +869,7 @@ func TestStartRestartsATunnelRunningOnOldSettings(t *testing.T) {
 	if _, err := deployProxied(ctx, f, deployRequest()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := startProxied(ctx, f, "earner", 3, 0, testSpec(), "192.0.2.1"); err != nil {
+	if _, err := startProxied(ctx, f, "earner", 3, 0, testSpec(), "192.0.2.1", false); err != nil {
 		t.Fatal(err)
 	}
 	if slices.Contains(f.callList(), "stop cashpilot-tunnel-earner-p3") {
@@ -799,7 +877,7 @@ func TestStartRestartsATunnelRunningOnOldSettings(t *testing.T) {
 	}
 	edited := testSpec()
 	edited.Password = "n3w"
-	if _, err := startProxied(ctx, f, "earner", 3, 0, edited, "192.0.2.1"); err != nil {
+	if _, err := startProxied(ctx, f, "earner", 3, 0, edited, "192.0.2.1", false); err != nil {
 		t.Fatal(err)
 	}
 	calls := f.callList()
@@ -824,7 +902,7 @@ func TestStartStopsWhenTheHostNoLongerResolves(t *testing.T) {
 		t.Fatal(err)
 	}
 	lookupIPv4 = func(context.Context, string) ([]net.IP, error) { return nil, errors.New("no such host") }
-	if _, err := startProxied(ctx, f, "earner", 3, 0, testSpec(), ""); err == nil {
+	if _, err := startProxied(ctx, f, "earner", 3, 0, testSpec(), "", false); err == nil {
 		t.Fatal("a start with an unresolvable host must fail")
 	}
 	if f.containers["cashpilot-tunnel-earner-p3"].state != "exited" {
