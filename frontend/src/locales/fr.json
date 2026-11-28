@@ -1358,6 +1358,7 @@
   "go.services.pinnedGPU": "{name} utilise le GPU de cet ordinateur et n'exécute que l'image fixée par le catalogue ; videz le champ Image pour le déployer",
   "go.services.onceOnRuntime": "{name} ne peut pas tourner plus d'une fois avec le runtime {runtime}",
   "go.services.proxiedNotRemoved": "la copie de {name} via le proxy {proxy} n'a pas pu être supprimée au préalable, donc rien n'a été déployé",
+  "go.services.routeLeftRefused": "{name} did not start from this computer's own IP: {detail} Its copy through {proxy} had already been removed, so {name} does not run through that proxy now. To run it through the proxy again, deploy {name} with {proxy} chosen in the Route box.",
   "go.services.copyFailed": "la copie {copy} de {name} n'a pas pu démarrer",
   "go.services.skippedRest": "{error}. CashPilot a ignoré les copies restantes",
   "go.services.copyNotRemoved": "impossible de supprimer la copie {copy} de {name}",

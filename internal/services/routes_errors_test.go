@@ -291,6 +291,44 @@ func TestLeavingARouteStopsWhenTheCopyCannotBeRemoved(t *testing.T) {
 	}
 }
 
+// Leaving a route removes the copy first; a deploy from this machine's own IP that
+// then fails must say the copy is gone and how to take the route back, not only that
+// nothing was deployed (web app/main.py _say_route_left).
+func TestADeployThatFailsAfterTheCopyWentSaysSo(t *testing.T) {
+	r := newRouteRig(t)
+	ctx := context.Background()
+	r.deployRouted(t)
+	cause := errors.New("the image could not be pulled. Nothing was deployed.")
+	r.p.deployErr = cause
+	_, err := r.m.DeployWith(ctx, "example", tok(), DeployOptions{LeaveRoute: true})
+	if err == nil {
+		t.Fatal("the deploy failed, so DeployWith must too")
+	}
+	for _, want := range []string{
+		"did not start from this computer's own IP: the image could not be pulled.",
+		"Its copy through Gate had already been removed",
+		"deploy Example with Gate chosen in the Route box",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("DeployWith = %q, want it to say %q", err, want)
+		}
+	}
+	if !errors.Is(err, cause) {
+		t.Errorf("the runtime's error must stay reachable: %v", err)
+	}
+	if len(r.p.removed) != 1 {
+		t.Fatalf("the copy went first: %v", r.p.removed)
+	}
+	// What the message promises: a routed deploy is allowed again.
+	r.p.deployErr = nil
+	if _, err := r.m.DeployRouted(ctx, "example", tok(), r.id); err != nil {
+		t.Fatalf("the route can be taken back: %v", err)
+	}
+	if id, ok := r.m.Route("example"); !ok || id != r.id {
+		t.Fatalf("it runs as its route again: %d %v", id, ok)
+	}
+}
+
 // A route that cannot be forgotten after the switch is recorded, and fails closed:
 // the next plain deploy still asks.
 func TestARouteThatCannotBeForgottenIsRecordedAndStillAsks(t *testing.T) {

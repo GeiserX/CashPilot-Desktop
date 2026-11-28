@@ -1358,6 +1358,7 @@
   "go.services.pinnedGPU": "{name} ใช้ GPU ของคอมพิวเตอร์เครื่องนี้และรันเฉพาะอิมเมจที่แคตตาล็อกปักหมุดไว้ ล้างช่อง อิมเมจ เพื่อติดตั้งใช้งาน",
   "go.services.onceOnRuntime": "{name} รันมากกว่าหนึ่งครั้งบนรันไทม์ {runtime} ไม่ได้",
   "go.services.proxiedNotRemoved": "นำสำเนาของ {name} ผ่านพร็อกซี {proxy} ออกก่อนไม่ได้ จึงไม่ได้ติดตั้งใช้งานสิ่งใด",
+  "go.services.routeLeftRefused": "{name} did not start from this computer's own IP: {detail} Its copy through {proxy} had already been removed, so {name} does not run through that proxy now. To run it through the proxy again, deploy {name} with {proxy} chosen in the Route box.",
   "go.services.copyFailed": "สำเนาที่ {copy} ของ {name} เริ่มทำงานไม่สำเร็จ",
   "go.services.skippedRest": "{error} CashPilot ข้ามสำเนาที่เหลือ",
   "go.services.copyNotRemoved": "นำสำเนาที่ {copy} ของ {name} ออกไม่ได้",

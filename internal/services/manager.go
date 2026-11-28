@@ -556,6 +556,10 @@ func (m *Manager) DeployWallet(ctx context.Context, slug string, credentials map
 	})
 	if err != nil {
 		m.store.RecordEvent(slug, "deploy_error", err.Error())
+		if routed {
+			// The routed copy is already gone: say so, not only that this deploy failed.
+			err = m.routeLeftError(svc, slug, leaving, err)
+		}
 		return store.Deployment{}, nil, err
 	}
 	if opts.ImageUpdate != nil && info.ImageUpdate != nil {

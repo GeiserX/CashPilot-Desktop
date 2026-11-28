@@ -70,6 +70,34 @@ func (m *Manager) directAllowed(svc catalog.Service, slug string, leaveRoute boo
 	return id, routed, nil
 }
 
+// RouteLeftError is a deploy from this machine's own IP that failed after the copy
+// through the proxy was removed for it (web app/main.py _say_route_left). The
+// runtime's own error ("nothing was deployed", "the running container was not
+// touched") covers only that deploy; this says the routed copy is gone too. The
+// route stays recorded and no deployment is, so DeployRouted takes it back. Err
+// is the runtime's error, so errors.As still finds what failed.
+type RouteLeftError struct {
+	Message string
+	Err     error
+}
+
+func (e *RouteLeftError) Error() string { return e.Message }
+func (e *RouteLeftError) Unwrap() error { return e.Err }
+
+func (m *Manager) routeLeftError(svc catalog.Service, slug string, id int64, err error) error {
+	proxy := i18n.T("route.proxyN", "id", id)
+	if d, _, lerr := m.loadProxy(id); lerr == nil && strings.TrimSpace(d.Name) != "" {
+		proxy = d.Name
+	}
+	return &RouteLeftError{
+		Message: i18n.T("go.services.routeLeftRefused",
+			"name", orText(svc.Name, slug),
+			"detail", strings.TrimSpace(err.Error()),
+			"proxy", proxy),
+		Err: err,
+	}
+}
+
 // startAllowed is the deploy's rule (directAllowed) for a Start or Restart of a
 // container that already exists on this machine's own network: one made before
 // CASHPILOT_PROXIED_ONLY was set, or before the service was routed, is held to it

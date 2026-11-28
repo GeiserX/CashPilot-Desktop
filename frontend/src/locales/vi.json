@@ -1358,6 +1358,7 @@
   "go.services.pinnedGPU": "{name} dùng GPU của máy tính này và chỉ chạy image mà danh mục ghim; hãy xóa ô Image để triển khai",
   "go.services.onceOnRuntime": "{name} không thể chạy nhiều hơn một bản trên runtime {runtime}",
   "go.services.proxiedNotRemoved": "không thể gỡ trước bản sao của {name} qua proxy {proxy}, nên chưa triển khai gì",
+  "go.services.routeLeftRefused": "{name} did not start from this computer's own IP: {detail} Its copy through {proxy} had already been removed, so {name} does not run through that proxy now. To run it through the proxy again, deploy {name} with {proxy} chosen in the Route box.",
   "go.services.copyFailed": "bản {copy} của {name} không khởi động được",
   "go.services.skippedRest": "{error}. CashPilot đã bỏ qua các bản còn lại",
   "go.services.copyNotRemoved": "không thể gỡ bản {copy} của {name}",
