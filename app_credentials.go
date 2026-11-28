@@ -73,7 +73,8 @@ func (a *App) SaveCredentials(slug string, values map[string]string) error {
 		return err
 	}
 	lock.explicitSaves++
-	return nil
+	// Saved from the form: the user added the service again (store.MarkRemoved).
+	return a.store.ClearRemoved(slug)
 }
 
 // saveSubmittedCredentials merges a form submission under credentialsMu.

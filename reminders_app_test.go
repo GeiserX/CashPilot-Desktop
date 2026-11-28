@@ -161,6 +161,87 @@ func TestRemindersForAServiceWithSavedCredentials(t *testing.T) {
 	}
 }
 
+func inUse(t *testing.T, app *App, slug string) bool {
+	t.Helper()
+	facts, err := app.reminderFacts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ok := facts[slug]
+	return ok
+}
+
+// A removal keeps the saved credentials, so they alone must not keep a removed
+// service in use for ever. A balance above 0 still would (the inactivity clock);
+// a deploy or a save from the form adds it again.
+func TestARemovedServiceIsNotInUseThroughItsCredentials(t *testing.T) {
+	under := newAppUnderTest(t)
+	under.Providers.SetBalance("honeygain", 0)
+	app := under.App
+	creds := map[string]string{"HONEYGAIN_EMAIL": "someone@example.test", "HONEYGAIN_PASSWORD": "not-a-real-password"}
+	if _, err := app.DeployService("honeygain", creds, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !inUse(t, app, "honeygain") {
+		t.Fatal("deployed with its settings: in use")
+	}
+	waitFor(t, "the 0 balance from the post-deploy collection", func() bool {
+		for _, row := range app.store.ListLatestEarnings() {
+			if row.Platform == "honeygain" {
+				return true
+			}
+		}
+		return false
+	})
+	if err := app.RemoveService("honeygain", false, false); err != nil {
+		t.Fatal(err)
+	}
+	if slugs, _ := app.store.CredentialSlugs(); len(slugs) != 1 || slugs[0] != "honeygain" {
+		t.Fatalf("the removal keeps the credentials, got %v", slugs)
+	}
+	if inUse(t, app, "honeygain") {
+		t.Fatal("removed with a 0 balance: not in use")
+	}
+	if _, err := app.DeployService("honeygain", creds, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !inUse(t, app, "honeygain") {
+		t.Fatal("deployed again: in use again")
+	}
+	// Saving its settings from the form adds it back too, as on the web app.
+	if err := app.RemoveService("honeygain", false, false); err != nil {
+		t.Fatal(err)
+	}
+	if inUse(t, app, "honeygain") {
+		t.Fatal("removed again: not in use")
+	}
+	if err := app.SaveCredentials("honeygain", creds); err != nil {
+		t.Fatal(err)
+	}
+	if !inUse(t, app, "honeygain") {
+		t.Fatal("saved from the form: in use again")
+	}
+}
+
+// The credentials read returns its error: a store that cannot list them is
+// "could not check", never "nothing set up".
+func TestRemindersAreUnknownWhenTheCredentialsCannotBeRead(t *testing.T) {
+	app := newPayloadTestApp(t, nil)
+	pinReminderDay(t, grassWarnDay)
+	if err := app.store.SaveCredentials("grass", map[string]string{"GRASS_ACCESS_TOKEN": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if view, err := app.GetReminders(); err != nil || view.Unknown || len(view.Items) != 1 {
+		t.Fatalf("control: readable credentials give grass, got %+v, %v", view, err)
+	}
+	if _, err := rawDB(t, app.cfg.DataDir()).Exec(`DROP TABLE credentials`); err != nil {
+		t.Fatal(err)
+	}
+	if view := app.reminders(); !view.Unknown || len(view.Items) != 0 {
+		t.Fatalf("want Unknown, got %+v", view)
+	}
+}
+
 // The fixed-date reminder shows in the bell too, until Done in Money waiting.
 func TestDeadlineInTheBellUntilDone(t *testing.T) {
 	app := newPayloadTestApp(t, []store.Deployment{grassDeployment()})

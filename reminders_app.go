@@ -166,8 +166,9 @@ func deadlineNotifications(view RemindersView) []Notification {
 // reminderFacts is what the engine needs for every catalog service this computer
 // uses. In use: deployed here, run by a worker or phone that reports to this
 // computer and is online, with saved credentials (a service collected without
-// being deployed here), or holding a balance above 0, even after it was
-// removed, because an inactivity clock starts when it stops.
+// being deployed here) unless the user removed it since, or holding a balance
+// above 0, even after it was removed, because an inactivity clock starts when it
+// stops.
 func (a *App) reminderFacts() (map[string]obligations.Facts, error) {
 	// The strict reads: a failed read is "could not check", never "nothing due".
 	deployments, err := a.store.Deployments()
@@ -182,13 +183,24 @@ func (a *App) reminderFacts() (map[string]obligations.Facts, error) {
 	if err != nil {
 		return nil, err
 	}
+	withCredentials, err := a.store.CredentialSlugs()
+	if err != nil {
+		return nil, err
+	}
+	// A removal keeps the credentials, so they alone do not make it in use.
+	removed, err := a.store.RemovedSlugs()
+	if err != nil {
+		return nil, err
+	}
 
 	inUse := map[string]bool{}
 	for _, d := range deployments {
 		inUse[d.Slug] = true
 	}
-	for _, slug := range a.store.ListCredentialSlugs() {
-		inUse[slug] = true
+	for _, slug := range withCredentials {
+		if !removed[slug] {
+			inUse[slug] = true
+		}
 	}
 	for _, d := range devices {
 		if store.EffectiveFleetStatus(d.Status, d.LastSeen, fleetOfflineAfterFor(d.Kind)) != "online" {

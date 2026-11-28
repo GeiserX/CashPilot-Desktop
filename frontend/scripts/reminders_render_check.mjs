@@ -114,7 +114,14 @@ html = renderReminders({ joined: false, serverUrl: "", unknown: false, items: [l
 check("the date itself is the last day, drawn as a failure",
   html.includes("attn-row attn-fail") && html.includes(">Last day<") && html.includes("It may already be closed."), html);
 rows = reminderAttention({ joined: false, serverUrl: "", unknown: false, items: [lastDay], muted: [] });
-check("the last day reaches Needs attention as a failure", rows.length === 1 && rows[0].level === "fail", JSON.stringify(rows));
+check("the last day reaches Needs attention as a failure tagged Last day",
+  rows.length === 1 && rows[0].level === "fail" && rows[0].tag === "Last day" && !rows[0].why.includes("ago"), JSON.stringify(rows));
+const late = { ...honeygain, stage: "overdue", daysLeft: -2 };
+rows = reminderAttention({ joined: false, serverUrl: "", unknown: false, items: [late, lastDay], muted: [] });
+check("an overdue one and a last day together read Overdue", rows.length === 1 && rows[0].level === "fail" && rows[0].tag === "Overdue", JSON.stringify(rows));
+check("the last day has no countdown: its safe day is behind it", reminderWhen(lastDay) === "" && !html.includes("ago"), html);
+check("the bell's last day says only that it may be closed",
+  notificationMessage({ level: "warning", title: "Grass deadline", message: "x", reminder: lastDay }) === "It closes today, at an hour the provider does not state. It may already be closed.");
 
 // The bell: a deadline entry reads its dates as the panel does; others keep their message.
 check("the bell draws a deadline's dates", notificationMessage({ level: "info", title: "Grass deadline", message: "Due by 2027-01-21.", reminder: dated })

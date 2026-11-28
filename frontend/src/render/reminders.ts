@@ -36,9 +36,13 @@ export function reminderDate(iso: string): string {
   return t("reminders.date", { day: d, month, year: y });
 }
 
-/** "by 22 Jan 2027, 52 days", "… today", "… 3 days ago"; "" with no due date. */
+/**
+ * "by 22 Jan 2027, 52 days", "… today", "… 3 days ago"; "" with no due date, and
+ * on a fixed date's last day: its safe day is behind it, "1 day ago" would read as
+ * missed, and reminderCloses says it all.
+ */
 export function reminderWhen(item: ReminderItem): string {
-  if (!item.due) return "";
+  if (!item.due || item.stage === "closing") return "";
   const date = reminderDate(item.due);
   const by = item.censored ? t("reminders.byOrEarlier", { date }) : t("reminders.by", { date });
   const n = item.daysLeft;
@@ -162,11 +166,12 @@ export function reminderAttention(view: RemindersView | null | undefined): Atten
   if (!view || view.joined || view.unknown) return [];
   const due = (view.items || []).filter(urgent);
   if (!due.length) return [];
-  const overdue = due.some((i) => i.stage === "overdue" || i.stage === "closing");
-  const list = due.map((i) => `${escapeHtml(i.name)}: ${escapeHtml(i.title)}, ${escapeHtml(reminderWhen(i))}`).join("; ");
+  const overdue = due.some((i) => i.stage === "overdue");
+  const closing = due.some((i) => i.stage === "closing");
+  const list = due.map((i) => [`${escapeHtml(i.name)}: ${escapeHtml(i.title)}`, escapeHtml(reminderWhen(i))].filter(Boolean).join(", ")).join("; ");
   return [{
-    level: overdue ? "fail" : "warn",
-    tag: overdue ? t("reminders.tag.overdue") : t("reminders.tag.deadline"),
+    level: overdue || closing ? "fail" : "warn",
+    tag: overdue ? t("reminders.tag.overdue") : closing ? t("reminders.tag.closing") : t("reminders.tag.deadline"),
     what: due.length === 1 ? due[0].name : t("reminders.count", { n: due.length }),
     why: `${list}. ${ht("reminders.seeBelow")}`,
     actions: "",

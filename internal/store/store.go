@@ -275,9 +275,19 @@ func (s *Store) getCredentials(slug string, queryRow func(string, ...any) *sql.R
 // so imageless supported services (which never create a deployment row) still
 // participate in the scheduled collection cycle.
 func (s *Store) ListCredentialSlugs() []string {
-	rows, err := s.db.Query(`SELECT slug FROM credentials ORDER BY slug`)
+	out, err := s.CredentialSlugs()
 	if err != nil {
 		return nil
+	}
+	return out
+}
+
+// CredentialSlugs is ListCredentialSlugs with its error: the reminders read it,
+// and a read that failed is "could not check", never "nothing set up".
+func (s *Store) CredentialSlugs() ([]string, error) {
+	rows, err := s.db.Query(`SELECT slug FROM credentials ORDER BY slug`)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 	var out []string
@@ -292,9 +302,9 @@ func (s *Store) ListCredentialSlugs() []string {
 	// complete: this list feeds collectAll, so a silent truncation would skip
 	// services. Mirrors HealthScores' rows.Err() handling.
 	if err := rows.Err(); err != nil {
-		return nil
+		return nil, err
 	}
-	return out
+	return out, nil
 }
 
 // SaveServiceDetail upserts a per-service JSON detail blob keyed by slug. It is a
@@ -370,7 +380,11 @@ func (s *Store) UpsertDeployment(dep Deployment) error {
 			memory_mb=excluded.memory_mb,
 			updated_at=excluded.updated_at
 	`, dep.Slug, dep.ContainerID, dep.Name, dep.Image, dep.Status, dep.Runtime, dep.CPUPercent, dep.MemoryMB, dep.CreatedAt, dep.UpdatedAt)
-	return err
+	if err != nil {
+		return err
+	}
+	// Deployed again: no longer removed (MarkRemoved).
+	return s.ClearRemoved(dep.Slug)
 }
 
 // SetCustomImage records the image a deploy of slug used instead of the catalog's,
@@ -1197,6 +1211,9 @@ func (s *Store) migrate() error {
 		return err
 	}
 	if _, err = s.execWrite(obligationStateDDL); err != nil {
+		return err
+	}
+	if _, err = s.execWrite(removedServicesDDL); err != nil {
 		return err
 	}
 	if _, err = s.execWrite(imageUpdatesDDL); err != nil {

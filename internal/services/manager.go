@@ -751,6 +751,8 @@ func (m *Manager) Remove(ctx context.Context, slug string, deleteData, allowCrit
 			return err
 		}
 		m.store.RecordEvent(slug, "removed", fmt.Sprintf("routed copy through proxy %d", id))
+		// Its saved credentials stay: the mark keeps the reminders from counting it.
+		_ = m.store.MarkRemoved(slug)
 		return nil
 	}
 	opts := runtime.RemoveOptions{
@@ -813,6 +815,8 @@ func (m *Manager) Remove(ctx context.Context, slug string, deleteData, allowCrit
 		detail = "container and stored data removed"
 	}
 	m.store.RecordEvent(slug, "removed", detail)
+	// Its saved credentials stay: the mark keeps the reminders from counting it.
+	_ = m.store.MarkRemoved(slug)
 	return nil
 }
 
