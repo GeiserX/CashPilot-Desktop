@@ -2,6 +2,7 @@ package proxies
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -146,10 +147,11 @@ func TestRefusal(t *testing.T) {
 		"publishes a port":   func(s *catalog.Service) { s.Docker.Ports = []string{"1:1"} },
 		"LAN fence":          func(s *catalog.Service) { s.Docker.FenceGated = true },
 		"folder on the host": func(s *catalog.Service) { s.Docker.Volumes = []string{"v:/d", "/srv/earner:/e"} },
-		"device":             func(s *catalog.Service) { s.Docker.Devices = []string{"/dev/net/tun"} },
+		"device":             func(s *catalog.Service) { s.Docker.Devices = []string{"/dev/net/tun", "/dev/kvm"} },
 		"GPU":                func(s *catalog.Service) { s.Docker.GPU = &catalog.GPU{Vendor: "nvidia"} },
 		"privileged":         func(s *catalog.Service) { s.Docker.Privileged = true },
-		"NET_RAW":            func(s *catalog.Service) { s.Docker.CapAdd = []string{"cap_net_raw", "SETUID"} },
+		"SYS_ADMIN":          func(s *catalog.Service) { s.Docker.CapAdd = []string{"cap_sys_admin", "NET_ADMIN"} },
+		"ALL":                func(s *catalog.Service) { s.Docker.CapAdd = []string{"all"} },
 		"terms forbid": func(s *catalog.Service) {
 			s.Requirements.ProxyProhibited = &catalog.ProxyProhibited{Source: "https://example.com/tos"}
 		},
@@ -166,15 +168,23 @@ func TestRefusal(t *testing.T) {
 			t.Errorf("Refusal = %q, want it to mention %q", r, want)
 		}
 	}
-	// Ports published from the env are published ports too.
-	for _, mutate := range []func(*catalog.Service){
-		func(s *catalog.Service) { s.Docker.UIPort = &catalog.UIPort{Env: "A", Port: 1} },
-		func(s *catalog.Service) { s.Docker.UDPPortRange = &catalog.UDPPortRange{Env: "B"} },
+	// What a copy may still run with, as on the web (app/proxies.refusal): a WebUI port
+	// it never publishes, an inbound UDP range (a tick, AckNoInbound), and NET_ADMIN,
+	// NET_RAW or /dev/net/tun in an isolated tunnel (ticks too). A fence-gated service
+	// holds NET_ADMIN, so its isolated tunnel keeps it off the LAN.
+	for name, mutate := range map[string]func(*catalog.Service){
+		"WebUI port": func(s *catalog.Service) { s.Docker.UIPort = &catalog.UIPort{Env: "A", Port: 1} },
+		"UDP range":  func(s *catalog.Service) { s.Docker.UDPPortRange = &catalog.UDPPortRange{Env: "B"} },
+		"NET_RAW":    func(s *catalog.Service) { s.Docker.CapAdd = []string{"cap_net_raw", "SETUID"} },
+		"tun device": func(s *catalog.Service) { s.Docker.Devices = []string{"/dev/net/tun:/dev/net/tun"} },
+		"fence-gated with NET_ADMIN": func(s *catalog.Service) {
+			s.Docker.FenceGated, s.Docker.CapAdd = true, []string{"NET_ADMIN", "SETUID", "SETGID"}
+		},
 	} {
 		svc := base
 		mutate(&svc)
-		if r := Refusal(svc); !strings.Contains(r, "publishes a port") {
-			t.Errorf("Refusal = %q, want it to mention the published port", r)
+		if r := Refusal(svc); r != "" {
+			t.Errorf("%s: Refusal = %q, want it allowed behind its ticks", name, r)
 		}
 	}
 	ok := base
@@ -379,5 +389,50 @@ func TestAcknowledgementsAskTheAccountRiskTickOnlyOfAProxyRisk(t *testing.T) {
 	}
 	if got := MissingAcknowledgements(plain, nil); got == nil || len(got) != 0 {
 		t.Fatalf("a plain service misses nothing: %#v", got)
+	}
+}
+
+// TestIsolationTicks pins the web app's order and keys (app/proxies.ACK_KEYS) for the
+// two Docker earners an isolated tunnel lets through, and the refusal of a UDP
+// earner through a proxy that cannot carry UDP.
+func TestIsolationTicks(t *testing.T) {
+	bitping := catalog.Service{Name: "Bitping", Slug: "bitping", Docker: catalog.DockerConfig{CapAdd: []string{"NET_RAW"}}}
+	myst := catalog.Service{Name: "Mysterium", Slug: "mysterium", Docker: catalog.DockerConfig{
+		CapAdd: []string{"NET_ADMIN", "SETUID", "SETGID"}, Devices: []string{"/dev/net/tun"},
+		UDPPortRange: &catalog.UDPPortRange{Env: "UDP_PORTS"}, FenceGated: true,
+	}}
+	risky := catalog.Service{Name: "Honeygain", Docker: catalog.DockerConfig{CapAdd: []string{"NET_RAW"}}, Requirements: catalog.Requirements{ProxyRisk: &catalog.ProxyProhibited{Source: "https://example.com/tos"}}}
+	for _, c := range []struct {
+		svc  catalog.Service
+		want []string
+	}{
+		{bitping, []string{AckNetRaw}},
+		{myst, []string{AckNetAdmin, AckTunDevice, AckNoInbound}},
+		{risky, []string{AckNetRaw, AckAccountRisk}},
+	} {
+		if got := Acknowledgements(c.svc); !slices.Equal(got, c.want) {
+			t.Errorf("%s: Acknowledgements = %v, want %v", c.svc.Name, got, c.want)
+		}
+	}
+	if !NeedsIsolation(bitping.Docker.CapAdd, nil) || !NeedsIsolation(nil, []string{"/dev/net/tun"}) || NeedsIsolation([]string{"SETUID"}, nil) {
+		t.Fatal("NeedsIsolation must hold for NET_ADMIN, NET_RAW or a device, and only for those")
+	}
+	for _, kind := range []string{"socks5", "http"} {
+		if r := KindRefusal(myst, kind); !strings.Contains(r, "Tailscale") {
+			t.Errorf("KindRefusal(%s) = %q, want it to send UDP to a Tailscale exit node", kind, r)
+		}
+	}
+	if r := KindRefusal(myst, "tailscale"); r != "" {
+		t.Errorf("a Tailscale exit node carries UDP, got %q", r)
+	}
+	if r := KindRefusal(bitping, "socks5"); r != "" {
+		t.Errorf("an earner with no UDP range runs through SOCKS5, got %q", r)
+	}
+	if got := ReducedIsolation([]string{AckAccountRisk, AckNetAdmin, AckNoInbound, AckTunDevice}); !slices.Equal(got, []string{AckNetAdmin, AckTunDevice}) {
+		t.Errorf("ReducedIsolation = %v, want the ticks that lower isolation only", got)
+	}
+	// Honeygain's account risk alone keeps its words; any other tick asks for each.
+	if MissingText(risky, []string{AckAccountRisk}) == MissingText(risky, []string{AckNetRaw}) {
+		t.Fatal("an isolation tick must not be refused with the account-risk words")
 	}
 }

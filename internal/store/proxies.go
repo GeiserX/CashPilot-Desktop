@@ -24,6 +24,8 @@ const proxiesDDL = `
 		stopped_by_cap INTEGER NOT NULL DEFAULT 0,
 		created_at TEXT NOT NULL,
 		acknowledged TEXT NOT NULL DEFAULT '',
+		stopped_by_owner INTEGER NOT NULL DEFAULT 0,
+		tripped INTEGER NOT NULL DEFAULT 0,
 		PRIMARY KEY (proxy_id, slug)
 	);
 `
@@ -42,11 +44,17 @@ type Proxy struct {
 // ProxiedCopy is the record of a copy of a service running through a proxy.
 // Acknowledged are the owner's ticks it was added with (proxies.Acknowledgements);
 // a copy added before a tick existed has none.
+//
+// StoppedByOwner is a copy its owner stopped, and Tripped one its tunnel watchdog
+// stopped. The app starts again a tunnel that is down while its copy should run, and
+// never one of these; the owner's Start clears both.
 type ProxiedCopy struct {
-	ProxyID      int64
-	Slug         string
-	StoppedByCap bool
-	Acknowledged []string
+	ProxyID        int64
+	Slug           string
+	StoppedByCap   bool
+	StoppedByOwner bool
+	Tripped        bool
+	Acknowledged   []string
 }
 
 // InsertProxy stores a new proxy and returns its id.
@@ -141,13 +149,33 @@ func (s *Store) ListProxies() ([]Proxy, error) {
 }
 
 // SaveProxiedCopy records a copy of slug through a proxy, with the owner's ticks it
-// was added with. Adding it again replaces them.
+// was added with. Adding it again replaces them and clears every stop mark: the
+// owner's deploy runs it.
 func (s *Store) SaveProxiedCopy(proxyID int64, slug string, acknowledged []string) error {
 	_, err := s.execWrite(`
 		INSERT INTO proxied_copies(proxy_id, slug, stopped_by_cap, created_at, acknowledged)
 		VALUES(?, ?, 0, datetime('now'), ?)
-		ON CONFLICT(proxy_id, slug) DO UPDATE SET stopped_by_cap = 0, acknowledged = excluded.acknowledged
+		ON CONFLICT(proxy_id, slug) DO UPDATE SET stopped_by_cap = 0, stopped_by_owner = 0, tripped = 0, acknowledged = excluded.acknowledged
 	`, proxyID, slug, strings.Join(acknowledged, ","))
+	return err
+}
+
+// SetProxiedCopyOwnerStopped marks whether the owner stopped a copy.
+func (s *Store) SetProxiedCopyOwnerStopped(proxyID int64, slug string, stopped bool) error {
+	_, err := s.execWrite(`UPDATE proxied_copies SET stopped_by_owner = ? WHERE proxy_id = ? AND slug = ?`, boolInt(stopped), proxyID, slug)
+	return err
+}
+
+// SetProxiedCopyTripped records that a copy's tunnel watchdog stopped it. A tripped
+// copy is no longer the cap's to start, so its cap mark goes with it.
+func (s *Store) SetProxiedCopyTripped(proxyID int64, slug string) error {
+	_, err := s.execWrite(`UPDATE proxied_copies SET tripped = 1, stopped_by_cap = 0 WHERE proxy_id = ? AND slug = ?`, proxyID, slug)
+	return err
+}
+
+// ClearProxiedCopyStops clears every stop mark of a copy, after its owner's Start.
+func (s *Store) ClearProxiedCopyStops(proxyID int64, slug string) error {
+	_, err := s.execWrite(`UPDATE proxied_copies SET stopped_by_cap = 0, stopped_by_owner = 0, tripped = 0 WHERE proxy_id = ? AND slug = ?`, proxyID, slug)
 	return err
 }
 
@@ -175,7 +203,7 @@ func (s *Store) DeleteProxiedCopiesOf(slug string) error {
 
 // ListProxiedCopies returns the copy records, of one proxy when proxyID > 0.
 func (s *Store) ListProxiedCopies(proxyID int64) ([]ProxiedCopy, error) {
-	query := `SELECT proxy_id, slug, stopped_by_cap, acknowledged FROM proxied_copies`
+	query := `SELECT proxy_id, slug, stopped_by_cap, stopped_by_owner, tripped, acknowledged FROM proxied_copies`
 	var args []any
 	if proxyID > 0 {
 		query += ` WHERE proxy_id = ?`
@@ -189,12 +217,12 @@ func (s *Store) ListProxiedCopies(proxyID int64) ([]ProxiedCopy, error) {
 	var out []ProxiedCopy
 	for rows.Next() {
 		var c ProxiedCopy
-		var capped int
+		var capped, owner, tripped int
 		var acks string
-		if err := rows.Scan(&c.ProxyID, &c.Slug, &capped, &acks); err != nil {
+		if err := rows.Scan(&c.ProxyID, &c.Slug, &capped, &owner, &tripped, &acks); err != nil {
 			return nil, err
 		}
-		c.StoppedByCap = capped != 0
+		c.StoppedByCap, c.StoppedByOwner, c.Tripped = capped != 0, owner != 0, tripped != 0
 		c.Acknowledged = []string{}
 		if acks != "" {
 			c.Acknowledged = strings.Split(acks, ",")

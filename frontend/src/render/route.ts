@@ -45,6 +45,7 @@ export function routeChoiceSection(service: Service, route: RouteState | null | 
         <select data-wizard-route="${slug}">${options}</select>
       </label>
       <p class="muted compact-copy route-hint">${ht("route.hint", { name: service.name })}${route.proxiedOnly ? ` ${ht("route.proxiedOnly")}` : ""}</p>
+      ${route.udp?.[service.slug] ? `<p class="muted compact-copy route-hint">${ht("proxies.udpHint")}</p>` : ""}
       ${(route.needs?.[service.slug] || []).map((key) => `<label class="muted compact-copy route-hint"><input type="checkbox" data-wizard-route-ack="${slug}" value="${escapeHtml(key)}"> ${escapeHtml(ackText(key))}</label>`).join("")}
     </div>
   `;
@@ -52,7 +53,14 @@ export function routeChoiceSection(service: Service, route: RouteState | null | 
 
 /** The words of one tick a service needs behind a proxy (proxies.Acknowledgements). */
 export function ackText(key: string): string {
-  return key === "account_risk" ? t("proxies.ack.accountRisk") : key;
+  switch (key) {
+    case "account_risk": return t("proxies.ack.accountRisk");
+    case "net_admin": return t("proxies.ack.netAdmin");
+    case "net_raw": return t("proxies.ack.netRaw");
+    case "tun_device": return t("proxies.ack.tunDevice");
+    case "no_inbound": return t("proxies.ack.noInbound");
+    default: return key;
+  }
 }
 
 /** One tick box as main.ts reads it: whether it is checked, its service, its key. */

@@ -12,6 +12,23 @@ package runtime
 //     of its own. If the proxy, the tunnel process or the sidecar dies, it has nowhere
 //     to send a packet.
 //
+// An earner that needs NET_ADMIN, NET_RAW or /dev/net/tun never joins a namespace that
+// holds a tunnel's firewall: it could rewrite that firewall or send packets past it.
+// It gets an isolated tunnel instead (docs/proxies.md "Copies that need NET_ADMIN or
+// NET_RAW"), and only once its owner ticks each need:
+//
+//   - the tunnel it joins runs cp-inner (settings key role=inner) and sits only on an
+//     internal network of its own with no parent interface, so its only route is to
+//   - the gate, a normal cp-tunnel (key gate=1) on the bridge and on that network,
+//     whose firewall forwards what the copy sends into the tunnel and nowhere else.
+//
+// The gate is made new every time the tunnel starts, and goes with it.
+//
+// Every tunnel and gate runs cp-watch. When it trips, the container exits with
+// TripExit. No tunnel has a restart policy, so Docker never starts a tripped one
+// again: the app starts a tunnel that is down while its copy should run, and never a
+// tripped one, which waits for its owner's Start.
+//
 // Secrets: the proxy URL parts or the Tailscale auth key go into the sidecar as files
 // in an anonymous volume, copied in between create and start. They are never in a
 // label, the environment or the command Docker records, so docker inspect shows only
@@ -63,6 +80,17 @@ const (
 	tunnelImageEnv   = "CASHPILOT_TUNNEL_IMAGE"
 	tunnelSecretDir  = "/run/cashpilot-secret"
 	tunnelReadyFile  = "/run/ready"
+
+	// LabelGate is on an isolated tunnel: the tag its gate and the gate's network are
+	// named after, so a rename of the tunnel (a staged one promoted) never loses them.
+	LabelGate = "cashpilot.gate"
+	// LabelGateOf is on a gate and on its network: the tag of the tunnel it serves.
+	LabelGateOf = "cashpilot.gate-of"
+	// gateSlug is the service label of every gate.
+	gateSlug = "proxy-gate"
+	// TripExit is the exit status cp-tunnel and cp-inner end with when cp-watch
+	// tripped: the tunnel's firewall changed, or a probe left from this machine's IP.
+	TripExit = 86
 )
 
 // TunnelReadyTimeout is how long the sidecar gets to prove an exit through the
@@ -110,6 +138,9 @@ type ProxiedDeploy struct {
 	// not a copy beside it: it keeps the deploy's own device names and ids, since no
 	// other copy of it runs on this machine to tell apart.
 	Routed bool
+	// Acknowledged are the owner's ticks (proxies.Acknowledgements). The earner gets
+	// NET_ADMIN, NET_RAW, /dev/net/tun or a UDP route only with the tick for each.
+	Acknowledged []string
 }
 
 // Exit is where a tunnel's traffic comes out.
@@ -133,6 +164,13 @@ type ProxiedCopy struct {
 	NetTxBytes        *uint64
 	ExitIP            string
 	ExitCountry       string
+	// Isolated is a copy in an isolated tunnel, behind a gate.
+	Isolated bool
+	// Tripped is a tunnel (or its gate) that cp-watch stopped (TripExit).
+	Tripped bool
+	// AppStarts is a tunnel with no restart policy, which only the app starts again
+	// (the status read's caller). A tunnel made before has Docker's unless-stopped.
+	AppStarts bool
 }
 
 // ProxyError is a proxied copy that could not be set up; its message is safe to show.
@@ -153,6 +191,23 @@ func noProxiedCopy(slug string, proxyID int64) error {
 }
 
 // IsNoProxiedCopy reports whether err says there is no such proxied copy here.
+// tunnelTrippedError is a Start that was asked not to run a tripped tunnel (the
+// traffic cap's, the app's own restart) and found one.
+type tunnelTrippedError struct{ *ProxyError }
+
+func (e tunnelTrippedError) Unwrap() error { return e.ProxyError }
+
+// TunnelTripped is the error a Start gets for a copy its tunnel watchdog stopped.
+func TunnelTripped() error {
+	return tunnelTrippedError{&ProxyError{i18n.T("go.runtime.proxy.tripped")}}
+}
+
+// IsTunnelTripped reports a Start refused because the copy's tunnel watchdog stopped it.
+func IsTunnelTripped(err error) bool {
+	var t tunnelTrippedError
+	return errors.As(err, &t)
+}
+
 func IsNoProxiedCopy(err error) bool {
 	var e noProxiedCopyError
 	return errors.As(err, &e)
@@ -166,7 +221,9 @@ type ProxyProvider interface {
 	StopProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int) (bool, error)
 	// StartProxied writes spec, the proxy as stored now, into the tunnel before it
 	// starts, so an edit (a new password, key, port or exit node) reaches the copy.
-	StartProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int, spec ProxySpec, ownIP string) (Exit, error)
+	// unlessTripped (any start no owner asked for) refuses a copy whose tunnel
+	// watchdog stopped it, with an error IsTunnelTripped reports.
+	StartProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int, spec ProxySpec, ownIP string, unlessTripped bool) (Exit, error)
 	RemoveProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int) ([]string, error)
 	RemoveAllProxied(ctx context.Context, slug string) ([]string, error)
 	ProxiedStatus(ctx context.Context) ([]ProxiedCopy, error)
@@ -416,9 +473,13 @@ const tunnelPidsLimit int64 = 64
 // sidecarCreate is everything the sidecar is created with. No secret appears here.
 //
 // network is the fenced network when LAN isolation is on, "" for Docker's default
-// bridge, the same choice every bridge earner gets. A Test tunnel (no proxy id) gets
-// no restart policy: one left behind by an app that quit during the test must not
-// come back with every daemon restart, holding the proxy login.
+// bridge, the same choice every bridge earner gets.
+//
+// No tunnel gets a restart policy. cp-watch stops a tunnel it no longer trusts with
+// TripExit, and Docker would start it again on its own; the copy must stay stopped
+// until its owner starts it. So the app starts a tunnel that is down while its copy
+// should run (services ProxyTick), and never a tripped one. A Test tunnel left behind
+// by an app that quit during the test does not come back either.
 func sidecarCreate(name, slug string, proxyID *int64, image, network string) client.ContainerCreateOptions {
 	labels := map[string]string{
 		LabelManaged: "true",
@@ -432,10 +493,7 @@ func sidecarCreate(name, slug string, proxyID *int64, image, network string) cli
 	}
 	init := true
 	pids := tunnelPidsLimit
-	restart := container.RestartPolicy{Name: "unless-stopped"}
-	if proxyID == nil {
-		restart = container.RestartPolicy{Name: "no"}
-	}
+	restart := container.RestartPolicy{Name: "no"}
 	// A staged tunnel already gets the hostname of the name it is promoted to.
 	hostname := strings.TrimSuffix(strings.TrimPrefix(name, containerName("")), stagedSuffix)
 	if len(hostname) > 63 {
@@ -559,14 +617,37 @@ func earnerCreate(req ProxiedDeploy, sidecarID, image, osType string) (client.Co
 		host.Mounts = append(host.Mounts, m)
 	}
 	// The backstop for Refusal: whatever the entry says, a proxied earner gets no
-	// device, no privilege and nothing that could rewrite or bypass the firewall.
+	// privilege and nothing that reaches past a namespace. In a tunnel that holds a
+	// firewall it gets no device and nothing that could rewrite or bypass it either.
+	// In an isolated tunnel it may hold NET_ADMIN, NET_RAW and /dev/net/tun, each only
+	// with its owner's tick: its namespace reaches only its gate.
 	host.Privileged = false
 	host.Resources.Devices = nil
 	host.Resources.DeviceRequests = nil
-	if risky := proxies.RiskyCaps(host.CapAdd); len(risky) > 0 {
+	if risky := proxies.ReachPastCaps(host.CapAdd); len(risky) > 0 {
+		return client.ContainerCreateOptions{}, proxyErr(i18n.T("go.runtime.proxy.riskyCaps", "caps", strings.Join(risky, ", ")))
+	}
+	if missing := proxies.MissingAcknowledgements(svc, req.Acknowledged); len(missing) > 0 {
+		return client.ContainerCreateOptions{}, proxyErr(proxies.MissingText(svc, missing))
+	}
+	if why := proxies.KindRefusal(svc, req.Proxy.Kind); why != "" {
+		return client.ContainerCreateOptions{}, proxyErr(why)
+	}
+	if isolatedEarner(svc) {
+		for _, d := range svc.Docker.Devices {
+			if proxies.DevicePath(d) == proxies.IsolatedDevice {
+				host.Resources.Devices = []container.DeviceMapping{{PathOnHost: proxies.IsolatedDevice, PathInContainer: proxies.IsolatedDevice, CgroupPermissions: "rwm"}}
+			}
+		}
+	} else if risky := proxies.RiskyCaps(host.CapAdd); len(risky) > 0 {
 		return client.ContainerCreateOptions{}, proxyErr(i18n.T("go.runtime.proxy.riskyCaps", "caps", strings.Join(risky, ", ")))
 	}
 	return client.ContainerCreateOptions{Name: proxiedName(req.Slug, req.ProxyID), Config: cfg, HostConfig: host}, nil
+}
+
+// isolatedEarner is whether svc's earner runs only in an isolated tunnel.
+func isolatedEarner(svc catalog.Service) bool {
+	return proxies.NeedsIsolation(svc.Docker.CapAdd, svc.Docker.Devices)
 }
 
 // tunnelDocker is the slice of Docker a proxied copy needs, so its order of
@@ -594,6 +675,23 @@ type tunnelDocker interface {
 	// its exception to a proxy or exit node on one of the owner's other lines now
 	// (lanfence_exits.go). Readiness polling retries a failed apply.
 	tunnelStarted(ctx context.Context) error
+	// gateNetwork creates the internal network of an isolated tunnel's gate, labelled
+	// with tag. One of that name made by another hand is refused.
+	gateNetwork(ctx context.Context, name, tag string) error
+	// connect puts a container on a network as a second endpoint.
+	connect(ctx context.Context, network, id string) error
+	// removeNetwork removes the network called name if its label carries tag.
+	removeNetwork(ctx context.Context, name, tag string) error
+	// gateNetworks are the gate networks: their names, tags and creation times.
+	gateNetworks(ctx context.Context) ([]gateNet, error)
+	// podman reports a Podman daemon, which cannot make a gate's network.
+	podman(ctx context.Context) bool
+}
+
+// gateNet is one gate network as gateNetworks lists it.
+type gateNet struct {
+	name, tag string
+	created   time.Time
 }
 
 type liveTunnelDocker struct {
@@ -688,6 +786,61 @@ func (d liveTunnelDocker) logsTail(ctx context.Context, id string, lines int) st
 	raw, _ := io.ReadAll(io.LimitReader(reader, 64<<10))
 	return stripDockerLogHeaders(raw)
 }
+func (d liveTunnelDocker) gateNetwork(ctx context.Context, name, tag string) error {
+	got, err := d.cli.NetworkInspect(ctx, name, client.NetworkInspectOptions{})
+	if err == nil && got.Network.Name == name {
+		if got.Network.Labels[LabelGateOf] != tag || !got.Network.Internal {
+			return proxyErr(i18n.T("go.runtime.proxy.gateNetworkTaken", "name", name))
+		}
+		return nil
+	}
+	if err != nil && !cerrdefs.IsNotFound(err) {
+		return err
+	}
+	off := false
+	// No parent: Docker gives an internal macvlan network a dummy one, which drops what
+	// it is sent. The host has no address on it, and a macvlan child never reaches its
+	// parent's host, so the copy reaches its gate and nothing else.
+	_, err = d.cli.NetworkCreate(ctx, name, client.NetworkCreateOptions{
+		Driver:     "macvlan",
+		Internal:   true,
+		EnableIPv6: &off,
+		Labels:     map[string]string{LabelManaged: "true", LabelRuntime: desktopRuntime, LabelGateOf: tag},
+	})
+	return err
+}
+func (d liveTunnelDocker) connect(ctx context.Context, network, id string) error {
+	_, err := d.cli.NetworkConnect(ctx, network, client.NetworkConnectOptions{Container: id})
+	return err
+}
+func (d liveTunnelDocker) removeNetwork(ctx context.Context, name, tag string) error {
+	got, err := d.cli.NetworkInspect(ctx, name, client.NetworkInspectOptions{})
+	if err != nil {
+		if cerrdefs.IsNotFound(err) {
+			return nil
+		}
+		return err
+	}
+	if got.Network.Name != name || got.Network.Labels[LabelGateOf] != tag {
+		return nil
+	}
+	_, err = d.cli.NetworkRemove(ctx, got.Network.ID, client.NetworkRemoveOptions{})
+	return err
+}
+func (d liveTunnelDocker) gateNetworks(ctx context.Context) ([]gateNet, error) {
+	res, err := d.cli.NetworkList(ctx, client.NetworkListOptions{Filters: make(client.Filters).Add("label", LabelGateOf)})
+	if err != nil {
+		return nil, err
+	}
+	var out []gateNet
+	for _, n := range res.Items {
+		if tag := n.Labels[LabelGateOf]; tag != "" && n.Labels[LabelRuntime] == desktopRuntime {
+			out = append(out, gateNet{name: n.Name, tag: tag, created: n.Created})
+		}
+	}
+	return out, nil
+}
+func (d liveTunnelDocker) podman(ctx context.Context) bool { return isPodman(ctx, d.cli) }
 func (d liveTunnelDocker) netCounters(ctx context.Context, id string) (*uint64, *uint64) {
 	sample, ok := sampleStats(ctx, d.cli, id)
 	if !ok {
@@ -784,11 +937,23 @@ func removeQuietly(d tunnelDocker, id string, timeout int) {
 	_ = d.remove(ctx, id)
 }
 
+// removeSidecar is removeQuietly for a tunnel, with its gate and the gate's network.
+func removeSidecar(d tunnelDocker, id string) {
+	tag := ""
+	if ins, found, err := d.inspect(context.Background(), id); err == nil && found {
+		tag = gateTag(&ins)
+	}
+	removeQuietly(d, id, 2)
+	dropGate(d, tag)
+}
+
 // startSidecar creates, provisions and starts a sidecar, then waits for its exit. It
 // is removed on any failure, and the error never carries a secret.
 // network is what sidecarNetwork answered; the caller asks before it removes anything,
 // so a fence that cannot be applied never costs the running copy.
-func startSidecar(ctx context.Context, d tunnelDocker, name, slug, network string, proxyID *int64, spec ProxySpec, ownIP string) (string, Exit, error) {
+// isolated makes it an isolated tunnel: on a gate's internal network only, behind a
+// new gate (gateUp), and removed with it on any failure.
+func startSidecar(ctx context.Context, d tunnelDocker, name, slug, network string, proxyID *int64, spec ProxySpec, ownIP string, isolated bool) (string, Exit, error) {
 	label := slug
 	if proxyID != nil {
 		label = fmt.Sprintf("%s-p%d", slug, *proxyID)
@@ -801,19 +966,36 @@ func startSidecar(ctx context.Context, d tunnelDocker, name, slug, network strin
 	if err != nil {
 		return "", Exit{}, err
 	}
-	archive, err := secretTar(files)
+	opts := sidecarCreate(name, slug, proxyID, image, network)
+	tag := ""
+	inner := files
+	if isolated {
+		if d.podman(ctx) {
+			return "", Exit{}, proxyErr(i18n.T("go.runtime.proxy.isolatedNeedsDocker"))
+		}
+		tag = newGateTag()
+		if err := d.gateNetwork(ctx, gateName(tag), tag); err != nil {
+			return "", Exit{}, &ProxyError{redact(i18n.T("go.runtime.proxy.gateFailed", "error", err.Error()), spec.secrets())}
+		}
+		innerCreate(&opts, tag)
+		inner = withKey(files, "role", "inner")
+	}
+	archive, err := secretTar(inner)
 	if err != nil {
+		dropGate(d, tag)
 		return "", Exit{}, err
 	}
 	// A failed pull falls back to a local copy of the exact image, which is what a
 	// test build or an offline mirror is.
 	_ = d.pull(ctx, image)
-	id, err := d.create(ctx, sidecarCreate(name, slug, proxyID, image, network))
+	id, err := d.create(ctx, opts)
 	if err != nil {
+		dropGate(d, tag)
 		return "", Exit{}, &ProxyError{redact(i18n.T("go.runtime.proxy.tunnelCreateFailed", "error", err.Error()), spec.secrets())}
 	}
 	fail := func(err error) (string, Exit, error) {
 		removeQuietly(d, id, 2)
+		dropGate(d, tag)
 		var pe *ProxyError
 		if errors.As(err, &pe) {
 			return "", Exit{}, &ProxyError{redact(pe.msg, spec.secrets())}
@@ -823,14 +1005,181 @@ func startSidecar(ctx context.Context, d tunnelDocker, name, slug, network strin
 	if err := d.copyTo(ctx, id, tunnelSecretDir, archive); err != nil {
 		return fail(fmt.Errorf("%s: %w", i18n.T("go.runtime.proxy.handSettingsFailed"), err))
 	}
+	if isolated {
+		if err := gateUp(ctx, d, id, tag, network, image, files); err != nil {
+			return fail(err)
+		}
+	}
 	if err := d.start(ctx, id); err != nil {
 		return fail(err)
 	}
-	exit, err := waitReady(ctx, d, id, TunnelReadyTimeout)
+	exit, err := waitReadyGated(ctx, d, id, tag)
 	if err != nil {
 		return fail(err)
 	}
 	return id, exit, nil
+}
+
+// withKey is files plus one more.
+func withKey(files map[string]string, key, value string) map[string]string {
+	out := make(map[string]string, len(files)+1)
+	for k, v := range files {
+		out[k] = v
+	}
+	out[key] = value
+	return out
+}
+
+// gateName is a gate's container name and its network's.
+func gateName(tag string) string {
+	return containerName("") + "tunnel-gate-" + tag
+}
+
+// newGateTag names a new gate and its network.
+func newGateTag() string {
+	var b [6]byte
+	_, _ = io.ReadFull(randReader, b[:])
+	return hex.EncodeToString(b[:])
+}
+
+// innerCreate makes opts an isolated tunnel's: on its gate's network and nothing else,
+// with Docker's resolver (cp-inner sends DNS through the gate) and no tunnel device,
+// which only the gate needs.
+func innerCreate(opts *client.ContainerCreateOptions, tag string) {
+	opts.Config.Labels[LabelGate] = tag
+	opts.HostConfig.NetworkMode = container.NetworkMode(gateName(tag))
+	opts.HostConfig.DNS = nil
+	opts.HostConfig.Resources.Devices = nil
+}
+
+// gateTag is the tag of an isolated tunnel's gate, "" for a tunnel that has none.
+func gateTag(ins *container.InspectResponse) string {
+	if ins == nil || ins.Config == nil {
+		return ""
+	}
+	return ins.Config.Labels[LabelGate]
+}
+
+// gateUp gives the isolated tunnel innerID a new gate: the old one goes, a new one on
+// network (the bridge) and the gate's own network gets files plus gate=1, starts and
+// proves its exit, and its address goes into the tunnel as gate_ip. The tunnel must
+// be stopped: cp-inner reads gate_ip when it starts. A gate that fails is removed and
+// the error returned, so the tunnel stays down with no way out.
+func gateUp(ctx context.Context, d tunnelDocker, innerID, tag, network, image string, files map[string]string) error {
+	name := gateName(tag)
+	if old, found, err := d.inspect(ctx, name); err != nil {
+		return err
+	} else if found {
+		if old.Config == nil || old.Config.Labels[LabelGateOf] != tag {
+			return proxyErr(i18n.T("go.runtime.proxy.stagedInTheWay", "name", name))
+		}
+		removeQuietly(d, old.ID, 2)
+	}
+	if err := d.gateNetwork(ctx, name, tag); err != nil {
+		return proxyErr(i18n.T("go.runtime.proxy.gateFailed", "error", err.Error()))
+	}
+	opts := sidecarCreate(name, gateSlug, nil, image, network)
+	opts.Config.Labels[LabelGateOf] = tag
+	opts.HostConfig.Sysctls["net.ipv4.ip_forward"] = "1"
+	archive, err := secretTar(withKey(files, "gate", "1"))
+	if err != nil {
+		return err
+	}
+	id, err := d.create(ctx, opts)
+	if err != nil {
+		return proxyErr(i18n.T("go.runtime.proxy.gateFailed", "error", err.Error()))
+	}
+	fail := func(err error) error {
+		removeQuietly(d, id, 2)
+		var pe *ProxyError
+		if errors.As(err, &pe) {
+			return err
+		}
+		return proxyErr(i18n.T("go.runtime.proxy.gateFailed", "error", err.Error()))
+	}
+	if err := d.connect(ctx, name, id); err != nil {
+		return fail(err)
+	}
+	if err := d.copyTo(ctx, id, tunnelSecretDir, archive); err != nil {
+		return fail(err)
+	}
+	if err := d.start(ctx, id); err != nil {
+		return fail(err)
+	}
+	if _, err := waitReady(ctx, d, id, TunnelReadyTimeout); err != nil {
+		return fail(err)
+	}
+	gate, found, err := d.inspect(ctx, id)
+	if err != nil || !found {
+		return fail(fmt.Errorf("%s", i18n.T("go.runtime.proxy.gateNoAddress")))
+	}
+	address := ""
+	if gate.NetworkSettings != nil && gate.NetworkSettings.Networks[name] != nil {
+		if ip := gate.NetworkSettings.Networks[name].IPAddress; ip.Is4() {
+			address = ip.String()
+		}
+	}
+	if address == "" {
+		return fail(proxyErr(i18n.T("go.runtime.proxy.gateNoAddress")))
+	}
+	addr, err := secretTar(map[string]string{"gate_ip": address})
+	if err != nil {
+		return fail(err)
+	}
+	if err := d.copyTo(ctx, innerID, tunnelSecretDir, addr); err != nil {
+		return fail(err)
+	}
+	return nil
+}
+
+// gateRunning is whether the gate of tag runs.
+func gateRunning(ctx context.Context, d tunnelDocker, tag string) bool {
+	gate, found, err := d.inspect(ctx, gateName(tag))
+	return err == nil && found && gate.Config != nil && gate.Config.Labels[LabelGateOf] == tag && live(&gate)
+}
+
+// waitReadyGated is waitReady, and for an isolated tunnel a gate that still runs
+// after it: an inner's ready file outlives a gate that went down during the wait,
+// which leaves a ready file and no way out.
+func waitReadyGated(ctx context.Context, d tunnelDocker, id, tag string) (Exit, error) {
+	exit, err := waitReady(ctx, d, id, TunnelReadyTimeout)
+	if err != nil {
+		return Exit{}, err
+	}
+	if tag != "" && !gateRunning(ctx, d, tag) {
+		return Exit{}, proxyErr(i18n.T("go.runtime.proxy.tunnelTimeout", "seconds", int(TunnelReadyTimeout.Seconds())))
+	}
+	return exit, nil
+}
+
+// dropGate removes the gate of tag and its network; nothing for "".
+func dropGate(d tunnelDocker, tag string) {
+	if tag == "" {
+		return
+	}
+	ctx := context.Background()
+	if gate, found, err := d.inspect(ctx, gateName(tag)); err == nil && found && gate.Config != nil && gate.Config.Labels[LabelGateOf] == tag {
+		removeQuietly(d, gate.ID, 2)
+	}
+	_ = d.removeNetwork(ctx, gateName(tag), tag)
+}
+
+// exitedTripped is a container cp-watch stopped.
+func exitedTripped(ins *container.InspectResponse) bool {
+	return ins != nil && ins.State != nil && ins.State.Status == "exited" && ins.State.ExitCode == TripExit
+}
+
+// tunnelTripped is whether cp-watch stopped this tunnel or, for an isolated one, its gate.
+func tunnelTripped(ctx context.Context, d tunnelDocker, tunnel *container.InspectResponse) bool {
+	if exitedTripped(tunnel) {
+		return true
+	}
+	tag := gateTag(tunnel)
+	if tag == "" {
+		return false
+	}
+	gate, found, err := d.inspect(ctx, gateName(tag))
+	return err == nil && found && gate.Config != nil && gate.Config.Labels[LabelGateOf] == tag && exitedTripped(&gate)
 }
 
 func isOurs(labels map[string]string, slug string, proxyID int64) bool {
@@ -917,11 +1266,11 @@ func deployProxied(ctx context.Context, d tunnelDocker, req ProxiedDeploy) (Exit
 		if created, perr := time.Parse(time.RFC3339Nano, ins.Created); perr == nil && time.Since(created) < staleTestTunnel {
 			return Exit{}, proxyErr(i18n.T("go.runtime.proxy.busy", "slug", req.Slug, "proxy", pid))
 		}
-		removeQuietly(d, ins.ID, 2)
+		removeSidecar(d, ins.ID)
 	}
 	// The new tunnel proves an exit while the old pair keeps running, so a tunnel that
 	// cannot start costs nothing. Only then does the old pair go.
-	sidecarID, exit, err := startSidecar(ctx, d, staged, req.Slug, network, &pid, req.Proxy, req.OwnIP)
+	sidecarID, exit, err := startSidecar(ctx, d, staged, req.Slug, network, &pid, req.Proxy, req.OwnIP, isolatedEarner(req.Service))
 	if err != nil {
 		return Exit{}, err
 	}
@@ -932,12 +1281,12 @@ func deployProxied(ctx context.Context, d tunnelDocker, req ProxiedDeploy) (Exit
 	}
 	proxiedSwap.Unlock()
 	if err != nil {
-		removeQuietly(d, sidecarID, 2)
+		removeSidecar(d, sidecarID)
 		return Exit{}, err
 	}
 	opts, err := earnerCreate(req, sidecarID, image, facts.OSType)
 	if err != nil {
-		removeQuietly(d, sidecarID, 2)
+		removeSidecar(d, sidecarID)
 		return Exit{}, err
 	}
 	applyInit(opts.HostConfig, bringsOwnInit(entrypoint, cmd, opts.Config.Entrypoint, opts.Config.Cmd), facts.OSType)
@@ -949,19 +1298,19 @@ func deployProxied(ctx context.Context, d tunnelDocker, req ProxiedDeploy) (Exit
 	}
 	earnerID, err := d.create(ctx, opts)
 	if err != nil {
-		removeQuietly(d, sidecarID, 2)
+		removeSidecar(d, sidecarID)
 		return Exit{}, &ProxyError{redact(i18n.T("go.runtime.proxy.copyRefused", "error", err.Error()), req.Proxy.secrets())}
 	}
 	if secrets != nil {
 		if err := d.copyTo(ctx, earnerID, "/", secrets.archive()); err != nil {
 			removeQuietly(d, earnerID, 2)
-			removeQuietly(d, sidecarID, 2)
+			removeSidecar(d, sidecarID)
 			return Exit{}, &ProxyError{redact(i18n.T("go.runtime.proxy.copyRefused", "error", err.Error()), req.Proxy.secrets())}
 		}
 	}
 	if err := d.start(ctx, earnerID); err != nil {
 		removeQuietly(d, earnerID, 2)
-		removeQuietly(d, sidecarID, 2)
+		removeSidecar(d, sidecarID)
 		return Exit{}, &ProxyError{redact(i18n.T("go.runtime.proxy.copyStartFailed", "error", err.Error()), req.Proxy.secrets())}
 	}
 	return exit, nil
@@ -994,6 +1343,12 @@ func stopProxied(ctx context.Context, d tunnelDocker, slug string, proxyID int64
 		if err := d.stop(ctx, p.tunnelNm, 10); err != nil && !cerrdefs.IsNotFound(err) {
 			return wasRunning, err
 		}
+		// Its gate holds the proxy session; a Start makes a new one anyway.
+		if tag := gateTag(p.tunnel); tag != "" && gateRunning(ctx, d, tag) {
+			if err := d.stop(ctx, gateName(tag), 10); err != nil && !cerrdefs.IsNotFound(err) {
+				return wasRunning, err
+			}
+		}
 	}
 	if p.earnerOK {
 		return wasRunning, d.stop(ctx, p.earnerName, stopTimeoutOr(p.earner, timeout))
@@ -1019,7 +1374,11 @@ func stopTimeoutOr(ins *container.InspectResponse, fromCatalog int) int {
 // stopped first, with its earner, and comes back on the new ones. A host that no
 // longer resolves stops the start: the old address may belong to someone else now,
 // and cp-tunnel would hand it the proxy login.
-func startProxied(ctx context.Context, d tunnelDocker, slug string, proxyID int64, timeout int, spec ProxySpec, ownIP string) (Exit, error) {
+//
+// An isolated tunnel gets a new gate before it starts (gateUp), also when it ran with
+// the same settings but its gate is down. unlessTripped refuses a tunnel or gate that
+// cp-watch stopped: only the owner's Start runs it again, on a fresh run.
+func startProxied(ctx context.Context, d tunnelDocker, slug string, proxyID int64, timeout int, spec ProxySpec, ownIP string, unlessTripped bool) (Exit, error) {
 	p, err := pairOf(ctx, d, slug, proxyID)
 	if err != nil {
 		return Exit{}, err
@@ -1027,13 +1386,18 @@ func startProxied(ctx context.Context, d tunnelDocker, slug string, proxyID int6
 	if !p.earnerOK || !p.tunnelOK {
 		return Exit{}, noProxiedCopy(slug, proxyID)
 	}
+	if unlessTripped && tunnelTripped(ctx, d, p.tunnel) {
+		return Exit{}, TunnelTripped()
+	}
 	files, err := tunnelSecretFiles(ctx, spec, ownIP, fmt.Sprintf("%s-p%d", slug, proxyID))
 	if err != nil {
 		return Exit{}, &ProxyError{redact(err.Error(), spec.secrets())}
 	}
+	tag := gateTag(p.tunnel)
 	running := p.tunnel.State != nil && p.tunnel.State.Status == "running"
 	if running {
-		if current, err := d.readFile(ctx, p.tunnelNm, tunnelSecretDir+"/settings"); err != nil || strings.TrimSpace(current) != files["settings"] {
+		current, err := d.readFile(ctx, p.tunnelNm, tunnelSecretDir+"/settings")
+		if err != nil || strings.TrimSpace(current) != files["settings"] || (tag != "" && !gateRunning(ctx, d, tag)) {
 			if err := d.stop(ctx, p.earnerName, stopTimeoutOr(p.earner, timeout)); err != nil {
 				return Exit{}, err
 			}
@@ -1055,11 +1419,30 @@ func startProxied(ctx context.Context, d tunnelDocker, slug string, proxyID int6
 		if err := d.copyTo(ctx, p.tunnelNm, tunnelSecretDir, archive); err != nil {
 			return Exit{}, proxyErr(i18n.T("go.runtime.proxy.handSettingsFailedCap", "error", err))
 		}
+		if tag != "" {
+			network, err := d.sidecarNetwork(ctx)
+			if err != nil {
+				return Exit{}, err
+			}
+			// The gate runs the tunnel's own image, which knows its role.
+			image := ""
+			if p.tunnel.Config != nil {
+				image = p.tunnel.Config.Image
+			}
+			if image == "" {
+				if image, err = TunnelImage(); err != nil {
+					return Exit{}, err
+				}
+			}
+			if err := gateUp(ctx, d, p.tunnelNm, tag, network, image, files); err != nil {
+				return Exit{}, &ProxyError{redact(err.Error(), spec.secrets())}
+			}
+		}
 	}
 	if err := d.start(ctx, p.tunnelNm); err != nil {
 		return Exit{}, err
 	}
-	exit, err := waitReady(ctx, d, p.tunnelNm, TunnelReadyTimeout)
+	exit, err := waitReadyGated(ctx, d, p.tunnelNm, tag)
 	if err != nil {
 		return Exit{}, err
 	}
@@ -1126,6 +1509,7 @@ func removeProxied(ctx context.Context, d tunnelDocker, slug string, proxyID int
 			return removed, err
 		}
 		removed = append(removed, p.tunnelNm)
+		dropGate(d, gateTag(p.tunnel))
 	}
 	return removed, nil
 }
@@ -1152,6 +1536,7 @@ func removeAllProxied(ctx context.Context, d tunnelDocker, slug string) ([]strin
 			return removed, err
 		}
 		removed = append(removed, summaryName(c))
+		dropGate(d, c.Labels[LabelGate])
 	}
 	return removed, nil
 }
@@ -1226,6 +1611,7 @@ func sweepTestTunnels(ctx context.Context, d tunnelDocker, now time.Time) {
 			}
 		}
 	}
+	sweepGates(ctx, d, now)
 	found, err := d.list(ctx, LabelManaged+"=true", LabelRuntime+"="+desktopRuntime, LabelRole+"="+RoleTunnel, LabelService+"="+testTunnelSlug)
 	if err != nil {
 		return
@@ -1238,6 +1624,45 @@ func sweepTestTunnels(ctx context.Context, d tunnelDocker, now time.Time) {
 			continue
 		}
 		removeQuietly(d, c.ID, 2)
+	}
+}
+
+// sweepGates removes a gate, or a gate's network, older than staleTestTunnel whose
+// isolated tunnel is gone: an app that quit between creating the two left it.
+func sweepGates(ctx context.Context, d tunnelDocker, now time.Time) {
+	tunnels, err := d.list(ctx, LabelManaged+"=true", LabelRuntime+"="+desktopRuntime, LabelGate)
+	if err != nil {
+		return
+	}
+	served := map[string]bool{}
+	for _, c := range tunnels {
+		if tag := c.Labels[LabelGate]; tag != "" && IsDesktopContainer(c.Labels) {
+			served[tag] = true
+		}
+	}
+	gates, err := d.list(ctx, LabelManaged+"=true", LabelRuntime+"="+desktopRuntime, LabelGateOf)
+	if err != nil {
+		return
+	}
+	gated := map[string]bool{}
+	for _, c := range gates {
+		tag := c.Labels[LabelGateOf]
+		if tag == "" || !IsDesktopContainer(c.Labels) {
+			continue
+		}
+		gated[tag] = true
+		if !served[tag] && summaryName(c) == gateName(tag) && now.Sub(time.Unix(c.Created, 0)) >= staleTestTunnel {
+			dropGate(d, tag)
+		}
+	}
+	nets, err := d.gateNetworks(ctx)
+	if err != nil {
+		return
+	}
+	for _, n := range nets {
+		if !served[n.tag] && !gated[n.tag] && n.name == gateName(n.tag) && now.Sub(n.created) >= staleTestTunnel {
+			_ = d.removeNetwork(ctx, n.name, n.tag)
+		}
 	}
 }
 
@@ -1304,6 +1729,20 @@ func readProxied(ctx context.Context, d tunnelDocker, act bool) ([]ProxiedCopy, 
 			if ins, ok, err := d.inspect(ctx, tunnel.ID); err == nil && ok {
 				tunnelIns = ins
 				cp.TunnelStartedAt = startedAt(ins)
+				cp.AppStarts = ins.HostConfig == nil || ins.HostConfig.RestartPolicy.Name == "" || ins.HostConfig.RestartPolicy.Name == "no"
+				cp.Isolated = gateTag(&ins) != ""
+				cp.Tripped = tunnelTripped(ctx, d, &ins)
+				// An inner whose gate is down has no way out and its ready file stays:
+				// it is stopped, with its earner, and the app's next pass starts both
+				// on a new gate. A gate that tripped holds them instead.
+				if act && cp.Isolated && cp.TunnelStatus == "running" && !gateRunning(ctx, d, gateTag(&ins)) {
+					if hasEarner {
+						_ = d.stop(ctx, earner.ID, stopTimeoutOr(nil, 0))
+					}
+					if err := d.stop(ctx, tunnel.ID, 10); err == nil {
+						cp.TunnelStatus = "exited"
+					}
+				}
 			}
 			if cp.TunnelStatus == "running" {
 				if out, err := d.readFile(ctx, tunnel.ID, tunnelReadyFile); err == nil {
@@ -1319,6 +1758,9 @@ func readProxied(ctx context.Context, d tunnelDocker, act bool) ([]ProxiedCopy, 
 		if hasEarner {
 			cp.Name = summaryName(earner)
 			cp.Status = string(earner.State)
+			if act && cp.Isolated && cp.TunnelStatus != "running" && cp.Status == "running" {
+				cp.Status = "exited"
+			}
 			cp.ContainerID = earner.ID
 			if ins, ok, err := d.inspect(ctx, earner.ID); err == nil && ok {
 				earnerIns = ins
@@ -1352,7 +1794,7 @@ func testProxy(ctx context.Context, d tunnelDocker, spec ProxySpec, ownIP string
 	if err != nil {
 		return Exit{}, err
 	}
-	id, exit, err := startSidecar(ctx, d, name, testTunnelSlug, network, nil, spec, ownIP)
+	id, exit, err := startSidecar(ctx, d, name, testTunnelSlug, network, nil, spec, ownIP, false)
 	if err != nil {
 		return Exit{}, err
 	}
@@ -1380,9 +1822,9 @@ func (p *DockerProvider) StopProxied(ctx context.Context, slug string, proxyID i
 
 // StartProxied writes spec into the tunnel, starts it, waits for its exit, then
 // starts the earner (see startProxied).
-func (p *DockerProvider) StartProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int, spec ProxySpec, ownIP string) (Exit, error) {
+func (p *DockerProvider) StartProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int, spec ProxySpec, ownIP string, unlessTripped bool) (Exit, error) {
 	return withTunnelDocker(&p.fence, func(d tunnelDocker) (Exit, error) {
-		return startProxied(ctx, d, slug, proxyID, stopTimeoutSeconds, spec, ownIP)
+		return startProxied(ctx, d, slug, proxyID, stopTimeoutSeconds, spec, ownIP, unlessTripped)
 	})
 }
 
