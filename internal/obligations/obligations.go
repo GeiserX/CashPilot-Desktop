@@ -47,6 +47,10 @@ const (
 
 	KindRule    = "rule"
 	KindCashOut = "cash-out"
+
+	// Closing is the stage of a fixed date on the date itself: past its safe day
+	// (SafeDay), and open or closed at an hour the provider does not state.
+	Closing = "closing"
 )
 
 // DefaultWarnDays are the days before a due date to warn when a rule names none.
@@ -111,7 +115,10 @@ type Item struct {
 	DaysLeft *int   `json:"daysLeft"`
 	// Censored means the clock started before the first reading kept, so the
 	// due date is "this date or earlier".
-	Censored  bool   `json:"censored"`
+	Censored bool `json:"censored"`
+	// Closes is a fixed-date rule's own date, "YYYY-MM-DD"; Due is the day before
+	// it (SafeDay). "" for every other rule.
+	Closes    string `json:"closes"`
 	How       string `json:"how"`
 	URL       string `json:"url"`
 	Source    string `json:"source"`
@@ -308,14 +315,22 @@ func mergeAnchor(live time.Time, censored bool, stored *State) (time.Time, bool)
 // Occurrence is one round of a dated or monthly rule: when it opened and its due day.
 type Occurrence struct{ Opened, Due time.Time }
 
-// OpenOccurrences are the rounds of a date or monthly rule not yet past, oldest first.
+// SafeDay is the last safe day to act on a fixed date: the day before it.
+// Providers give a date and rarely the hour or the time zone, so a claim window
+// "closing on 22 Jan" can shut at midnight UTC, before the evening of 21 Jan in
+// America. Warning a day early costs nothing; a day late costs the money.
+func SafeDay(closes time.Time) time.Time { return addDays(closes, -1) }
+
+// OpenOccurrences are the rounds of a date or monthly rule not yet past, oldest
+// first. A fixed date is its own occurrence and is due on its SafeDay; it stays
+// open through the date itself and drops the day after.
 func OpenOccurrences(when catalog.ObligationWhen, today time.Time) []Occurrence {
 	if when.Date != "" {
-		due, ok := ParseDay(when.Date)
-		if !ok || due.Before(today) {
+		closes, ok := ParseDay(when.Date)
+		if !ok || closes.Before(today) {
 			return nil
 		}
-		return []Occurrence{{due, due}}
+		return []Occurrence{{closes, SafeDay(closes)}}
 	}
 	if when.Every != "month" {
 		return nil
@@ -532,13 +547,21 @@ func ruleItems(svc catalog.Service, f Facts, state map[Key]State, today time.Tim
 			if stage == "" {
 				continue
 			}
+			closes := ""
+			if rule.When.Date != "" {
+				closes = iso(c.occurrence)
+				if c.occurrence.Equal(today) {
+					// Past the safe day but not past the date: it may still be open.
+					stage = Closing
+				}
+			}
 			left := daysLeft
 			item := Item{
 				Slug: slug, Name: name, Rule: rule.ID, Kind: KindRule,
 				Action: rule.Action, Title: rule.Title, Loss: rule.Loss,
 				How: rule.How, URL: url, Source: rule.Source, Checked: rule.Checked,
 				Occurrence: iso(c.occurrence), Stage: stage,
-				Due: iso(c.due), DaysLeft: &left, Censored: c.censored,
+				Due: iso(c.due), DaysLeft: &left, Censored: c.censored, Closes: closes,
 				CanDone: true, CanSnooze: true,
 				due: c.due, hasDue: true,
 			}
@@ -601,7 +624,7 @@ func cashoutItem(svc catalog.Service, f Facts, state map[Key]State, today time.T
 func sortKey(it Item) (int, float64, int) {
 	group := 3
 	switch {
-	case it.Stage == "overdue":
+	case it.Stage == "overdue" || it.Stage == Closing:
 		group = 0
 	case it.DaysLeft != nil && *it.DaysLeft <= 7:
 		group = 1

@@ -9,7 +9,7 @@
 //
 // Pure: takes plain state, returns HTML.
 
-import type { ReminderItem, RemindersView } from "../wails";
+import type { NotificationItem, ReminderItem, RemindersView } from "../wails";
 import type { AttentionItem } from "./attention.js";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, intlLocale, t } from "./i18n.js";
@@ -48,8 +48,25 @@ export function reminderWhen(item: ReminderItem): string {
   return t("reminders.left", { by, n });
 }
 
+/**
+ * Why a fixed date is due the day before it (internal/obligations SafeDay): the
+ * provider states no hour. On the date itself it may already be closed. "" for
+ * every other reminder.
+ */
+export function reminderCloses(item: ReminderItem): string {
+  if (!item.closes) return "";
+  return item.stage === "closing" ? t("reminders.closing") : t("reminders.closes", { date: reminderDate(item.closes) });
+}
+
+/** The bell's line for a notification: a fixed-date reminder reads as on Money waiting. */
+export function notificationMessage(item: NotificationItem): string {
+  const r = item.reminder;
+  if (!r) return item.message;
+  return [reminderWhen(r), reminderCloses(r)].filter(Boolean).join(" · ");
+}
+
 function urgent(item: ReminderItem): boolean {
-  return item.stage === "overdue" || (item.daysLeft != null && item.daysLeft <= 7);
+  return item.stage === "overdue" || item.stage === "closing" || (item.daysLeft != null && item.daysLeft <= 7);
 }
 
 function button(action: string, item: { slug: string; rule: string }, label: string, extra = ""): string {
@@ -61,8 +78,9 @@ function reminderRow(item: ReminderItem): string {
   let tag = actionTag(item.action) || t("reminders.tag.act");
   if (cash) tag = t("reminders.tag.cashOut");
   if (item.stage === "overdue") tag = t("reminders.tag.overdue");
+  if (item.stage === "closing") tag = t("reminders.tag.closing");
   if (item.stage === "recheck") tag = t("reminders.tag.arrived");
-  const level = item.stage === "overdue" ? "fail" : urgent(item) || item.stage === "recheck" ? "warn" : "ask";
+  const level = item.stage === "overdue" || item.stage === "closing" ? "fail" : urgent(item) || item.stage === "recheck" ? "warn" : "ask";
 
   let what = escapeHtml(item.title);
   if (cash && item.balance != null) {
@@ -73,6 +91,8 @@ function reminderRow(item: ReminderItem): string {
   if (when) parts.push(`<span class="mw-when">${escapeHtml(when)}</span>`);
   if (item.stage === "recheck") parts.push(`<span class="mw-loss">${ht("reminders.recheck")}</span>`);
   else if (item.stage === "overdue") parts.push(`<span class="mw-loss">${ht("reminders.overdue")}</span>`);
+  const closes = reminderCloses(item);
+  if (closes) parts.push(`<span class="mw-loss">${escapeHtml(closes)}</span>`);
   parts.push(`<span class="mw-loss">${escapeHtml(item.loss)}</span>`);
   if (item.how) parts.push(`<details class="mw-how"><summary>${ht("reminders.how")}</summary>${escapeHtml(item.how)}</details>`);
 
@@ -142,7 +162,7 @@ export function reminderAttention(view: RemindersView | null | undefined): Atten
   if (!view || view.joined || view.unknown) return [];
   const due = (view.items || []).filter(urgent);
   if (!due.length) return [];
-  const overdue = due.some((i) => i.stage === "overdue");
+  const overdue = due.some((i) => i.stage === "overdue" || i.stage === "closing");
   const list = due.map((i) => `${escapeHtml(i.name)}: ${escapeHtml(i.title)}, ${escapeHtml(reminderWhen(i))}`).join("; ");
   return [{
     level: overdue ? "fail" : "warn",

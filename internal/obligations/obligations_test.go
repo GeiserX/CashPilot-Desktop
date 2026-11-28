@@ -83,8 +83,9 @@ var claim = rule("claim", "claim", catalog.ObligationWhen{Date: "2027-01-22"}, 6
 
 func TestDateUpcomingInsideItsFirstWarning(t *testing.T) {
 	it := one(t, run(t, []catalog.Service{svc("acme", claim)}, map[string]Facts{"acme": {}}, nil, today))
-	if it.Due != "2027-01-22" || left(it) != 59 || it.Stage != "d60" {
-		t.Fatalf("got due %s, %d days, stage %s", it.Due, left(it), it.Stage)
+	// Due the day before the date: the provider states no hour.
+	if it.Due != "2027-01-21" || it.Closes != "2027-01-22" || it.Occurrence != "2027-01-22" || left(it) != 58 || it.Stage != "d60" {
+		t.Fatalf("got due %s, closes %s, occurrence %s, %d days, stage %s", it.Due, it.Closes, it.Occurrence, left(it), it.Stage)
 	}
 	if it.URL != "https://app.acme.example/pay" {
 		t.Errorf("a rule with no url goes to the cash-out dashboard, got %q", it.URL)
@@ -98,10 +99,37 @@ func TestDateHiddenBeforeItsFirstWarning(t *testing.T) {
 	}
 }
 
-func TestDateDueTodayIsStillShown(t *testing.T) {
-	it := one(t, run(t, []catalog.Service{svc("acme", claim)}, map[string]Facts{"acme": {}}, nil, date(2027, 1, 22)))
+func TestDateWarningsCountToTheDayBefore(t *testing.T) {
+	// 60 days before the safe day (21 Jan) is 22 Nov, a day earlier than 60 days
+	// before the date itself.
+	if it := one(t, run(t, []catalog.Service{svc("acme", claim)}, map[string]Facts{"acme": {}}, nil, date(2026, 11, 22))); it.Stage != "d60" {
+		t.Fatalf("got stage %s", it.Stage)
+	}
+	if ev := run(t, []catalog.Service{svc("acme", claim)}, map[string]Facts{"acme": {}}, nil, date(2026, 11, 21)); len(ev.Items) != 0 {
+		t.Fatalf("shown before the 60-day warning of the safe day: %+v", ev.Items)
+	}
+}
+
+func TestDateSafeDayIsDueToday(t *testing.T) {
+	it := one(t, run(t, []catalog.Service{svc("acme", claim)}, map[string]Facts{"acme": {}}, nil, date(2027, 1, 21)))
 	if left(it) != 0 || it.Stage != "d1" {
 		t.Fatalf("got %d days, stage %s", left(it), it.Stage)
+	}
+}
+
+func TestDateItselfIsTheLastDayNotOverdue(t *testing.T) {
+	// It may still be open at an hour the provider does not state.
+	it := one(t, run(t, []catalog.Service{svc("acme", claim)}, map[string]Facts{"acme": {}}, nil, date(2027, 1, 22)))
+	if left(it) != -1 || it.Stage != Closing || it.Closes != "2027-01-22" {
+		t.Fatalf("got %d days, stage %s, closes %s", left(it), it.Stage, it.Closes)
+	}
+}
+
+func TestOnlyAFixedDateHasAClosingDate(t *testing.T) {
+	monthly := rule("pool", "claim", catalog.ObligationWhen{Every: "month", On: 1, DueDays: 30}, 30)
+	it := one(t, run(t, []catalog.Service{svc("acme", monthly)}, map[string]Facts{"acme": {}}, nil, date(2026, 12, 10)))
+	if it.Closes != "" {
+		t.Fatalf("a monthly window got closes %q", it.Closes)
 	}
 }
 
@@ -480,10 +508,11 @@ func TestSnoozeHidesUntilItsDate(t *testing.T) {
 
 func TestSnoozeNeverRunsPastTheLastWarning(t *testing.T) {
 	state := map[Key]State{{"acme", "claim"}: {SnoozedUntil: "2027-12-31"}}
-	if ev := run(t, []catalog.Service{svc("acme", claim)}, map[string]Facts{"acme": {}}, state, date(2027, 1, 20)); len(ev.Items) != 0 {
+	// Cut at 20 Jan: the 1-day warning before the safe day (21 Jan).
+	if ev := run(t, []catalog.Service{svc("acme", claim)}, map[string]Facts{"acme": {}}, state, date(2027, 1, 19)); len(ev.Items) != 0 {
 		t.Fatalf("got %+v", ev.Items)
 	}
-	it := one(t, run(t, []catalog.Service{svc("acme", claim)}, map[string]Facts{"acme": {}}, state, date(2027, 1, 21)))
+	it := one(t, run(t, []catalog.Service{svc("acme", claim)}, map[string]Facts{"acme": {}}, state, date(2027, 1, 20)))
 	if it.Stage != "d1" || it.CanSnooze {
 		t.Fatalf("got %+v", it)
 	}
@@ -613,12 +642,12 @@ func TestOnlyServicesInUseGetReminders(t *testing.T) {
 }
 
 func TestOverdueComesFirst(t *testing.T) {
-	// "aaa" is due in 3 days (group 1): it sorts before the overdue "zzz" by name
-	// alone, so only the overdue group puts "zzz" first.
+	// "aaa" closes in 3 days, so it is due in 2 (group 1): it sorts before the
+	// overdue "zzz" by name alone, so only the overdue group puts "zzz" first.
 	soon := rule("soon", "claim", catalog.ObligationWhen{Date: iso(addDays(today, 3))}, 7)
 	f := facts(readings(ago(200), 1.0, ago(190), 2.0, ago(1), 2.0))
 	ev := run(t, []catalog.Service{svc("aaa", soon), svc("zzz", keep)}, map[string]Facts{"aaa": {}, "zzz": f}, nil, today)
-	if len(ev.Items) != 2 || ev.Items[0].Stage != "overdue" || ev.Items[1].Slug != "aaa" || left(ev.Items[1]) != 3 {
+	if len(ev.Items) != 2 || ev.Items[0].Stage != "overdue" || ev.Items[1].Slug != "aaa" || left(ev.Items[1]) != 2 {
 		t.Fatalf("got %+v", ev.Items)
 	}
 }

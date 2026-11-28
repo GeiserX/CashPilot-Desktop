@@ -6,6 +6,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/config"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/obligations"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
@@ -36,7 +37,7 @@ func TestRemindersShowForADeployedService(t *testing.T) {
 		t.Fatalf("got %+v", view)
 	}
 	it := view.Items[0]
-	if it.Slug != "grass" || it.Rule != "claim-stage2-usdc" || it.Due != "2027-01-22" || it.Stage != "d60" || it.URL != "https://app.grass.io/dashboard" {
+	if it.Slug != "grass" || it.Rule != "claim-stage2-usdc" || it.Due != "2027-01-21" || it.Closes != "2027-01-22" || it.Stage != "d60" || it.URL != "https://app.grass.io/dashboard" {
 		t.Fatalf("got %+v", it)
 	}
 }
@@ -141,6 +142,63 @@ func TestRemindersForServicesAnOnlineWorkerRuns(t *testing.T) {
 	}
 	if !slugs["grass"] || !slugs["mysterium"] {
 		t.Fatalf("want grass and mysterium once both workers are online, got %+v", view.Items)
+	}
+}
+
+// A service collected with saved credentials is in use, deployed here or not.
+func TestRemindersForAServiceWithSavedCredentials(t *testing.T) {
+	app := newPayloadTestApp(t, nil)
+	pinReminderDay(t, grassWarnDay)
+	if err := app.store.SaveCredentials("grass", map[string]string{"GRASS_ACCESS_TOKEN": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	view, err := app.GetReminders()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Items) != 1 || view.Items[0].Slug != "grass" {
+		t.Fatalf("want grass from its saved credentials, got %+v", view.Items)
+	}
+}
+
+// The fixed-date reminder shows in the bell too, until Done in Money waiting.
+func TestDeadlineInTheBellUntilDone(t *testing.T) {
+	app := newPayloadTestApp(t, []store.Deployment{grassDeployment()})
+	pinReminderDay(t, grassWarnDay)
+	i18n.SetLocale("en")
+	got := deadlineNotifications(app.reminders())
+	if len(got) != 1 || got[0].Reminder == nil || got[0].Reminder.Rule != "claim-stage2-usdc" || got[0].Level != "info" {
+		t.Fatalf("got %+v", got)
+	}
+	if got[0].Title != "Grass deadline: Claim your Grass Stage 2 USDC" {
+		t.Fatalf("title %q", got[0].Title)
+	}
+	if got[0].Message != "Due by 2027-01-21. It closes on 2027-01-22, at an hour the provider does not state, so act a day early." {
+		t.Fatalf("message %q", got[0].Message)
+	}
+	// The closing day itself counts as a warning.
+	pinReminderDay(t, time.Date(2027, 1, 22, 10, 0, 0, 0, time.Local))
+	if got := deadlineNotifications(app.reminders()); len(got) != 1 || got[0].Level != "warning" {
+		t.Fatalf("got %+v", got)
+	}
+	pinReminderDay(t, grassWarnDay)
+	if _, err := app.ReminderAction("grass", "claim-stage2-usdc", "done", "2027-01-22", 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := deadlineNotifications(app.reminders()); len(got) != 0 {
+		t.Fatalf("Done did not clear the bell: %+v", got)
+	}
+}
+
+// Monthly windows, activity clocks and cash-out stay in Money waiting only.
+func TestOnlyFixedDatesReachTheBell(t *testing.T) {
+	view := RemindersView{Items: []obligations.Item{
+		{Slug: "a", Rule: "pool", Due: "2026-12-31"},
+		{Slug: "b", Rule: "cash-out", Kind: obligations.KindCashOut},
+		{Slug: "c", Rule: "claim", Due: "2027-01-21", Closes: "2027-01-22"},
+	}}
+	if got := deadlineNotifications(view); len(got) != 1 || got[0].Reminder.Slug != "c" {
+		t.Fatalf("got %+v", got)
 	}
 }
 

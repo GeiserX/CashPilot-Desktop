@@ -5,11 +5,12 @@
 // Each row must say which provider, what to do, by when and what is lost if not,
 // with Done where the web app has it. A failed check is never an all-clear. While
 // joined to a CashPilot server the panel says the server keeps the reminders and
-// shows none. A reminder due within 7 days also reaches Needs attention.
+// shows none. A reminder due within 7 days also reaches Needs attention. A fixed
+// date is due the day before it, says why, and shows in the bell with its dates.
 //
 //   node scripts/reminders_render_check.mjs      # against ./.harness-build
 
-import { renderReminders, reminderAttention, withReminders, reminderWhen } from "../.harness-build/render/reminders.js";
+import { renderReminders, reminderAttention, withReminders, reminderWhen, reminderCloses, notificationMessage } from "../.harness-build/render/reminders.js";
 import { renderAttention } from "../.harness-build/render/attention.js";
 
 let failures = 0;
@@ -101,6 +102,24 @@ check("an overdue reminder sorts first as a failure", rows[0].level === "fail" &
 
 check("due today reads today", reminderWhen({ ...grass, daysLeft: 0 }) === "by 22 Jan 2027, today");
 check("one day reads singular", reminderWhen({ ...grass, daysLeft: 1 }) === "by 22 Jan 2027, 1 day left");
+
+// A fixed date: due the day before, and the row says why.
+const dated = { ...grass, due: "2027-01-21", closes: "2027-01-22", daysLeft: 51 };
+html = renderReminders({ joined: false, serverUrl: "", unknown: false, items: [dated], muted: [] });
+check("a fixed date says it closes a day later at an unstated hour",
+  html.includes("Closes 22 Jan 2027, at an hour the provider does not state, so act a day early."), html);
+check("a rule without a closing date says nothing of it", reminderCloses(honeygain) === "");
+const lastDay = { ...dated, stage: "closing", daysLeft: -1 };
+html = renderReminders({ joined: false, serverUrl: "", unknown: false, items: [lastDay], muted: [] });
+check("the date itself is the last day, drawn as a failure",
+  html.includes("attn-row attn-fail") && html.includes(">Last day<") && html.includes("It may already be closed."), html);
+rows = reminderAttention({ joined: false, serverUrl: "", unknown: false, items: [lastDay], muted: [] });
+check("the last day reaches Needs attention as a failure", rows.length === 1 && rows[0].level === "fail", JSON.stringify(rows));
+
+// The bell: a deadline entry reads its dates as the panel does; others keep their message.
+check("the bell draws a deadline's dates", notificationMessage({ level: "info", title: "Grass deadline", message: "Due by 2027-01-21.", reminder: dated })
+  === "by 21 Jan 2027, 51 days left · Closes 22 Jan 2027, at an hour the provider does not state, so act a day early.");
+check("any other notification keeps its message", notificationMessage({ level: "error", title: "x", message: "boom" }) === "boom");
 
 if (failures) {
   console.error(`\n${failures} of ${checks} reminder checks failed`);

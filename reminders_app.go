@@ -137,9 +137,36 @@ func (a *App) evaluateReminders(now time.Time) (obligations.Evaluation, map[obli
 	return ev, state, nil
 }
 
+// deadlineNotifications puts each fixed-date reminder of the panel in the
+// notification bell, from its first warning until the date passes, as the web
+// app's bell does. Done, Snooze and Not for me in Money waiting hide it there
+// too, because it is the panel's own item. While joined the panel is empty: the
+// server owns the reminders and its own bell shows them.
+func deadlineNotifications(view RemindersView) []Notification {
+	var out []Notification
+	for _, item := range view.Items {
+		if item.Closes == "" {
+			continue
+		}
+		level := "info"
+		if item.Stage == obligations.Closing {
+			level = "warning"
+		}
+		reminder := item
+		out = append(out, Notification{
+			Level:    level,
+			Title:    i18n.T("go.app.notify.deadline.title", "name", item.Name, "title", item.Title),
+			Message:  i18n.T("go.app.notify.deadline.message", "due", item.Due, "closes", item.Closes),
+			Reminder: &reminder,
+		})
+	}
+	return out
+}
+
 // reminderFacts is what the engine needs for every catalog service this computer
 // uses. In use: deployed here, run by a worker or phone that reports to this
-// computer and is online, or holding a balance above 0, even after it was
+// computer and is online, with saved credentials (a service collected without
+// being deployed here), or holding a balance above 0, even after it was
 // removed, because an inactivity clock starts when it stops.
 func (a *App) reminderFacts() (map[string]obligations.Facts, error) {
 	// The strict reads: a failed read is "could not check", never "nothing due".
@@ -159,6 +186,9 @@ func (a *App) reminderFacts() (map[string]obligations.Facts, error) {
 	inUse := map[string]bool{}
 	for _, d := range deployments {
 		inUse[d.Slug] = true
+	}
+	for _, slug := range a.store.ListCredentialSlugs() {
+		inUse[slug] = true
 	}
 	for _, d := range devices {
 		if store.EffectiveFleetStatus(d.Status, d.LastSeen, fleetOfflineAfterFor(d.Kind)) != "online" {
