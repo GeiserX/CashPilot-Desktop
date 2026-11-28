@@ -12,7 +12,7 @@
 import type { ReminderItem, RemindersView } from "../wails";
 import type { AttentionItem } from "./attention.js";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
-import { ht, intlLocale, t } from "./i18n.js";
+import { ht, intlLocale, raw, t } from "./i18n.js";
 
 /** A reminder action's tag, or "" for one this file does not know. */
 function actionTag(action: string): string {
@@ -56,6 +56,38 @@ function button(action: string, item: { slug: string; rule: string }, label: str
   return `<button class="btn btn-ghost btn-sm" data-reminder-action="${action}" data-slug="${escapeHtml(item.slug)}" data-rule="${escapeHtml(item.rule)}"${extra}>${escapeHtml(label)}</button>`;
 }
 
+/**
+ * The rules link names the kind of rule and the site, so nobody has to click to
+ * learn what it opens: "Claim rules on help.example.com, checked 24 Nov 2026".
+ * "" when the source is missing or not a URL.
+ */
+function rulesLink(item: ReminderItem): string {
+  if (!item.source) return "";
+  let host = "";
+  try {
+    host = new URL(item.source).hostname;
+  } catch {
+    return "";
+  }
+  if (!host) return "";
+  const key = item.action === "claim" ? "reminders.rules.claim"
+    : item.action === "withdraw" ? "reminders.rules.withdraw"
+    : item.action === "keep-active" ? "reminders.rules.keepActive"
+    : "reminders.rules.act";
+  const rules = ht(key, { host: raw(`<span class="mw-host">${escapeHtml(host)}</span>`) });
+  const text = item.checked
+    ? ht("reminders.rulesChecked", { rules: raw(rules), date: raw(`<span class="mw-date">${escapeHtml(reminderDate(item.checked))}</span>`) })
+    : rules;
+  return `<button class="mw-rules" data-url="${escapeHtml(item.source)}">${text}<span aria-hidden="true"> ↗</span></button>`;
+}
+
+/**
+ * Every action sits on one line under the row text: Open, the answer,
+ * "Snooze [1 day] [1 week]" and "Mute [This reminder] [All name]". Only a
+ * narrow panel moves Snooze and Mute into More, which opens in the flow under
+ * the line. The same buttons are drawn twice, once per width; CSS shows one set
+ * (.mw-wide / .mw-overflow). Same row as the web app's Money waiting.
+ */
 function reminderRow(item: ReminderItem): string {
   const cash = item.kind === "cash-out";
   let tag = actionTag(item.action) || t("reminders.tag.act");
@@ -74,28 +106,40 @@ function reminderRow(item: ReminderItem): string {
   if (item.stage === "recheck") parts.push(`<span class="mw-loss">${ht("reminders.recheck")}</span>`);
   else if (item.stage === "overdue") parts.push(`<span class="mw-loss">${ht("reminders.overdue")}</span>`);
   parts.push(`<span class="mw-loss">${escapeHtml(item.loss)}</span>`);
-  if (item.how) parts.push(`<details class="mw-how"><summary>${ht("reminders.how")}</summary>${escapeHtml(item.how)}</details>`);
+  const meta: string[] = [];
+  if (item.how) meta.push(`<details class="mw-how"><summary>${ht("reminders.how")}</summary><span class="mw-how-body">${escapeHtml(item.how)}</span></details>`);
+  const rules = rulesLink(item);
+  if (rules) meta.push(rules);
+  if (meta.length) parts.push(`<div class="mw-meta">${meta.join("")}</div>`);
 
-  const actions: string[] = [];
-  if (item.url) actions.push(`<button class="btn btn-primary btn-sm" data-url="${escapeHtml(item.url)}">${ht("reminders.open", { name: item.name })}</button>`);
+  const aria = (label: string) => (label ? ` aria-label="${escapeHtml(label)}"` : "");
+  const snooze = (days: number, label: string, long = "") => button("snooze", item, label, ` data-days="${days}"${aria(long)}`);
+  const mute = (rule: string, label: string, long = "") => button("mute", { slug: item.slug, rule }, label, aria(long));
+  const noSnooze = item.stage === "overdue" ? ht("reminders.tooLate") : ht("reminders.tooClose");
+
+  const bar: string[] = [];
+  if (item.url) bar.push(`<span class="mw-c-open"><button class="btn btn-primary btn-sm" data-url="${escapeHtml(item.url)}">${ht("reminders.open", { name: item.name })}</button></span>`);
   if (item.canDone) {
     const label = item.stage === "recheck" ? t("reminders.arrivedButton") : cash || item.action === "withdraw" ? t("reminders.requested") : t("reminders.done");
-    actions.push(button("done", item, label, ` data-occurrence="${escapeHtml(item.occurrence)}"`));
+    bar.push(`<span class="mw-c-answer">${button("done", item, label, ` data-occurrence="${escapeHtml(item.occurrence)}"`)}</span>`);
   }
-  if (item.canSnooze) actions.push(button("snooze", item, t("reminders.snoozeDay"), ` data-days="1"`));
-  const more: string[] = [];
-  if (item.canSnooze) more.push(button("snooze", item, t("reminders.snoozeWeek"), ` data-days="7"`));
-  more.push(button("mute", item, t("reminders.notForMe")));
-  more.push(button("mute", { slug: item.slug, rule: "*" }, t("reminders.muteAll", { name: item.name })));
-  if (item.source) more.push(`<button class="btn btn-ghost btn-sm" data-url="${escapeHtml(item.source)}">${ht("reminders.source", { day: item.checked })}</button>`);
-  actions.push(`<details class="mw-more"><summary class="btn btn-ghost btn-sm">${ht("reminders.more")}</summary><div class="mw-menu">${more.join("")}</div></details>`);
+  if (item.canSnooze) {
+    bar.push(`<span class="mw-seg mw-wide" role="group"${aria(t("reminders.snooze"))}><span class="mw-seg-label" aria-hidden="true">${ht("reminders.snooze")}</span>${snooze(1, t("reminders.snooze1d"), t("reminders.snooze1dLong"))}${snooze(7, t("reminders.snooze7d"), t("reminders.snooze7dLong"))}</span>`);
+  } else {
+    bar.push(`<span class="mw-nosnooze mw-wide">${noSnooze}</span>`);
+  }
+  bar.push(`<span class="mw-seg mw-mute mw-wide" role="group"${aria(t("reminders.mute"))} aria-describedby="money-waiting-scope"><span class="mw-seg-label" aria-hidden="true">${ht("reminders.mute")}</span>${mute(item.rule, t("reminders.muteThis"), t("reminders.muteThisLong"))}${mute("*", t("reminders.muteAllShort", { name: item.name }), t("reminders.muteAll", { name: item.name }))}</span>`);
+  const menu = item.canSnooze
+    ? `${snooze(1, t("reminders.snoozeDay"))}${snooze(7, t("reminders.snoozeWeek"))}<hr>`
+    : `<span class="mw-menu-hint">${noSnooze}</span>`;
+  bar.push(`<details class="mw-overflow"><summary class="btn btn-ghost btn-sm"${aria(t("reminders.moreFor", { name: item.name }))}>${ht("reminders.more")}</summary><div class="mw-menu">${menu}${mute(item.rule, t("reminders.muteThisLong"))}${mute("*", t("reminders.muteAll", { name: item.name }))}<span class="mw-menu-hint">${ht("reminders.scope")}</span></div></details>`);
+  parts.push(`<div class="mw-bar">${bar.join("")}</div>`);
 
   return `
     <div class="attn-row attn-${level} mw-row" data-reminder="${escapeHtml(item.slug)}:${escapeHtml(item.rule)}">
       <span class="attn-tag">${escapeHtml(tag)}</span>
       <span class="attn-what">${escapeHtml(item.name)}</span>
-      <span class="attn-why mw-why">${parts.join("")}</span>
-      <span class="attn-actions">${actions.join("")}</span>
+      <div class="mw-main">${parts.join("")}</div>
     </div>`;
 }
 
@@ -129,6 +173,7 @@ export function renderReminders(view: RemindersView | null | undefined): string 
   return `
     <section class="attention money-waiting" aria-labelledby="money-waiting-title">${head(items.length ? ` <span class="count">${items.length}</span>` : "")}
       <p class="mw-intro">${ht("reminders.intro")}</p>
+      ${items.length ? `<p class="mw-scope" id="money-waiting-scope">${ht("reminders.scope")}</p>` : ""}
       ${items.length ? `<div class="attn-list">${items.map(reminderRow).join("")}</div>` : ""}
       ${foot}
     </section>`;

@@ -127,7 +127,7 @@ type Item struct {
 	hasDue bool
 }
 
-// Muted is one reminder the user chose "Not for me" on.
+// Muted is one reminder the user muted.
 type Muted struct {
 	Slug  string `json:"slug"`
 	Rule  string `json:"rule"`

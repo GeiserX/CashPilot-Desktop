@@ -475,13 +475,75 @@ section { margin-bottom: 28px; }
 .attention-quiet .block-head { border-bottom: none; }
 /* Money waiting: reminder rows reuse the attention rows. */
 .mw-intro, .mw-note { color: var(--text-secondary); margin: 6px 0 8px; max-width: 80ch; }
-.mw-why { display: flex; flex-direction: column; gap: 2px; }
+/* The panel is a size container, so a row lays out by the room it has. Wide:
+   tag | service | text, with the action line under the text. Narrower: tag and
+   service on one line, the text and the action line under both. At 600 px or
+   less Snooze and Mute move into More, which opens in the flow and covers
+   nothing. Same layout as the web app's Money waiting. */
+.money-waiting { container: mw / inline-size; }
+.mw-scope { font-size: var(--fs-2); color: var(--text-muted); margin: -4px 0 8px; }
+.money-waiting .attn-list { --mw-open-w: 0px; --mw-answer-w: 0px; }
+.attn-row.mw-row {
+  grid-template-columns: minmax(92px, max-content) minmax(120px, 150px) minmax(0, 1fr);
+  grid-template-areas: "tag svc main"; align-items: start; padding-block: 10px;
+}
+.mw-row > .attn-tag { grid-area: tag; padding-top: 2px; }
+.mw-row > .attn-what { grid-area: svc; }
+.mw-main { grid-area: main; display: flex; flex-direction: column; gap: 2px; min-width: 0; color: var(--text-secondary); overflow-wrap: anywhere; }
 .mw-title { color: var(--text-primary); }
 .mw-when { font-size: var(--fs-2); }
-.mw-loss { font-size: var(--fs-2); color: var(--text-muted); }
-.mw-how summary, .mw-more summary { cursor: pointer; }
-.mw-more { position: relative; }
-.mw-menu { position: absolute; inset-inline-end: 0; z-index: 5; display: flex; flex-direction: column; gap: 4px; padding: 6px; background: var(--bg-secondary); border: 1px solid var(--border-color); }
+.mw-loss { font-size: var(--fs-2); color: var(--text-muted); max-width: 90ch; }
+/* How, then the rules link, on one line. An open How puts its text on the next
+   line, so the link never moves (display: contents on the details; an older
+   webview shows the text beside the link instead). */
+.mw-meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 16px; align-items: baseline; font-size: var(--fs-2); }
+.mw-meta > .mw-how { display: contents; }
+.mw-meta > .mw-how > summary { grid-column: 1; grid-row: 1; width: max-content; cursor: pointer; color: var(--text-secondary); }
+.mw-meta > .mw-how[open]::details-content { display: contents; }
+.mw-meta > .mw-how > .mw-how-body { grid-column: 1 / -1; grid-row: 2; max-width: 90ch; padding-block: 2px; padding-inline: 10px 0; border-inline-start: 1px solid var(--border-light); margin-top: 3px; }
+.mw-meta > .mw-rules { grid-column: 2; grid-row: 1; }
+.mw-meta > .mw-rules:first-child { grid-column: 1 / -1; }
+.mw-rules {
+  justify-self: start; padding: 0; background: none; border: 0; font: inherit; text-align: start; cursor: pointer; color: var(--text-secondary);
+  text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px;
+}
+.mw-rules:hover { color: var(--text-primary); text-decoration-color: currentColor; }
+.mw-rules .mw-host { color: var(--text-primary); }
+.mw-rules .mw-date { white-space: nowrap; }
+/* The action line. Open and the answer sit in cells as wide as the widest of
+   their kind (set by alignReminderCells in main.ts), so Done, Snooze and Mute
+   line up. A group never breaks apart. */
+.mw-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 6px; margin-top: 8px; min-width: 0; }
+.mw-bar > * { flex: none; }
+.mw-bar .btn { white-space: nowrap; }
+.mw-c-open { min-width: var(--mw-open-w); }
+.mw-c-answer { min-width: var(--mw-answer-w); }
+.mw-seg { display: inline-flex; align-items: center; }
+.mw-seg-label { font-size: var(--fs-2); color: var(--text-secondary); margin-inline-end: 6px; }
+.mw-seg .btn + .btn { margin-inline-start: -1px; }
+.mw-mute { margin-inline-start: auto; }
+.mw-mute .btn { color: var(--text-secondary); }
+.mw-mute .btn:hover:not(:disabled) { color: var(--text-primary); }
+.mw-nosnooze { font-size: var(--fs-2); color: var(--text-muted); white-space: nowrap; }
+.mw-overflow { display: none; }
+.mw-menu { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 6px; background: var(--bg-secondary); border: 1px solid var(--border-color); }
+.mw-menu .btn { justify-content: flex-start; white-space: normal; }
+.mw-menu hr { border: 0; border-top: 1px solid var(--border-color); margin: 2px 0; }
+.mw-menu-hint { font-size: var(--fs-2); color: var(--text-muted); padding: 0 2px; }
+@container mw (max-width: 1000px) {
+  .attn-row.mw-row { grid-template-columns: max-content minmax(0, 1fr); grid-template-areas: "tag svc" "main main"; row-gap: 4px; }
+}
+@container mw (max-width: 600px) {
+  .mw-wide { display: none !important; }
+  .mw-c-open, .mw-c-answer { min-width: 0; }
+  .mw-overflow { display: contents; }
+  .mw-overflow > summary { margin-inline-start: auto; list-style: none; cursor: pointer; }
+  .mw-overflow > summary::-webkit-details-marker { display: none; }
+  .mw-overflow[open]::details-content { display: contents; }
+  .mw-overflow:not([open]) > .mw-menu { display: none; }
+  .mw-overflow > .mw-menu { order: 99; flex: 1 0 100%; min-width: 0; }
+  .mw-overflow[open] > summary { background: var(--bg-hover); border-color: var(--border-strong); }
+}
 .mw-foot { padding: 8px 0; font-size: var(--fs-2); color: var(--text-secondary); }
 /* Back these up: the attention rows, plus the volumes each one holds. */
 .backup-intro { color: var(--text-secondary); margin: 6px 0 8px; max-width: 80ch; }

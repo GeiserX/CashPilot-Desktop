@@ -3,7 +3,9 @@
 // writes off your earnings (AppState.reminders, internal/obligations).
 //
 // Each row must say which provider, what to do, by when and what is lost if not,
-// with Done where the web app has it. A failed check is never an all-clear. While
+// with Done where the web app has it. Its actions sit on one line, as on the web:
+// Open, the answer, Snooze [1 day] [1 week] and Mute [This reminder] [All name],
+// and again in a More menu that CSS shows only on a narrow panel. A failed check is never an all-clear. While
 // joined to a CashPilot server the panel says the server keeps the reminders and
 // shows none. A reminder due within 7 days also reaches Needs attention.
 //
@@ -53,15 +55,53 @@ check("the row says what is lost", html.includes("Grass keeps every Stage 2 allo
 check("the row has Done for its occurrence",
   html.includes('data-reminder-action="done" data-slug="grass" data-rule="claim-stage2-usdc" data-occurrence="2027-01-22">Done</button>'), html);
 check("the row opens the provider's page", html.includes('data-url="https://app.grass.io/dashboard">Open Grass</button>'), html);
-check("the row offers snooze and Not for me",
-  html.includes('data-days="1">Snooze a day') && html.includes('data-days="7">Snooze a week') && html.includes(">Not for me<"), html);
+check("the row offers Snooze [1 day] [1 week] as a labelled group",
+  html.includes('role="group" aria-label="Snooze"') && html.includes('data-days="1" aria-label="Snooze 1 day">1 day</button>')
+    && html.includes('data-days="7" aria-label="Snooze 1 week">1 week</button>'), html);
+check("the row offers Mute [This reminder] [All name] as a labelled group",
+  html.includes('role="group" aria-label="Mute" aria-describedby="money-waiting-scope"')
+    && html.includes('data-reminder-action="mute" data-slug="grass" data-rule="claim-stage2-usdc" aria-label="Mute this reminder">This reminder</button>')
+    && html.includes('data-reminder-action="mute" data-slug="grass" data-rule="*" aria-label="Mute all Grass reminders">All Grass</button>'), html);
+check("the action line runs Open, the answer, Snooze, then Mute",
+  (() => {
+    const bar = html.slice(html.indexOf('<div class="mw-bar">'));
+    const at = ["mw-c-open", "mw-c-answer", 'aria-label="Snooze"', 'aria-label="Mute"', "mw-overflow"].map((s) => bar.indexOf(s));
+    return at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1]));
+  })(), html);
+check("the narrow More menu has the same actions with full names",
+  html.includes('<details class="mw-overflow"><summary class="btn btn-ghost btn-sm" aria-label="More actions for Grass">More</summary>')
+    && html.includes('data-days="1">Snooze a day</button>') && html.includes('data-days="7">Snooze a week</button>')
+    && html.includes('data-rule="claim-stage2-usdc">Mute this reminder</button>') && html.includes('data-rule="*">Mute all Grass reminders</button>'), html);
+check("Not for me is gone", !html.includes("Not for me"), html);
+check("the panel says who Done, Snooze and Mute apply to",
+  html.includes('<p class="mw-scope" id="money-waiting-scope">Done, Snooze and Mute apply to everyone who uses this CashPilot.</p>'), html);
+check("the rules link names the rule, the site and the day it was checked",
+  html.includes('<button class="mw-rules" data-url="https://x.com/grassfdn/status/1">Claim rules on <span class="mw-host">x.com</span>, checked <span class="mw-date">24 Nov 2026</span><span aria-hidden="true"> ↗</span></button>'), html);
+check("the old Source button is gone", !html.includes("Source"), html);
 check("an upcoming reminder is not drawn as urgent", html.includes("attn-row attn-ask"), html);
 
 // Overdue, censored, no snooze.
 html = renderReminders({ joined: false, serverUrl: "", unknown: false, items: [honeygain], muted: [] });
 check("an overdue row says so", html.includes(">Overdue<") && html.includes("attn-fail") && html.includes("may already have written this off"), html);
 check("a censored due date says or earlier", html.includes("by 28 Oct 2026 or earlier, 3 days ago"), html);
-check("an overdue row offers no snooze", !html.includes("Snooze"), html);
+check("an overdue row offers no snooze", !html.includes('data-reminder-action="snooze"'), html);
+check("an overdue row says it is too late to snooze", html.includes('<span class="mw-nosnooze mw-wide">Too late to snooze</span>') && !html.includes("Too close"), html);
+check("an overdue row can still be muted", html.includes('data-rule="keep-active-6-months" aria-label="Mute this reminder"'), html);
+check("a row with no source has no rules link", !html.includes("mw-rules"), html);
+html = renderReminders({ joined: false, serverUrl: "", unknown: false, items: [{ ...grass, stage: "d1", daysLeft: 1, canSnooze: false }], muted: [] });
+check("a row too near its deadline says too close to snooze", html.includes(">Too close to snooze</span>") && !html.includes('data-reminder-action="snooze"'), html);
+
+// The rules link follows the rule's action, and a bad source draws no link.
+html = renderReminders({ joined: false, serverUrl: "", unknown: false, items: [{ ...honeygain, source: "https://www.example.com/terms", checked: "" }], muted: [] });
+check("a keep-active rule links its inactivity rules", html.includes(">Inactivity rules on <span class=\"mw-host\">www.example.com</span><span aria-hidden=\"true\"> ↗</span>"), html);
+html = renderReminders({ joined: false, serverUrl: "", unknown: false, items: [{ ...cash, source: "https://help.example.com/payouts", checked: "2026-11-02" }], muted: [] });
+check("a withdraw rule links its payout rules", html.includes("Payout rules on <span class=\"mw-host\">help.example.com</span>, checked <span class=\"mw-date\">2 Nov 2026</span>"), html);
+html = renderReminders({ joined: false, serverUrl: "", unknown: false, items: [{ ...grass, action: "other", source: "https://help.example.com/x" }], muted: [] });
+check("another action links its rules", html.includes(">Rules on <span class=\"mw-host\">help.example.com</span>"), html);
+html = renderReminders({ joined: false, serverUrl: "", unknown: false, items: [{ ...grass, source: "not a url" }], muted: [] });
+check("a source that is not a URL draws no link", !html.includes("mw-rules"), html);
+html = renderReminders({ joined: false, serverUrl: "", unknown: false, items: [{ ...grass, source: 'https://a.example.com/"><img src=x>' }], muted: [] });
+check("the rules link escapes its URL", !html.includes("<img") && html.includes("&quot;&gt;&lt;img"), html);
 
 // Cash-out: the balance, and Requested in place of Done.
 html = renderReminders({ joined: false, serverUrl: "", unknown: false, items: [cash], muted: [] });
@@ -81,7 +121,7 @@ check("a failed check says so", html.includes("Could not check"), html);
 
 // Muted reminders are listed with Unmute.
 html = renderReminders({ joined: false, serverUrl: "", unknown: false, items: [], muted: [{ slug: "grass", rule: "*", name: "Grass", title: "Every reminder" }] });
-check("muted reminders show with Unmute", html.includes("Not for me: Grass, Every reminder") && html.includes('data-reminder-action="unmute" data-slug="grass" data-rule="*"'), html);
+check("muted reminders show with Unmute", html.includes("Muted reminders: Grass, Every reminder") && html.includes('data-reminder-action="unmute" data-slug="grass" data-rule="*"'), html);
 
 // Joined: one line, no reminders.
 html = renderReminders({ joined: true, serverUrl: "https://hub.example", unknown: false, items: [grass], muted: [] });
