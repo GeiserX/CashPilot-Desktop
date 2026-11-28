@@ -455,3 +455,23 @@ func TestDefaultPearlRate(t *testing.T) {
 		t.Fatalf("ToUSD(4, PRL) = (%v, %v), want (2, true)", got, ok)
 	}
 }
+
+// Quantus (QTC), mined by KRig, is priced as the web prices it.
+func TestDefaultQuantusRate(t *testing.T) {
+	cg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(","+r.URL.Query().Get("ids")+",", ",quantus,") {
+			t.Errorf("CoinGecko request did not include quantus: %s", r.URL.RawQuery)
+		}
+		_, _ = io.WriteString(w, `{"quantus":{"usd":0.5}}`)
+	}))
+	t.Cleanup(cg.Close)
+	fr := httptest.NewServer(&toggleHandler{body: frankfurterBody})
+	t.Cleanup(fr.Close)
+	svc := NewService(WithBaseURLs(cg.URL, fr.URL))
+	if err := svc.Refresh(context.Background()); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if got, ok := svc.ToUSD(4, "QTC"); !ok || got != 2 {
+		t.Fatalf("ToUSD(4, QTC) = (%v, %v), want (2, true)", got, ok)
+	}
+}

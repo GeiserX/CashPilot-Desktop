@@ -63,6 +63,8 @@ var DefaultCryptoIDs = map[string]string{
 	"UPT": "uprock",
 	// Pearl, mined by SRBMiner-Multi and KRig. Kryptex credits its balance in BTC.
 	"PRL": "pearl-2",
+	// Quantus, mined by KRig on Kryptex Pool, which also credits it in BTC.
+	"QTC": "quantus",
 	// Stablecoins some providers pay in; a cash-out recorded in one must count
 	// toward the totals.
 	"USDT": "tether",
