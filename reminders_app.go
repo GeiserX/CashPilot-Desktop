@@ -79,7 +79,7 @@ func (a *App) GetReminders() (RemindersView, error) {
 }
 
 // ReminderAction marks a reminder done, snoozes it for days (1 or 7), or mutes or
-// unmutes it ("Not for me"; rule "*" is every reminder of the service).
+// unmutes it (Mute; rule "*" is every reminder of the service).
 // occurrence "" matches the reminder's current occurrence.
 func (a *App) ReminderAction(slug, rule, action, occurrence string, days int) (RemindersView, error) {
 	if err := a.ready(); err != nil {

@@ -409,7 +409,7 @@ func TestAPayoutThatEmptiesTheBalanceClearsTheStoredStart(t *testing.T) {
 	}
 }
 
-// --- Done, Snooze and Not for me ----------------------------------------------
+// --- Done, Snooze and Mute ---------------------------------------------------
 
 func TestDoneHidesOnlyItsOccurrence(t *testing.T) {
 	state := map[Key]State{{"acme", "pool"}: {DoneFor: "2027-02-01", DoneAt: "2027-02-02"}}
@@ -489,7 +489,7 @@ func TestSnoozeNeverRunsPastTheLastWarning(t *testing.T) {
 	}
 }
 
-func TestNotForMeMutesOneRule(t *testing.T) {
+func TestMuteOneRule(t *testing.T) {
 	state := map[Key]State{{"acme", "claim"}: {Muted: true}}
 	ev := run(t, []catalog.Service{svc("acme", claim, pool)}, map[string]Facts{"acme": {}}, state, date(2027, 1, 1))
 	if len(ev.Items) != 1 || ev.Items[0].Rule != "pool" {
@@ -500,7 +500,7 @@ func TestNotForMeMutesOneRule(t *testing.T) {
 	}
 }
 
-func TestNotForMeOnTheWholeService(t *testing.T) {
+func TestMuteTheWholeService(t *testing.T) {
 	state := map[Key]State{{"acme", WholeService}: {Muted: true}}
 	ev := run(t, []catalog.Service{svc("acme", claim, pool)}, map[string]Facts{"acme": {}}, state, date(2027, 1, 1))
 	if len(ev.Items) != 0 || len(ev.Muted) != 1 || ev.Muted[0].Rule != WholeService {

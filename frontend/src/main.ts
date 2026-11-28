@@ -1118,9 +1118,31 @@ function renderDashboard(current: AppState) {
   document.querySelectorAll<HTMLButtonElement>("[data-reminder-action]").forEach((button) => {
     button.addEventListener("click", () => void runReminderAction(button.dataset));
   });
+  alignReminderCells();
+  // Escape closes an open narrow-window More menu and gives the focus back to its summary.
+  document.querySelector<HTMLElement>(".money-waiting")?.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    document.querySelectorAll<HTMLDetailsElement>(".mw-overflow[open]").forEach((details) => {
+      details.open = false;
+      const summary = details.querySelector<HTMLElement>("summary");
+      if (summary && details.contains(document.activeElement)) summary.focus();
+    });
+  });
 }
 
-// Money waiting: Done, Snooze, Not for me and Unmute, then redraw from the backend.
+// Open and the answer start at the same x on every Money waiting row, so Done,
+// Snooze and Mute line up: each cell takes the width of the widest of its kind.
+function alignReminderCells() {
+  const list = document.querySelector<HTMLElement>(".money-waiting .attn-list");
+  if (!list) return;
+  for (const [cell, prop] of [[".mw-c-open", "--mw-open-w"], [".mw-c-answer", "--mw-answer-w"]]) {
+    let widest = 0;
+    list.querySelectorAll<HTMLElement>(`${cell} > .btn`).forEach((b) => { widest = Math.max(widest, b.offsetWidth); });
+    if (widest) list.style.setProperty(prop, `${widest}px`);
+  }
+}
+
+// Money waiting: Done, Snooze, Mute and Unmute, then redraw from the backend.
 async function runReminderAction(data: DOMStringMap) {
   try {
     await ReminderAction(data.slug || "", data.rule || "", data.reminderAction || "", data.occurrence || "", Number(data.days || "0"));
