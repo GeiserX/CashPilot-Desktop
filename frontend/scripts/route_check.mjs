@@ -15,10 +15,12 @@
 //  11. A PICK NEVER OUTLIVES ITS WIZARD VISIT: LEAVING BY A TAB OR COMING BACK DROPS IT.
 //  12. A SERVICE WHOSE TERMS FORBID A PROXY SHOWS ITS OWNER TICK IN THE BOX, AND THE
 //      ROUTED DEPLOY SENDS ONLY ITS CHECKED TICKS.
+//  13. A SERVICE THAT NEEDS UDP SAYS ONLY A TAILSCALE EXIT NODE CAN CARRY ITS ROUTE, AND
+//      AN ISOLATION TICK IN THE BOX SAYS WHAT IT LOWERS, NOT ITS KEY.
 //
 //   node scripts/route_check.mjs      # against ./.harness-build
 
-import { chosenAcks, leavesRoute, routeChoice, routeChoiceSection, routedDeployText, runRouteDeploy, wizardAfterNav } from "../.harness-build/render/route.js";
+import { ackText, chosenAcks, leavesRoute, routeChoice, routeChoiceSection, routedDeployText, runRouteDeploy, wizardAfterNav } from "../.harness-build/render/route.js";
 import { renderWizardServiceSetup } from "../.harness-build/render/wizard.js";
 
 let failures = 0;
@@ -156,6 +158,20 @@ for (const proxyId of [null, 3]) {
     { checked: false, slug: "honeygain", value: "other" },
   ];
   check("RULE 12: the routed deploy sends the checked tick only", JSON.stringify(chosenAcks(ticks, "honeygain")) === '["account_risk"]');
+}
+
+// 13. UDP and the isolation ticks.
+{
+  const mysterium = { ...honeygain, slug: "mysterium", name: "Mysterium" };
+  const r = { ...route, refusals: { mysterium: "" }, needs: { mysterium: ["net_admin", "tun_device", "no_inbound"] }, udp: { mysterium: true } };
+  const udpBox = routeChoiceSection(mysterium, r);
+  check("RULE 13: a UDP service says only a Tailscale exit node carries it", udpBox.includes("only a Tailscale exit node can carry it"), udpBox);
+  check("RULE 13: each isolation tick says what it lowers", udpBox.includes("It holds NET_ADMIN") && udpBox.includes("this computer&#039;s /dev/net/tun") && udpBox.includes("nobody can reach it"), udpBox);
+  check("RULE 13: a service with no UDP says nothing of it", !routeChoiceSection(honeygain, { ...route, udp: { mysterium: true } }).includes("Tailscale exit node"));
+  check("RULE 13: a route state from an older backend (no udp) says nothing of it", !routeChoiceSection(mysterium, { ...r, udp: undefined }).includes("Tailscale exit node"));
+  for (const key of ["net_admin", "net_raw", "tun_device", "no_inbound", "account_risk"]) {
+    check(`RULE 13: ${key} has words of its own`, ackText(key) !== key && ackText(key).length > 20, ackText(key));
+  }
 }
 
 if (failures) {

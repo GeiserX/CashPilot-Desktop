@@ -534,6 +534,9 @@ type RouteState struct {
 	// Needs is, per visible service that needs any, the ticks a route needs
 	// (proxies.Acknowledgements): one checkbox each in the Route box.
 	Needs map[string][]string `json:"needs"`
+	// UDP is, per visible service that needs UDP, true: only a Tailscale exit node
+	// can carry its route.
+	UDP map[string]bool `json:"udp"`
 	// Recorded is slug -> proxy id of every service routed on this machine, running or
 	// not: a deploy from this machine's own IP asks the owner first.
 	Recorded map[string]int64 `json:"recorded"`
@@ -755,6 +758,7 @@ func (a *App) routeState(visible []catalog.Service) RouteState {
 		Proxies:     []RouteProxy{},
 		Refusals:    map[string]string{},
 		Needs:       map[string][]string{},
+		UDP:         map[string]bool{},
 		Recorded:    map[string]int64{},
 		Running:     a.services.Routes(),
 		ProxiedOnly: services.ProxiedOnly(),
@@ -771,6 +775,9 @@ func (a *App) routeState(visible []catalog.Service) RouteState {
 		out.Refusals[svc.Slug] = a.services.ProxyRefusal(svc.Slug)
 		if needs := proxies.Acknowledgements(svc); len(needs) > 0 {
 			out.Needs[svc.Slug] = needs
+		}
+		if proxies.NeedsUDP(svc) {
+			out.UDP[svc.Slug] = true
 		}
 	}
 	return out

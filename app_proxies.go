@@ -27,6 +27,8 @@ type ProxyCandidate struct {
 	Refusal string `json:"refusal"`
 	// Needs are the ticks a copy needs (proxies.Acknowledgements): one checkbox each.
 	Needs []string `json:"needs"`
+	// UDP is whether it needs UDP, so only a Tailscale exit node can carry it.
+	UDP bool `json:"udp"`
 }
 
 // ProxiesState is everything the Proxies section shows.
@@ -51,7 +53,7 @@ func (a *App) GetProxiesState() (ProxiesState, error) {
 	}
 	out := ProxiesState{Proxies: views, Candidates: []ProxyCandidate{}}
 	for _, dep := range a.store.ListDeployments() {
-		out.Candidates = append(out.Candidates, ProxyCandidate{Slug: dep.Slug, Name: a.serviceName(dep.Slug), Refusal: a.services.ProxyRefusal(dep.Slug), Needs: a.services.ProxyNeeds(dep.Slug)})
+		out.Candidates = append(out.Candidates, ProxyCandidate{Slug: dep.Slug, Name: a.serviceName(dep.Slug), Refusal: a.services.ProxyRefusal(dep.Slug), Needs: a.services.ProxyNeeds(dep.Slug), UDP: a.services.ProxyUDP(dep.Slug)})
 	}
 	sort.Slice(out.Candidates, func(i, j int) bool { return out.Candidates[i].Name < out.Candidates[j].Name })
 	if image, err := runtime.TunnelImage(); err != nil {

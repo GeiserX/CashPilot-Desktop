@@ -34,6 +34,13 @@ type fakeProxyProvider struct {
 	earnerDown map[string]bool
 	startErr   error  // every start fails with it while set
 	stopFn     func() // runs inside a stop, before it returns
+	// tripped are the copies whose tunnel watchdog stopped them: a start that asks
+	// unlessTripped is refused, an owner's start runs them again.
+	tripped map[string]bool
+	// appStarts reports every tunnel as one with no restart policy (AppStarts).
+	appStarts bool
+	// unlessTripped is what each StartProxied call asked, in order.
+	unlessTripped []bool
 }
 
 func newFakeProxyProvider() *fakeProxyProvider {
@@ -59,8 +66,15 @@ func (f *fakeProxyProvider) StopProxied(_ context.Context, slug string, id int64
 	}
 	return was, nil
 }
-func (f *fakeProxyProvider) StartProxied(_ context.Context, slug string, id int64, _ int, spec runtime.ProxySpec, _ string) (runtime.Exit, error) {
+func (f *fakeProxyProvider) StartProxied(_ context.Context, slug string, id int64, _ int, spec runtime.ProxySpec, _ string, unlessTripped bool) (runtime.Exit, error) {
 	f.starts = append(f.starts, key(slug, id))
+	f.unlessTripped = append(f.unlessTripped, unlessTripped)
+	if f.tripped[key(slug, id)] {
+		if unlessTripped {
+			return runtime.Exit{}, runtime.TunnelTripped()
+		}
+		delete(f.tripped, key(slug, id))
+	}
 	if f.startFails > 0 {
 		f.startFails--
 		return runtime.Exit{}, errors.New("daemon busy")
@@ -95,7 +109,7 @@ func (f *fakeProxyProvider) ProxiedStatus(context.Context) ([]runtime.ProxiedCop
 		if f.earnerDown[k] {
 			earner = "exited"
 		}
-		out = append(out, runtime.ProxiedCopy{Slug: slug, ProxyID: id, Status: earner, TunnelStatus: status, TunnelContainerID: "t-" + k, TunnelStartedAt: "s", NetRxBytes: &rx, NetTxBytes: &tx, ExitIP: "203.0.113.7"})
+		out = append(out, runtime.ProxiedCopy{Slug: slug, ProxyID: id, Status: earner, TunnelStatus: status, TunnelContainerID: "t-" + k, TunnelStartedAt: "s", NetRxBytes: &rx, NetTxBytes: &tx, ExitIP: "203.0.113.7", Tripped: f.tripped[k], AppStarts: f.appStarts})
 	}
 	return out, nil
 }

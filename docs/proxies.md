@@ -115,9 +115,13 @@ not to your LAN. It stops earning; it never leaks. The web repository's
 `scripts/proxy_leak_test.sh` and `scripts/proxy_leak_test_tailscale.sh` prove
 this for the tunnel image against a real Docker daemon.
 
-After a reboot or a runtime restart, the app starts the earner only once the
-tunnel has written its ready file, which happens after the firewall is in and
-an exit was seen.
+A tunnel has no restart policy: Docker never starts one by itself. After a
+reboot, a runtime restart or a crash, the app starts a tunnel that is down
+within a minute, unless you, the cap or the [tunnel watchdog](#the-tunnel-watchdog)
+stopped it. It starts the earner only once the tunnel has written its ready
+file, which happens after the firewall is in and an exit was seen. A tunnel
+made before isolated copies keeps its old restart policy, so Docker still
+restarts that one, until its copy is deployed again.
 
 ### Hardening
 
@@ -128,10 +132,76 @@ is capped at two files of 1 MB, and tun2proxy logs at `warn`, so it holds errors
 and never the sites the earner reaches. The proxy URL or auth key reaches the
 tunnel as files, never as a label or an environment variable.
 
-The earner keeps the hardening every deploy gets, and a proxied earner never
-holds `NET_ADMIN`, `NET_RAW` or `SYS_ADMIN`, a host device or privileged mode,
-since inside the tunnel's namespace those would let it change or bypass the
-firewall.
+The earner keeps the hardening every deploy gets. An earner in the tunnel's
+namespace never holds `NET_ADMIN` or `NET_RAW`, since there they would let it
+change or bypass the firewall: a copy that needs one runs in an
+[isolated tunnel](#copies-that-need-net_admin-or-net_raw) instead. No proxied
+earner ever holds `SYS_ADMIN` or `ALL`, a host device other than
+`/dev/net/tun`, or privileged mode.
+
+### Copies that need NET_ADMIN or NET_RAW
+
+An earner with `NET_ADMIN` can rewrite the firewall of its namespace. One with
+`NET_RAW` can send raw packets past it. In a shared tunnel, that firewall is
+the only thing that keeps traffic in the proxy. So such an earner never joins
+a namespace that holds a tunnel's firewall. It gets an **isolated tunnel** of
+its own, made of two containers:
+
+- **The tunnel the copy joins** (`cashpilot-tunnel-<service>-p<id>`). It runs
+  `cp-inner` and sits only on an internal Docker network with no parent
+  interface, `cashpilot-tunnel-gate-<tag>`. That network reaches neither this
+  computer, nor your LAN, nor any other container. Its only route is to the
+  gate.
+- **The gate** (`cashpilot-tunnel-gate-<tag>`). A normal tunnel with the
+  proxy's settings, on Docker's bridge (or the fenced network) and on that
+  internal network. Its firewall forwards what comes from the copy into the
+  tunnel and nowhere else: never to this computer's own connection, never to
+  a private or tailnet range. Replies come back only for connections the copy
+  opened.
+
+The copy can do what it likes to its own namespace: flush its rules, change
+its routes, send raw frames. Every packet still reaches the gate or nothing,
+and the gate's firewall is in the gate's namespace, out of the copy's reach.
+The gate is made new, from the proxy as stored, every time the tunnel starts,
+and is removed with it. If the gate goes down, the app stops the tunnel and
+its earner, and starts both again within a minute.
+
+What you accept when you tick these:
+
+- `NET_ADMIN`: the copy can change the network of its own namespace.
+- `NET_RAW`: the copy can send raw packets. They reach only its gate.
+- `/dev/net/tun`: the copy gets this computer's tun device, to build tunnels
+  inside its own namespace.
+- No inbound connections: a service that waits for connections from the
+  internet (Mysterium) cannot be reached behind a proxy, so it can earn less
+  or nothing.
+
+Each is less contained than a copy without it, even with the gate. A kernel
+bug reachable with `NET_ADMIN` or `NET_RAW` is still reachable. The ticks are
+stored with the copy (or with the routed service's route). If the catalog
+later asks for one more, the copy does not start again until you add it again
+and tick it. The copy's row shows a **reduced isolation** badge with the
+reasons. **Withdraw** removes the copy, and its volumes stay.
+
+Isolated tunnels need Docker. On Podman, a copy that needs one is refused.
+
+### The tunnel watchdog
+
+Every tunnel and every gate runs `cp-watch` for as long as it runs:
+
+- Every 5 seconds, it compares the tunnel's firewall with the one it loaded.
+  A firewall it cannot read counts as a change.
+- Every 10 minutes, it sends a probe through the tunnel and checks that the
+  probe does not leave from this computer's own IP.
+
+An isolated copy may change the firewall of its own tunnel (`cp-inner`), so
+`cp-watch` there runs only the exit check. The firewall check runs in its gate.
+
+When either check fails, it stops the tunnel with exit status 86. The app reads
+that status within a minute and records the copy as stopped by the watchdog,
+so nothing starts it again: not the start of a tunnel that is down, and not a
+cap reset. The copy's row says the watchdog stopped it. It runs again only when
+you press **Start**, on a fresh tunnel and a fresh gate.
 
 ### LAN isolation
 
@@ -167,18 +237,25 @@ A service is refused, with the reason, when its catalog entry needs:
 - host networking, or another container's network;
 - published ports;
 - host directories (a named volume is fine, see below);
-- devices (Mysterium needs `/dev/net/tun` and UDP);
+- a host device other than `/dev/net/tun`;
 - this computer's GPU (`docker.gpu`, a GPU miner);
-- privileged mode, or the capabilities `NET_ADMIN`, `NET_RAW` or `SYS_ADMIN`
-  (Bitping asks for `NET_RAW`);
+- privileged mode, or the capabilities `SYS_ADMIN` or `ALL`, which reach past
+  any network namespace;
 - terms that forbid proxies or VPNs: `requirements.proxy_prohibited` in the
   catalog, with a link to the provider's own terms;
 - terms that forbid running it in a container (`requirements.container_prohibited`).
 
-With today's catalog that rules out EarnApp (its terms), Bitping, Mysterium,
-Storj, Sia, Anyone Protocol, and the two GPU miners, SRBMiner-Multi and Kryptex
-Pool (Pearl). Services that need UDP do not work through SOCKS5 or HTTP
-CONNECT; a Tailscale exit node carries UDP.
+With today's catalog that rules out EarnApp (its terms), Storj, Sia, Anyone
+Protocol, and the two GPU miners, SRBMiner-Multi and Kryptex Pool (Pearl).
+
+Some services run only after you tick what they need, in an
+[isolated tunnel](#copies-that-need-net_admin-or-net_raw):
+
+- Bitping, after you tick `NET_RAW`.
+- Mysterium, through a Tailscale exit node only, after you tick `NET_ADMIN`,
+  `/dev/net/tun` and no inbound connections. It carries its traffic over UDP,
+  which SOCKS5 and HTTP CONNECT do not pass, so the app refuses it through
+  them. Its web UI and its UDP range are not published for a copy.
 
 Some terms forbid proxies or VPNs but leave the risk to you:
 `requirements.proxy_risk` in the catalog, with a link to those terms. Such a
@@ -216,9 +293,9 @@ done with them for good.
 
 A saved edit (a new password, port, type, auth key or exit node) reaches a copy
 the next time the app starts it. Every start by the app, by hand or after a
-cap reset, writes the proxy as stored into the tunnel and resolves its host
-again. A restart Docker does on its own, after a reboot or a tunnel crash,
-keeps the settings the tunnel already has. A tunnel still
+cap reset or after a reboot, writes the proxy as stored into the tunnel and
+resolves its host again. An older tunnel that Docker restarts by itself keeps
+the settings it already has. A tunnel still
 running on the old settings is stopped with its earner and comes back on the
 new ones. To apply an edit to a running copy now, press **Stop**, then
 **Start**. If the host no longer resolves, the start stops there, rather than
