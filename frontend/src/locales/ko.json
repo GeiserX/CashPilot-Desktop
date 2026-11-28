@@ -1358,6 +1358,7 @@
   "go.services.pinnedGPU": "{name}은(는) 이 컴퓨터의 GPU를 사용하므로 카탈로그가 고정한 이미지만 실행합니다. 배포하려면 이미지 칸을 비우십시오",
   "go.services.onceOnRuntime": "{name}은(는) {runtime} 런타임에서 두 번 이상 실행할 수 없습니다",
   "go.services.proxiedNotRemoved": "프록시 {proxy}을(를) 통한 {name}의 사본을 먼저 제거하지 못해 아무것도 배포하지 않았습니다",
+  "go.services.routeLeftRefused": "{name} did not start from this computer's own IP: {detail} Its copy through {proxy} had already been removed, so {name} does not run through that proxy now. To run it through the proxy again, deploy {name} with {proxy} chosen in the Route box.",
   "go.services.copyFailed": "{name}의 사본 {copy}을(를) 시작하지 못했습니다",
   "go.services.skippedRest": "{error}. CashPilot이 나머지 사본을 건너뛰었습니다",
   "go.services.copyNotRemoved": "{name}의 사본 {copy}을(를) 제거하지 못했습니다",

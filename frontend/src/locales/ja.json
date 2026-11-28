@@ -1358,6 +1358,7 @@
   "go.services.pinnedGPU": "{name} はこのコンピューターの GPU を使うため、カタログが固定したイメージのみを実行します。デプロイするには「イメージ」欄を空にしてください",
   "go.services.onceOnRuntime": "{name} は {runtime} ランタイムでは複数実行できません",
   "go.services.proxiedNotRemoved": "プロキシ {proxy} 経由の {name} のコピーを先に削除できなかったため、何もデプロイされませんでした",
+  "go.services.routeLeftRefused": "{name} did not start from this computer's own IP: {detail} Its copy through {proxy} had already been removed, so {name} does not run through that proxy now. To run it through the proxy again, deploy {name} with {proxy} chosen in the Route box.",
   "go.services.copyFailed": "{name} のコピー {copy} を起動できませんでした",
   "go.services.skippedRest": "{error}。CashPilot は残りのコピーをスキップしました",
   "go.services.copyNotRemoved": "{name} のコピー {copy} を削除できませんでした",

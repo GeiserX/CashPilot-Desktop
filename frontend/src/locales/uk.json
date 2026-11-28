@@ -1358,6 +1358,7 @@
   "go.services.pinnedGPU": "{name} використовує GPU цього комп'ютера й запускає лише образ, закріплений у каталозі; очистьте поле «Образ», щоб розгорнути його",
   "go.services.onceOnRuntime": "{name} не може працювати більше одного разу в середовищі {runtime}",
   "go.services.proxiedNotRemoved": "копію {name} через проксі {proxy} не вдалося спершу видалити, тож нічого не розгорнуто",
+  "go.services.routeLeftRefused": "{name} did not start from this computer's own IP: {detail} Its copy through {proxy} had already been removed, so {name} does not run through that proxy now. To run it through the proxy again, deploy {name} with {proxy} chosen in the Route box.",
   "go.services.copyFailed": "копія {copy} {name} не запустилася",
   "go.services.skippedRest": "{error}. CashPilot пропустив решту копій",
   "go.services.copyNotRemoved": "не вдалося видалити копію {copy} {name}",

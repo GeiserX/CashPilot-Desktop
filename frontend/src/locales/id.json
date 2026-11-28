@@ -1358,6 +1358,7 @@
   "go.services.pinnedGPU": "{name} memakai GPU komputer ini dan hanya menjalankan image yang dipatok katalog; kosongkan kotak Image untuk menerapkannya",
   "go.services.onceOnRuntime": "{name} tidak dapat berjalan lebih dari sekali di runtime {runtime}",
   "go.services.proxiedNotRemoved": "salinan {name} melalui proxy {proxy} tidak dapat dihapus terlebih dahulu, jadi tidak ada yang diterapkan",
+  "go.services.routeLeftRefused": "{name} did not start from this computer's own IP: {detail} Its copy through {proxy} had already been removed, so {name} does not run through that proxy now. To run it through the proxy again, deploy {name} with {proxy} chosen in the Route box.",
   "go.services.copyFailed": "salinan {copy} dari {name} gagal dimulai",
   "go.services.skippedRest": "{error}. CashPilot melewati salinan yang tersisa",
   "go.services.copyNotRemoved": "tidak dapat menghapus salinan {copy} dari {name}",

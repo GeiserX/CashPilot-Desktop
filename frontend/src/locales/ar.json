@@ -1358,6 +1358,7 @@
   "go.services.pinnedGPU": "يستخدم {name} وحدة GPU في هذا الكمبيوتر ولا يشغّل إلا صورة الحاوية التي يثبّتها الكتالوج؛ أفرغ حقل «صورة الحاوية» لنشره",
   "go.services.onceOnRuntime": "لا يمكن تشغيل {name} أكثر من مرة على بيئة التشغيل {runtime}",
   "go.services.proxiedNotRemoved": "تعذّرت إزالة نسخة {name} عبر البروكسي {proxy} أولًا، لذا لم يُنشر أي شيء",
+  "go.services.routeLeftRefused": "{name} did not start from this computer's own IP: {detail} Its copy through {proxy} had already been removed, so {name} does not run through that proxy now. To run it through the proxy again, deploy {name} with {proxy} chosen in the Route box.",
   "go.services.copyFailed": "فشل تشغيل النسخة {copy} من {name}",
   "go.services.skippedRest": "{error}. تخطّى CashPilot النسخ المتبقية",
   "go.services.copyNotRemoved": "تعذّرت إزالة النسخة {copy} من {name}",
