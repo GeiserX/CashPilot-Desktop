@@ -38,6 +38,9 @@ pins:
   honeygain:
     image: "honeygain/honeygain@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4"
     why: "Upstream ships no tag at all on this entry."
+  idlepay:
+    image: "ghcr.io/idlepay/idlepay:0.1.20@sha256:9247a88956fbb65e411b7e3a0f0c3c9998abab5a77a139cfd7391d821f0f6746"
+    why: "The web entry pins the 0.1.20 tag; the digest fixes that build. The client updates itself inside the container after start, so the pin sets only the version it starts from."
   iproyal:
     image: "iproyal/pawns-cli@sha256:b8bd21d755a7bd33cdde59da31f9b39d13e67fc67d00cb5f895d1c606eb5a95d"
     why: "Upstream ships no tag at all on this entry."

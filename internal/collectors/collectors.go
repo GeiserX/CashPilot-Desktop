@@ -136,6 +136,7 @@ var collectorDispatch = map[string]collectorFunc{
 	"earnapp":         (*Registry).collectEarnApp,
 	"herominers-kas":  (*Registry).collectHeroMinersKaspa,
 	"honeygain":       (*Registry).collectHoneygain,
+	"idlepay":         (*Registry).collectIdlePay,
 	"earnfm":          (*Registry).collectEarnFM,
 	"grass":           (*Registry).collectGrass,
 	"iproyal":         (*Registry).collectIPRoyal,

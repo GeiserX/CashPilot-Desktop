@@ -1,0 +1,125 @@
+package collectors
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+const idlePayCSRF = "csrf-value-123"
+
+// idlePaySample is the web contract fixture (tests/fixtures/collectors/idlepay.json
+// in the web repository): the overview's shape, amounts in millionths of a dollar.
+const idlePaySample = `{"balance":{"available":4250000,"estimated":500000,"paid":0},"min_payout":10000000}`
+
+// idlePayDashboard answers like app.idlepay.io: the sign-in page sets the CSRF
+// cookie, the login checks the header and sets the session, the overview needs both.
+func idlePayDashboard(t *testing.T, overview string, loginStatus int, csrf bool, requests *[]*http.Request) http.RoundTripper {
+	t.Helper()
+	return roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		*requests = append(*requests, req)
+		reply := func(status int, body string, header http.Header) (*http.Response, error) {
+			if header == nil {
+				header = http.Header{}
+			}
+			return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+		}
+		hasCookie := func(name, value string) bool {
+			c, err := req.Cookie(name)
+			return err == nil && c.Value == value
+		}
+		switch req.Method + " " + req.URL.Path {
+		case "GET /auth/login":
+			h := http.Header{}
+			if csrf {
+				h.Add("Set-Cookie", "ipaycsrf="+idlePayCSRF+"; Path=/; Secure")
+			}
+			return reply(http.StatusOK, "<form id=authForm>", h)
+		case "POST /api/auth/login":
+			if req.Header.Get("X-CSRF-Token") != idlePayCSRF || !hasCookie("ipaycsrf", idlePayCSRF) {
+				return reply(http.StatusBadRequest, `{"message":"missing csrf token in request header"}`, nil)
+			}
+			if loginStatus != http.StatusOK {
+				return reply(loginStatus, `{"message":"Invalid email or password."}`, nil)
+			}
+			h := http.Header{}
+			h.Add("Set-Cookie", "_nnsid=session; Path=/; HttpOnly; Secure")
+			return reply(http.StatusOK, `{"redirect":"/"}`, h)
+		case "GET /api/overview":
+			if !hasCookie("_nnsid", "session") {
+				return reply(http.StatusUnauthorized, `{"message":"Please sign in."}`, nil)
+			}
+			return reply(http.StatusOK, overview, nil)
+		}
+		return reply(http.StatusNotFound, `{"message":"Not Found"}`, nil)
+	})
+}
+
+func idlePayCredentials() map[string]string {
+	return map[string]string{"IDLEPAY_EMAIL": "owner@example.test", "IDLEPAY_PASSWORD": "Secret123"}
+}
+
+func TestIdlePaySignsInWithTheCSRFCookieAndReadsAvailablePlusEstimated(t *testing.T) {
+	var requests []*http.Request
+	registry := newTestRegistry(t, &stubTransport{})
+	registry.http = &http.Client{Transport: idlePayDashboard(t, idlePaySample, http.StatusOK, true, &requests)}
+
+	record, err := registry.Collect(context.Background(), "idlepay", idlePayCredentials())
+	if err != nil || record.Error != "" || record.Platform != "idlepay" || record.Currency != "USD" || record.Balance != 4.75 {
+		t.Fatalf("collect = %+v, %v; want 4.75 USD", record, err)
+	}
+	var paths []string
+	for _, r := range requests {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+	}
+	if strings.Join(paths, ", ") != "GET /auth/login, POST /api/auth/login, GET /api/overview" {
+		t.Fatalf("requests = %v", paths)
+	}
+	var login map[string]string
+	body, _ := io.ReadAll(requests[1].Body)
+	if json.Unmarshal(body, &login) != nil || login["email"] != "owner@example.test" || login["password"] != "Secret123" {
+		t.Fatalf("login body = %s", body)
+	}
+}
+
+func TestIdlePayFailuresAreNeverAZeroBalance(t *testing.T) {
+	fastRetries(t)
+	tests := []struct {
+		name        string
+		overview    string
+		loginStatus int
+		csrf        bool
+		kind        string
+	}{
+		{name: "wrong password", overview: idlePaySample, loginStatus: http.StatusUnauthorized, csrf: true, kind: "auth"},
+		{name: "no CSRF cookie", overview: idlePaySample, loginStatus: http.StatusOK, csrf: false, kind: "shape"},
+		{name: "renamed balance field", overview: `{"wallet":{"available":4250000}}`, loginStatus: http.StatusOK, csrf: true, kind: "shape"},
+		{name: "not JSON", overview: `<html>`, loginStatus: http.StatusOK, csrf: true, kind: "shape"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var requests []*http.Request
+			registry := newTestRegistry(t, &stubTransport{})
+			registry.http = &http.Client{Transport: idlePayDashboard(t, tt.overview, tt.loginStatus, tt.csrf, &requests)}
+			record, _ := registry.Collect(context.Background(), "idlepay", idlePayCredentials())
+			if record.Error == "" || record.ErrorKind != tt.kind || record.Balance != 0 {
+				t.Fatalf("collect = %+v; want an error of kind %q", record, tt.kind)
+			}
+		})
+	}
+}
+
+func TestIdlePayNeedsBothCredentials(t *testing.T) {
+	registry := newTestRegistry(t, &stubTransport{})
+	registry.http = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		t.Fatalf("no request without credentials, got %s", req.URL)
+		return nil, nil
+	})}
+	record, _ := registry.Collect(context.Background(), "idlepay", map[string]string{"IDLEPAY_EMAIL": "owner@example.test"})
+	if record.Error == "" || record.Balance != 0 {
+		t.Fatalf("collect = %+v; want a missing-credentials error", record)
+	}
+}

@@ -54,6 +54,10 @@ func collectorFields() map[string][]Field {
 			{Key: "EARNAPP_OAUTH_TOKEN", Label: i18n.T("go.collectors.field.oauthToken"), Description: i18n.T("go.collectors.field.browserCookie", "cookie", "oauth-refresh-token"), Secret: true, Required: true},
 			{Key: "EARNAPP_BRD_SESS_ID", Label: i18n.T("go.collectors.field.session", "name", "Bright Data"), Description: i18n.T("go.collectors.field.optionalCookie", "cookie", "brd_sess_id"), Secret: true},
 		},
+		"idlepay": {
+			{Key: "IDLEPAY_EMAIL", Label: i18n.T("go.collectors.field.email", "name", "IdlePay"), Description: i18n.T("go.collectors.field.emailFor", "site", "app.idlepay.io"), Required: true},
+			{Key: "IDLEPAY_PASSWORD", Label: i18n.T("go.collectors.field.password", "name", "IdlePay"), Description: i18n.T("go.collectors.field.passwordFor", "site", "app.idlepay.io"), Secret: true, Required: true},
+		},
 		"earnfm": {
 			{Key: "EARNFM_EMAIL", Label: i18n.T("go.collectors.field.email", "name", "Earn.fm"), Description: i18n.T("go.collectors.field.emailFor", "site", "app.earn.fm"), Required: true},
 			{Key: "EARNFM_PASSWORD", Label: i18n.T("go.collectors.field.password", "name", "Earn.fm"), Description: i18n.T("go.collectors.field.passwordFor", "site", "app.earn.fm"), Secret: true, Required: true},
