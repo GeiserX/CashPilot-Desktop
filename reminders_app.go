@@ -208,7 +208,16 @@ func (a *App) reminderFacts() (map[string]obligations.Facts, error) {
 		inUse[d.Slug] = true
 	}
 	for _, slug := range withCredentials {
-		if !removed[slug] {
+		if removed[slug] {
+			continue
+		}
+		credentials, err := a.store.GetCredentials(slug)
+		if err != nil {
+			return nil, err
+		}
+		// As on the web, only a complete credential set counts. A saved row whose
+		// required fields are blank or missing is not a service in use.
+		if a.credsConfigured(slug, credentials) {
 			inUse[slug] = true
 		}
 	}

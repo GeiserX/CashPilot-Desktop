@@ -161,6 +161,25 @@ func TestRemindersForAServiceWithSavedCredentials(t *testing.T) {
 	}
 }
 
+// A saved row is not enough: only a complete credential set makes a service
+// in use, as on the web. A blank save does not; a complete one does.
+func TestRemindersNeedACompleteCredentialSet(t *testing.T) {
+	app := newPayloadTestApp(t, nil)
+	pinReminderDay(t, grassWarnDay)
+	if err := app.store.SaveCredentials("grass", map[string]string{"GRASS_ACCESS_TOKEN": "   "}); err != nil {
+		t.Fatal(err)
+	}
+	if inUse(t, app, "grass") {
+		t.Fatal("a blank saved credential must not make grass in use")
+	}
+	if err := app.store.SaveCredentials("grass", map[string]string{"GRASS_ACCESS_TOKEN": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if !inUse(t, app, "grass") {
+		t.Fatal("a complete saved credential set must make grass in use")
+	}
+}
+
 func inUse(t *testing.T, app *App, slug string) bool {
 	t.Helper()
 	facts, err := app.reminderFacts()
