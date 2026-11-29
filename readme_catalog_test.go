@@ -123,34 +123,54 @@ func TestServicesPageRowsLinkTheCatalogSignupURL(t *testing.T) {
 	}
 }
 
-// The README states how many services ship. Retired entries stay in the catalog (the
-// sync vendors the web catalog whole) but the app hides them and refuses to deploy
-// them, so the honest headline number is the visible one — and a count written by
-// hand goes stale on the next sync unless something checks it.
+// The README and docs/services.md state how many services ship. Retired entries stay
+// in the catalog (the sync vendors the web catalog whole) but the app hides them and
+// refuses to deploy them, so the headline number is the visible one. The visible ones
+// are active or beta, and the text says how many of each: calling every visible
+// service "active" overstated the beta ones. A count written by hand goes stale on
+// the next sync unless something checks it.
 func TestReadmeServiceCountsMatchTheCatalog(t *testing.T) {
-	readme := readmeBody(t)
 	cat := repoCatalog(t)
-	visible := len(cat.ListVisible())
-	retired := len(cat.List()) - visible
+	visible := cat.ListVisible()
+	retired := len(cat.List()) - len(visible)
+	byStatus := map[string]int{}
+	for _, svc := range visible {
+		byStatus[strings.ToLower(strings.TrimSpace(svc.Status))]++
+	}
+	if byStatus["active"]+byStatus["beta"] != len(visible) {
+		t.Fatalf("visible services are not all active or beta (%v); the stated split no longer covers them", byStatus)
+	}
 
-	for _, tc := range []struct {
-		what  string
-		re    *regexp.Regexp
-		count int
-	}{
-		{"active", regexp.MustCompile(`catalog of (\d+) active`), visible},
-		{"retired", regexp.MustCompile(`carries (\d+) retired`), retired},
-	} {
-		match := tc.re.FindStringSubmatch(readme)
-		if match == nil {
-			t.Fatalf("README no longer states its %s service count (pattern %s)", tc.what, tc.re)
-		}
-		stated, err := strconv.Atoi(match[1])
+	split := regexp.MustCompile(`catalog of (\d+) (?:passive-income )?services, (\d+) active and (\d+) in beta`)
+	retiredRe := regexp.MustCompile(`carries (\d+) retired`)
+	for _, file := range []string{"README.md", "docs/services.md"} {
+		raw, err := os.ReadFile(file)
 		if err != nil {
-			t.Fatalf("parse %s count %q: %v", tc.what, match[1], err)
+			t.Fatalf("read %s: %v", file, err)
 		}
-		if stated != tc.count {
-			t.Errorf("README says %d %s services; the catalog has %d", stated, tc.what, tc.count)
+		text := string(raw)
+		for _, tc := range []struct {
+			what  string
+			re    *regexp.Regexp
+			group int
+			count int
+		}{
+			{"visible", split, 1, len(visible)},
+			{"active", split, 2, byStatus["active"]},
+			{"beta", split, 3, byStatus["beta"]},
+			{"retired", retiredRe, 1, retired},
+		} {
+			match := tc.re.FindStringSubmatch(text)
+			if match == nil {
+				t.Fatalf("%s no longer states its %s service count (pattern %s)", file, tc.what, tc.re)
+			}
+			stated, err := strconv.Atoi(match[tc.group])
+			if err != nil {
+				t.Fatalf("%s: parse %s count %q: %v", file, tc.what, match[tc.group], err)
+			}
+			if stated != tc.count {
+				t.Errorf("%s says %d %s services; the catalog has %d", file, stated, tc.what, tc.count)
+			}
 		}
 	}
 }
