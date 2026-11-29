@@ -232,7 +232,7 @@ jobs:
         run: ./scripts/windows-installer-check.ps1 -Installer "build/bin/CashPilot-Desktop-setup.exe"
 
   # The Intel Mac app, end to end, on every PR: build it the way the release
-  # does, check that the executable is x86_64 code, then open it and check that
+  # does, check that the executable is x86_64 code for macOS 12 or newer, then open it and check that
   # it is still running 20 seconds later. The zip is kept for a week, so a
   # reviewer can try it on an Intel Mac. It is not signed: PR jobs get no
   # signing secrets. The release signs and notarizes it.
@@ -260,19 +260,21 @@ jobs:
       - name: Build the earner start program
         run: go generate ./internal/shimbin
 
+      # The same macOS 12 minimum as the release build (desktop-release.yml).
       - name: Build the app
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+          CGO_CFLAGS: -O2 -g -mmacosx-version-min=12.0
+          CGO_LDFLAGS: -mmacosx-version-min=12.0
         run: go run github.com/wailsapp/wails/v2/cmd/wails@v2.12.0 build -clean
 
-      - name: Check the architecture
+      - name: Check the architecture and the minimum macOS
         run: |
           set -euo pipefail
-          bin="$(find build/bin -maxdepth 4 -path '*.app/Contents/MacOS/*' -type f | head -1)"
-          test -n "$bin" || { echo "no executable inside the .app bundle"; ls -laR build/bin; exit 1; }
-          file "$bin"
-          lipo -info "$bin"
-          vtool -show-build "$bin" | grep -E 'platform|minos|sdk' || true
-          [ "$(lipo -archs "$bin")" = "x86_64" ] || { echo "::error::$bin is not x86_64"; exit 1; }
-          echo "BIN=$bin" >> "$GITHUB_ENV"
+          app="$(find build/bin -maxdepth 1 -name '*.app' | head -1)"
+          test -n "$app" || { echo "no .app bundle found in build/bin"; ls -la build/bin; exit 1; }
+          scripts/mac-build-check.sh "$app" x86_64 12.0
+          echo "BIN=$(find "$app/Contents/MacOS" -maxdepth 1 -type f | head -1)" >> "$GITHUB_ENV"
 
       - name: Open the app
         run: |

@@ -86,7 +86,7 @@ found at tag time.
 ## Build & Release
 
 Tag releases (`v*`) build Linux/macOS/Windows on free GitHub-hosted runners
-(`ubuntu-latest`/`macos-latest`/`windows-latest`). The macOS build is signed with a
+(`ubuntu-latest`/`macos-latest`/`macos-26-intel`/`windows-latest`). Both macOS builds (Apple silicon and Intel, macOS 12 or newer) are signed with a
 Developer ID certificate, notarized and stapled in `desktop-release.yml`; the job fails if any `APPLE_*`
 secret is missing, so it never ships unsigned. Windows is signed only if `WINDOWS_SIGN_CERT` is set; Linux is unsigned.
 

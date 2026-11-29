@@ -16,7 +16,7 @@ cask "cashpilot-desktop" do
     strategy :github_latest
   end
 
-  depends_on :macos
+  depends_on macos: ">= :monterey"
 
   app "cashpilot-desktop.app"
 

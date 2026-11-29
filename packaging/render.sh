@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Point the winget, Homebrew and AUR packages at a published release.
 #
-#   packaging/render.sh v0.32.0
+#   packaging/render.sh vX.Y.Z
 #
 # Downloads the release assets the packages install and the tagged icon, checks the file names the
 # packages rely on are inside the archives, then writes the version and the sha256 of
@@ -34,7 +34,8 @@ fetch() {
 }
 
 fetch "$base/CashPilot-Desktop-darwin-arm64.zip" mac.zip
-fetch "$base/CashPilot-Desktop-darwin-amd64.zip" mac-intel.zip
+fetch "$base/CashPilot-Desktop-darwin-amd64.zip" mac-intel.zip \
+  || { echo "$tag has no CashPilot-Desktop-darwin-amd64.zip. The cask needs both Mac zips, so render a release made after the Intel build." >&2; exit 1; }
 fetch "$base/CashPilot-Desktop-linux-amd64.tar.gz" linux.tar.gz
 # winget installs the NSIS installer (InstallerType nullsoft), not the portable exe.
 fetch "$base/CashPilot-Desktop-windows-amd64-setup.exe" windows-setup.exe
