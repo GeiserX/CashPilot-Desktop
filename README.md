@@ -12,7 +12,7 @@
 
 <p align="center"><strong>Every earner, every box, one view.</strong><br><a href="https://cashpilot.club">cashpilot.club</a> · <a href="https://x.com/CashPilotClub">@CashPilotClub on X</a></p>
 
-CashPilot Desktop is CashPilot as a desktop app for macOS (Apple Silicon), Windows and Linux. It deploys and tracks the software that earns from your spare bandwidth, compute and disk (bandwidth sharing, DePIN nodes, crypto mining, GPU compute and storage). CashPilot can fence the apps it runs off your home network, so they reach the internet and nothing else. It runs as the full CashPilot dashboard (Run everything here) or as one more box in a CashPilot fleet you already have (Join my CashPilot). Earners with a container image run in Docker or Podman, and the app tracks the browser-extension and desktop-only ones.
+CashPilot Desktop is CashPilot as a desktop app for macOS (Apple silicon and Intel), Windows and Linux. It deploys and tracks the software that earns from your spare bandwidth, compute and disk (bandwidth sharing, DePIN nodes, crypto mining, GPU compute and storage). CashPilot can fence the apps it runs off your home network, so they reach the internet and nothing else. It runs as the full CashPilot dashboard (Run everything here) or as one more box in a CashPilot fleet you already have (Join my CashPilot). Earners with a container image run in Docker or Podman, and the app tracks the browser-extension and desktop-only ones.
 
 <p align="center">
   <img src="docs/images/screenshots/02-dashboard.png" alt="CashPilot Desktop dashboard" width="80%">
@@ -37,7 +37,7 @@ CashPilot Desktop is at 2.0 and does not update itself: get new versions from th
 
 1. Download the app from the [latest release](https://github.com/GeiserX/CashPilot-Desktop/releases/latest). Docker or Podman must be installed; the wizard helps if it is missing.
    - **CashPilot Desktop for Windows**: the installer, `CashPilot-Desktop-windows-amd64-setup.exe`. It installs for your account with no admin prompt and adds an uninstaller to Settings > Apps. The portable `CashPilot-Desktop-windows-amd64.exe` runs from any folder and installs nothing. Both use the same data.
-   - **CashPilot Desktop for macOS**: `CashPilot-Desktop-darwin-arm64.zip`, for Apple silicon.
+   - **CashPilot Desktop for macOS**: `CashPilot-Desktop-darwin-arm64.zip` for Apple silicon (M1 or newer), or `CashPilot-Desktop-darwin-amd64.zip` for an Intel Mac.
    - **CashPilot Desktop for Linux**: `CashPilot-Desktop-linux-amd64.tar.gz`, for x64.
 2. Launch the app and pick how it runs: **Run everything here** (it collects your earnings and shows the dashboard) or **Join my CashPilot** (paste the block from your CashPilot's Fleet page, Add a box; the app tests the connection before it saves anything).
 3. Browse the service catalog, deploy containers, and watch earnings from the dashboard or the tray.

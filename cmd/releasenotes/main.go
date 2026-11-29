@@ -294,6 +294,7 @@ func writeDownloads(b *strings.Builder, r Release) {
 	installer := findAsset(r.Assets, "-windows-amd64-setup.exe")
 	portable := findAsset(r.Assets, "-windows-amd64.exe")
 	mac := findAsset(r.Assets, "-darwin-arm64.zip")
+	macIntel := findAsset(r.Assets, "-darwin-amd64.zip")
 	linux := findAsset(r.Assets, "-linux-amd64.tar.gz")
 
 	b.WriteString("## Download\n\n")
@@ -307,7 +308,10 @@ func writeDownloads(b *strings.Builder, r Release) {
 		fmt.Fprintf(b, "- **Windows (64-bit):** %s. It runs from any folder and installs nothing.\n", r.link(portable))
 	}
 	if mac != "" {
-		fmt.Fprintf(b, "- **macOS (Apple silicon):** %s\n", r.link(mac))
+		fmt.Fprintf(b, "- **macOS (Apple silicon, M1 or newer):** %s\n", r.link(mac))
+	}
+	if macIntel != "" {
+		fmt.Fprintf(b, "- **macOS (Intel):** %s\n", r.link(macIntel))
 	}
 	if linux != "" {
 		fmt.Fprintf(b, "- **Linux (64-bit):** %s\n", r.link(linux))
@@ -332,8 +336,11 @@ func writeDownloads(b *strings.Builder, r Release) {
 		b.WriteString("To check that your file is the one this release built, compare it with `SHA256SUMS`, or run ")
 		fmt.Fprintf(b, "`gh attestation verify <file> -R %s`.\n", r.Repo)
 	}
-	if mac != "" {
+	if mac != "" || macIntel != "" {
 		b.WriteString("\n### Install on macOS\n\n")
+		if mac != "" && macIntel != "" {
+			b.WriteString("Not sure which Mac you have? Open the Apple menu > **About This Mac**. **Chip** means Apple silicon. **Processor** with an Intel name means Intel.\n\n")
+		}
 		b.WriteString("1. Open the zip file, then drag CashPilot Desktop to Applications.\n")
 		b.WriteString("2. Open CashPilot Desktop. The first time, macOS asks: \"CashPilot Desktop\" is an app downloaded from the Internet. Are you sure you want to open it? Click **Open**.\n")
 		b.WriteString("\nThe app is signed and notarized by Apple. macOS still asks once for every app downloaded from the Internet.\n")

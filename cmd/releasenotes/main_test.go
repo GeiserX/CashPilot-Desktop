@@ -26,6 +26,7 @@ var v160 = []string{
 
 var allAssets = []string{
 	"CashPilot-Desktop-darwin-arm64.zip",
+	"CashPilot-Desktop-darwin-amd64.zip",
 	"CashPilot-Desktop-linux-amd64.tar.gz",
 	"CashPilot-Desktop-windows-amd64-setup.exe",
 	"CashPilot-Desktop-windows-amd64.exe",
@@ -202,6 +203,32 @@ func TestMacOSNamesTheFirstOpenQuestion(t *testing.T) {
 	}
 	if strings.Contains(mac, "without a warning") {
 		t.Errorf("the macOS steps must not promise no warning:\n%s", mac)
+	}
+}
+
+// Each Mac file is named for its chip, so nobody downloads the build their Mac
+// cannot run. A release from before the Intel build lists only Apple silicon and
+// must not send anyone to a missing Intel file or the chip help.
+func TestEachMacFileNamesItsChip(t *testing.T) {
+	download := section(t, render(v160, allAssets), "## Download", "## What changed for you")
+	for _, want := range []string{
+		"**macOS (Apple silicon, M1 or newer):** [CashPilot-Desktop-darwin-arm64.zip]",
+		"**macOS (Intel):** [CashPilot-Desktop-darwin-amd64.zip]",
+		"**About This Mac**",
+	} {
+		if !strings.Contains(download, want) {
+			t.Errorf("the notes lack %q:\n%s", want, download)
+		}
+	}
+	armOnly := section(t, render(v160, []string{"CashPilot-Desktop-darwin-arm64.zip", "SHA256SUMS"}), "## Download", "## What changed for you")
+	for _, gone := range []string{"Intel", "darwin-amd64", "About This Mac"} {
+		if strings.Contains(armOnly, gone) {
+			t.Errorf("an Apple-silicon-only release must not mention %q:\n%s", gone, armOnly)
+		}
+	}
+	intelOnly := section(t, render(v160, []string{"CashPilot-Desktop-darwin-amd64.zip"}), "## Download", "## What changed for you")
+	if !strings.Contains(intelOnly, "### Install on macOS") || strings.Contains(intelOnly, "Apple silicon") {
+		t.Errorf("an Intel-only release must keep the macOS steps and name only Intel:\n%s", intelOnly)
 	}
 }
 

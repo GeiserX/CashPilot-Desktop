@@ -34,8 +34,26 @@ var (
 	runnerIf  = regexp.MustCompile(`runner\.os == '(\w+)'`)
 	urlVerRe  = regexp.MustCompile(`releases/download/v([^/]+)/`)
 	caskVerRe = regexp.MustCompile(`(?m)^  version "([^"]+)"$`)
-	caskShaRe = regexp.MustCompile(`(?m)^  sha256 "([^"]+)"$`)
+	caskShaRe = regexp.MustCompile(`(?m)^ +(?:sha256 )?(arm|intel): +"([^"]+)",?$`)
+	// caskArchRe reads the cask's `arch arm: "arm64", intel: "amd64"` stanza: the
+	// value Homebrew puts in #{arch} on each kind of Mac.
+	caskArchRe = regexp.MustCompile(`(?m)^  arch arm: "([^"]+)", intel: "([^"]+)"$`)
 )
+
+// caskPerMac returns the cask as Homebrew reads it on an Apple silicon Mac and on
+// an Intel Mac, with #{arch} filled in. Each must download its own release file.
+func caskPerMac(t *testing.T) map[string]string {
+	t.Helper()
+	cask := read(t, caskPath)
+	m := caskArchRe.FindStringSubmatch(cask)
+	if m == nil {
+		t.Fatal(`homebrew cask has no 'arch arm: "...", intel: "..."' line`)
+	}
+	return map[string]string{
+		"homebrew cask (Apple silicon)": strings.ReplaceAll(cask, "#{arch}", m[1]),
+		"homebrew cask (Intel)":         strings.ReplaceAll(cask, "#{arch}", m[2]),
+	}
+}
 
 func read(t *testing.T, path string) string {
 	t.Helper()
@@ -136,15 +154,17 @@ func srcinfoValues(srcinfo, key string) []string {
 func TestPackagesPointAtPublishedAssets(t *testing.T) {
 	want := publishedAssets(t, read(t, workflowPath))
 
-	files := map[string]string{
-		"homebrew cask":    caskPath,
+	bodies := caskPerMac(t)
+	for name, path := range map[string]string{
 		"AUR PKGBUILD":     filepath.Join(aurDir, "PKGBUILD"),
 		"AUR .SRCINFO":     filepath.Join(aurDir, ".SRCINFO"),
 		"winget installer": filepath.Join(wingetDir(t), "GeiserX.CashPilotDesktop.installer.yaml"),
+	} {
+		bodies[name] = read(t, path)
 	}
 	seen := map[string]bool{}
-	for name, path := range files {
-		matches := assetRe.FindAllStringSubmatch(read(t, path), -1)
+	for name, body := range bodies {
+		matches := assetRe.FindAllStringSubmatch(body, -1)
 		if len(matches) != 1 {
 			t.Errorf("%s: want exactly one release asset URL, got %d", name, len(matches))
 			continue
@@ -289,10 +309,15 @@ func TestPackagesAgreeOnVersion(t *testing.T) {
 
 func TestChecksumsAreWellFormed(t *testing.T) {
 	var sums []string
-	if m := caskShaRe.FindStringSubmatch(read(t, caskPath)); m != nil {
-		sums = append(sums, m[1])
-	} else {
-		t.Error("homebrew cask has no sha256 line")
+	caskSums := map[string]string{}
+	for _, m := range caskShaRe.FindAllStringSubmatch(read(t, caskPath), -1) {
+		caskSums[m[1]] = m[2]
+	}
+	for _, chip := range []string{"arm", "intel"} {
+		if caskSums[chip] == "" {
+			t.Errorf("homebrew cask has no sha256 for %s Macs", chip)
+		}
+		sums = append(sums, caskSums[chip])
 	}
 
 	var installer struct {
@@ -319,8 +344,8 @@ func TestChecksumsAreWellFormed(t *testing.T) {
 	}
 	sums = append(sums, pkgSums...)
 
-	if len(sums) != 5 {
-		t.Errorf("want 5 checksums (cask, winget, 3 AUR sources), got %d", len(sums))
+	if len(sums) != 6 {
+		t.Errorf("want 6 checksums (cask arm and intel, winget, 3 AUR sources), got %d", len(sums))
 	}
 	for _, s := range sums {
 		if !sha256Re.MatchString(s) {

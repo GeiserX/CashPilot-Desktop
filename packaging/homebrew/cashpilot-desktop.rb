@@ -1,9 +1,12 @@
 # Written by packaging/render.sh in https://github.com/GeiserX/CashPilot-Desktop; copy it to the tap's Casks/.
 cask "cashpilot-desktop" do
-  version "0.32.0"
-  sha256 "34e71931929dbc090f585a80794b952d6f5a91ac2cf127d95fc616dab828fe6f"
+  arch arm: "arm64", intel: "amd64"
 
-  url "https://github.com/GeiserX/CashPilot-Desktop/releases/download/v#{version}/CashPilot-Desktop-darwin-arm64.zip"
+  version "0.32.0"
+  sha256 arm:   "34e71931929dbc090f585a80794b952d6f5a91ac2cf127d95fc616dab828fe6f",
+         intel: "0000000000000000000000000000000000000000000000000000000000000000"
+
+  url "https://github.com/GeiserX/CashPilot-Desktop/releases/download/v#{version}/CashPilot-Desktop-darwin-#{arch}.zip"
   name "CashPilot Desktop"
   desc "Deploy and track bandwidth sharing, DePIN, mining, GPU and storage earners"
   homepage "https://github.com/GeiserX/CashPilot-Desktop"
@@ -13,7 +16,6 @@ cask "cashpilot-desktop" do
     strategy :github_latest
   end
 
-  depends_on arch: :arm64
   depends_on :macos
 
   app "cashpilot-desktop.app"

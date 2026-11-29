@@ -550,9 +550,9 @@ the parity and image-pin gates run.
 
 **Tagged releases** (`.github/workflows/desktop-release.yml`, on `v*` tags) build
 on the **free GitHub-hosted runners** — `macos-latest` (darwin-arm64),
-`ubuntu-latest` (linux-amd64), `windows-latest` (windows-amd64) — via
+`macos-26-intel` (darwin-amd64), `ubuntu-latest` (linux-amd64), `windows-latest` (windows-amd64) — via
 `wails build`, then a `publish` job attaches the artifacts to a GitHub Release.
-The macOS job signs the `.app` under the hardened runtime, notarizes it and staples
+Both macOS jobs check that the executable holds the code for their chip, then sign the `.app` under the hardened runtime, notarizes it and staples
 the ticket, and fails if a signing secret is missing. Windows binaries are signed only
 when `WINDOWS_SIGN_CERT` is configured; Linux builds are unsigned.
 

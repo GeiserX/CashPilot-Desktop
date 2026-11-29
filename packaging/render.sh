@@ -34,6 +34,7 @@ fetch() {
 }
 
 fetch "$base/CashPilot-Desktop-darwin-arm64.zip" mac.zip
+fetch "$base/CashPilot-Desktop-darwin-amd64.zip" mac-intel.zip
 fetch "$base/CashPilot-Desktop-linux-amd64.tar.gz" linux.tar.gz
 # winget installs the NSIS installer (InstallerType nullsoft), not the portable exe.
 fetch "$base/CashPilot-Desktop-windows-amd64-setup.exe" windows-setup.exe
@@ -43,23 +44,27 @@ fetch "https://raw.githubusercontent.com/$repo/$tag/build/appicon.png" icon.png
 # "CashPilot Desktop"; refuse to render if a release renamed either.
 # (Listings go through a variable: `grep -q` on a pipe can SIGPIPE the lister,
 # which pipefail then reports as a missing file.)
-mac_list="$(unzip -Z1 "$tmp/mac.zip")"
-grep -qx 'cashpilot-desktop.app/' <<<"$mac_list" \
-  || { echo "darwin zip has no cashpilot-desktop.app/ at its root" >&2; exit 1; }
+for zip in mac.zip mac-intel.zip; do
+  mac_list="$(unzip -Z1 "$tmp/$zip")"
+  grep -qx 'cashpilot-desktop.app/' <<<"$mac_list" \
+    || { echo "darwin zip $zip has no cashpilot-desktop.app/ at its root" >&2; exit 1; }
+done
 linux_list="$(tar -tzf "$tmp/linux.tar.gz")"
 grep -qx 'CashPilot Desktop' <<<"$linux_list" \
   || { echo "linux tarball has no 'CashPilot Desktop' file" >&2; exit 1; }
 
 mac_sha="$(sha256 "$tmp/mac.zip")"
+mac_intel_sha="$(sha256 "$tmp/mac-intel.zip")"
 linux_sha="$(sha256 "$tmp/linux.tar.gz")"
 win_sha="$(sha256 "$tmp/windows-setup.exe" | tr 'a-f' 'A-F')"
 icon_sha="$(sha256 "$tmp/icon.png")"
 desktop_sha="$(sha256 "$aur/cashpilot-desktop.desktop")"
 
-# Homebrew cask.
-V="$ver" S="$mac_sha" perl -pi -e '
+# Homebrew cask: one sha256 per Mac chip.
+V="$ver" A="$mac_sha" I="$mac_intel_sha" perl -pi -e '
   s/^  version ".*"/  version "$ENV{V}"/;
-  s/^  sha256 ".*"/  sha256 "$ENV{S}"/;
+  s/^(  sha256 arm: +)".*"/$1"$ENV{A}"/;
+  s/^( +intel: )".*"/$1"$ENV{I}"/;
 ' "$cask"
 
 # AUR PKGBUILD: new version starts at pkgrel 1.
@@ -109,6 +114,7 @@ V="$ver" T="$tag" S="$win_sha" perl -pi -e '
 
 echo "Rendered $tag:"
 echo "  darwin-arm64.zip     $mac_sha"
+echo "  darwin-amd64.zip     $mac_intel_sha"
 echo "  linux-amd64.tar.gz   $linux_sha"
 echo "  windows-amd64-setup.exe $win_sha"
 echo "  appicon.png          $icon_sha"

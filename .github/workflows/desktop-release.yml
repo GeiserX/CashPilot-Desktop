@@ -20,8 +20,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # One build per Mac chip, each on a runner with that chip, so the tests
+          # run on the CPU the file is for. `mach_o` is the architecture `lipo`
+          # must find in that build; the step after the build checks it.
           - runner: macos-latest
             platform: darwin-arm64
+            mach_o: arm64
+          # macos-26-intel is GitHub's standard x86_64 macOS runner
+          # (actions/runner-images README), free on a public repository.
+          - runner: macos-26-intel
+            platform: darwin-amd64
+            mach_o: x86_64
           - runner: ubuntu-latest
             platform: linux-amd64
           - runner: windows-latest
@@ -105,6 +114,22 @@ jobs:
       - name: Build Wails app (macOS)
         if: runner.os == 'macOS'
         run: go run github.com/wailsapp/wails/v2/cmd/wails@v2.12.0 build -clean -ldflags "$CASHPILOT_LDFLAGS"
+
+      # A Mac file named for one chip must hold that chip's code, or the Mac it
+      # is for cannot open it.
+      - name: Check the Mac build's architecture (macOS)
+        if: runner.os == 'macOS'
+        env:
+          WANT_ARCH: ${{ matrix.mach_o }}
+        run: |
+          set -euo pipefail
+          bin="$(find build/bin -maxdepth 3 -path '*.app/Contents/MacOS/*' -type f | head -1)"
+          test -n "$bin" || { echo "no executable inside the .app bundle"; ls -laR build/bin; exit 1; }
+          file "$bin"
+          lipo -info "$bin"
+          vtool -show-build "$bin" | grep -E 'platform|minos|sdk' || true
+          got="$(lipo -archs "$bin")"
+          [ "$got" = "$WANT_ARCH" ] || { echo "::error::$bin is built for '$got'; this row ships '$WANT_ARCH'"; exit 1; }
 
       # -nsis also builds the installer, build/bin/CashPilot-Desktop-setup.exe,
       # from build/windows/installer/project.nsi.
@@ -318,6 +343,7 @@ jobs:
           labels='CashPilot-Desktop-windows-amd64-setup.exe|CashPilot Desktop for Windows (installer, x64)
           CashPilot-Desktop-windows-amd64.exe|CashPilot Desktop for Windows (portable, x64)
           CashPilot-Desktop-darwin-arm64.zip|CashPilot Desktop for macOS (Apple silicon)
+          CashPilot-Desktop-darwin-amd64.zip|CashPilot Desktop for macOS (Intel)
           CashPilot-Desktop-linux-amd64.tar.gz|CashPilot Desktop for Linux (x64)
           SHA256SUMS|SHA256SUMS (checksums of every file)'
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[] | "\(.id) \(.name)"' > assets.txt
