@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -92,6 +93,11 @@ func TestAnIsolatedCopyJoinsATunnelBehindItsOwnGate(t *testing.T) {
 	}
 	if string(gate.opts.HostConfig.NetworkMode) == gateName(tag) {
 		t.Fatal("the gate's first network must be the bridge, or it has no way out")
+	}
+	// A resolver of its own, or an engine before 25.0.5 answers a copy that flushed
+	// cp-inner's rules from the box's own IP (CVE-2024-29018).
+	if !slices.Equal(inner.opts.HostConfig.DNS, []netip.Addr{netip.MustParseAddr("1.1.1.1")}) {
+		t.Fatalf("the inner must have its own resolver, have %v", inner.opts.HostConfig.DNS)
 	}
 	earner := f.containers[proxiedName("prober", 3)]
 	if earner == nil || string(earner.opts.HostConfig.NetworkMode) != "container:"+inner.id {
