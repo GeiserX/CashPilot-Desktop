@@ -88,6 +88,8 @@ check("an overdue row offers no snooze", !html.includes('data-reminder-action="s
 check("an overdue row says it is too late to snooze", html.includes('<span class="mw-nosnooze mw-wide">Too late to snooze</span>') && !html.includes("Too close"), html);
 check("an overdue row can still be muted", html.includes('data-rule="keep-active-6-months" aria-label="Mute this reminder"'), html);
 check("a row with no source has no rules link", !html.includes("mw-rules"), html);
+html = renderReminders({ joined: false, serverUrl: "", unknown: false, items: [{ ...honeygain, stage: "recheck", daysLeft: -3, canSnooze: false }], muted: [] });
+check("a recheck past its deadline says too late to snooze", html.includes(">Too late to snooze</span>") && !html.includes("Too close"), html);
 html = renderReminders({ joined: false, serverUrl: "", unknown: false, items: [{ ...grass, stage: "d1", daysLeft: 1, canSnooze: false }], muted: [] });
 check("a row too near its deadline says too close to snooze", html.includes(">Too close to snooze</span>") && !html.includes('data-reminder-action="snooze"'), html);
 
