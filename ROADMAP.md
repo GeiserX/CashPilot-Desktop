@@ -22,13 +22,13 @@
 
 ## Milestone 2 — Earnings Intelligence
 
-- [x] All collectors ported from CashPilot server (21 on 2026-11-29)
+- [x] All 20 server collectors ported, plus Vast.ai (21 on 2026-11-29)
 - [x] Daily earnings chart (custom inline-SVG)
 - [ ] Weekly/monthly earnings charts
 - [x] Per-service progress-to-payout bars
 - [x] Aggregate FX-normalized portfolio view (total / today / month + change-%)
 - [x] Multi-currency display (44 currencies)
-- [ ] **Auto-claim daily rewards**: the app claims the daily rewards of the services that offer one (Honeygain lucky pot, Grass daily check-in, and others) by itself. Planned to be on by default, with a switch per service; the exact default is still being decided
+- [ ] **Auto-claim daily rewards**: the app claims the daily rewards of the services that offer one (Honeygain lucky pot, Grass daily check-in, and others) by itself. Planned, with a switch per service. The default is not decided yet
 - [ ] Collector health alerts (in-app notification when a collector fails)
 
 ## Milestone 3 — Fleet & Multi-Node
