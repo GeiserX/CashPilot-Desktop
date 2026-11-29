@@ -34,6 +34,11 @@ jobs:
           - os: macos-latest
             race: true
             coverage: false
+          # Intel Macs get their own release file, built and tested on this
+          # runner, so the suite runs here too.
+          - os: macos-26-intel
+            race: true
+            coverage: false
           # The race detector needs a working C toolchain, which the windows
           # runner does not guarantee. Windows still builds, vets and runs the
           # whole suite; only the race instrumentation is left to the other two.
@@ -222,6 +227,78 @@ jobs:
       - name: Install, uninstall and check
         shell: pwsh
         run: ./scripts/windows-installer-check.ps1 -Installer "build/bin/CashPilot-Desktop-setup.exe"
+
+  # The Intel Mac app, end to end, on every PR: build it the way the release
+  # does, check that the executable is x86_64 code, then open it and check that
+  # it is still running 20 seconds later. The zip is kept for a week, so a
+  # reviewer can try it on an Intel Mac. It is not signed: PR jobs get no
+  # signing secrets. The release signs and notarizes it.
+  macos-intel-app:
+    name: macOS Intel app (build + open)
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.11'
+          cache: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build the earner start program
+        run: go generate ./internal/shimbin
+
+      - name: Build the app
+        run: go run github.com/wailsapp/wails/v2/cmd/wails@v2.12.0 build -clean
+
+      - name: Check the architecture
+        run: |
+          set -euo pipefail
+          bin="$(find build/bin -maxdepth 3 -path '*.app/Contents/MacOS/*' -type f | head -1)"
+          test -n "$bin" || { echo "no executable inside the .app bundle"; ls -laR build/bin; exit 1; }
+          file "$bin"
+          lipo -info "$bin"
+          vtool -show-build "$bin" | grep -E 'platform|minos|sdk' || true
+          [ "$(lipo -archs "$bin")" = "x86_64" ] || { echo "::error::$bin is not x86_64"; exit 1; }
+          echo "BIN=$bin" >> "$GITHUB_ENV"
+
+      - name: Open the app
+        run: |
+          set -euo pipefail
+          "$BIN" > "$RUNNER_TEMP/app.log" 2>&1 &
+          pid=$!
+          sleep 20
+          if ! kill -0 "$pid" 2>/dev/null; then
+            echo "::error::the app exited within 20 seconds"
+            cat "$RUNNER_TEMP/app.log"
+            exit 1
+          fi
+          echo "the app is running as pid $pid after 20 seconds"
+          ps -o pid,stat,etime,command -p "$pid"
+          kill "$pid"
+          tail -20 "$RUNNER_TEMP/app.log"
+
+      - name: Package the app
+        run: |
+          mkdir -p dist
+          app="$(find build/bin -maxdepth 1 -name '*.app' | head -1)"
+          ditto -c -k --keepParent "$app" dist/CashPilot-Desktop-darwin-amd64.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-darwin-amd64-unsigned
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
 
   # Dependency vulnerability scan (govulncheck). This is a hard gate. It was
   # advisory for as long as the tree carried github.com/docker/docker, whose daemon
