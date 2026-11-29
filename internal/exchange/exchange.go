@@ -65,6 +65,12 @@ var DefaultCryptoIDs = map[string]string{
 	"PRL": "pearl-2",
 	// Quantus, mined by KRig on Kryptex Pool, which also credits it in BTC.
 	"QTC": "quantus",
+	// GPU coins mined by SRBMiner-Multi on Kryptex Pool. Kryptex credits
+	// Ravencoin, Ergo and Xelis in BTC; Quai is paid to the user's wallet.
+	"RVN":  "ravencoin",
+	"ERG":  "ergo",
+	"XEL":  "xelis",
+	"QUAI": "quai-network",
 	// Stablecoins some providers pay in; a cash-out recorded in one must count
 	// toward the totals.
 	"USDT": "tether",

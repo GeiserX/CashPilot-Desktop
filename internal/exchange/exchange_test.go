@@ -475,3 +475,34 @@ func TestDefaultQuantusRate(t *testing.T) {
 		t.Fatalf("ToUSD(4, QTC) = (%v, %v), want (2, true)", got, ok)
 	}
 }
+
+// The Kryptex Pool GPU coins mined by SRBMiner-Multi are priced as the web prices them.
+func TestDefaultKryptexGPUCoinRates(t *testing.T) {
+	ids := map[string]string{"RVN": "ravencoin", "ERG": "ergo", "XEL": "xelis", "QUAI": "quai-network"}
+	cg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got := "," + r.URL.Query().Get("ids") + ","
+		body := "{"
+		for _, id := range ids {
+			if !strings.Contains(got, ","+id+",") {
+				t.Errorf("CoinGecko request did not include %s: %s", id, r.URL.RawQuery)
+			}
+			if len(body) > 1 {
+				body += ","
+			}
+			body += `"` + id + `":{"usd":0.5}`
+		}
+		_, _ = io.WriteString(w, body+"}")
+	}))
+	t.Cleanup(cg.Close)
+	fr := httptest.NewServer(&toggleHandler{body: frankfurterBody})
+	t.Cleanup(fr.Close)
+	svc := NewService(WithBaseURLs(cg.URL, fr.URL))
+	if err := svc.Refresh(context.Background()); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	for ticker := range ids {
+		if got, ok := svc.ToUSD(4, ticker); !ok || got != 2 {
+			t.Errorf("ToUSD(4, %s) = (%v, %v), want (2, true)", ticker, got, ok)
+		}
+	}
+}

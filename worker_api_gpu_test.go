@@ -173,10 +173,14 @@ func TestHeartbeatReportsTheGPUGrantsInTheWebShape(t *testing.T) {
 	// The test entry and the three vendored GPU miners, each in the web shape.
 	nvidiaOne := map[string]any{"vendor": "nvidia", "count": float64(1), "rocm": false}
 	grants := payload.SystemInfo.GPUGrants
-	if len(grants) != 4 {
-		t.Fatalf("payload %s: want the grants of gpu-miner, kryptex-pearl, kryptex-quantus and srbminer-multi", raw)
+	gpuSlugs := []string{
+		"gpu-miner", "kryptex-ergo", "kryptex-pearl", "kryptex-quai", "kryptex-quantus",
+		"kryptex-ravencoin", "kryptex-xelis", "srbminer-multi",
 	}
-	for _, slug := range []string{"gpu-miner", "kryptex-pearl", "kryptex-quantus", "srbminer-multi"} {
+	if len(grants) != len(gpuSlugs) {
+		t.Fatalf("payload %s: want the grants of %v", raw, gpuSlugs)
+	}
+	for _, slug := range gpuSlugs {
 		if !maps.Equal(grants[slug], nvidiaOne) {
 			t.Errorf("gpu_grants[%s] = %v, want %v", slug, grants[slug], nvidiaOne)
 		}
