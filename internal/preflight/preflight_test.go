@@ -129,11 +129,18 @@ func TestAssessRealCatalogEntries(t *testing.T) {
 			says:    "separate image, and CashPilot deploys the x86-64 one",
 		},
 		{
-			name:    "the same entry on x86-64 gets the image it was pinned to",
+			name:    "Traffmonetizer requires a home connection on x86-64",
 			slug:    "traffmonetizer",
 			arch:    "x86_64",
 			verdict: CheckYourself,
-			says:    "VPS nodes are accepted in practice",
+			says:    "This needs a home internet connection",
+		},
+		{
+			name:    "Traffmonetizer's terms exclude servers, VPNs and proxies",
+			slug:    "traffmonetizer",
+			arch:    "x86_64",
+			verdict: CheckYourself,
+			says:    "allow only a residential IP and forbid servers, VPNs and proxies",
 		},
 		{
 			name:    "a service that accepts a rented server is not told it needs a home line",
