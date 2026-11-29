@@ -380,11 +380,7 @@ func (s *Store) UpsertDeployment(dep Deployment) error {
 			memory_mb=excluded.memory_mb,
 			updated_at=excluded.updated_at
 	`, dep.Slug, dep.ContainerID, dep.Name, dep.Image, dep.Status, dep.Runtime, dep.CPUPercent, dep.MemoryMB, dep.CreatedAt, dep.UpdatedAt)
-	if err != nil {
-		return err
-	}
-	// Deployed again: no longer removed (MarkRemoved).
-	return s.ClearRemoved(dep.Slug)
+	return err
 }
 
 // SetCustomImage records the image a deploy of slug used instead of the catalog's,
@@ -1213,7 +1209,7 @@ func (s *Store) migrate() error {
 	if _, err = s.execWrite(obligationStateDDL); err != nil {
 		return err
 	}
-	if _, err = s.execWrite(removedServicesDDL); err != nil {
+	if err = s.migrateRemovedServices(); err != nil {
 		return err
 	}
 	if _, err = s.execWrite(imageUpdatesDDL); err != nil {

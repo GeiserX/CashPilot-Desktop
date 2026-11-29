@@ -491,3 +491,19 @@ func TestChooseRestoreFileDismissed(t *testing.T) {
 		t.Fatalf("dismissed: %+v, %v", p, err)
 	}
 }
+
+// A restore re-adds the service, so it forgets an earlier removal (store.MarkRemoved).
+func TestARestoreClearsTheRemovalMark(t *testing.T) {
+	h := newRestoreHarness(t)
+	if err := h.app.store.MarkRemoved("keeper"); err != nil {
+		t.Fatal(err)
+	}
+	h.keeperFile(t, "some-box")
+	p := h.choose(t)
+	if _, err := h.app.RestoreStateBackup(p.Token, restorePass, "keeper"); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := h.app.store.RemovedSlugs(); err != nil || removed["keeper"] {
+		t.Fatalf("restored, still marked removed: %v, %v", removed, err)
+	}
+}

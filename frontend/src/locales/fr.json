@@ -724,6 +724,8 @@
   "go.app.notify.noServices.message": "Utilisez l'assistant de configuration ou enregistrez un appareil mobile pour commencer à suivre vos gains.",
   "go.app.notify.deadline.title": "{name} deadline: {title}",
   "go.app.notify.deadline.message": "Due by {due}. It closes on {closes}, at an hour the provider does not state, so act a day early.",
+  "go.app.notify.deadline.closing": "It closes today, {closes}, at an hour the provider does not state. It may already be closed.",
+  "go.services.removeMarkFailed": "{name} was removed, but the reminders could not record the removal: {error}",
   "go.app.notify.unlinked.title": "Appareil {name} absent de votre compte",
   "go.app.notify.unlinked.message": "Il ne rapporte rien à personne tant que vous ne l'ajoutez pas. {steps} {devices}",
   "go.app.compose.saveTitle": "Enregistrer le fichier compose",

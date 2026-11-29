@@ -724,6 +724,8 @@
   "go.app.notify.noServices.message": "Usa el asistente de configuración o registra un dispositivo móvil para empezar a seguir las ganancias.",
   "go.app.notify.deadline.title": "{name} deadline: {title}",
   "go.app.notify.deadline.message": "Due by {due}. It closes on {closes}, at an hour the provider does not state, so act a day early.",
+  "go.app.notify.deadline.closing": "It closes today, {closes}, at an hour the provider does not state. It may already be closed.",
+  "go.services.removeMarkFailed": "{name} was removed, but the reminders could not record the removal: {error}",
   "go.app.notify.unlinked.title": "El dispositivo de {name} no está en tu cuenta",
   "go.app.notify.unlinked.message": "No gana para nadie hasta que lo añadas. {steps} {devices}",
   "go.app.compose.saveTitle": "Guardar el archivo compose",

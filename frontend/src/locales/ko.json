@@ -724,6 +724,8 @@
   "go.app.notify.noServices.message": "수익 추적을 시작하려면 설정 마법사를 사용하거나 모바일 기기를 등록하십시오.",
   "go.app.notify.deadline.title": "{name} deadline: {title}",
   "go.app.notify.deadline.message": "Due by {due}. It closes on {closes}, at an hour the provider does not state, so act a day early.",
+  "go.app.notify.deadline.closing": "It closes today, {closes}, at an hour the provider does not state. It may already be closed.",
+  "go.services.removeMarkFailed": "{name} was removed, but the reminders could not record the removal: {error}",
   "go.app.notify.unlinked.title": "{name} 기기가 계정에 없음",
   "go.app.notify.unlinked.message": "추가하기 전까지는 아무에게도 수익이 돌아가지 않습니다. {steps} {devices}",
   "go.app.compose.saveTitle": "compose 파일 저장",

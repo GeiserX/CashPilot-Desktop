@@ -112,7 +112,7 @@ func TestDateWarningsCountToTheDayBefore(t *testing.T) {
 
 func TestDateSafeDayIsDueToday(t *testing.T) {
 	it := one(t, run(t, []catalog.Service{svc("acme", claim)}, map[string]Facts{"acme": {}}, nil, date(2027, 1, 21)))
-	if left(it) != 0 || it.Stage != "d1" {
+	if left(it) != 0 || it.Stage != "d0" {
 		t.Fatalf("got %d days, stage %s", left(it), it.Stage)
 	}
 }
@@ -160,7 +160,7 @@ func occs(ev Evaluation) []occ {
 func TestMonthlyWindowOpensOnItsDay(t *testing.T) {
 	// 1 Dec is also the day November's window closes, so both show.
 	got := occs(run(t, []catalog.Service{svc("acme", pool)}, map[string]Facts{"acme": {}}, nil, date(2026, 12, 1)))
-	want := []occ{{"2026-11-01", "2026-12-01", "d7", 0}, {"2026-12-01", "2026-12-31", "d30", 30}}
+	want := []occ{{"2026-11-01", "2026-12-01", "d0", 0}, {"2026-12-01", "2026-12-31", "d30", 30}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
@@ -274,7 +274,7 @@ func TestClockLastIncreaseIgnoresAPartialRedemption(t *testing.T) {
 	r := rule("earn", "keep-active", catalog.ObligationWhen{Since: "last_increase", Days: 365}, 90, 30, 7)
 	f := facts(readings(date(2025, 12, 1), 10.0, date(2026, 1, 10), 13.0, date(2026, 6, 1), 3.0), date(2026, 6, 1))
 	it := one(t, run(t, []catalog.Service{svc("acme", r)}, map[string]Facts{"acme": f}, nil, date(2027, 1, 10)))
-	if it.Occurrence != "2026-01-10" || it.Due != "2027-01-10" || it.Stage != "d7" || it.Censored {
+	if it.Occurrence != "2026-01-10" || it.Due != "2027-01-10" || it.Stage != "d0" || it.Censored {
 		t.Fatalf("got %+v", it)
 	}
 }
@@ -334,7 +334,7 @@ func TestRealCatalogRulesAllPassTheLoaderChecks(t *testing.T) {
 }
 
 func TestStageIsOnlyTheCurrentWarning(t *testing.T) {
-	for daysLeft, want := range map[int]string{200: "", 90: "d90", 31: "d90", 30: "d30", 8: "d30", 7: "d7", 0: "d7", -1: "overdue"} {
+	for daysLeft, want := range map[int]string{200: "", 90: "d90", 31: "d90", 30: "d30", 8: "d30", 7: "d7", 1: "d7", 0: "d0", -1: "overdue"} {
 		if got := StageFor(daysLeft, []int{90, 30, 7}); got != want {
 			t.Errorf("StageFor(%d) = %q, want %q", daysLeft, got, want)
 		}

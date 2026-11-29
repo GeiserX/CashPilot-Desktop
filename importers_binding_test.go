@@ -238,3 +238,19 @@ func TestApplyImportRefusesToMixTwoLogins(t *testing.T) {
 		t.Errorf("repocket was saved before the refusal: %v", rp)
 	}
 }
+
+// An import saves the service's credentials again, so it re-adds a service the
+// user removed (store.MarkRemoved).
+func TestAnImportClearsTheRemovalMark(t *testing.T) {
+	app, _ := importApp(t)
+	if err := app.store.MarkRemoved("honeygain"); err != nil {
+		t.Fatal(err)
+	}
+	files := []importers.File{importFixture(t, "money4band/user-config.json")}
+	if _, err := app.ApplyImport(ImportApplyRequest{Source: "auto", Files: files, Slugs: []string{"honeygain"}}); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := app.store.RemovedSlugs(); err != nil || removed["honeygain"] {
+		t.Fatalf("imported, still marked removed: %v, %v", removed, err)
+	}
+}

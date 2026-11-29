@@ -724,6 +724,8 @@
   "go.app.notify.noServices.message": "使用设置向导或注册移动设备，开始跟踪收益。",
   "go.app.notify.deadline.title": "{name} deadline: {title}",
   "go.app.notify.deadline.message": "Due by {due}. It closes on {closes}, at an hour the provider does not state, so act a day early.",
+  "go.app.notify.deadline.closing": "It closes today, {closes}, at an hour the provider does not state. It may already be closed.",
+  "go.services.removeMarkFailed": "{name} was removed, but the reminders could not record the removal: {error}",
   "go.app.notify.unlinked.title": "{name} 设备不在你的账户中",
   "go.app.notify.unlinked.message": "在你添加它之前，它的收益不归任何人。{steps} {devices}",
   "go.app.compose.saveTitle": "保存 compose 文件",

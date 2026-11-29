@@ -724,6 +724,8 @@
   "go.app.notify.noServices.message": "Nutze den Einrichtungsassistenten oder registriere ein Mobilgerät, um Einnahmen zu verfolgen.",
   "go.app.notify.deadline.title": "{name} deadline: {title}",
   "go.app.notify.deadline.message": "Due by {due}. It closes on {closes}, at an hour the provider does not state, so act a day early.",
+  "go.app.notify.deadline.closing": "It closes today, {closes}, at an hour the provider does not state. It may already be closed.",
+  "go.services.removeMarkFailed": "{name} was removed, but the reminders could not record the removal: {error}",
   "go.app.notify.unlinked.title": "Gerät von {name} nicht in deinem Konto",
   "go.app.notify.unlinked.message": "Es verdient für niemanden, bis du es hinzufügst. {steps} {devices}",
   "go.app.compose.saveTitle": "Compose-Datei speichern",

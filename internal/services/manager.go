@@ -575,6 +575,7 @@ func (m *Manager) DeployWallet(ctx context.Context, slug string, credentials map
 	if err := m.store.UpsertDeployment(deployment); err != nil {
 		return deployment, nil, err
 	}
+	m.ClearRemovedMark(slug)
 	if err := m.store.SetCustomImage(slug, custom); err != nil {
 		return deployment, nil, err
 	}
@@ -751,9 +752,7 @@ func (m *Manager) Remove(ctx context.Context, slug string, deleteData, allowCrit
 			return err
 		}
 		m.store.RecordEvent(slug, "removed", fmt.Sprintf("routed copy through proxy %d", id))
-		// Its saved credentials stay: the mark keeps the reminders from counting it.
-		_ = m.store.MarkRemoved(slug)
-		return nil
+		return m.markRemoved(slug)
 	}
 	opts := runtime.RemoveOptions{
 		DeleteData:    deleteData,
@@ -815,9 +814,30 @@ func (m *Manager) Remove(ctx context.Context, slug string, deleteData, allowCrit
 		detail = "container and stored data removed"
 	}
 	m.store.RecordEvent(slug, "removed", detail)
-	// Its saved credentials stay: the mark keeps the reminders from counting it.
-	_ = m.store.MarkRemoved(slug)
+	return m.markRemoved(slug)
+}
+
+// markRemoved records the removal for the reminders: the saved credentials stay,
+// and without the mark they would keep the service in use (store.MarkRemoved).
+// The service is already gone, so a failure is reported, not hidden.
+func (m *Manager) markRemoved(slug string) error {
+	if err := m.store.MarkRemoved(slug); err != nil {
+		m.store.RecordEvent(slug, "remove_mark_error", err.Error())
+		name := slug
+		if svc, ok := m.catalog.Get(slug); ok && svc.Name != "" {
+			name = svc.Name
+		}
+		return wrapText(i18n.T("go.services.removeMarkFailed", "name", name, "error", err), err)
+	}
 	return nil
+}
+
+// ClearRemovedMark forgets a removal once the user adds slug again. What added it
+// already happened, so a failure is recorded as an event and never undoes it.
+func (m *Manager) ClearRemovedMark(slug string) {
+	if err := m.store.ClearRemoved(slug); err != nil {
+		m.store.RecordEvent(slug, "remove_mark_error", err.Error())
+	}
 }
 
 func (m *Manager) Logs(ctx context.Context, slug string, lines int) (string, error) {

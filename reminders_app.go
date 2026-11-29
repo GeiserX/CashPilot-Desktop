@@ -148,15 +148,25 @@ func deadlineNotifications(view RemindersView) []Notification {
 		if item.Closes == "" {
 			continue
 		}
+		// The panel's levels (render/reminders.ts): fail on the date itself or
+		// past it, warn within 7 days (the last safe day included), else info.
 		level := "info"
-		if item.Stage == obligations.Closing {
+		switch {
+		case item.Stage == "overdue" || item.Stage == obligations.Closing:
+			level = "error"
+		case item.DaysLeft != nil && *item.DaysLeft <= 7:
 			level = "warning"
+		}
+		// On the date itself the safe day is behind it: no "due by yesterday".
+		message := i18n.T("go.app.notify.deadline.message", "due", item.Due, "closes", item.Closes)
+		if item.Stage == obligations.Closing {
+			message = i18n.T("go.app.notify.deadline.closing", "closes", item.Closes)
 		}
 		reminder := item
 		out = append(out, Notification{
 			Level:    level,
 			Title:    i18n.T("go.app.notify.deadline.title", "name", item.Name, "title", item.Title),
-			Message:  i18n.T("go.app.notify.deadline.message", "due", item.Due, "closes", item.Closes),
+			Message:  message,
 			Reminder: &reminder,
 		})
 	}

@@ -724,6 +724,8 @@
   "go.app.notify.noServices.message": "ใช้ตัวช่วยตั้งค่าหรือลงทะเบียนอุปกรณ์มือถือเพื่อเริ่มติดตามรายได้",
   "go.app.notify.deadline.title": "{name} deadline: {title}",
   "go.app.notify.deadline.message": "Due by {due}. It closes on {closes}, at an hour the provider does not state, so act a day early.",
+  "go.app.notify.deadline.closing": "It closes today, {closes}, at an hour the provider does not state. It may already be closed.",
+  "go.services.removeMarkFailed": "{name} was removed, but the reminders could not record the removal: {error}",
   "go.app.notify.unlinked.title": "อุปกรณ์ {name} ไม่อยู่ในบัญชีของคุณ",
   "go.app.notify.unlinked.message": "อุปกรณ์นี้ไม่สร้างรายได้ให้ใครจนกว่าจะเพิ่มเข้าบัญชี {steps} {devices}",
   "go.app.compose.saveTitle": "บันทึกไฟล์ compose",

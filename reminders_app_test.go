@@ -223,6 +223,37 @@ func TestARemovedServiceIsNotInUseThroughItsCredentials(t *testing.T) {
 	}
 }
 
+// A worker deploy saves the service's credentials, so it re-adds it.
+func TestAWorkerDeployClearsTheRemovalMark(t *testing.T) {
+	app := newPayloadTestApp(t, nil)
+	if err := app.store.MarkRemoved("honeygain"); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.saveWorkerCredentials("honeygain", map[string]string{"HONEYGAIN_EMAIL": "someone@example.test", "HONEYGAIN_PASSWORD": "pw"}); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := app.store.RemovedSlugs(); err != nil || removed["honeygain"] {
+		t.Fatalf("deployed on a worker, still marked removed: %v, %v", removed, err)
+	}
+}
+
+// The credentials are saved before the mark is cleared. A mark that cannot be
+// cleared is an event, never a failed save.
+func TestASaveWhoseMarkCannotBeClearedStillSaves(t *testing.T) {
+	app := newPayloadTestApp(t, nil)
+	db := rawDB(t, app.cfg.DataDir())
+	if _, err := db.Exec(`DROP TABLE removed_services`); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.SaveCredentials("grass", map[string]string{"GRASS_ACCESS_TOKEN": "x"}); err != nil {
+		t.Fatalf("the credentials were saved, and the save failed: %v", err)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM runtime_events WHERE slug = 'grass' AND event = 'remove_mark_error'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("remove_mark_error events: %d, %v", n, err)
+	}
+}
+
 // The credentials read returns its error: a store that cannot list them is
 // "could not check", never "nothing set up".
 func TestRemindersAreUnknownWhenTheCredentialsCannotBeRead(t *testing.T) {
@@ -257,10 +288,19 @@ func TestDeadlineInTheBellUntilDone(t *testing.T) {
 	if got[0].Message != "Due by 2027-01-21. It closes on 2027-01-22, at an hour the provider does not state, so act a day early." {
 		t.Fatalf("message %q", got[0].Message)
 	}
-	// The closing day itself counts as a warning.
+	// The bell takes the panel's level: warn within 7 days, the last safe day
+	// included, and fail on the date itself, which says only that it may be closed.
+	pinReminderDay(t, time.Date(2027, 1, 21, 10, 0, 0, 0, time.Local))
+	if got := deadlineNotifications(app.reminders()); len(got) != 1 || got[0].Level != "warning" || got[0].Reminder.Stage != "d0" {
+		t.Fatalf("the last safe day: got %+v", got)
+	}
 	pinReminderDay(t, time.Date(2027, 1, 22, 10, 0, 0, 0, time.Local))
-	if got := deadlineNotifications(app.reminders()); len(got) != 1 || got[0].Level != "warning" {
-		t.Fatalf("got %+v", got)
+	got = deadlineNotifications(app.reminders())
+	if len(got) != 1 || got[0].Level != "error" {
+		t.Fatalf("the date itself: got %+v", got)
+	}
+	if got[0].Message != "It closes today, 2027-01-22, at an hour the provider does not state. It may already be closed." {
+		t.Fatalf("the date itself: message %q", got[0].Message)
 	}
 	pinReminderDay(t, grassWarnDay)
 	if _, err := app.ReminderAction("grass", "claim-stage2-usdc", "done", "2027-01-22", 0); err != nil {

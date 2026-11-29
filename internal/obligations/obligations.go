@@ -180,7 +180,8 @@ func addDays(t time.Time, n int) time.Time { return t.AddDate(0, 0, n) }
 func daysBetween(from, to time.Time) int { return int(to.Sub(from).Hours() / 24) }
 
 // StageFor is d<w> for the smallest warning still ahead, overdue below 0, and ""
-// outside every warning.
+// outside every warning. The due day itself is d0, its own stage, as on the web
+// app, where it gets its own push.
 func StageFor(daysLeft int, warnDays []int) string {
 	if daysLeft < 0 {
 		return "overdue"
@@ -193,6 +194,9 @@ func StageFor(daysLeft int, warnDays []int) string {
 	}
 	if best < 0 {
 		return ""
+	}
+	if daysLeft == 0 {
+		return "d0"
 	}
 	return "d" + strconv.Itoa(best)
 }

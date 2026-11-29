@@ -11,8 +11,40 @@ const removedServicesDDL = `
 	);
 `
 
-// MarkRemoved records that the user removed slug. The next deploy
-// (UpsertDeployment) or credentials save from the form clears it.
+// seedRemovedServicesSQL marks, once, the removals made before the mark existed:
+// a service whose newest add or remove event is "removed" and that has no
+// deployment row. Saved credentials alone never seed a mark: a service set up
+// only by its credentials (Grass) has no deploy events at all. A removal whose
+// events PurgeOldData already deleted cannot be found.
+const seedRemovedServicesSQL = `
+	INSERT OR IGNORE INTO removed_services(slug, removed_at)
+	SELECT e.slug, e.created_at FROM runtime_events e
+	WHERE e.event = 'removed'
+	  AND e.id = (SELECT MAX(id) FROM runtime_events
+	              WHERE slug = e.slug AND event IN ('removed', 'deployed', 'restored', 'proxied_deployed'))
+	  AND NOT EXISTS (SELECT 1 FROM deployments d WHERE d.slug = e.slug)
+`
+
+// migrateRemovedServices creates the table and, only when it is new, seeds it.
+func (s *Store) migrateRemovedServices() error {
+	var existed int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'removed_services'`).Scan(&existed); err != nil {
+		return err
+	}
+	if _, err := s.execWrite(removedServicesDDL); err != nil {
+		return err
+	}
+	if existed > 0 {
+		return nil
+	}
+	_, err := s.execWrite(seedRemovedServicesSQL)
+	return err
+}
+
+// MarkRemoved records that the user removed slug. A real re-add clears it: a
+// deploy, a restore, a routed or proxied copy, or a credentials save from the
+// form, an import or a worker deploy. UpsertDeployment never does: Refresh
+// calls it without the deploy lock, and a stale write must not undo a removal.
 func (s *Store) MarkRemoved(slug string) error {
 	_, err := s.execWrite(`INSERT OR REPLACE INTO removed_services(slug, removed_at) VALUES(?, datetime('now'))`, slug)
 	return err

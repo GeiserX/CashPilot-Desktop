@@ -724,6 +724,8 @@
   "go.app.notify.noServices.message": "Kazancı izlemeye başlamak için kurulum sihirbazını kullanın veya bir mobil cihaz kaydedin.",
   "go.app.notify.deadline.title": "{name} deadline: {title}",
   "go.app.notify.deadline.message": "Due by {due}. It closes on {closes}, at an hour the provider does not state, so act a day early.",
+  "go.app.notify.deadline.closing": "It closes today, {closes}, at an hour the provider does not state. It may already be closed.",
+  "go.services.removeMarkFailed": "{name} was removed, but the reminders could not record the removal: {error}",
   "go.app.notify.unlinked.title": "{name} cihazı hesabınızda değil",
   "go.app.notify.unlinked.message": "Siz ekleyene kadar kimse için kazanmaz. {steps} {devices}",
   "go.app.compose.saveTitle": "Compose dosyasını kaydet",

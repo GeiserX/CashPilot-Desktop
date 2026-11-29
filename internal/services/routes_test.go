@@ -463,3 +463,25 @@ func TestARemoveWaitsForACopyDeployInFlight(t *testing.T) {
 		t.Fatalf("the removal after the deploy takes the copy and its record: %+v %v", records, p.allGone)
 	}
 }
+
+// A routed service is removed through its route and re-added by a routed deploy:
+// the removal mark follows both (store.MarkRemoved), so the reminders do too.
+func TestARoutedRemovalIsMarkedAndARoutedDeployClearsIt(t *testing.T) {
+	m, _, id := routedExample(t)
+	ctx := context.Background()
+	if _, err := m.DeployRouted(ctx, "example", map[string]string{"TOKEN": "tok"}, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Remove(ctx, "example", false, false); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := m.store.RemovedSlugs(); err != nil || !removed["example"] {
+		t.Fatalf("removed through its route, not marked: %v, %v", removed, err)
+	}
+	if _, err := m.DeployRouted(ctx, "example", map[string]string{"TOKEN": "tok"}, id); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := m.store.RemovedSlugs(); err != nil || removed["example"] {
+		t.Fatalf("deployed again through its route, still marked: %v, %v", removed, err)
+	}
+}

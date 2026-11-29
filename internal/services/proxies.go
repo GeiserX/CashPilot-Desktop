@@ -467,6 +467,8 @@ func (m *Manager) runProxied(ctx context.Context, slug string, id int64, svc cat
 		return ProxiedResult{}, errors.New(msg)
 	}
 	m.store.RecordEvent(slug, "proxied_deployed", fmt.Sprintf("proxy %d", id))
+	// A routed copy is the service itself, so a routed deploy re-adds it.
+	m.ClearRemovedMark(slug)
 	result := ProxiedResult{ExitIP: proxies.PublicIP(exit.IP), Country: exit.Country}
 	// The exit IP is only known once the tunnel is up, so this check comes after.
 	others := m.otherExits(id)

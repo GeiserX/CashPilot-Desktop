@@ -724,6 +724,8 @@
   "go.app.notify.noServices.message": "Usa la procedura guidata o registra un dispositivo mobile per iniziare a tracciare i guadagni.",
   "go.app.notify.deadline.title": "{name} deadline: {title}",
   "go.app.notify.deadline.message": "Due by {due}. It closes on {closes}, at an hour the provider does not state, so act a day early.",
+  "go.app.notify.deadline.closing": "It closes today, {closes}, at an hour the provider does not state. It may already be closed.",
+  "go.services.removeMarkFailed": "{name} was removed, but the reminders could not record the removal: {error}",
   "go.app.notify.unlinked.title": "Dispositivo {name} non presente nel tuo account",
   "go.app.notify.unlinked.message": "Non guadagna per nessuno finché non lo aggiungi. {steps} {devices}",
   "go.app.compose.saveTitle": "Salva il file compose",
