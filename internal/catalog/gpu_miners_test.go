@@ -7,19 +7,25 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
 
 // The GPU miners are the web files byte for byte: SRBMiner-Multi at
 // GeiserX/CashPilot 6111922 (#843), KRig for Pearl on Kryptex Pool at 9b13204 (#841)
-// and KRig for Quantus on Kryptex Pool. If a web entry changes, vendor it with
+// KRig for Quantus on Kryptex Pool, and SRBMiner-Multi for Ravencoin, Ergo, Xelis
+// and Quai on Kryptex Pool. If a web entry changes, vendor it with
 // catalogsync, check the tests below still describe it, and update its sum in the
 // same PR.
 var gpuMinerWebSHA256 = map[string]string{
-	"srbminer-multi":  "b34d0e7f87920017eb3052e65d07c51912bf3dfca93b704502cb563766c4f5b4",
-	"kryptex-pearl":   "c2f6590c05062c5ed63c4476572edf9abc050bc4c94dad11a089af5670f5b231",
-	"kryptex-quantus": "1b3b2e796407258c11f048e446688c6cbbabe1600aa6f6eb8edaed19a22590b0",
+	"srbminer-multi":    "b34d0e7f87920017eb3052e65d07c51912bf3dfca93b704502cb563766c4f5b4",
+	"kryptex-pearl":     "c2f6590c05062c5ed63c4476572edf9abc050bc4c94dad11a089af5670f5b231",
+	"kryptex-quantus":   "1b3b2e796407258c11f048e446688c6cbbabe1600aa6f6eb8edaed19a22590b0",
+	"kryptex-ravencoin": "5884c05e3c2663655aae0c8742768e70bb518493035df8ca20caa91db56802b2",
+	"kryptex-ergo":      "c78835445840380c78150daae4515a5bb5df762f3449c74f7535a7acb403dfd8",
+	"kryptex-xelis":     "905936f97abaac9f4a147093e09da48c3ee91abbd26699f59b0e694de2ab13ee",
+	"kryptex-quai":      "0811575b56f31bb194052bc312b47d4739ba3fb57491787c4661c93c13b8e28d",
 }
 
 func TestGPUMinersAreTheWebFiles(t *testing.T) {
@@ -46,6 +52,12 @@ func TestGPUMinersLoadWithTheirGrantFeeAndPayout(t *testing.T) {
 		"srbminer-multi":  {2, "external"},
 		"kryptex-pearl":   {0, "internal"},
 		"kryptex-quantus": {0, "internal"},
+		// SRBMiner-Multi 3.9.0 fee per algorithm: kawpow 0.85%, autolykos2 1%,
+		// xelishashv3 1.5%.
+		"kryptex-ravencoin": {0.85, "internal"},
+		"kryptex-ergo":      {1, "internal"},
+		"kryptex-xelis":     {1.5, "internal"},
+		"kryptex-quai":      {0.85, "external"},
 	} {
 		svc := mustGet(t, cat, slug)
 		if problems := GPUProblems(svc); len(problems) > 0 {
@@ -79,6 +91,30 @@ func TestGPUMinersLoadWithTheirGrantFeeAndPayout(t *testing.T) {
 	}
 	if !strings.Contains(quantus.Docker.Command, "--coin quantus") || !strings.Contains(quantus.Docker.Command, "stratum+ssl://qtc.kryptex.network:8049") {
 		t.Errorf("kryptex-quantus command %q does not mine Quantus over TLS", quantus.Docker.Command)
+	}
+	srb := mustGet(t, cat, "srbminer-multi")
+	for slug, want := range map[string]struct{ algo, pool, user string }{
+		"kryptex-ravencoin": {"kawpow", "rvn.kryptex.network:8031", "${KRYPTEX_EMAIL}/${WORKER_NAME}"},
+		"kryptex-ergo":      {"autolykos2", "erg.kryptex.network:8021", "${KRYPTEX_EMAIL}/${WORKER_NAME}"},
+		"kryptex-xelis":     {"xelishashv3", "xel.kryptex.network:8019", "${KRYPTEX_EMAIL}/${WORKER_NAME}"},
+		// Kryptex refuses an email login for Quai and cannot convert it yet.
+		"kryptex-quai": {"kawpow", "quai-kawpow.kryptex.network:8043", "${WALLET}/${WORKER_NAME}"},
+	} {
+		svc := mustGet(t, cat, slug)
+		if svc.Referral.SignupURL != "https://pool.kryptex.com/?ref=2444cca8" || svc.Referral.Code != "2444cca8" {
+			t.Errorf("%s signup %q code %q: the referral link must stay", slug, svc.Referral.SignupURL, svc.Referral.Code)
+		}
+		if svc.Docker.Image != srb.Docker.Image {
+			t.Errorf("%s image %q, want the pinned SRBMiner-Multi image %q", slug, svc.Docker.Image, srb.Docker.Image)
+		}
+		wantCmd := "--disable-cpu --algorithm " + want.algo + " --pool " + want.pool + " --tls true --wallet " + want.user + " --log-file /dev/stdout"
+		if strings.Join(strings.Fields(svc.Docker.Command), " ") != wantCmd {
+			t.Errorf("%s command %q, want %q", slug, svc.Docker.Command, wantCmd)
+		}
+		fee := strconv.FormatFloat(*svc.Mining.DevFeePercent, 'f', -1, 64) + "% miner fee"
+		if !strings.Contains(svc.Mining.PoolFeeNote, fee) {
+			t.Errorf("%s pool note %q does not state the %s next to the pool fee", slug, svc.Mining.PoolFeeNote, fee)
+		}
 	}
 }
 
