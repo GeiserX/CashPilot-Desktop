@@ -120,3 +120,45 @@ func TestRemovedAndCredentialReadsReturnTheirErrors(t *testing.T) {
 		t.Fatalf("ListCredentialSlugs keeps failing closed to nil, got %v", got)
 	}
 }
+
+// The table, its check and its seed are one transaction: a seed that fails
+// leaves no table, so the next start seeds instead of skipping it for good.
+func TestAFailedSeedRunsAgainOnTheNextStart(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveCredentials("honeygain", map[string]string{"K": "v"}); err != nil {
+		t.Fatal(err)
+	}
+	s.RecordEvent("honeygain", "deployed", "")
+	s.RecordEvent("honeygain", "removed", "")
+	_ = s.Close()
+	raw, err := sql.Open("sqlite", filepath.Join(dir, "cashpilot-desktop.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`DROP TABLE removed_services`); err != nil {
+		t.Fatal(err)
+	}
+	_ = raw.Close()
+
+	good := seedRemovedServicesSQL
+	seedRemovedServicesSQL = `INSERT INTO no_such_table VALUES (1)`
+	if s, err := Open(dir); err == nil {
+		_ = s.Close()
+		seedRemovedServicesSQL = good
+		t.Fatal("the seed failed and Open said nothing")
+	}
+	seedRemovedServicesSQL = good
+
+	s, err = Open(dir)
+	if err != nil {
+		t.Fatalf("the restart after a failed seed: %v", err)
+	}
+	defer s.Close()
+	if got, err := s.RemovedSlugs(); err != nil || !got["honeygain"] {
+		t.Fatalf("the restart did not seed: %v, %v", got, err)
+	}
+}

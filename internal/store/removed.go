@@ -16,7 +16,7 @@ const removedServicesDDL = `
 // deployment row. Saved credentials alone never seed a mark: a service set up
 // only by its credentials (Grass) has no deploy events at all. A removal whose
 // events PurgeOldData already deleted cannot be found.
-const seedRemovedServicesSQL = `
+var seedRemovedServicesSQL = `
 	INSERT OR IGNORE INTO removed_services(slug, removed_at)
 	SELECT e.slug, e.created_at FROM runtime_events e
 	WHERE e.event = 'removed'
@@ -26,19 +26,30 @@ const seedRemovedServicesSQL = `
 `
 
 // migrateRemovedServices creates the table and, only when it is new, seeds it.
+// The check, the create and the seed are one transaction: a seed that fails or
+// is cut off leaves no table behind, so the next start seeds again.
 func (s *Store) migrateRemovedServices() error {
-	var existed int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'removed_services'`).Scan(&existed); err != nil {
-		return err
-	}
-	if _, err := s.execWrite(removedServicesDDL); err != nil {
-		return err
-	}
-	if existed > 0 {
-		return nil
-	}
-	_, err := s.execWrite(seedRemovedServicesSQL)
-	return err
+	return retryBusy(func() error {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		var existed int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'removed_services'`).Scan(&existed); err != nil {
+			return err
+		}
+		if existed > 0 {
+			return nil
+		}
+		if _, err := tx.Exec(removedServicesDDL); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(seedRemovedServicesSQL); err != nil {
+			return err
+		}
+		return tx.Commit()
+	})
 }
 
 // MarkRemoved records that the user removed slug. A real re-add clears it: a
