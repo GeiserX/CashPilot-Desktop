@@ -115,7 +115,9 @@ function reminderRow(item: ReminderItem): string {
   const aria = (label: string) => (label ? ` aria-label="${escapeHtml(label)}"` : "");
   const snooze = (days: number, label: string, long = "") => button("snooze", item, label, ` data-days="${days}"${aria(long)}`);
   const mute = (rule: string, label: string, long = "") => button("mute", { slug: item.slug, rule }, label, aria(long));
-  const noSnooze = item.stage === "overdue" ? ht("reminders.tooLate") : ht("reminders.tooClose");
+  // Past the deadline is too late, whatever the stage: a recheck keeps its own stage after the due date.
+  const pastDue = item.stage === "overdue" || (item.daysLeft != null && item.daysLeft < 0);
+  const noSnooze = pastDue ? ht("reminders.tooLate") : ht("reminders.tooClose");
 
   const bar: string[] = [];
   if (item.url) bar.push(`<span class="mw-c-open"><button class="btn btn-primary btn-sm" data-url="${escapeHtml(item.url)}">${ht("reminders.open", { name: item.name })}</button></span>`);
