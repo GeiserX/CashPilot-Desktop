@@ -98,9 +98,9 @@ const (
 var TunnelReadyTimeout = 45 * time.Second
 
 // pinnedTunnelImage is the tunnel image this build runs, by exact version and digest
-// (the multi-arch index CashPilot v1.69.0 published). An empty pin makes proxied copies
+// (the multi-arch index CashPilot v3.2.1 published). An empty pin makes proxied copies
 // ask for CASHPILOT_TUNNEL_IMAGE instead of pulling anything floating.
-var pinnedTunnelImage = "drumsergio/cashpilot-tunnel:1.69.0@sha256:322d3e784c4c5f1929328650b5b68f5d015c7354573be158beba1fe96dfd351b"
+var pinnedTunnelImage = "drumsergio/cashpilot-tunnel:3.2.1@sha256:9384ba17961c96bba172ad5dc170be92dad0a5b7e9fa19f0f39b8c41189a7e04"
 
 var floatingTags = map[string]bool{"": true, "latest": true, "stable": true, "edge": true, "main": true, "master": true}
 
