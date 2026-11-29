@@ -77,7 +77,8 @@ func (r *Registry) collectIdlePay(ctx context.Context, credentials map[string]st
 	}
 	status, err = r.doJSONStatus(ctx, "GET", idlePayBase+"/api/overview", nil, headers, cookies, &overview)
 	var syntax *json.SyntaxError
-	if errors.As(err, &syntax) {
+	var typeMismatch *json.UnmarshalTypeError
+	if errors.As(err, &syntax) || errors.As(err, &typeMismatch) {
 		return Result{}, collectorError{"shape", i18n.T("go.collectors.parseBalanceFailed", "provider", "IdlePay")}
 	}
 	if err != nil {

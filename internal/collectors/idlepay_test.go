@@ -98,6 +98,8 @@ func TestIdlePayFailuresAreNeverAZeroBalance(t *testing.T) {
 		{name: "no CSRF cookie", overview: idlePaySample, loginStatus: http.StatusOK, csrf: false, kind: "shape"},
 		{name: "renamed balance field", overview: `{"wallet":{"available":4250000}}`, loginStatus: http.StatusOK, csrf: true, kind: "shape"},
 		{name: "not JSON", overview: `<html>`, loginStatus: http.StatusOK, csrf: true, kind: "shape"},
+		{name: "estimated as text", overview: `{"balance":{"available":4250000,"estimated":"500000"}}`, loginStatus: http.StatusOK, csrf: true, kind: "shape"},
+		{name: "top-level list", overview: `[]`, loginStatus: http.StatusOK, csrf: true, kind: "shape"},
 		{name: "estimated missing", overview: `{"balance":{"available":4250000,"paid":0}}`, loginStatus: http.StatusOK, csrf: true, kind: "shape"},
 		{name: "estimated null", overview: `{"balance":{"available":4250000,"estimated":null,"paid":0}}`, loginStatus: http.StatusOK, csrf: true, kind: "shape"},
 		{name: "available null", overview: `{"balance":{"available":null,"estimated":500000,"paid":0}}`, loginStatus: http.StatusOK, csrf: true, kind: "shape"},
