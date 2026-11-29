@@ -14,7 +14,7 @@
 - [x] Container deploy/stop/restart/remove/logs
 - [x] Honeygain and Earn.fm collectors ported
 - [x] Synthwave onboarding UI
-- [x] All remaining collectors ported (15 total — parity with CashPilot server)
+- [x] All remaining collectors ported (21 on 2026-11-29: the server's 20 plus Vast.ai)
 - [x] Earnings dashboard (custom inline-SVG chart)
 - [x] System tray integration with status indicator (macOS native; Windows/Linux stubbed)
 - [x] Settings view (display currency + preferences)
@@ -22,13 +22,13 @@
 
 ## Milestone 2 — Earnings Intelligence
 
-- [x] All 15 collectors ported from CashPilot server
+- [x] All collectors ported from CashPilot server (21 on 2026-11-29)
 - [x] Daily earnings chart (custom inline-SVG)
 - [ ] Weekly/monthly earnings charts
 - [x] Per-service progress-to-payout bars
 - [x] Aggregate FX-normalized portfolio view (total / today / month + change-%)
 - [x] Multi-currency display (44 currencies)
-- [ ] **Auto-claim daily rewards** — automated daily reward collection for services that support it (Honeygain lucky pot, Grass daily check-in, etc.); per-service opt-in with schedule configuration
+- [ ] **Auto-claim daily rewards**: the app claims the daily rewards of the services that offer one (Honeygain lucky pot, Grass daily check-in, and others) by itself. Planned to be on by default, with a switch per service; the exact default is still being decided
 - [ ] Collector health alerts (in-app notification when a collector fails)
 
 ## Milestone 3 — Fleet & Multi-Node
@@ -60,3 +60,5 @@
 - DePIN browser automation (headless containers for extension-only services)
 - Plugin system for community collectors
 - Earnings export (CSV/JSON for tax reporting)
+- P2P fleet management: one image runs on every box, and control is distributed across the fleet, so managing it does not depend on one central UI
+- Supporter key: an optional key for people who want to fund the project. Nothing in the app is locked behind it. The price is not set
