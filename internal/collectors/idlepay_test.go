@@ -98,6 +98,9 @@ func TestIdlePayFailuresAreNeverAZeroBalance(t *testing.T) {
 		{name: "no CSRF cookie", overview: idlePaySample, loginStatus: http.StatusOK, csrf: false, kind: "shape"},
 		{name: "renamed balance field", overview: `{"wallet":{"available":4250000}}`, loginStatus: http.StatusOK, csrf: true, kind: "shape"},
 		{name: "not JSON", overview: `<html>`, loginStatus: http.StatusOK, csrf: true, kind: "shape"},
+		{name: "estimated missing", overview: `{"balance":{"available":4250000,"paid":0}}`, loginStatus: http.StatusOK, csrf: true, kind: "shape"},
+		{name: "estimated null", overview: `{"balance":{"available":4250000,"estimated":null,"paid":0}}`, loginStatus: http.StatusOK, csrf: true, kind: "shape"},
+		{name: "available null", overview: `{"balance":{"available":null,"estimated":500000,"paid":0}}`, loginStatus: http.StatusOK, csrf: true, kind: "shape"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -109,6 +112,17 @@ func TestIdlePayFailuresAreNeverAZeroBalance(t *testing.T) {
 				t.Fatalf("collect = %+v; want an error of kind %q", record, tt.kind)
 			}
 		})
+	}
+}
+
+func TestIdlePayAnExplicitZeroEstimateIsAValidReading(t *testing.T) {
+	fastRetries(t)
+	var requests []*http.Request
+	registry := newTestRegistry(t, &stubTransport{})
+	registry.http = &http.Client{Transport: idlePayDashboard(t, `{"balance":{"available":4250000,"estimated":0,"paid":0}}`, http.StatusOK, true, &requests)}
+	record, _ := registry.Collect(context.Background(), "idlepay", idlePayCredentials())
+	if record.Error != "" || record.Balance != 4.25 {
+		t.Fatalf("collect = %+v; want 4.25 with no error", record)
 	}
 }
 

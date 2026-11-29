@@ -72,7 +72,7 @@ func (r *Registry) collectIdlePay(ctx context.Context, credentials map[string]st
 	var overview struct {
 		Balance *struct {
 			Available *float64 `json:"available"`
-			Estimated float64  `json:"estimated"`
+			Estimated *float64 `json:"estimated"`
 		} `json:"balance"`
 	}
 	status, err = r.doJSONStatus(ctx, "GET", idlePayBase+"/api/overview", nil, headers, cookies, &overview)
@@ -89,10 +89,11 @@ func (r *Registry) collectIdlePay(ctx context.Context, credentials map[string]st
 	if status < 200 || status >= 300 {
 		return Result{}, errors.New(i18n.T("go.collectors.httpStatus", "url", idlePayBase+"/api/overview", "status", status))
 	}
-	if overview.Balance == nil || overview.Balance.Available == nil {
-		// A renamed field must never read as a zero balance.
+	if overview.Balance == nil || overview.Balance.Available == nil || overview.Balance.Estimated == nil {
+		// A renamed, missing or null part must never read as zero: it would
+		// store an understated balance as a success. An explicit 0 is valid.
 		return Result{}, collectorError{"shape", i18n.T("go.collectors.parseBalanceFailed", "provider", "IdlePay")}
 	}
-	micro := *overview.Balance.Available + overview.Balance.Estimated
+	micro := *overview.Balance.Available + *overview.Balance.Estimated
 	return Result{Platform: "idlepay", Balance: round(micro/idlePayMicroUSD, 4), Currency: "USD"}, nil
 }
