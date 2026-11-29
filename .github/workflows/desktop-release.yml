@@ -111,25 +111,25 @@ jobs:
         if: runner.os == 'Linux'
         run: go run github.com/wailsapp/wails/v2/cmd/wails@v2.12.0 build -clean -tags webkit2_41 -ldflags "$CASHPILOT_LDFLAGS"
 
+      # Go 1.26 needs macOS 12, and wails defaults the binary's minimum to
+      # 10.13. Without these flags an older Mac opens the app and it crashes
+      # at once. build/darwin/Info.plist says 12.0 too.
       - name: Build Wails app (macOS)
         if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+          CGO_CFLAGS: -O2 -g -mmacosx-version-min=12.0
+          CGO_LDFLAGS: -mmacosx-version-min=12.0
         run: go run github.com/wailsapp/wails/v2/cmd/wails@v2.12.0 build -clean -ldflags "$CASHPILOT_LDFLAGS"
 
       # A Mac file named for one chip must hold that chip's code, or the Mac it
-      # is for cannot open it.
-      - name: Check the Mac build's architecture (macOS)
+      # is for cannot open it. Its minimum macOS must be 12, which Go 1.26 needs.
+      - name: Check the Mac build (macOS)
         if: runner.os == 'macOS'
-        env:
-          WANT_ARCH: ${{ matrix.mach_o }}
         run: |
-          set -euo pipefail
-          bin="$(find build/bin -maxdepth 4 -path '*.app/Contents/MacOS/*' -type f | head -1)"
-          test -n "$bin" || { echo "no executable inside the .app bundle"; ls -laR build/bin; exit 1; }
-          file "$bin"
-          lipo -info "$bin"
-          vtool -show-build "$bin" | grep -E 'platform|minos|sdk' || true
-          got="$(lipo -archs "$bin")"
-          [ "$got" = "$WANT_ARCH" ] || { echo "::error::$bin is built for '$got'; this row ships '$WANT_ARCH'"; exit 1; }
+          app="$(find build/bin -maxdepth 1 -name '*.app' | head -1)"
+          test -n "$app" || { echo "no .app bundle found in build/bin"; ls -la build/bin; exit 1; }
+          scripts/mac-build-check.sh "$app" "${{ matrix.mach_o }}" 12.0
 
       # -nsis also builds the installer, build/bin/CashPilot-Desktop-setup.exe,
       # from build/windows/installer/project.nsi.

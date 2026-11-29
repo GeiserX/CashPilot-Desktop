@@ -8,7 +8,7 @@ The `packaging/` directory holds ready packages for three package managers. None
 | Channel | Platform | Package | Install command once published |
 |---|---|---|---|
 | winget | Windows x64 | `packaging/winget/GeiserX.CashPilotDesktop/<version>/` | `winget install GeiserX.CashPilotDesktop` |
-| Homebrew, own tap | macOS, Apple silicon and Intel | `packaging/homebrew/cashpilot-desktop.rb` | `brew install --cask geiserx/cashpilot/cashpilot-desktop` |
+| Homebrew, own tap | macOS 12 or newer, Apple silicon and Intel | `packaging/homebrew/cashpilot-desktop.rb` | `brew install --cask geiserx/cashpilot/cashpilot-desktop` |
 | AUR | Arch Linux x86_64 | `packaging/aur/cashpilot-desktop-bin/` | `yay -S cashpilot-desktop-bin` |
 
 Each package installs the same binary the release publishes. Nothing is rebuilt.
@@ -22,9 +22,11 @@ Docker Desktop or Podman is not installed by any of these packages. The setup wi
 ## Refreshing the packages for a release
 
 ```bash
-packaging/render.sh v0.32.0
+packaging/render.sh vX.Y.Z
 go test ./packaging/
 ```
+
+The tag must be a release with both Mac zips. Releases from before the Intel build have no `CashPilot-Desktop-darwin-amd64.zip`, and `render.sh` stops with a message that says so.
 
 `render.sh` downloads the four release assets the packages install (the two macOS zips, the Linux tarball and the Windows installer) and the icon at that tag. It checks that each zip holds `cashpilot-desktop.app` and the tarball holds `CashPilot Desktop`. It then writes the version and the sha256 of each file into all three packages, renames the winget version directory and regenerates the AUR `.SRCINFO`.
 

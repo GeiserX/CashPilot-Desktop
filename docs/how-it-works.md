@@ -543,17 +543,25 @@ wails build        # production build into build/bin
 go test -race ./...
 ```
 
-**PR / push CI** (`.github/workflows/ci.yml`) runs on **`ubuntu-latest`**:
-`go build ./...`, `go vet ./...`, then `go test -race -covermode=atomic
--coverprofile=coverage.out ./...`, uploading coverage to Codecov. This is where
+**PR / push CI** (`.github/workflows/ci.yml`) builds, vets and tests the Go code on
+four runners. `ubuntu-latest` runs `go test -race -covermode=atomic
+-coverprofile=coverage.out ./...` and uploads coverage to Codecov. `macos-latest`
+runs `go test -race ./...`. `windows-latest` and `macos-26-intel` run the suite
+without the race detector: Windows does not guarantee the C toolchain it needs,
+and on the slower Intel runner `internal/runtime` ran past the 10-minute test
+timeout under `-race`. The `macos-intel-app` job builds the Intel Mac app,
+checks that it is x86_64 code for macOS 12 or newer, opens it and keeps the zip.
+The `installer` job installs and uninstalls the Windows installer. This is where
 the parity and image-pin gates run.
 
 **Tagged releases** (`.github/workflows/desktop-release.yml`, on `v*` tags) build
 on the **free GitHub-hosted runners** — `macos-latest` (darwin-arm64),
 `macos-26-intel` (darwin-amd64), `ubuntu-latest` (linux-amd64), `windows-latest` (windows-amd64) — via
 `wails build`, then a `publish` job attaches the artifacts to a GitHub Release.
-Both macOS jobs check that the executable holds the code for their chip, then sign the `.app` under the hardened runtime, notarizes it and staples
-the ticket, and fails if a signing secret is missing. Windows binaries are signed only
+Both macOS jobs build for macOS 12 or newer, the minimum Go 1.26 needs, and
+check that the executable holds the code for their chip and that minimum. Then
+they sign the `.app` under the hardened runtime, notarize it and staple the
+ticket. They fail if a signing secret is missing. Windows binaries are signed only
 when `WINDOWS_SIGN_CERT` is configured; Linux builds are unsigned.
 
 ---
