@@ -25,7 +25,7 @@ var gpuMinerWebSHA256 = map[string]string{
 	"kryptex-ravencoin": "5884c05e3c2663655aae0c8742768e70bb518493035df8ca20caa91db56802b2",
 	"kryptex-ergo":      "c78835445840380c78150daae4515a5bb5df762f3449c74f7535a7acb403dfd8",
 	"kryptex-xelis":     "905936f97abaac9f4a147093e09da48c3ee91abbd26699f59b0e694de2ab13ee",
-	"kryptex-quai":      "0811575b56f31bb194052bc312b47d4739ba3fb57491787c4661c93c13b8e28d",
+	"kryptex-quai":      "4b08fa3e2d7f4b395083a74bf4883d5c77ea662f1116fed0f3c701968eb67f46",
 }
 
 func TestGPUMinersAreTheWebFiles(t *testing.T) {
