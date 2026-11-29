@@ -2,7 +2,7 @@
 
 > Some catalog links are affiliate/referral links -- see [Disclosure](#disclosure).
 
-CashPilot bundles a catalog of 50 active passive-income services across multiple categories (the catalog also carries 11 retired entries, which the app hides and refuses to deploy). A representative selection is shown below.
+CashPilot bundles a catalog of 52 active passive-income services across multiple categories (the catalog also carries 11 retired entries, which the app hides and refuses to deploy). A representative selection is shown below.
 
 ## Before you start: how bandwidth-sharing works
 
@@ -25,7 +25,7 @@ Services CashPilot can deploy and manage automatically via Docker containers.
 | [Earn.fm](https://earn.fm/ref/GEISYB91) | ✅ | ✅ | Unlimited | 1 | Crypto |
 | [EarnApp](https://earnapp.com/i/TSMD9wSm) | ✅ | ❌ | 15 | Undocumented \* | PayPal, Gift Cards, Wise |
 | [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014) | ✅ | ❌ | 10 | 1 | PayPal, Crypto |
-| [IdlePay](https://idlepay.io/?ref=5896D60E) | ✅ | ✅ | Unlimited | 1 | Crypto (USDT) |
+| [IdlePay](https://idlepay.io/?ref=5896D60E) | ✅ | ✅ | Unlimited | 1 | Crypto (USDT) \*\*\*\*\* |
 | [IPRoyal Pawns](https://pawns.app?r=19266874) | ✅ | ❌ | Unlimited | 1 | PayPal, Crypto, Bank Transfer |
 | [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE) | ✅ | ✅ | Unlimited | Unlimited | Crypto (MYST) |
 | [PacketStream](https://packetstream.io/?psr=7xgZ) | ✅ | ❌ | Unlimited | Undocumented | PayPal |
@@ -53,6 +53,8 @@ Services CashPilot can deploy and manage automatically via Docker containers.
 > \*\*\* Traffmonetizer's Terms of Service require a residential IP; running it on a VPS may not comply with those terms, so check before you deploy.
 >
 > \*\*\*\* Some hosting providers, including Hetzner Cloud, prohibit mining, so check your provider's terms before you deploy unMineable on a VPS. Every unMineable worker CashPilot deploys carries CashPilot's referral code (#awk6-j1z0), which lowers your platform fee from 1% to 0.75% and pays CashPilot's maintainer 0.25% of your mining rewards. The electricity can cost more than the coins earned.
+>
+> \*\*\*\*\* IdlePay is not verified yet: we have found no independent proof that it pays out. It is a beta entry. Payouts are in USDT only, and IdlePay reviews each one by hand.
 
 ## Browser Extension / Desktop Only
 

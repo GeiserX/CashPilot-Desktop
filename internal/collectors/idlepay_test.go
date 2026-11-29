@@ -137,3 +137,44 @@ func TestIdlePayNeedsBothCredentials(t *testing.T) {
 		t.Fatalf("collect = %+v; want a missing-credentials error", record)
 	}
 }
+
+// Every HTTP status the three steps can answer outside the happy path. A 401 or 403
+// on the overview is a signed-out session, so it is an auth error; any other non-2xx
+// is an HTTP error with no kind. None of them may read as a zero balance.
+func TestIdlePayHTTPStatusesAreErrorsOfTheRightKind(t *testing.T) {
+	fastRetries(t)
+	tests := []struct {
+		name   string
+		route  string
+		status int
+		kind   string
+	}{
+		{name: "overview 401", route: "GET /api/overview", status: http.StatusUnauthorized, kind: "auth"},
+		{name: "overview 403", route: "GET /api/overview", status: http.StatusForbidden, kind: "auth"},
+		{name: "overview 502", route: "GET /api/overview", status: http.StatusBadGateway, kind: ""},
+		{name: "sign-in page 503", route: "GET /auth/login", status: http.StatusServiceUnavailable, kind: ""},
+		{name: "login 403", route: "POST /api/auth/login", status: http.StatusForbidden, kind: "auth"},
+		{name: "login 429", route: "POST /api/auth/login", status: http.StatusTooManyRequests, kind: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var requests []*http.Request
+			dashboard := idlePayDashboard(t, idlePaySample, http.StatusOK, true, &requests)
+			registry := newTestRegistry(t, &stubTransport{})
+			registry.http = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if req.Method+" "+req.URL.Path != tt.route {
+					return dashboard.RoundTrip(req)
+				}
+				requests = append(requests, req)
+				return &http.Response{StatusCode: tt.status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"message":"no"}`)), Request: req}, nil
+			})}
+			record, _ := registry.Collect(context.Background(), "idlepay", idlePayCredentials())
+			if record.Error == "" || record.ErrorKind != tt.kind || record.Balance != 0 {
+				t.Fatalf("collect = %+v; want an error of kind %q", record, tt.kind)
+			}
+			if last := requests[len(requests)-1]; last.Method+" "+last.URL.Path != tt.route {
+				t.Fatalf("last request %s %s; want the failure to stop the reading at %s", last.Method, last.URL.Path, tt.route)
+			}
+		})
+	}
+}
