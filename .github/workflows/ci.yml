@@ -263,7 +263,7 @@ jobs:
       - name: Check the architecture
         run: |
           set -euo pipefail
-          bin="$(find build/bin -maxdepth 3 -path '*.app/Contents/MacOS/*' -type f | head -1)"
+          bin="$(find build/bin -maxdepth 4 -path '*.app/Contents/MacOS/*' -type f | head -1)"
           test -n "$bin" || { echo "no executable inside the .app bundle"; ls -laR build/bin; exit 1; }
           file "$bin"
           lipo -info "$bin"
