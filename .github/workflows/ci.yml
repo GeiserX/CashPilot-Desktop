@@ -35,9 +35,12 @@ jobs:
             race: true
             coverage: false
           # Intel Macs get their own release file, built and tested on this
-          # runner, so the suite runs here too.
+          # runner, so the suite runs here too. Without the race detector, as
+          # the release runs it: under -race this slower runner took more than
+          # 10 minutes for internal/runtime (arm64 macOS: about 4.5). The race
+          # detector still runs on linux and arm64 macOS.
           - os: macos-26-intel
-            race: true
+            race: false
             coverage: false
           # The race detector needs a working C toolchain, which the windows
           # runner does not guarantee. Windows still builds, vets and runs the
