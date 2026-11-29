@@ -166,6 +166,17 @@ The gate is made new, from the proxy as stored, every time the tunnel starts,
 and is removed with it. If the gate goes down, the app stops the tunnel and
 its earner, and starts both again within a minute.
 
+The one other way out is Docker's own resolver at `127.0.0.11`, which the
+Docker daemon answers from outside the namespace. Docker engines before 25.0.5
+(and before 23.0.11 on the 23 line) send a lookup from an internal network out
+through the host when the host's own resolver is a loopback address, such as
+a Pi-hole or dnsmasq on `127.0.0.1` (CVE-2024-29018). So the app creates the
+tunnel the copy joins with a resolver of its own (`1.1.1.1`). With one set, an
+older engine sends the lookup from the copy's namespace, which leads only to
+the gate, even after the copy flushed its rules. A fixed engine (25.0.5,
+26.0.0 and later, 23.0.11) does not forward a lookup for a container on an
+internal network at all.
+
 What you accept when you tick these:
 
 - `NET_ADMIN`: the copy can change the network of its own namespace.
