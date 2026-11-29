@@ -47,6 +47,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"regexp"
@@ -1042,13 +1043,22 @@ func newGateTag() string {
 	return hex.EncodeToString(b[:])
 }
 
+// innerDNS is an isolated tunnel's own resolver, the address cp-inner sends lookups
+// to (its DNS_TARGET; the web worker's proxy_tunnel.INNER_DNS). With no resolver of its
+// own, a Docker engine before 25.0.5 forwards a lookup from an internal network out
+// through the host when the host's resolver is a loopback address (CVE-2024-29018), so
+// a copy that flushed cp-inner's rules (NET_ADMIN) could resolve from the box's own IP.
+// With one set, such an engine forwards from the tunnel's namespace, which leads only
+// to the gate; a fixed engine does not forward for an internal network at all.
+var innerDNS = []netip.Addr{netip.MustParseAddr("1.1.1.1")}
+
 // innerCreate makes opts an isolated tunnel's: on its gate's network and nothing else,
-// with Docker's resolver (cp-inner sends DNS through the gate) and no tunnel device,
-// which only the gate needs.
+// with a resolver of its own (innerDNS; cp-inner sends DNS through the gate) and no
+// tunnel device, which only the gate needs.
 func innerCreate(opts *client.ContainerCreateOptions, tag string) {
 	opts.Config.Labels[LabelGate] = tag
 	opts.HostConfig.NetworkMode = container.NetworkMode(gateName(tag))
-	opts.HostConfig.DNS = nil
+	opts.HostConfig.DNS = append([]netip.Addr(nil), innerDNS...)
 	opts.HostConfig.Resources.Devices = nil
 }
 
