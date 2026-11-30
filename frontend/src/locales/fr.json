@@ -2092,6 +2092,7 @@
   "main.wizard.services.manual": "App externe / suivi",
   "main.wizard.services.docker": "Géré par Docker",
   "main.wizard.services.residentialIp": "IP résidentielle",
+  "main.wizard.services.residentialIpPreferred": "IP résidentielle de préférence",
   "main.wizard.services.none": "Aucun service ne correspond à ces catégories.",
   "main.wizard.setup.title": "Configurer et déployer",
   "main.wizard.setup.lede": "Créez d'abord un compte si nécessaire, puis saisissez les identifiants dont CashPilot a besoin pour déployer ou collecter les gains.",

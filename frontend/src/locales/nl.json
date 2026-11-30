@@ -2092,6 +2092,7 @@
   "main.wizard.services.manual": "Externe app / bijhouden",
   "main.wizard.services.docker": "Beheerd via Docker",
   "main.wizard.services.residentialIp": "Residentieel IP-adres",
+  "main.wizard.services.residentialIpPreferred": "Residentieel IP-adres aanbevolen",
   "main.wizard.services.none": "Geen diensten passen bij deze categorieën.",
   "main.wizard.setup.title": "Instellen en uitrollen",
   "main.wizard.setup.lede": "Maak zo nodig eerst een account aan en vul daarna de inloggegevens in die CashPilot nodig heeft om uit te rollen of inkomsten op te halen.",

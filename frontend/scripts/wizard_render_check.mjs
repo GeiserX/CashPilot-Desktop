@@ -25,7 +25,7 @@
 //
 //   node scripts/wizard_render_check.mjs      # against ./.harness-build
 
-import { renderWizardServiceSetup } from "../.harness-build/render/wizard.js";
+import { renderWizardServiceSetup, wizardServiceMeta } from "../.harness-build/render/wizard.js";
 import { SESSION_DISCLOSURE_VERSION } from "../.harness-build/render/session.js";
 
 let failures = 0;
@@ -441,6 +441,33 @@ for (const setup of [service({ slug: "quiet" }), service({ slug: "quiet", custom
         && redrawn.includes(text), redrawn);
   }
 }
+
+// Wizard service card metadata: a service that accepts both a home IP and a VPS
+// (IdlePay, Earn.fm) shows "Residential IP preferred", not "Residential IP".
+check(
+  "wizard service card says Residential IP preferred when residentialIp and vpsIp are both true",
+  wizardServiceMeta(service({ slug: "idlepay", requirements: { residentialIp: true, vpsIp: true } })) ===
+    "Docker managed / Residential IP preferred",
+  wizardServiceMeta(service({ slug: "idlepay", requirements: { residentialIp: true, vpsIp: true } })),
+);
+check(
+  "wizard service card still says Residential IP when residentialIp is true and vpsIp is false",
+  wizardServiceMeta(service({ slug: "honeygain", requirements: { residentialIp: true, vpsIp: false } })) ===
+    "Docker managed / Residential IP",
+  wizardServiceMeta(service({ slug: "honeygain", requirements: { residentialIp: true, vpsIp: false } })),
+);
+check(
+  "wizard service card omits residential label when residentialIp is false",
+  wizardServiceMeta(service({ slug: "vpsonly", requirements: { residentialIp: false, vpsIp: true } })) ===
+    "Docker managed",
+  wizardServiceMeta(service({ slug: "vpsonly", requirements: { residentialIp: false, vpsIp: true } })),
+);
+check(
+  "wizard service card combines External app / tracking with Residential IP preferred for manual services",
+  wizardServiceMeta(service({ slug: "manual-pref", manualOnly: true, requirements: { residentialIp: true, vpsIp: true } })) ===
+    "External app / tracking / Residential IP preferred",
+  wizardServiceMeta(service({ slug: "manual-pref", manualOnly: true, requirements: { residentialIp: true, vpsIp: true } })),
+);
 
 if (failures > 0) {
   console.error(`\n${failures} of ${checks} wizard render checks FAILED`);

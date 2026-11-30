@@ -138,7 +138,7 @@ import { wireOpenLinks } from "./render/open_links";
 import { renderAddServiceButton, renderTopnav } from "./render/topbar";
 import { localDockerGap, renderPreflight } from "./render/preflight";
 import { escapeHtml, formatBalance } from "./render/format";
-import { renderWizardServiceSetup } from "./render/wizard";
+import { renderWizardServiceSetup, wizardServiceMeta } from "./render/wizard";
 import { phraseWords, pickPositions, renderPhrasePanel, renderRevealPanel, seedFileVar, walletChoiceRefusal, walletDeployAnswer, wordsMatch, type PhrasePanelView, type RevealView } from "./render/wallet";
 import { renderSessionConsentCard, renderSessionSlot } from "./render/session";
 import { oneAtATime, wireSessionConsent as wireSessionConsentGate } from "./render/session_wire";
@@ -3038,7 +3038,7 @@ function renderWizardServices(services: Service[]) {
           <div>
             <strong>${escapeHtml(service.name)}</strong>
             <span>${escapeHtml(service.shortDescription || service.category)}</span>
-            <small>${service.manualOnly ? ht("main.wizard.services.manual") : ht("main.wizard.services.docker")}${service.requirements?.residentialIp ? ` / ${ht("main.wizard.services.residentialIp")}` : ""}</small>
+            <small>${wizardServiceMeta(service)}</small>
           </div>
         </button>
       `).join("") || `<p class="muted">${ht("main.wizard.services.none")}</p>`}

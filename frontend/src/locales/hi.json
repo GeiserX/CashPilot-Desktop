@@ -2092,6 +2092,7 @@
   "main.wizard.services.manual": "बाहरी ऐप / ट्रैकिंग",
   "main.wizard.services.docker": "Docker द्वारा प्रबंधित",
   "main.wizard.services.residentialIp": "आवासीय IP",
+  "main.wizard.services.residentialIpPreferred": "आवासीय IP बेहतर",
   "main.wizard.services.none": "इन श्रेणियों से कोई सेवा मेल नहीं खाती।",
   "main.wizard.setup.title": "कॉन्फ़िगर और डिप्लॉय करें",
   "main.wizard.setup.lede": "ज़रूरत हो तो पहले खाता बनाएँ, फिर वे क्रेडेंशियल डालें जो CashPilot को डिप्लॉय करने या कमाई इकट्ठा करने के लिए चाहिए।",

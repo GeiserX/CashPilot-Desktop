@@ -2092,6 +2092,7 @@
   "main.wizard.services.manual": "تطبيق خارجي / تتبّع",
   "main.wizard.services.docker": "مُدار عبر Docker",
   "main.wizard.services.residentialIp": "عنوان IP منزلي",
+  "main.wizard.services.residentialIpPreferred": "يُفضَّل عنوان IP منزلي",
   "main.wizard.services.none": "لا توجد خدمات تطابق هذه الفئات.",
   "main.wizard.setup.title": "الإعداد والنشر",
   "main.wizard.setup.lede": "أنشئ حسابًا أولًا إذا لزم الأمر، ثم أدخل بيانات الاعتماد التي يحتاج إليها CashPilot للنشر أو لجمع الأرباح.",

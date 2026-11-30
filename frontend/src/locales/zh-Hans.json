@@ -2092,6 +2092,7 @@
   "main.wizard.services.manual": "外部应用 / 跟踪",
   "main.wizard.services.docker": "由 Docker 管理",
   "main.wizard.services.residentialIp": "住宅 IP",
+  "main.wizard.services.residentialIpPreferred": "建议使用住宅 IP",
   "main.wizard.services.none": "没有与这些类别匹配的服务。",
   "main.wizard.setup.title": "配置并部署",
   "main.wizard.setup.lede": "如有需要，请先创建账户，然后输入 CashPilot 部署或采集收益所需的凭据。",

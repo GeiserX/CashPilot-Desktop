@@ -2092,6 +2092,7 @@
   "main.wizard.services.manual": "แอปภายนอก / การติดตาม",
   "main.wizard.services.docker": "จัดการด้วย Docker",
   "main.wizard.services.residentialIp": "IP ที่อยู่อาศัย",
+  "main.wizard.services.residentialIpPreferred": "แนะนำ IP ที่อยู่อาศัย",
   "main.wizard.services.none": "ไม่มีบริการที่ตรงกับหมวดหมู่เหล่านี้",
   "main.wizard.setup.title": "กำหนดค่าและติดตั้งใช้งาน",
   "main.wizard.setup.lede": "สร้างบัญชีก่อนหากจำเป็น แล้วป้อนข้อมูลรับรองที่ CashPilot ต้องใช้ในการติดตั้งใช้งานหรือเก็บข้อมูลรายได้",

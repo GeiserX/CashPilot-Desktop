@@ -2092,6 +2092,7 @@
   "main.wizard.services.manual": "External na app / tracking",
   "main.wizard.services.docker": "Pinamamahalaan ng Docker",
   "main.wizard.services.residentialIp": "Residential IP",
+  "main.wizard.services.residentialIpPreferred": "Mas mainam ang residential IP",
   "main.wizard.services.none": "Walang serbisyong tugma sa mga kategoryang ito.",
   "main.wizard.setup.title": "I-configure at i-deploy",
   "main.wizard.setup.lede": "Gumawa muna ng account kung kailangan, pagkatapos ay ilagay ang mga credential na kailangan ng CashPilot para mag-deploy o mangolekta ng kita.",
