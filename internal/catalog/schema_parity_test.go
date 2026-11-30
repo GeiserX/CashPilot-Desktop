@@ -416,3 +416,30 @@ func TestBatchEarnersCarryTheirQuietDays(t *testing.T) {
 		}
 	}
 }
+
+// TestPayoutUnverifiedParses: the web catalog marks a live programme nobody has proven
+// pays out with `payout_unverified` (the README's †). Status beta cannot say it — every
+// mining pool is beta since mining support is new — so the flag must survive the decode.
+// IdlePay carries it on the real catalog.
+func TestPayoutUnverifiedParses(t *testing.T) {
+	cat := realCatalog(t)
+
+	if !mustGet(t, cat, "idlepay").PayoutUnverified {
+		t.Error("idlepay must carry payout_unverified: no independent payout proof exists")
+	}
+	if mustGet(t, cat, "honeygain").PayoutUnverified {
+		t.Error("honeygain is verified; it must not carry payout_unverified")
+	}
+	var flagged []string
+	for _, svc := range cat.List() {
+		if svc.PayoutUnverified {
+			flagged = append(flagged, svc.Slug)
+			if svc.Status != "active" && svc.Status != "beta" {
+				t.Errorf("%s carries payout_unverified but its status is %q, not active or beta", svc.Slug, svc.Status)
+			}
+		}
+	}
+	if len(flagged) == 0 {
+		t.Fatal("no entry carries payout_unverified, so this check proves nothing")
+	}
+}
