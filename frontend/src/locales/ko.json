@@ -2085,6 +2085,7 @@
   "main.wizard.services.manual": "외부 앱 / 추적",
   "main.wizard.services.docker": "Docker 관리",
   "main.wizard.services.residentialIp": "가정용 IP",
+  "main.wizard.services.residentialIpPreferred": "가정용 IP 권장",
   "main.wizard.services.none": "이 카테고리에 해당하는 서비스가 없습니다.",
   "main.wizard.setup.title": "구성 및 배포",
   "main.wizard.setup.lede": "필요하면 먼저 계정을 만든 다음, CashPilot이 배포하거나 수익을 수집하는 데 필요한 자격 증명을 입력하십시오.",

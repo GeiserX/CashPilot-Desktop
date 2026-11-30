@@ -1855,6 +1855,7 @@
   "main.wizard.services.manual": "f7489f403efe",
   "main.wizard.services.none": "4a9f7eefad0f",
   "main.wizard.services.residentialIp": "b3f02eb547d7",
+  "main.wizard.services.residentialIpPreferred": "34873fd83534",
   "main.wizard.services.title": "aeef2c5c7a92",
   "main.wizard.setup.lede": "b87df6511049",
   "main.wizard.setup.none": "0d569350cdc0",

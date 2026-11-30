@@ -2085,6 +2085,7 @@
   "main.wizard.services.manual": "Внешнее приложение / отслеживание",
   "main.wizard.services.docker": "Под управлением Docker",
   "main.wizard.services.residentialIp": "Домашний IP",
+  "main.wizard.services.residentialIpPreferred": "Желателен домашний IP",
   "main.wizard.services.none": "Нет сервисов, подходящих под эти категории.",
   "main.wizard.setup.title": "Настройка и развёртывание",
   "main.wizard.setup.lede": "При необходимости сначала создайте аккаунт, затем введите учётные данные, которые нужны CashPilot для развёртывания или сбора заработка.",
