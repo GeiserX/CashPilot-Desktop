@@ -29,6 +29,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/health"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/imageupdates"
+	"github.com/GeiserX/CashPilot-Desktop/internal/obligations"
 	"github.com/GeiserX/CashPilot-Desktop/internal/preflight"
 	"github.com/GeiserX/CashPilot-Desktop/internal/proxies"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
@@ -564,6 +565,9 @@ type Notification struct {
 	Title   string `json:"title"`
 	Message string `json:"message"`
 	Runtime bool   `json:"runtime,omitempty"`
+	// Reminder is the fixed-date reminder this entry shows (deadlineNotifications),
+	// so the bell can draw its dates in the user's language.
+	Reminder *obligations.Item `json:"reminder,omitempty"`
 }
 
 // EarningsSummary is the dashboard's converted, aggregated view of earnings.
@@ -715,6 +719,8 @@ func (a *App) GetAppState() (AppState, error) {
 	// Docker's status with the native runtime's part added (host_check.go), so the
 	// frontend can proceed, and say honestly what runs, on Docker OR native.
 	runtimeStatus := a.runtimeStatus(visible)
+	// Evaluated once: the Money waiting panel, and its fixed dates in the bell.
+	reminders := a.reminders()
 	return AppState{
 		Config:  a.cfg.Config(),
 		Runtime: runtimeStatus,
@@ -724,7 +730,7 @@ func (a *App) GetAppState() (AppState, error) {
 		OutdatedServices: a.outdatedServices(deployments),
 		Earnings:         earnings,
 		Guides:           runtime.InstallGuides(),
-		Notifications:    a.notifications(runtimeStatus, earnings, deployments),
+		Notifications:    append(a.notifications(runtimeStatus, earnings, deployments), deadlineNotifications(reminders)...),
 		Currencies:       supportedCurrencies(),
 		Summary:          a.computeEarningsSummary(earnings),
 		Health:           a.store.HealthScores(7),
@@ -743,7 +749,7 @@ func (a *App) GetAppState() (AppState, error) {
 		Drift:            a.containerDrift(),
 		Isolation:        a.isolationStatus(),
 		Route:            a.routeState(visible),
-		Reminders:        a.reminders(),
+		Reminders:        reminders,
 		Stalls:           a.currentStalls(),
 		StallsServer:     a.stallServer(time.Now()),
 		WorkerTargets:    a.workerTargets(),

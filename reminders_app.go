@@ -137,10 +137,48 @@ func (a *App) evaluateReminders(now time.Time) (obligations.Evaluation, map[obli
 	return ev, state, nil
 }
 
+// deadlineNotifications puts each fixed-date reminder of the panel in the
+// notification bell, from its first warning until the date passes, as the web
+// app's bell does. Done, Snooze and Mute in Money waiting hide it there
+// too, because it is the panel's own item. While joined the panel is empty: the
+// server owns the reminders and its own bell shows them.
+func deadlineNotifications(view RemindersView) []Notification {
+	var out []Notification
+	for _, item := range view.Items {
+		if item.Closes == "" {
+			continue
+		}
+		// The panel's levels (render/reminders.ts): fail on the date itself or
+		// past it, warn within 7 days (the last safe day included), else info.
+		level := "info"
+		switch {
+		case item.Stage == "overdue" || item.Stage == obligations.Closing:
+			level = "error"
+		case item.DaysLeft != nil && *item.DaysLeft <= 7:
+			level = "warning"
+		}
+		// On the date itself the safe day is behind it: no "due by yesterday".
+		message := i18n.T("go.app.notify.deadline.message", "due", item.Due, "closes", item.Closes)
+		if item.Stage == obligations.Closing {
+			message = i18n.T("go.app.notify.deadline.closing", "closes", item.Closes)
+		}
+		reminder := item
+		out = append(out, Notification{
+			Level:    level,
+			Title:    i18n.T("go.app.notify.deadline.title", "name", item.Name, "title", item.Title),
+			Message:  message,
+			Reminder: &reminder,
+		})
+	}
+	return out
+}
+
 // reminderFacts is what the engine needs for every catalog service this computer
 // uses. In use: deployed here, run by a worker or phone that reports to this
-// computer and is online, or holding a balance above 0, even after it was
-// removed, because an inactivity clock starts when it stops.
+// computer and is online, with saved credentials (a service collected without
+// being deployed here) unless the user removed it since, or holding a balance
+// above 0, even after it was removed, because an inactivity clock starts when it
+// stops.
 func (a *App) reminderFacts() (map[string]obligations.Facts, error) {
 	// The strict reads: a failed read is "could not check", never "nothing due".
 	deployments, err := a.store.Deployments()
@@ -155,10 +193,33 @@ func (a *App) reminderFacts() (map[string]obligations.Facts, error) {
 	if err != nil {
 		return nil, err
 	}
+	withCredentials, err := a.store.CredentialSlugs()
+	if err != nil {
+		return nil, err
+	}
+	// A removal keeps the credentials, so they alone do not make it in use.
+	removed, err := a.store.RemovedSlugs()
+	if err != nil {
+		return nil, err
+	}
 
 	inUse := map[string]bool{}
 	for _, d := range deployments {
 		inUse[d.Slug] = true
+	}
+	for _, slug := range withCredentials {
+		if removed[slug] {
+			continue
+		}
+		credentials, err := a.store.GetCredentials(slug)
+		if err != nil {
+			return nil, err
+		}
+		// As on the web, only a complete credential set counts. A saved row whose
+		// required fields are blank or missing is not a service in use.
+		if a.credsConfigured(slug, credentials) {
+			inUse[slug] = true
+		}
 	}
 	for _, d := range devices {
 		if store.EffectiveFleetStatus(d.Status, d.LastSeen, fleetOfflineAfterFor(d.Kind)) != "online" {

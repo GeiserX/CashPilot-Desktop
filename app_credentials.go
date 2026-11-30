@@ -73,6 +73,8 @@ func (a *App) SaveCredentials(slug string, values map[string]string) error {
 		return err
 	}
 	lock.explicitSaves++
+	// Saved from the form: the user added the service again (store.MarkRemoved).
+	a.services.ClearRemovedMark(slug)
 	return nil
 }
 
@@ -210,5 +212,7 @@ func (a *App) saveWorkerCredentials(slug string, values map[string]string) error
 		return err
 	}
 	lock.explicitSaves++
+	// Deployed on a worker: added again (store.MarkRemoved).
+	a.services.ClearRemovedMark(slug)
 	return nil
 }

@@ -142,6 +142,8 @@ func (a *App) ApplyImport(req ImportApplyRequest) (ImportResult, error) {
 			}
 			return result, fmt.Errorf("%s: %w", i18n.T("go.app.import.saveFailed", "slug", p.slug, "done", done), err)
 		}
+		// Imported: added again (store.MarkRemoved).
+		a.services.ClearRemovedMark(p.slug)
 		result.Saved = append(result.Saved, p.slug)
 		if len(p.kept) > 0 {
 			result.Kept[p.slug] = p.kept

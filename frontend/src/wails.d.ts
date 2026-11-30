@@ -589,6 +589,8 @@ export interface ReminderItem {
   due: string;
   daysLeft?: number | null;
   censored: boolean;
+  // A fixed-date rule's own date, YYYY-MM-DD; due is the day before it. "" otherwise.
+  closes?: string;
   how: string;
   url: string;
   source: string;
@@ -930,6 +932,8 @@ export interface NotificationItem {
   level: string;
   title: string;
   message: string;
+  // The fixed-date reminder this entry shows (deadlineNotifications in reminders_app.go).
+  reminder?: ReminderItem | null;
 }
 
 export interface EnvSetting {
