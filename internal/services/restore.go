@@ -151,6 +151,7 @@ func (m *Manager) Restore(ctx context.Context, slug string, credentials map[stri
 	if err := m.store.UpsertDeployment(deployment); err != nil {
 		return res, errors.New(i18n.T("go.services.restore.notRecorded", "name", svc.Name, "error", err))
 	}
+	m.ClearRemovedMark(slug)
 	_ = m.store.SetCustomImage(slug, "")
 	_ = m.store.SetInstances(slug, 1)
 	m.store.RecordEvent(slug, "restored", fmt.Sprintf("%d files in %s", res.Files, strings.Join(res.Targets, ", ")))

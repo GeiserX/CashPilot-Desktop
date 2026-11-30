@@ -6,6 +6,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/config"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/obligations"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
@@ -36,7 +37,7 @@ func TestRemindersShowForADeployedService(t *testing.T) {
 		t.Fatalf("got %+v", view)
 	}
 	it := view.Items[0]
-	if it.Slug != "grass" || it.Rule != "claim-stage2-usdc" || it.Due != "2027-01-22" || it.Stage != "d60" || it.URL != "https://app.grass.io/dashboard" {
+	if it.Slug != "grass" || it.Rule != "claim-stage2-usdc" || it.Due != "2027-01-21" || it.Closes != "2027-01-22" || it.Stage != "d60" || it.URL != "https://app.grass.io/dashboard" {
 		t.Fatalf("got %+v", it)
 	}
 }
@@ -141,6 +142,203 @@ func TestRemindersForServicesAnOnlineWorkerRuns(t *testing.T) {
 	}
 	if !slugs["grass"] || !slugs["mysterium"] {
 		t.Fatalf("want grass and mysterium once both workers are online, got %+v", view.Items)
+	}
+}
+
+// A service collected with saved credentials is in use, deployed here or not.
+func TestRemindersForAServiceWithSavedCredentials(t *testing.T) {
+	app := newPayloadTestApp(t, nil)
+	pinReminderDay(t, grassWarnDay)
+	if err := app.store.SaveCredentials("grass", map[string]string{"GRASS_ACCESS_TOKEN": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	view, err := app.GetReminders()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Items) != 1 || view.Items[0].Slug != "grass" {
+		t.Fatalf("want grass from its saved credentials, got %+v", view.Items)
+	}
+}
+
+// A saved row is not enough: only a complete credential set makes a service
+// in use, as on the web. A blank save does not; a complete one does.
+func TestRemindersNeedACompleteCredentialSet(t *testing.T) {
+	app := newPayloadTestApp(t, nil)
+	pinReminderDay(t, grassWarnDay)
+	if err := app.store.SaveCredentials("grass", map[string]string{"GRASS_ACCESS_TOKEN": "   "}); err != nil {
+		t.Fatal(err)
+	}
+	if inUse(t, app, "grass") {
+		t.Fatal("a blank saved credential must not make grass in use")
+	}
+	if err := app.store.SaveCredentials("grass", map[string]string{"GRASS_ACCESS_TOKEN": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if !inUse(t, app, "grass") {
+		t.Fatal("a complete saved credential set must make grass in use")
+	}
+}
+
+func inUse(t *testing.T, app *App, slug string) bool {
+	t.Helper()
+	facts, err := app.reminderFacts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ok := facts[slug]
+	return ok
+}
+
+// A removal keeps the saved credentials, so they alone must not keep a removed
+// service in use for ever. A balance above 0 still would (the inactivity clock);
+// a deploy or a save from the form adds it again.
+func TestARemovedServiceIsNotInUseThroughItsCredentials(t *testing.T) {
+	under := newAppUnderTest(t)
+	under.Providers.SetBalance("honeygain", 0)
+	app := under.App
+	creds := map[string]string{"HONEYGAIN_EMAIL": "someone@example.test", "HONEYGAIN_PASSWORD": "not-a-real-password"}
+	if _, err := app.DeployService("honeygain", creds, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !inUse(t, app, "honeygain") {
+		t.Fatal("deployed with its settings: in use")
+	}
+	waitFor(t, "the 0 balance from the post-deploy collection", func() bool {
+		for _, row := range app.store.ListLatestEarnings() {
+			if row.Platform == "honeygain" {
+				return true
+			}
+		}
+		return false
+	})
+	if err := app.RemoveService("honeygain", false, false); err != nil {
+		t.Fatal(err)
+	}
+	if slugs, _ := app.store.CredentialSlugs(); len(slugs) != 1 || slugs[0] != "honeygain" {
+		t.Fatalf("the removal keeps the credentials, got %v", slugs)
+	}
+	if inUse(t, app, "honeygain") {
+		t.Fatal("removed with a 0 balance: not in use")
+	}
+	if _, err := app.DeployService("honeygain", creds, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !inUse(t, app, "honeygain") {
+		t.Fatal("deployed again: in use again")
+	}
+	// Saving its settings from the form adds it back too, as on the web app.
+	if err := app.RemoveService("honeygain", false, false); err != nil {
+		t.Fatal(err)
+	}
+	if inUse(t, app, "honeygain") {
+		t.Fatal("removed again: not in use")
+	}
+	if err := app.SaveCredentials("honeygain", creds); err != nil {
+		t.Fatal(err)
+	}
+	if !inUse(t, app, "honeygain") {
+		t.Fatal("saved from the form: in use again")
+	}
+}
+
+// A worker deploy saves the service's credentials, so it re-adds it.
+func TestAWorkerDeployClearsTheRemovalMark(t *testing.T) {
+	app := newPayloadTestApp(t, nil)
+	if err := app.store.MarkRemoved("honeygain"); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.saveWorkerCredentials("honeygain", map[string]string{"HONEYGAIN_EMAIL": "someone@example.test", "HONEYGAIN_PASSWORD": "pw"}); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := app.store.RemovedSlugs(); err != nil || removed["honeygain"] {
+		t.Fatalf("deployed on a worker, still marked removed: %v, %v", removed, err)
+	}
+}
+
+// The credentials are saved before the mark is cleared. A mark that cannot be
+// cleared is an event, never a failed save.
+func TestASaveWhoseMarkCannotBeClearedStillSaves(t *testing.T) {
+	app := newPayloadTestApp(t, nil)
+	db := rawDB(t, app.cfg.DataDir())
+	if _, err := db.Exec(`DROP TABLE removed_services`); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.SaveCredentials("grass", map[string]string{"GRASS_ACCESS_TOKEN": "x"}); err != nil {
+		t.Fatalf("the credentials were saved, and the save failed: %v", err)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM runtime_events WHERE slug = 'grass' AND event = 'remove_mark_error'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("remove_mark_error events: %d, %v", n, err)
+	}
+}
+
+// The credentials read returns its error: a store that cannot list them is
+// "could not check", never "nothing set up".
+func TestRemindersAreUnknownWhenTheCredentialsCannotBeRead(t *testing.T) {
+	app := newPayloadTestApp(t, nil)
+	pinReminderDay(t, grassWarnDay)
+	if err := app.store.SaveCredentials("grass", map[string]string{"GRASS_ACCESS_TOKEN": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if view, err := app.GetReminders(); err != nil || view.Unknown || len(view.Items) != 1 {
+		t.Fatalf("control: readable credentials give grass, got %+v, %v", view, err)
+	}
+	if _, err := rawDB(t, app.cfg.DataDir()).Exec(`DROP TABLE credentials`); err != nil {
+		t.Fatal(err)
+	}
+	if view := app.reminders(); !view.Unknown || len(view.Items) != 0 {
+		t.Fatalf("want Unknown, got %+v", view)
+	}
+}
+
+// The fixed-date reminder shows in the bell too, until Done in Money waiting.
+func TestDeadlineInTheBellUntilDone(t *testing.T) {
+	app := newPayloadTestApp(t, []store.Deployment{grassDeployment()})
+	pinReminderDay(t, grassWarnDay)
+	i18n.SetLocale("en")
+	got := deadlineNotifications(app.reminders())
+	if len(got) != 1 || got[0].Reminder == nil || got[0].Reminder.Rule != "claim-stage2-usdc" || got[0].Level != "info" {
+		t.Fatalf("got %+v", got)
+	}
+	if got[0].Title != "Grass deadline: Claim your Grass Stage 2 USDC" {
+		t.Fatalf("title %q", got[0].Title)
+	}
+	if got[0].Message != "Due by 2027-01-21. It closes on 2027-01-22, at an hour the provider does not state, so act a day early." {
+		t.Fatalf("message %q", got[0].Message)
+	}
+	// The bell takes the panel's level: warn within 7 days, the last safe day
+	// included, and fail on the date itself, which says only that it may be closed.
+	pinReminderDay(t, time.Date(2027, 1, 21, 10, 0, 0, 0, time.Local))
+	if got := deadlineNotifications(app.reminders()); len(got) != 1 || got[0].Level != "warning" || got[0].Reminder.Stage != "d0" {
+		t.Fatalf("the last safe day: got %+v", got)
+	}
+	pinReminderDay(t, time.Date(2027, 1, 22, 10, 0, 0, 0, time.Local))
+	got = deadlineNotifications(app.reminders())
+	if len(got) != 1 || got[0].Level != "error" {
+		t.Fatalf("the date itself: got %+v", got)
+	}
+	if got[0].Message != "It closes today, 2027-01-22, at an hour the provider does not state. It may already be closed." {
+		t.Fatalf("the date itself: message %q", got[0].Message)
+	}
+	pinReminderDay(t, grassWarnDay)
+	if _, err := app.ReminderAction("grass", "claim-stage2-usdc", "done", "2027-01-22", 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := deadlineNotifications(app.reminders()); len(got) != 0 {
+		t.Fatalf("Done did not clear the bell: %+v", got)
+	}
+}
+
+// Monthly windows, activity clocks and cash-out stay in Money waiting only.
+func TestOnlyFixedDatesReachTheBell(t *testing.T) {
+	view := RemindersView{Items: []obligations.Item{
+		{Slug: "a", Rule: "pool", Due: "2026-12-31"},
+		{Slug: "b", Rule: "cash-out", Kind: obligations.KindCashOut},
+		{Slug: "c", Rule: "claim", Due: "2027-01-21", Closes: "2027-01-22"},
+	}}
+	if got := deadlineNotifications(view); len(got) != 1 || got[0].Reminder.Slug != "c" {
+		t.Fatalf("got %+v", got)
 	}
 }
 

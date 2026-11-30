@@ -119,7 +119,7 @@ import { firstRunScreen } from "./render/firstrun";
 import { fleetRedrawIsCurrent, keepsLiveProxyEditor, proxyValuesFrom, renderProxiesSection } from "./render/proxies";
 import { renderActivityPage } from "./render/activity";
 import { attentionItems, renderAttention } from "./render/attention";
-import { renderReminders, withReminders } from "./render/reminders";
+import { notificationMessage, renderReminders, withReminders } from "./render/reminders";
 import { ImageUpdateEdits, draftOf, drawsOver, renderImageUpdatesCard } from "./render/imageupdates";
 import { stallItems } from "./render/stall";
 import { adminConsentScreen, cancelledText, deployErrorText, deployNotice, renderDeployFeedback, runCheckedDeploy, runDeployWithStatus, type DeployAnswer, type DeployFeedback, type DeployStatus } from "./render/deploy_consent";
@@ -1334,7 +1334,7 @@ function renderAlerts(notifications: NotificationItem[] | null) {
       ${notifications?.length ? notifications.map((item) => `
         <div class="notification-item ${escapeHtml(item.level)}">
           <span>${escapeHtml(item.title)}</span>
-          <small>${escapeHtml(item.message)}</small>
+          <small>${escapeHtml(notificationMessage(item))}</small>
         </div>
       `).join("") : `<p class="muted">${ht("main.alerts.none")}</p>`}
     </div>
