@@ -110,6 +110,12 @@ type Service struct {
 	// carried so the reason a dead service stays dead travels with the entry instead
 	// of living only in the web repository's history.
 	ResurrectionChecked string `json:"resurrectionChecked" yaml:"resurrection_checked"`
+	// PayoutUnverified marks a live programme nobody has proven pays out: no payout
+	// of the project's own and no independent report of one (services/_schema.yml).
+	// It is its own flag because status beta cannot say it (every mining pool is beta
+	// since mining support is new) and neither can the rating's payout_record. The
+	// web README marks the service with †; carried so this UI can say the same.
+	PayoutUnverified bool `json:"payoutUnverified" yaml:"payout_unverified"`
 	// Rating is the web catalog's evidence for a provider's grade (verdicts, cons,
 	// pros). It is checked at load and turned into RatingResult (rating.go); the
 	// block itself never reaches the frontend.
