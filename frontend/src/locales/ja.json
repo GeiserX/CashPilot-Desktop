@@ -2085,6 +2085,7 @@
   "main.wizard.services.manual": "外部アプリ / 追跡",
   "main.wizard.services.docker": "Docker で管理",
   "main.wizard.services.residentialIp": "住宅用 IP",
+  "main.wizard.services.residentialIpPreferred": "住宅用 IP 推奨",
   "main.wizard.services.none": "これらのカテゴリに一致するサービスはありません。",
   "main.wizard.setup.title": "構成してデプロイ",
   "main.wizard.setup.lede": "必要に応じて先にアカウントを作成してから、CashPilot がデプロイや収益の取得に必要な認証情報を入力してください。",

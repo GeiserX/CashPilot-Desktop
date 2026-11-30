@@ -2085,6 +2085,7 @@
   "main.wizard.services.manual": "Harici uygulama / takip",
   "main.wizard.services.docker": "Docker ile yönetilen",
   "main.wizard.services.residentialIp": "Ev IP'si",
+  "main.wizard.services.residentialIpPreferred": "Ev IP'si tercih edilir",
   "main.wizard.services.none": "Bu kategorilerle eşleşen hizmet yok.",
   "main.wizard.setup.title": "Yapılandırın ve dağıtın",
   "main.wizard.setup.lede": "Gerekirse önce bir hesap oluşturun, ardından CashPilot'un dağıtmak veya kazanç toplamak için ihtiyaç duyduğu kimlik bilgilerini girin.",

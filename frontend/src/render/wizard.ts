@@ -34,6 +34,23 @@ import { walletChoiceSection } from "./wallet.js";
 import { minerFee } from "./preflight.js";
 
 /**
+ * The short metadata line under each service card in the wizard's "Select services" step.
+ *
+ * A service that declares both residentialIp and vpsIp (such as IdlePay or Earn.fm)
+ * earns on a VPS too, so calling it "Residential IP" would turn VPS users away; show
+ * "Residential IP preferred" instead, matching CashPilot's catalog/wizard and Desktop's
+ * preflight.
+ */
+export function wizardServiceMeta(service: Service): string {
+  const mode = service.manualOnly ? ht("main.wizard.services.manual") : ht("main.wizard.services.docker");
+  if (!service.requirements?.residentialIp) return mode;
+  const ip = service.requirements.vpsIp
+    ? ht("main.wizard.services.residentialIpPreferred")
+    : ht("main.wizard.services.residentialIp");
+  return `${mode} / ${ip}`;
+}
+
+/**
  * Render the setup card for one service.
  *
  * `hostname` is this machine's name, substituted into a `{hostname}` catalog default

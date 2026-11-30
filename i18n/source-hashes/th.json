@@ -2100,6 +2100,7 @@
   "main.wizard.services.manual": "f7489f403efe",
   "main.wizard.services.docker": "85d26bcd45e6",
   "main.wizard.services.residentialIp": "b3f02eb547d7",
+  "main.wizard.services.residentialIpPreferred": "34873fd83534",
   "main.wizard.services.none": "4a9f7eefad0f",
   "main.wizard.setup.title": "17e0efa4adeb",
   "main.wizard.setup.lede": "b87df6511049",

@@ -2085,6 +2085,7 @@
   "main.wizard.services.manual": "Zewnętrzna aplikacja / śledzenie",
   "main.wizard.services.docker": "Zarządzane przez Dockera",
   "main.wizard.services.residentialIp": "IP domowy",
+  "main.wizard.services.residentialIpPreferred": "Zalecany IP domowy",
   "main.wizard.services.none": "Żadna usługa nie pasuje do tych kategorii.",
   "main.wizard.setup.title": "Skonfiguruj i wdróż",
   "main.wizard.setup.lede": "W razie potrzeby najpierw utwórz konto, a potem wpisz dane logowania, których CashPilot potrzebuje do wdrożenia lub zbierania zarobków.",
