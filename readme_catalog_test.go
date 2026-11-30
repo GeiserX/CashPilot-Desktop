@@ -138,7 +138,7 @@ func TestReadmeServiceCountsMatchTheCatalog(t *testing.T) {
 		re    *regexp.Regexp
 		count int
 	}{
-		{"active", regexp.MustCompile(`catalog of (\d+) active`), visible},
+		{"visible", regexp.MustCompile(`catalog of (\d+) services`), visible},
 		{"retired", regexp.MustCompile(`carries (\d+) retired`), retired},
 	} {
 		match := tc.re.FindStringSubmatch(readme)
