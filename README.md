@@ -82,3 +82,5 @@ CashPilot bundles a catalog of 55 active services in five groups: bandwidth shar
 ## License
 
 [GPL-3.0-or-later](LICENSE). Sergio Fernandez, 2026.
+
+See the [CashPilot trademark policy](TRADEMARK.md) for use of the name and logo.
