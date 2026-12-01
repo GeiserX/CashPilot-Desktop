@@ -363,6 +363,9 @@ func serviceBlock(svc catalog.Service, family, hostname string, gpuDevices func(
 	if err := gpuFor(svc, block, gpuDevices); err != nil {
 		return nil, nil, nil, err
 	}
+	if err := serialDeviceFor(svc, block); err != nil {
+		return nil, nil, nil, err
+	}
 
 	// A host path the user still has to supply is written as ${KEY:?...}, not the
 	// bare ${KEY} the environment block uses. Unset, a bare ${KEY} becomes an empty
@@ -567,6 +570,31 @@ func devicesFor(svc catalog.Service) ([]string, error) {
 		return nil, fmt.Errorf("%s asks for devices CashPilot does not export: %s", svc.Name, strings.Join(blocked, ", "))
 	}
 	return devices, nil
+}
+
+// serialDeviceFor maps the USB receiver of a serial_devices entry (onocoy) as the
+// deploy maps it (runtime applySerialDevice): the SERIAL_DEVICE setting, at the same
+// path inside, read and write, never privileged. The file names the setting, so the
+// receiver the user's .env chooses is the one mapped, and the entry's default
+// (/dev/ttyACM0) when it chooses none. A default that is not a USB serial receiver,
+// or none at all, refuses the export: a file that maps no receiver deploys a node
+// that cannot read one.
+func serialDeviceFor(svc catalog.Service, block *composeService) error {
+	if !svc.Docker.SerialDevices {
+		return nil
+	}
+	def := ""
+	for _, item := range svc.Docker.Env {
+		if strings.TrimSpace(item.Key) == catalog.SerialDeviceKey {
+			def = strings.TrimSpace(item.Default)
+		}
+	}
+	if !catalog.IsSerialDevice(def) {
+		return fmt.Errorf("%s reads a USB receiver, and its %s has no default receiver to map, so it has no compose export. Deploy it from the dashboard", svc.Name, catalog.SerialDeviceKey)
+	}
+	ref := "${" + catalog.SerialDeviceKey + ":-" + def + "}"
+	block.Devices = append(block.Devices, ref+":"+ref+":rw")
+	return nil
 }
 
 // namedVolumes collects the named volumes the services mount, which Compose requires

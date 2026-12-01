@@ -438,12 +438,14 @@
   "catalog.kind.storage": "Хранилище",
   "catalog.kind.compute": "Вычисления",
   "catalog.kind.mining": "Майнинг",
+  "catalog.kind.sensors": "Датчики",
   "catalog.kind.custom": "Собственные",
   "catalog.wizard.bandwidth": "Делитесь интернет-подключением",
   "catalog.wizard.depin": "Запускайте децентрализованную инфраструктуру",
   "catalog.wizard.storage": "Сдавайте место на диске",
   "catalog.wizard.compute": "Делитесь мощностью ЦП или GPU",
   "catalog.wizard.mining": "Майните на своём оборудовании или отслеживайте пул, в котором уже майните",
+  "catalog.wizard.sensors": "Передавайте данные со своего приёмника",
   "catalog.wizard.other": "Доступные провайдеры",
   "catalog.outdated.custom": "Вы изменили образ этого сервиса после развёртывания. Переразверните, чтобы применить.",
   "catalog.outdated.catalog": "Провайдер изменил образ этого сервиса. Переразверните из каталога, чтобы продолжать зарабатывать.",
@@ -973,6 +975,7 @@
   "go.runtime.deploy.runtimeMissing": "{name} работает только в среде {runtime}, которой нет в этой среде выполнения контейнеров (есть {have}). Работающий контейнер не затронут",
   "go.runtime.deploy.noImage": "У {name} нет образа Docker",
   "go.runtime.deploy.runsOnce": "У {name} есть тома или опубликованные порты, поэтому он запускается в одном экземпляре",
+  "go.runtime.deploy.oneReceiver": "{name} читает USB-приёмник этой машины, поток данных которого две копии делили бы между собой.",
   "go.runtime.deploy.copy": "{name}, копия {n}",
   "go.runtime.deploy.notDeployed": "{name} не развёрнут",
   "go.runtime.deploy.noArchBuild": "{name} не публикует сборку для {arch}, поэтому он может не запуститься на этой машине.",
@@ -2516,5 +2519,9 @@
   "go.app.incomeExport.ratesFailed": "Не удалось получить ежедневные курсы валют. Повторите попытку или экспортируйте в USD.",
   "go.app.incomeExport.saveTitle": "Сохранить CSV доходов",
   "go.app.incomeExport.filter": "Файлы CSV ({patterns})",
-  "go.app.incomeExport.saveFailed": "Не удалось сохранить CSV доходов"
+  "go.app.incomeExport.saveFailed": "Не удалось сохранить CSV доходов",
+  "thirdParty.image": "Сторонний образ",
+  "thirdParty.imageTitle": "Образ Docker поддерживается сообществом и не опубликован провайдером или CashPilot",
+  "thirdParty.secretAck": "Я понимаю, что этот контейнер использует сторонний образ и получит учетные данные моего аккаунта.",
+  "thirdParty.secretAckRequired": "Подтвердите предупреждение о передаче учетных данных стороннему образу перед развертыванием."
 }

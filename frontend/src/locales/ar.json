@@ -438,12 +438,14 @@
   "catalog.kind.storage": "التخزين",
   "catalog.kind.compute": "الحوسبة",
   "catalog.kind.mining": "التعدين",
+  "catalog.kind.sensors": "المستشعرات",
   "catalog.kind.custom": "مخصص",
   "catalog.wizard.bandwidth": "شارك اتصالك بالإنترنت",
   "catalog.wizard.depin": "شغّل بنية تحتية لامركزية",
   "catalog.wizard.storage": "أجّر مساحة القرص",
   "catalog.wizard.compute": "شارك قدرة CPU أو GPU",
   "catalog.wizard.mining": "عدّن بأجهزتك الخاصة، أو تتبّع تجمّعًا تعدّن فيه بالفعل",
+  "catalog.wizard.sensors": "بث البيانات من مستقبِلك الخاص",
   "catalog.wizard.other": "المزوّدون المتاحون",
   "catalog.outdated.custom": "غيّرت صورة الحاوية لهذه الخدمة منذ نشرها. أعد نشرها لتطبيق التغيير.",
   "catalog.outdated.catalog": "غيّر المزوّد صورة الحاوية لهذه الخدمة. أعد النشر من الكتالوج لتواصل الربح.",
@@ -973,6 +975,7 @@
   "go.runtime.deploy.runtimeMissing": "لا يعمل {name} إلا ضمن بيئة التشغيل {runtime}، التي لا توفرها بيئة تشغيل الحاويات هذه (المتوفر لديها: {have}). لم تُمسّ الحاوية قيد التشغيل",
   "go.runtime.deploy.noImage": "لا توجد لـ {name} صورة حاوية Docker",
   "go.runtime.deploy.runsOnce": "لدى {name} وحدات تخزين أو منافذ منشورة، لذا يعمل مرة واحدة",
+  "go.runtime.deploy.oneReceiver": "تقرأ {name} مستقبِل USB في هذه الآلة، وستتقاسم نسختان تدفّق بياناته.",
   "go.runtime.deploy.copy": "{name} النسخة {n}",
   "go.runtime.deploy.notDeployed": "لم يُنشر {name}",
   "go.runtime.deploy.noArchBuild": "لا ينشر {name} إصدارًا لـ {arch}، لذا قد لا يبدأ على هذه الآلة.",
@@ -2516,5 +2519,9 @@
   "go.app.incomeExport.ratesFailed": "تعذّر الحصول على أسعار الصرف اليومية. حاول مرة أخرى أو صدّر بـ USD.",
   "go.app.incomeExport.saveTitle": "حفظ ملف CSV للدخل",
   "go.app.incomeExport.filter": "ملفات CSV ({patterns})",
-  "go.app.incomeExport.saveFailed": "تعذّر حفظ ملف CSV للدخل"
+  "go.app.incomeExport.saveFailed": "تعذّر حفظ ملف CSV للدخل",
+  "thirdParty.image": "صورة طرف ثالث",
+  "thirdParty.imageTitle": "صورة Docker يديرها المجتمع وليست منشورة من المزوّد أو من CashPilot",
+  "thirdParty.secretAck": "أفهم أن هذه الحاوية تستخدم صورة طرف ثالث وستتلقى بيانات اعتماد حسابي.",
+  "thirdParty.secretAckRequired": "أكّد تحذير بيانات الاعتماد لصورة الطرف الثالث قبل النشر."
 }

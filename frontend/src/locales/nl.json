@@ -438,12 +438,14 @@
   "catalog.kind.storage": "Opslag",
   "catalog.kind.compute": "Rekenkracht",
   "catalog.kind.mining": "Mining",
+  "catalog.kind.sensors": "Sensoren",
   "catalog.kind.custom": "Eigen",
   "catalog.wizard.bandwidth": "Deel je internetverbinding",
   "catalog.wizard.depin": "Draai gedecentraliseerde infrastructuur",
   "catalog.wizard.storage": "Verhuur schijfruimte",
   "catalog.wizard.compute": "Deel CPU- of GPU-kracht",
   "catalog.wizard.mining": "Min met je eigen hardware, of volg een pool waarin je al mint",
+  "catalog.wizard.sensors": "Stream gegevens van je eigen ontvanger",
   "catalog.wizard.other": "Beschikbare aanbieders",
   "catalog.outdated.custom": "Je hebt de image van deze dienst gewijzigd sinds hij is uitgerold. Rol hem opnieuw uit om dit toe te passen.",
   "catalog.outdated.catalog": "De aanbieder heeft de image van deze dienst gewijzigd. Rol hem opnieuw uit vanuit de catalogus om te blijven verdienen.",
@@ -973,6 +975,7 @@
   "go.runtime.deploy.runtimeMissing": "{name} draait alleen onder de runtime {runtime}, die deze container-runtime niet biedt (die heeft {have}). De draaiende container is niet aangeraakt",
   "go.runtime.deploy.noImage": "{name} heeft geen Docker-image",
   "go.runtime.deploy.runsOnce": "{name} heeft volumes of gepubliceerde poorten, dus het draait maar één keer",
+  "go.runtime.deploy.oneReceiver": "{name} leest de USB-ontvanger van deze machine, waarvan twee kopieën de datastroom zouden delen.",
   "go.runtime.deploy.copy": "{name} kopie {n}",
   "go.runtime.deploy.notDeployed": "{name} is niet uitgerold",
   "go.runtime.deploy.noArchBuild": "{name} publiceert geen build voor {arch}, dus het start misschien niet op deze machine.",
@@ -2516,5 +2519,9 @@
   "go.app.incomeExport.ratesFailed": "Kon de dagelijkse wisselkoersen niet ophalen. Probeer opnieuw of exporteer in USD.",
   "go.app.incomeExport.saveTitle": "Inkomsten-CSV opslaan",
   "go.app.incomeExport.filter": "CSV-bestanden ({patterns})",
-  "go.app.incomeExport.saveFailed": "Kon de inkomsten-CSV niet opslaan"
+  "go.app.incomeExport.saveFailed": "Kon de inkomsten-CSV niet opslaan",
+  "thirdParty.image": "Image van derden",
+  "thirdParty.imageTitle": "Door de community onderhouden Docker-image, niet gepubliceerd door de provider of CashPilot",
+  "thirdParty.secretAck": "Ik begrijp dat deze container een image van derden gebruikt en mijn accountgegevens ontvangt.",
+  "thirdParty.secretAckRequired": "Bevestig de waarschuwing voor inloggegevens bij een image van derden voordat je uitrolt."
 }

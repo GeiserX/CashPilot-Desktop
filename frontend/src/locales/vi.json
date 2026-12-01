@@ -438,12 +438,14 @@
   "catalog.kind.storage": "Lưu trữ",
   "catalog.kind.compute": "Điện toán",
   "catalog.kind.mining": "Đào coin",
+  "catalog.kind.sensors": "Cảm biến",
   "catalog.kind.custom": "Tùy chỉnh",
   "catalog.wizard.bandwidth": "Chia sẻ kết nối internet của bạn",
   "catalog.wizard.depin": "Chạy hạ tầng phi tập trung",
   "catalog.wizard.storage": "Cho thuê dung lượng ổ đĩa",
   "catalog.wizard.compute": "Chia sẻ sức mạnh CPU hoặc GPU",
   "catalog.wizard.mining": "Đào bằng phần cứng của bạn, hoặc theo dõi một pool bạn đang đào",
+  "catalog.wizard.sensors": "Truyền dữ liệu từ bộ thu của riêng bạn",
   "catalog.wizard.other": "Nhà cung cấp hiện có",
   "catalog.outdated.custom": "Bạn đã đổi image của dịch vụ này kể từ khi triển khai. Hãy triển khai lại để áp dụng.",
   "catalog.outdated.catalog": "Nhà cung cấp đã đổi image của dịch vụ này. Hãy triển khai lại từ danh mục để tiếp tục kiếm tiền.",
@@ -973,6 +975,7 @@
   "go.runtime.deploy.runtimeMissing": "{name} chỉ chạy dưới runtime {runtime}, mà môi trường chạy container này không cung cấp (nó có {have}). Container đang chạy không bị động đến",
   "go.runtime.deploy.noImage": "{name} không có image Docker",
   "go.runtime.deploy.runsOnce": "{name} có volume hoặc cổng được công bố, nên chỉ chạy một bản",
+  "go.runtime.deploy.oneReceiver": "{name} đọc bộ thu USB của máy này, mà hai bản sao sẽ chia nhau luồng dữ liệu của nó.",
   "go.runtime.deploy.copy": "{name} bản {n}",
   "go.runtime.deploy.notDeployed": "{name} chưa được triển khai",
   "go.runtime.deploy.noArchBuild": "{name} không phát hành bản dựng {arch}, nên có thể không khởi động được trên máy này.",
@@ -2516,5 +2519,9 @@
   "go.app.incomeExport.ratesFailed": "Không thể lấy tỷ giá hối đoái hằng ngày. Thử lại hoặc xuất bằng USD.",
   "go.app.incomeExport.saveTitle": "Lưu CSV thu nhập",
   "go.app.incomeExport.filter": "Tệp CSV ({patterns})",
-  "go.app.incomeExport.saveFailed": "Không thể lưu CSV thu nhập"
+  "go.app.incomeExport.saveFailed": "Không thể lưu CSV thu nhập",
+  "thirdParty.image": "Image bên thứ ba",
+  "thirdParty.imageTitle": "Docker image do cộng đồng duy trì, không do nhà cung cấp hay CashPilot phát hành",
+  "thirdParty.secretAck": "Tôi hiểu container này dùng image bên thứ ba và sẽ nhận thông tin đăng nhập tài khoản của tôi.",
+  "thirdParty.secretAckRequired": "Xác nhận cảnh báo thông tin đăng nhập cho image bên thứ ba trước khi triển khai."
 }

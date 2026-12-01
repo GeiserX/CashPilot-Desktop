@@ -438,12 +438,14 @@
   "catalog.kind.storage": "Storage",
   "catalog.kind.compute": "Compute",
   "catalog.kind.mining": "Mining",
+  "catalog.kind.sensors": "Sensors",
   "catalog.kind.custom": "Custom",
   "catalog.wizard.bandwidth": "Share your internet connection",
   "catalog.wizard.depin": "Run decentralized infrastructure",
   "catalog.wizard.storage": "Rent out disk space",
   "catalog.wizard.compute": "Share CPU or GPU power",
   "catalog.wizard.mining": "Mine with your own hardware, or track a pool you already mine on",
+  "catalog.wizard.sensors": "Stream data from your own receiver",
   "catalog.wizard.other": "Available providers",
   "catalog.outdated.custom": "You changed this service's image since it was deployed. Redeploy it to apply.",
   "catalog.outdated.catalog": "The provider changed this service's image. Re-deploy from the catalog to keep earning.",
@@ -974,6 +976,7 @@
   "go.runtime.deploy.runtimeMissing": "{name} runs only under the {runtime} runtime, which this container runtime does not provide (it has {have}). The running container was not touched",
   "go.runtime.deploy.noImage": "{name} has no Docker image",
   "go.runtime.deploy.runsOnce": "{name} has volumes or published ports, so it runs once",
+  "go.runtime.deploy.oneReceiver": "{name} reads this machine's USB receiver, whose data two copies would split between them.",
   "go.runtime.deploy.copy": "{name} copy {n}",
   "go.runtime.deploy.notDeployed": "{name} was not deployed",
   "go.runtime.deploy.noArchBuild": "{name} does not publish a {arch} build, so it may not start on this machine.",
@@ -2516,5 +2519,9 @@
   "go.app.incomeExport.ratesFailed": "Could not get the daily exchange rates. Try again or export in USD.",
   "go.app.incomeExport.saveTitle": "Save income CSV",
   "go.app.incomeExport.filter": "CSV files ({patterns})",
-  "go.app.incomeExport.saveFailed": "Could not save the income CSV"
+  "go.app.incomeExport.saveFailed": "Could not save the income CSV",
+  "thirdParty.image": "Third-party image",
+  "thirdParty.imageTitle": "Community-maintained Docker image, not published by the provider or CashPilot",
+  "thirdParty.secretAck": "I understand this container uses a third-party image and will receive my account credentials.",
+  "thirdParty.secretAckRequired": "Confirm the third-party image credential warning before deploying."
 }

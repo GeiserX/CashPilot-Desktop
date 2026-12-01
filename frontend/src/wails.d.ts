@@ -1306,6 +1306,10 @@ export interface RatingResult {
 export interface DockerConfig {
   image: string;
   imageByArch: Record<string, string> | null;
+  /** false when a third party maintains the image; absent means official. */
+  official?: boolean;
+  /** The deploy maps the USB receiver SERIAL_DEVICE names. */
+  serialDevices?: boolean;
   platforms: string[] | null;
   env: EnvVar[];
   ports: string[] | null;

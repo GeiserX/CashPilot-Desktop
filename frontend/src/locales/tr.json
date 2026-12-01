@@ -438,12 +438,14 @@
   "catalog.kind.storage": "Depolama",
   "catalog.kind.compute": "İşlem gücü",
   "catalog.kind.mining": "Madencilik",
+  "catalog.kind.sensors": "Sensörler",
   "catalog.kind.custom": "Özel",
   "catalog.wizard.bandwidth": "İnternet bağlantınızı paylaşın",
   "catalog.wizard.depin": "Merkeziyetsiz altyapı çalıştırın",
   "catalog.wizard.storage": "Disk alanı kiralayın",
   "catalog.wizard.compute": "CPU veya GPU gücü paylaşın",
   "catalog.wizard.mining": "Kendi donanımınızla kazın veya zaten kazdığınız bir havuzu izleyin",
+  "catalog.wizard.sensors": "Kendi alıcınızdan veri aktarın",
   "catalog.wizard.other": "Mevcut sağlayıcılar",
   "catalog.outdated.custom": "Bu hizmetin imajını dağıtıldıktan sonra değiştirdiniz. Uygulamak için yeniden dağıtın.",
   "catalog.outdated.catalog": "Sağlayıcı bu hizmetin imajını değiştirdi. Kazanmaya devam etmek için katalogdan yeniden dağıtın.",
@@ -973,6 +975,7 @@
   "go.runtime.deploy.runtimeMissing": "{name} yalnızca bu konteyner çalışma ortamının sağlamadığı {runtime} çalışma ortamında çalışır (mevcut olanlar: {have}). Çalışan konteynere dokunulmadı",
   "go.runtime.deploy.noImage": "{name} için Docker imajı yok",
   "go.runtime.deploy.runsOnce": "{name} birimlere veya yayımlanmış portlara sahip, bu yüzden tek kopya çalışır",
+  "go.runtime.deploy.oneReceiver": "{name} bu makinenin USB alıcısını okur ve iki kopya onun veri akışını bölüşürdü.",
   "go.runtime.deploy.copy": "{name} kopya {n}",
   "go.runtime.deploy.notDeployed": "{name} dağıtılmadı",
   "go.runtime.deploy.noArchBuild": "{name} {arch} için derleme yayımlamıyor, bu yüzden bu makinede başlamayabilir.",
@@ -2516,5 +2519,9 @@
   "go.app.incomeExport.ratesFailed": "Günlük döviz kurları alınamadı. Tekrar deneyin veya USD olarak dışa aktarın.",
   "go.app.incomeExport.saveTitle": "Gelir CSV dosyasını kaydet",
   "go.app.incomeExport.filter": "CSV dosyaları ({patterns})",
-  "go.app.incomeExport.saveFailed": "Gelir CSV dosyası kaydedilemedi"
+  "go.app.incomeExport.saveFailed": "Gelir CSV dosyası kaydedilemedi",
+  "thirdParty.image": "Üçüncü taraf imajı",
+  "thirdParty.imageTitle": "Sağlayıcı veya CashPilot tarafından değil, topluluk tarafından sürdürülen Docker imajı",
+  "thirdParty.secretAck": "Bu kapsayıcının üçüncü taraf bir imaj kullandığını ve hesap kimlik bilgilerimi alacağını anlıyorum.",
+  "thirdParty.secretAckRequired": "Dağıtmadan önce üçüncü taraf imaj kimlik bilgisi uyarısını onaylayın."
 }

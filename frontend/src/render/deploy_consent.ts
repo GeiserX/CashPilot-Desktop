@@ -16,6 +16,8 @@
 //     Deploy button, never only below the card. Once the deploy call ends, the
 //     note there is its answer, never "Deploying..." any more.
 //   - Continue passes the approved firewall change only to the deploy that asked.
+//   - A service that hands a secret to a third-party image deploys only once its
+//     tick is on (render/third_party.ts); off, the deploy stops before any call.
 //
 // Pure: takes the model, returns HTML or an outcome. main.ts passes the Wails
 // bindings and the DOM.
@@ -194,6 +196,9 @@ interface CheckedDeployTarget {
   localReplacement?: string;
   invalidField?: string;
   savedSecrets?: Record<string, boolean>;
+  /** False when the service hands a secret to a third-party image and its tick is
+   *  off (render/third_party.ts): the deploy stops before any call. */
+  thirdPartyAck?: boolean;
   workerBusyText?(worker: WorkerTarget): string;
 }
 
@@ -253,6 +258,12 @@ export async function runCheckedDeploy(
   const worker = target.workers?.find((candidate) => candidate.id === target.workerId);
   if (target.workerId != null && !worker) {
     return { kind: "blocked", message: t("deploy_consent.workerGone") };
+  }
+  // Here or on a worker, the image gets the secret, so the tick comes first.
+  if (target.thirdPartyAck === false) {
+    const answer = { kind: "failed" as const, text: t("thirdParty.secretAckRequired") };
+    calls.say(answer.kind, answer.text);
+    return { kind: "done", answer };
   }
   // DeployToWorker validates the merged typed, saved and default settings in Go.
   if (!worker) {

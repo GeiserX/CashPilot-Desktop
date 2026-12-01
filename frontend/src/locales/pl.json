@@ -438,12 +438,14 @@
   "catalog.kind.storage": "Przestrzeń dyskowa",
   "catalog.kind.compute": "Moc obliczeniowa",
   "catalog.kind.mining": "Kopanie",
+  "catalog.kind.sensors": "Czujniki",
   "catalog.kind.custom": "Własne",
   "catalog.wizard.bandwidth": "Udostępniaj swoje łącze internetowe",
   "catalog.wizard.depin": "Uruchamiaj zdecentralizowaną infrastrukturę",
   "catalog.wizard.storage": "Wynajmuj miejsce na dysku",
   "catalog.wizard.compute": "Udostępniaj moc CPU lub GPU",
   "catalog.wizard.mining": "Kop na własnym sprzęcie albo śledź pulę, w której już kopiesz",
+  "catalog.wizard.sensors": "Przesyłaj dane z własnego odbiornika",
   "catalog.wizard.other": "Dostępni dostawcy",
   "catalog.outdated.custom": "Obraz tej usługi został zmieniony od czasu wdrożenia. Wdróż ją ponownie, aby zastosować zmianę.",
   "catalog.outdated.catalog": "Dostawca zmienił obraz tej usługi. Wdróż ją ponownie z katalogu, aby dalej zarabiać.",
@@ -973,6 +975,7 @@
   "go.runtime.deploy.runtimeMissing": "{name} działa tylko w środowisku {runtime}, którego to środowisko kontenerów nie zapewnia (ma: {have}). Działającego kontenera nie ruszono",
   "go.runtime.deploy.noImage": "{name} nie ma obrazu Dockera",
   "go.runtime.deploy.runsOnce": "{name} ma wolumeny lub opublikowane porty, więc działa jednokrotnie",
+  "go.runtime.deploy.oneReceiver": "{name} odczytuje odbiornik USB tej maszyny, którego strumień danych dwie kopie by między siebie dzieliły.",
   "go.runtime.deploy.copy": "{name} kopia {n}",
   "go.runtime.deploy.notDeployed": "{name} nie została wdrożona",
   "go.runtime.deploy.noArchBuild": "{name} nie publikuje wersji dla {arch}, więc może nie uruchomić się na tej maszynie.",
@@ -2516,5 +2519,9 @@
   "go.app.incomeExport.ratesFailed": "Nie udało się pobrać dziennych kursów wymiany. Spróbuj ponownie lub wyeksportuj w USD.",
   "go.app.incomeExport.saveTitle": "Zapisz CSV przychodów",
   "go.app.incomeExport.filter": "Pliki CSV ({patterns})",
-  "go.app.incomeExport.saveFailed": "Nie udało się zapisać pliku CSV przychodów"
+  "go.app.incomeExport.saveFailed": "Nie udało się zapisać pliku CSV przychodów",
+  "thirdParty.image": "Obraz zewnętrzny",
+  "thirdParty.imageTitle": "Obraz Docker utrzymywany przez społeczność, nieopublikowany przez dostawcę ani CashPilot",
+  "thirdParty.secretAck": "Rozumiem, że ten kontener używa obrazu zewnętrznego i otrzyma dane logowania do mojego konta.",
+  "thirdParty.secretAckRequired": "Potwierdź ostrzeżenie o danych logowania dla obrazu zewnętrznego przed wdrożeniem."
 }

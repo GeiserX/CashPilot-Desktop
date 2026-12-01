@@ -32,6 +32,7 @@ import { renderCustomServiceCard } from "./custom.js";
 import { needsSessionConsent, renderSessionSlot } from "./session.js";
 import { walletChoiceSection } from "./wallet.js";
 import { minerFee } from "./preflight.js";
+import { thirdPartyAckSection, thirdPartyBadge } from "./third_party.js";
 
 /**
  * The short metadata line under each service card in the wizard's "Select services" step.
@@ -113,6 +114,7 @@ export function renderWizardServiceSetup(
         </div>
         <span class="pill">${service.manualOnly ? ht("wizard.pill.manual") : ht("wizard.pill.docker")}</span>
       </div>
+      ${thirdPartyBadge(service)}
       <div class="signup-strip">
         ${signupButton(service)}
         ${dashboardUrl ? `<button class="secondary" data-url="${escapeHtml(dashboardUrl)}">${ht("wizard.providerDashboard")}</button>` : ""}
@@ -141,6 +143,7 @@ export function renderWizardServiceSetup(
       ${imageChoiceSection(service, customImage)}
       ${minerFee(service)}
       <div data-preflight-slug="${escapeHtml(service.slug)}"></div>
+      ${thirdPartyAckSection(service)}
       <div class="actions left">
         ${pool ? "" : `<button class="secondary" data-wizard-action="save" data-slug="${escapeHtml(service.slug)}">${ht("wizard.save")}</button>`}
         <button class="primary" data-wizard-action="deploy" data-slug="${escapeHtml(service.slug)}" ${service.manualOnly ? "disabled" : ""}>${ht("wizard.deploy")}</button>

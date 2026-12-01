@@ -183,11 +183,13 @@ func TestMysteriumCapabilitiesAndDeviceParse(t *testing.T) {
 func TestTraffmonetizerImageByArchParses(t *testing.T) {
 	svc := mustGet(t, realCatalog(t), "traffmonetizer")
 
-	if got := svc.Docker.ImageByArch["arm64"]; got != "traffmonetizer/cli_v2:arm64v8" {
-		t.Errorf("image_by_arch[arm64] = %q, want traffmonetizer/cli_v2:arm64v8", got)
+	// Each ARM build is chosen by its tag and held at a digest: the tag says which
+	// build, the digest says which push of it.
+	if got := svc.Docker.ImageByArch["arm64"]; !strings.HasPrefix(got, "traffmonetizer/cli_v2:arm64v8@sha256:") {
+		t.Errorf("image_by_arch[arm64] = %q, want traffmonetizer/cli_v2:arm64v8 pinned to a digest", got)
 	}
-	if got := svc.Docker.ImageByArch["arm"]; got != "traffmonetizer/cli_v2:arm32v7" {
-		t.Errorf("image_by_arch[arm] = %q, want traffmonetizer/cli_v2:arm32v7", got)
+	if got := svc.Docker.ImageByArch["arm"]; !strings.HasPrefix(got, "traffmonetizer/cli_v2:arm32v7@sha256:") {
+		t.Errorf("image_by_arch[arm] = %q, want traffmonetizer/cli_v2:arm32v7 pinned to a digest", got)
 	}
 
 	platforms := map[string]bool{}

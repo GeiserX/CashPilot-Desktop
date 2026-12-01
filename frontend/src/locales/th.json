@@ -438,12 +438,14 @@
   "catalog.kind.storage": "พื้นที่จัดเก็บ",
   "catalog.kind.compute": "การประมวลผล",
   "catalog.kind.mining": "การขุด",
+  "catalog.kind.sensors": "เซ็นเซอร์",
   "catalog.kind.custom": "กำหนดเอง",
   "catalog.wizard.bandwidth": "แชร์การเชื่อมต่ออินเทอร์เน็ต",
   "catalog.wizard.depin": "รันโครงสร้างพื้นฐานแบบกระจายศูนย์",
   "catalog.wizard.storage": "ให้เช่าพื้นที่ดิสก์",
   "catalog.wizard.compute": "แชร์พลังประมวลผล CPU หรือ GPU",
   "catalog.wizard.mining": "ขุดด้วยฮาร์ดแวร์ของตัวเอง หรือติดตามพูลที่ขุดอยู่แล้ว",
+  "catalog.wizard.sensors": "สตรีมข้อมูลจากตัวรับของคุณเอง",
   "catalog.wizard.other": "ผู้ให้บริการที่มีให้เลือก",
   "catalog.outdated.custom": "มีการเปลี่ยนอิมเมจของบริการนี้หลังจากติดตั้งใช้งาน ติดตั้งใช้งานใหม่เพื่อให้มีผล",
   "catalog.outdated.catalog": "ผู้ให้บริการเปลี่ยนอิมเมจของบริการนี้ ติดตั้งใช้งานใหม่จากแคตตาล็อกเพื่อให้มีรายได้ต่อไป",
@@ -973,6 +975,7 @@
   "go.runtime.deploy.runtimeMissing": "{name} ทำงานภายใต้รันไทม์ {runtime} เท่านั้น ซึ่งรันไทม์คอนเทนเนอร์นี้ไม่มีให้ (มี {have}) คอนเทนเนอร์ที่ทำงานอยู่ไม่ถูกแตะต้อง",
   "go.runtime.deploy.noImage": "{name} ไม่มีอิมเมจ Docker",
   "go.runtime.deploy.runsOnce": "{name} มีวอลุ่มหรือพอร์ตที่เผยแพร่ จึงรันได้ครั้งเดียว",
+  "go.runtime.deploy.oneReceiver": "{name} อ่านตัวรับ USB ของเครื่องนี้ ซึ่งสำเนาสองชุดจะแบ่งกระแสข้อมูลของมันกัน",
   "go.runtime.deploy.copy": "{name} สำเนาที่ {n}",
   "go.runtime.deploy.notDeployed": "ไม่ได้ติดตั้งใช้งาน {name}",
   "go.runtime.deploy.noArchBuild": "{name} ไม่ได้เผยแพร่บิลด์สำหรับ {arch} จึงอาจเริ่มทำงานบนเครื่องนี้ไม่ได้",
@@ -2516,5 +2519,9 @@
   "go.app.incomeExport.ratesFailed": "ไม่สามารถดึงอัตราแลกเปลี่ยนรายวันได้ ลองอีกครั้งหรือส่งออกเป็น USD",
   "go.app.incomeExport.saveTitle": "บันทึก CSV รายได้",
   "go.app.incomeExport.filter": "ไฟล์ CSV ({patterns})",
-  "go.app.incomeExport.saveFailed": "ไม่สามารถบันทึก CSV รายได้ได้"
+  "go.app.incomeExport.saveFailed": "ไม่สามารถบันทึก CSV รายได้ได้",
+  "thirdParty.image": "อิมเมจจากบุคคลที่สาม",
+  "thirdParty.imageTitle": "อิมเมจ Docker ที่ดูแลโดยชุมชน ไม่ได้เผยแพร่โดยผู้ให้บริการหรือ CashPilot",
+  "thirdParty.secretAck": "ฉันเข้าใจว่าคอนเทนเนอร์นี้ใช้อิมเมจจากบุคคลที่สามและจะได้รับข้อมูลประจำตัวบัญชีของฉัน",
+  "thirdParty.secretAckRequired": "ยืนยันคำเตือนเรื่องข้อมูลประจำตัวสำหรับอิมเมจจากบุคคลที่สามก่อนปรับใช้"
 }

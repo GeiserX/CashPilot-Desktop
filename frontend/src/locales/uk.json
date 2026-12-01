@@ -438,12 +438,14 @@
   "catalog.kind.storage": "Сховище",
   "catalog.kind.compute": "Обчислення",
   "catalog.kind.mining": "Майнінг",
+  "catalog.kind.sensors": "Датчики",
   "catalog.kind.custom": "Власні",
   "catalog.wizard.bandwidth": "Діліться своїм інтернет-з'єднанням",
   "catalog.wizard.depin": "Запускайте децентралізовану інфраструктуру",
   "catalog.wizard.storage": "Здавайте в оренду місце на диску",
   "catalog.wizard.compute": "Діліться потужністю CPU або GPU",
   "catalog.wizard.mining": "Майньте на власному обладнанні або відстежуйте пул, у якому вже майните",
+  "catalog.wizard.sensors": "Передавайте дані з власного приймача",
   "catalog.wizard.other": "Доступні провайдери",
   "catalog.outdated.custom": "Ви змінили образ цього сервісу після розгортання. Перерозгорніть його, щоб застосувати зміну.",
   "catalog.outdated.catalog": "Провайдер змінив образ цього сервісу. Перерозгорніть його з каталогу, щоб і далі заробляти.",
@@ -973,6 +975,7 @@
   "go.runtime.deploy.runtimeMissing": "{name} працює лише в середовищі {runtime}, якого це середовище контейнерів не надає (є: {have}). Запущений контейнер не зачеплено",
   "go.runtime.deploy.noImage": "{name} не має образу Docker",
   "go.runtime.deploy.runsOnce": "{name} має томи або опубліковані порти, тож запускається лише один раз",
+  "go.runtime.deploy.oneReceiver": "{name} читає USB-приймач цієї машини, потік даних якого дві копії ділили б між собою.",
   "go.runtime.deploy.copy": "{name} копія {n}",
   "go.runtime.deploy.notDeployed": "{name} не розгорнуто",
   "go.runtime.deploy.noArchBuild": "{name} не публікує збірку для {arch}, тож може не запуститися на цій машині.",
@@ -2516,5 +2519,9 @@
   "go.app.incomeExport.ratesFailed": "Не вдалося отримати щоденні курси валют. Спробуйте ще раз або експортуйте в USD.",
   "go.app.incomeExport.saveTitle": "Зберегти CSV доходів",
   "go.app.incomeExport.filter": "Файли CSV ({patterns})",
-  "go.app.incomeExport.saveFailed": "Не вдалося зберегти CSV доходів"
+  "go.app.incomeExport.saveFailed": "Не вдалося зберегти CSV доходів",
+  "thirdParty.image": "Сторонній образ",
+  "thirdParty.imageTitle": "Образ Docker підтримується спільнотою й не опублікований провайдером або CashPilot",
+  "thirdParty.secretAck": "Я розумію, що цей контейнер використовує сторонній образ і отримає облікові дані мого акаунта.",
+  "thirdParty.secretAckRequired": "Підтвердьте попередження щодо облікових даних для стороннього образу перед розгортанням."
 }

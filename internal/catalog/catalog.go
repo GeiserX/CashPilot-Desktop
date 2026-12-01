@@ -116,6 +116,10 @@ type Service struct {
 	// since mining support is new) and neither can the rating's payout_record. The
 	// web README marks the service with †; carried so this UI can say the same.
 	PayoutUnverified bool `json:"payoutUnverified" yaml:"payout_unverified"`
+	// CampaignEnds is the date ("YYYY-MM-DD") a time-limited provider campaign ends
+	// (onocoy's referral form). The web app only checks its shape; Desktop carries it
+	// and shows nothing for it either.
+	CampaignEnds string `json:"campaignEnds,omitempty" yaml:"campaign_ends"`
 	// Rating is the web catalog's evidence for a provider's grade (verdicts, cons,
 	// pros). It is checked at load and turned into RatingResult (rating.go); the
 	// block itself never reaches the frontend.
@@ -331,6 +335,14 @@ type DockerConfig struct {
 	// tag rather than by manifest. Falls back to Image when the host's family is
 	// absent.
 	ImageByArch map[string]string `json:"imageByArch" yaml:"image_by_arch"`
+	// Official is false when a third party, not the provider or CashPilot, maintains
+	// the image (speedshare, onocoy). Unset means true. A deploy that hands such an
+	// image a secret asks the user to confirm first (RequiresThirdPartySecretAck).
+	Official *bool `json:"official,omitempty" yaml:"official"`
+	// SerialDevices lets the deploy map the one USB serial receiver the SERIAL_DEVICE
+	// setting names (/dev/ttyUSB<n> or /dev/ttyACM<n>), read and write, never
+	// privileged. Only an entry that sets it may map a serial device (onocoy).
+	SerialDevices bool `json:"serialDevices,omitempty" yaml:"serial_devices"`
 	// Platforms is what the registry PUBLISHES for this image, nothing more. An ARM
 	// host deploying an entry that lacks its family gets a container that dies with
 	// "exec format error", so this list is a real check and not a badge.
@@ -846,6 +858,39 @@ func ValidSignal(s HealthSignal) bool {
 		return err == nil
 	}
 	return false
+}
+
+// SerialDeviceKey is the setting that names a serial_devices entry's receiver.
+const SerialDeviceKey = "SERIAL_DEVICE"
+
+// serialDeviceRE is the only receiver a serial_devices entry may map: an exact
+// /dev/ttyUSB<n> or /dev/ttyACM<n>, the same the web worker allows
+// (app/catalog.py SERIAL_DEVICE_RE).
+var serialDeviceRE = regexp.MustCompile(`^/dev/tty(?:USB|ACM)[0-9]$`)
+
+// IsSerialDevice reports whether path is a receiver a serial_devices entry may map.
+func IsSerialDevice(path string) bool {
+	return serialDeviceRE.MatchString(path)
+}
+
+// SerialDevice is the receiver the deploy maps for this service: the SERIAL_DEVICE
+// value in env, trimmed, when the entry sets serial_devices. It returns "" when the
+// entry maps no receiver or the setting is empty, and an error when the setting
+// names anything but /dev/ttyUSB<n> or /dev/ttyACM<n>. Mapping another device, or
+// none while the service waits for one, would deploy a node that cannot read its
+// receiver.
+func (s Service) SerialDevice(env map[string]string) (string, error) {
+	if !s.Docker.SerialDevices {
+		return "", nil
+	}
+	dev := strings.TrimSpace(env[SerialDeviceKey])
+	if dev == "" {
+		return "", nil
+	}
+	if !IsSerialDevice(dev) {
+		return "", fmt.Errorf("%s=%q is not a USB serial receiver (/dev/ttyUSB0-9 or /dev/ttyACM0-9)", SerialDeviceKey, dev)
+	}
+	return dev, nil
 }
 
 // HasNative reports whether the service declares at least one native binary, i.e. it

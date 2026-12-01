@@ -4,8 +4,9 @@
 
 # name: Human-readable service name
 # slug: URL/container-safe identifier (lowercase, hyphens)
-# category: bandwidth | depin | storage | compute | mining
+# category: bandwidth | depin | storage | compute | mining | sensors
 # status: active | beta | broken | dead | dropped
+# campaign_ends: "YYYY-MM-DD"   # (optional) ISO date when a time-limited provider campaign ends
 # resurrection_checked: "YYYY-MM-DD"   # (dead entries only) the site still answers, but a human
 #   confirmed on this date that the programme is gone. The weekly liveness check stops
 #   reporting a possible resurrection for a year from that date, then asks again.
@@ -55,6 +56,11 @@
 
 # docker:
 #   image: Docker Hub image
+#   official: true (optional, default true) set to false when the image is
+#     maintained by a third party rather than the provider or CashPilot itself.
+#     The UI shows a "Third-party image" badge and requires an explicit
+#     confirmation checkbox before deploying when the service takes a secret
+#     (password, token or key).
 #   image_by_arch: (optional) image per architecture family, for images whose ARM builds
 #     Docker cannot select itself (separate tags, all labelled linux/amd64). Keys are
 #     amd64, arm64 or arm; the deploy picks by the worker's reported architecture and
@@ -453,12 +459,30 @@
 #     worker. Without it, or when the read fails, the payouts page says "not
 #     checked", never "not set".
 #
+#   address_file:
+#     path: /home/node/.node/wallet.json
+#     format: json
+#     field: address
+#     `minted` only. How the worker reads a minted wallet's public address from
+#     a keyfile inside a declared `docker.critical_volumes` target (a path
+#     outside `critical_volumes` is a catalog validation error). The worker
+#     reads at most a few KiB, parses `format`, extracts only `field`, and
+#     validates it against `onchain.address_looks_valid(chain, value)`. Raw
+#     file content and invalid/key-shaped values are never returned.
+#
 #   notes: "Caveats worth showing the user."
 #     e.g. URnetwork forfeits payout after 30 days with no wallet linked.
 #
 #   NO PRIVATE KEYS. This block is a registry of PUBLIC addresses and payout
 #   mechanics, and nothing else. That is precisely why it comes first: it
 #   delivers most of the "where is my money" answer at zero custody risk.
+
+# payout_verified: (optional) Provider Pulse confirmation that a real payout
+#   landed. Shown as "Last confirmed payout" on the service detail page and on
+#   docs/ratings.md. Strictly NO dollar amounts, balances, wallet addresses, or
+#   transaction hashes — the loader rejects any key other than these two:
+#     quarter: "2026-Q4"    # quoted YYYY-Q1..Q4
+#     method:  crypto       # crypto | fiat
 
 # obligations: (optional) reminders before the provider writes off money: a claim
 #   window, a balance that expires, a dormancy clock. Shown in the dashboard's "Money

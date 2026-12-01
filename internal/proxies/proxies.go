@@ -429,6 +429,11 @@ func Refusal(svc catalog.Service) string {
 			return i18n.T("go.proxies.refusal.devices", "name", name)
 		}
 	}
+	// A serial receiver (docker.serial_devices) is a host device like any other, and
+	// a copy gets no device (app/proxies.py refusal).
+	if dc.SerialDevices {
+		return i18n.T("go.proxies.refusal.devices", "name", name)
+	}
 	if dc.GPU != nil {
 		return i18n.T("go.proxies.refusal.gpu", "name", name)
 	}
