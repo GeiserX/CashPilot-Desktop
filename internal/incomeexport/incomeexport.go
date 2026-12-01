@@ -231,13 +231,17 @@ func BuildCSV(ctx context.Context, in Input) (Result, error) {
 		return steps[i].platform < steps[j].platform
 	})
 
-	// Filter payouts to [Start, End] in case caller passed an unfiltered slice.
+	// Filter payouts to [Start, End] in case caller passed an unfiltered slice,
+	// and skip internal points currencies just like earnings readings.
 	var payouts []store.Payout
 	for _, p := range in.Payouts {
 		if in.Start != "" && p.PaidOn < in.Start {
 			continue
 		}
 		if in.End != "" && p.PaidOn > in.End {
+			continue
+		}
+		if exchange.PointsCurrencies[strings.ToUpper(strings.TrimSpace(p.Currency))] {
 			continue
 		}
 		payouts = append(payouts, p)

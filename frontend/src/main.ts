@@ -1037,6 +1037,12 @@ function renderDashboard(current: AppState) {
           today: new Date().toISOString().slice(0, 10),
           fiatCurrencies: summary?.fiatCurrencies,
           displayCurrency: disp,
+          start: incomeExportDraft.start,
+          end: incomeExportDraft.end,
+          currency: incomeExportDraft.currency,
+          pending: incomeExportDraft.pending,
+          statusText: incomeExportDraft.statusText,
+          statusClass: incomeExportDraft.statusClass,
         })}
 
         <section class="usage" aria-labelledby="usage-title">
@@ -1139,14 +1145,43 @@ function renderDashboard(current: AppState) {
   });
 }
 
+const incomeExportDraft = {
+  start: "",
+  end: "",
+  currency: "",
+  pending: false,
+  statusText: "",
+  statusClass: "",
+};
+
+function syncIncomeExportDOM() {
+  const submit = document.querySelector<HTMLButtonElement>("#income-export-submit");
+  if (submit) submit.disabled = incomeExportDraft.pending;
+  const status = document.querySelector<HTMLElement>("#income-export-status");
+  if (status) {
+    status.className = incomeExportDraft.statusClass
+      ? `income-export-status ${incomeExportDraft.statusClass}`
+      : "income-export-status";
+    status.textContent = incomeExportDraft.statusText;
+  }
+}
+
 function wireIncomeExport() {
   const form = document.querySelector<HTMLFormElement>("#income-export-form");
   if (!form) return;
   const startInput = form.elements.namedItem("start") as HTMLInputElement | null;
   const endInput = form.elements.namedItem("end") as HTMLInputElement | null;
   const currencyInput = form.elements.namedItem("currency") as HTMLSelectElement | null;
-  const submit = form.querySelector<HTMLButtonElement>("#income-export-submit");
-  const status = document.querySelector<HTMLElement>("#income-export-status");
+
+  startInput?.addEventListener("input", () => {
+    incomeExportDraft.start = startInput.value;
+  });
+  endInput?.addEventListener("input", () => {
+    incomeExportDraft.end = endInput.value;
+  });
+  currencyInput?.addEventListener("change", () => {
+    incomeExportDraft.currency = currencyInput.value;
+  });
 
   form.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-income-range]");
@@ -1158,33 +1193,36 @@ function wireIncomeExport() {
     const year = Number(today.slice(0, 4)) - (thisYear ? 0 : 1);
     startInput.value = `${year}-01-01`;
     endInput.value = thisYear ? today : `${year}-12-31`;
+    incomeExportDraft.start = startInput.value;
+    incomeExportDraft.end = endInput.value;
   });
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (!submit) return;
-    submit.disabled = true;
-    if (status) {
-      status.className = "income-export-status";
-      status.textContent = "";
-    }
+    if (incomeExportDraft.pending) return;
+    incomeExportDraft.start = startInput?.value || "";
+    incomeExportDraft.end = endInput?.value || "";
+    incomeExportDraft.currency = currencyInput?.value || "USD";
+    incomeExportDraft.pending = true;
+    incomeExportDraft.statusText = "";
+    incomeExportDraft.statusClass = "";
+    syncIncomeExportDOM();
     try {
       const savedPath = await ExportIncomeCSV(
-        startInput?.value || "",
-        endInput?.value || "",
-        currencyInput?.value || "USD",
+        incomeExportDraft.start,
+        incomeExportDraft.end,
+        incomeExportDraft.currency,
       );
-      if (savedPath && status) {
-        status.className = "income-export-status text-ok";
-        status.textContent = t("incomeExport.saved", { path: savedPath });
+      if (savedPath) {
+        incomeExportDraft.statusClass = "text-ok";
+        incomeExportDraft.statusText = t("incomeExport.saved", { path: savedPath });
       }
     } catch (error) {
-      if (status) {
-        status.className = "income-export-status text-err";
-        status.textContent = String(error);
-      }
+      incomeExportDraft.statusClass = "text-err";
+      incomeExportDraft.statusText = String(error);
     } finally {
-      submit.disabled = false;
+      incomeExportDraft.pending = false;
+      syncIncomeExportDOM();
     }
   });
 }
