@@ -96,6 +96,8 @@ func TestBuildCSVDistinguishesEarnedAccruedAndPayoutAndKeepsNativeUnpriced(t *te
 		{ID: 1, Platform: "ocean", Amount: 0.00012345, Currency: "BTC", FxRateUSD: nil, Method: "wallet", PaidOn: earlier},
 		{ID: 2, Platform: "honeygain", Amount: 12.5, Currency: "USD", FxRateUSD: ptr(9), Method: "card", PaidOn: sunday},
 		{ID: 3, Platform: "mysterium", Amount: 8, Currency: "MYST", FxRateUSD: ptr(0.25), Method: "crypto", PaidOn: monday},
+		// Points payout must be excluded just like points readings.
+		{ID: 4, Platform: "grass", Amount: 500, Currency: "GRASS", Method: "points", PaidOn: monday},
 	}
 
 	isPool := func(slug string) bool {

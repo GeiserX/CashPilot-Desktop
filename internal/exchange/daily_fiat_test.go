@@ -6,7 +6,30 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
+
+func TestFreshUSDRateRefusesStaleCacheButKeepsUSDParity(t *testing.T) {
+	svc := NewService()
+	svc.cryptoUSD["MYST"] = 0.25
+	svc.lastFetch = time.Now().Add(-StaleThreshold - time.Minute)
+
+	if r, ok := svc.FreshUSDRate("USD"); !ok || r != 1.0 {
+		t.Fatalf("FreshUSDRate(USD) = (%v, %v), want (1, true)", r, ok)
+	}
+	if r, ok := svc.FreshUSDRate("MYST"); ok {
+		t.Fatalf("FreshUSDRate(stale MYST) = (%v, %v), want (0, false)", r, ok)
+	}
+	// Dashboard ToUSD remains stale-graceful.
+	if r, ok := svc.ToUSD(1, "MYST"); !ok || r != 0.25 {
+		t.Fatalf("ToUSD(stale MYST) = (%v, %v), want (0.25, true)", r, ok)
+	}
+
+	svc.lastFetch = time.Now()
+	if r, ok := svc.FreshUSDRate("MYST"); !ok || r != 0.25 {
+		t.Fatalf("FreshUSDRate(fresh MYST) = (%v, %v), want (0.25, true)", r, ok)
+	}
+}
 
 func TestFetchDailyFiatRatesUSDShortCircuits(t *testing.T) {
 	called := false

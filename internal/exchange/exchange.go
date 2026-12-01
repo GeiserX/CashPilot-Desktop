@@ -267,6 +267,29 @@ func (s *Service) ToUSD(amount float64, currency string) (usd float64, ok bool) 
 	return 0, false
 }
 
+// FreshUSDRate returns the USD price of one unit of currency only when the
+// cache is fresh (within StaleThreshold). USD is always 1.0 by definition.
+// Use this when persisting a rate onto a reading or payout so a stale cache
+// never stamps an outdated price onto new history.
+func (s *Service) FreshUSDRate(currency string) (float64, bool) {
+	cur := strings.ToUpper(strings.TrimSpace(currency))
+	if cur == "USD" {
+		return 1.0, true
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.lastFetch.IsZero() || time.Since(s.lastFetch) > StaleThreshold {
+		return 0, false
+	}
+	if rate, found := s.cryptoUSD[cur]; found && rate > 0 {
+		return rate, true
+	}
+	if rate, found := s.fiat[cur]; found && rate > 0 {
+		return 1 / rate, true
+	}
+	return 0, false
+}
+
 // FromUSD converts a USD amount into the display currency. ok is false when the
 // display currency has no known rate.
 func (s *Service) FromUSD(usd float64, display string) (float64, bool) {

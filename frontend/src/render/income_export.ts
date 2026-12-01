@@ -7,6 +7,12 @@ export interface IncomeExportOptions {
   today: string;
   fiatCurrencies?: string[] | null;
   displayCurrency?: string;
+  start?: string;
+  end?: string;
+  currency?: string;
+  pending?: boolean;
+  statusText?: string;
+  statusClass?: string;
 }
 
 /**
@@ -31,11 +37,15 @@ export function incomeExportCurrencies(fiatCurrencies?: string[] | null): string
 export function renderIncomeExport(opts: IncomeExportOptions): string {
   const today = opts.today || "";
   const codes = incomeExportCurrencies(opts.fiatCurrencies);
-  const preferred = (opts.displayCurrency || "USD").toUpperCase();
+  const preferred = (opts.currency || opts.displayCurrency || "USD").toUpperCase();
   const selected = codes.includes(preferred) ? preferred : "USD";
   const options = codes
     .map((code) => `<option value="${escapeHtml(code)}"${code === selected ? " selected" : ""}>${escapeHtml(code)}</option>`)
     .join("");
+  const startVal = opts.start || "";
+  const endVal = opts.end || "";
+  const statusClass = opts.statusClass ? `income-export-status ${escapeHtml(opts.statusClass)}` : "income-export-status";
+  const statusText = opts.statusText ? escapeHtml(opts.statusText) : "";
 
   return `
     <section class="income-export" aria-labelledby="income-export-title">
@@ -50,11 +60,11 @@ export function renderIncomeExport(opts: IncomeExportOptions): string {
       <form class="income-export-form" id="income-export-form">
         <label class="income-export-field">
           <span class="form-label">${ht("incomeExport.startDate")}</span>
-          <input class="form-input" type="date" name="start" max="${escapeHtml(today)}" />
+          <input class="form-input" type="date" name="start" value="${escapeHtml(startVal)}" max="${escapeHtml(today)}" />
         </label>
         <label class="income-export-field">
           <span class="form-label">${ht("incomeExport.endDate")}</span>
-          <input class="form-input" type="date" name="end" max="${escapeHtml(today)}" />
+          <input class="form-input" type="date" name="end" value="${escapeHtml(endVal)}" max="${escapeHtml(today)}" />
         </label>
         <label class="income-export-field">
           <span class="form-label">${ht("incomeExport.currency")}</span>
@@ -62,9 +72,9 @@ export function renderIncomeExport(opts: IncomeExportOptions): string {
         </label>
         <button type="button" class="btn btn-ghost btn-sm" data-income-range="this">${ht("incomeExport.thisYear")}</button>
         <button type="button" class="btn btn-ghost btn-sm" data-income-range="last">${ht("incomeExport.lastYear")}</button>
-        <button type="submit" class="btn btn-primary btn-sm" id="income-export-submit">${ht("incomeExport.download")}</button>
+        <button type="submit" class="btn btn-primary btn-sm" id="income-export-submit"${opts.pending ? " disabled" : ""}>${ht("incomeExport.download")}</button>
       </form>
-      <div class="income-export-status" id="income-export-status" aria-live="polite"></div>
+      <div class="${statusClass}" id="income-export-status" aria-live="polite">${statusText}</div>
     </section>
   `;
 }

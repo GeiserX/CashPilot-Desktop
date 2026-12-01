@@ -306,7 +306,7 @@ func (a *App) startCore(ctx context.Context) error {
 		a.store,
 		collectors.WithNodeReader(a.readNodes),
 		collectors.WithUSDRate(func(currency string) (float64, bool) {
-			return a.exchange.ToUSD(1, currency)
+			return a.exchange.FreshUSDRate(currency)
 		}),
 	)
 	go func() { _ = a.exchange.Refresh(ctx) }()

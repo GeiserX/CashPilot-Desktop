@@ -103,7 +103,7 @@ func (a *App) recordPayout(slug string, amount float64, currency, method, date s
 		one := 1.0
 		rate = &one
 	} else if (date == "" || date == today) && a.exchange != nil {
-		if r, ok := a.exchange.ToUSD(1, currency); ok {
+		if r, ok := a.exchange.FreshUSDRate(currency); ok {
 			rate = &r
 		}
 	}
