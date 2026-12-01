@@ -89,10 +89,10 @@ func TestFetchDailyFiatRatesValidRange(t *testing.T) {
 
 func TestFetchDailyFiatRatesRejectsBadResponses(t *testing.T) {
 	cases := []struct {
-		name       string
-		status     int
-		body       string
-		wantErrIs  error
+		name      string
+		status    int
+		body      string
+		wantErrIs error
 	}{
 		{"404 unknown currency", http.StatusNotFound, `{"message":"not found"}`, ErrUnknownFiat},
 		{"500 upstream error", http.StatusInternalServerError, `boom`, nil},

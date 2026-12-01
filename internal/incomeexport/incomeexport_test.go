@@ -110,9 +110,9 @@ func TestBuildCSVDistinguishesEarnedAccruedAndPayoutAndKeepsNativeUnpriced(t *te
 		fiatCalls++
 		fetchedFrom = firstDay
 		return map[string]float64{
-			earlier:  0.90,
+			earlier:      0.90,
 			"2025-11-14": 0.92, // Friday rate carries over Saturday & Sunday
-			monday:   0.95,
+			monday:       0.95,
 		}, nil
 	}
 
