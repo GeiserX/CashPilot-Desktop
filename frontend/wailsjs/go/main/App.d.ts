@@ -68,6 +68,8 @@ export function EnableIsolation():Promise<main.IsolationResult>;
 
 export function ExportCompose(arg1:Array<string>,arg2:string):Promise<string>;
 
+export function ExportIncomeCSV(arg1:string,arg2:string,arg3:string):Promise<string>;
+
 export function ExportStateBackup(arg1:string,arg2:string,arg3:string,arg4:string):Promise<string>;
 
 export function GetActivity(arg1:number):Promise<main.ActivityView>;

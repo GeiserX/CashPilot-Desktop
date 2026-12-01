@@ -1086,3 +1086,10 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
 .wallet-address code { word-break: break-all; }
 .wallet-detail { display: grid; gap: 6px; }
 .wallet-panel .error-text, .wallet-reveal .error-text { color: var(--danger, #c0392b); }
+
+/* Tax-ready income CSV export (render/income_export.ts). */
+.income-export { margin-top: 24px; }
+.income-export-note { color: var(--text-secondary); font-size: var(--fs-2, 0.875rem); margin: 6px 0 10px; }
+.income-export-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
+.income-export-field { display: grid; gap: 4px; }
+.income-export-status { margin-top: 8px; font-size: var(--fs-2, 0.875rem); min-height: 1.2em; }

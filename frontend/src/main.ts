@@ -46,6 +46,7 @@ import {
   RevealWalletSeed,
   EnableIsolation,
   ExportCompose,
+  ExportIncomeCSV,
   ExportStateBackup,
   GetAppState,
   GetCopyLogs,
@@ -130,6 +131,7 @@ import { renderRestoreCard, renderRestorePreview, restoreResultText } from "./re
 import { renderEnvSetting, settingField, settingsSaveValues, unsavedDrafts, type SettingField } from "./render/settings";
 import { runSave, saveNoteSlot } from "./render/savenote";
 import { renderEarningsBars } from "./render/chart";
+import { renderIncomeExport } from "./render/income_export";
 import { renderUsagePanel } from "./render/usage";
 import { renderServicesTable } from "./render/services";
 import { catalogFilterTabs, kindLabel, renderCatalogTable, wizardCategoryChoices, wizardCategoryCopy } from "./render/catalog";
@@ -1031,6 +1033,12 @@ function renderDashboard(current: AppState) {
           ${renderEarningsBars(summary?.daily || [], disp, chartDays)}
         </section>
 
+        ${renderIncomeExport({
+          today: new Date().toISOString().slice(0, 10),
+          fiatCurrencies: summary?.fiatCurrencies,
+          displayCurrency: disp,
+        })}
+
         <section class="usage" aria-labelledby="usage-title">
           <div class="block-head">
             <h2 class="block-title" id="usage-title">${ht("main.dashboard.resourceUse")}</h2>
@@ -1086,6 +1094,7 @@ function renderDashboard(current: AppState) {
   });
   wireUsagePanel();
   void loadUsage();
+  wireIncomeExport();
   document.querySelectorAll<HTMLButtonElement>("[data-open-service]").forEach((button) => {
     button.addEventListener("click", () => openWizard(button.dataset.openService || ""));
   });
@@ -1127,6 +1136,56 @@ function renderDashboard(current: AppState) {
       const summary = details.querySelector<HTMLElement>("summary");
       if (summary && details.contains(document.activeElement)) summary.focus();
     });
+  });
+}
+
+function wireIncomeExport() {
+  const form = document.querySelector<HTMLFormElement>("#income-export-form");
+  if (!form) return;
+  const startInput = form.elements.namedItem("start") as HTMLInputElement | null;
+  const endInput = form.elements.namedItem("end") as HTMLInputElement | null;
+  const currencyInput = form.elements.namedItem("currency") as HTMLSelectElement | null;
+  const submit = form.querySelector<HTMLButtonElement>("#income-export-submit");
+  const status = document.querySelector<HTMLElement>("#income-export-status");
+
+  form.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-income-range]");
+    if (!button || !startInput || !endInput) return;
+    const today = new Date().toISOString().slice(0, 10);
+    startInput.max = today;
+    endInput.max = today;
+    const thisYear = button.dataset.incomeRange === "this";
+    const year = Number(today.slice(0, 4)) - (thisYear ? 0 : 1);
+    startInput.value = `${year}-01-01`;
+    endInput.value = thisYear ? today : `${year}-12-31`;
+  });
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!submit) return;
+    submit.disabled = true;
+    if (status) {
+      status.className = "income-export-status";
+      status.textContent = "";
+    }
+    try {
+      const savedPath = await ExportIncomeCSV(
+        startInput?.value || "",
+        endInput?.value || "",
+        currencyInput?.value || "USD",
+      );
+      if (savedPath && status) {
+        status.className = "income-export-status text-ok";
+        status.textContent = t("incomeExport.saved", { path: savedPath });
+      }
+    } catch (error) {
+      if (status) {
+        status.className = "income-export-status text-err";
+        status.textContent = String(error);
+      }
+    } finally {
+      submit.disabled = false;
+    }
   });
 }
 

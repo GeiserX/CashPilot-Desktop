@@ -110,6 +110,7 @@ declare module "../wailsjs/go/main/App" {
   export function ListPayouts(slug: string): Promise<Payout[]>;
   export function RecordPayout(slug: string, amount: number, currency: string, method: string, date: string): Promise<Payout>;
   export function RemovePayout(id: number): Promise<void>;
+  export function ExportIncomeCSV(start: string, end: string, currency: string): Promise<string>;
   // Services the user adds from an image reference. slug "" creates one. A secret's
   // value never comes back: a blank secret on save keeps the stored one.
   export function ListCustomServices(): Promise<CustomServiceView[]>;
@@ -755,6 +756,7 @@ export interface EarningsSummary {
   daily: DailyPoint[];
   ratesStale: boolean;
   ratesUpdated: string;
+  fiatCurrencies?: string[];
   /**
    * Recorded cash-outs in the display currency, and the balance total plus them.
    * null when unknown (ledger unreadable, no rate, or total unknown), never 0.
