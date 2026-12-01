@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -19,10 +20,12 @@ import (
 // entry passed only --cpu-max-threads-hint, which XMRig's arm64 build ignores and its
 // x86 build rounds, so 17% of a 6-thread machine still started 6 threads. #850 made
 // it hold on x86 hosts where XMRig ignores the hint too: no cache size in sysfs, as
-// on some virtual machines, or no L3 of at least 2048K. If the web entry changes
-// again, vendor it with catalogsync, check that the wrapper tests below still
-// describe it, and update this sum in the same PR.
-const xmrigWebSHA256 = "d0dc6f1ebc9b09ac5bb6f90cae18d48d6094872f1e954024f67189c6812cd429"
+// on some virtual machines, or no L3 of at least 2048K. #1046 keeps the hint only
+// when nproc counts every CPU in sysfs, because XMRig applies the hint to every CPU
+// hwloc sees: an affinity limit made 50% of nproc 8 start 8 threads on a 16-CPU
+// host. If the web entry changes again, vendor it with catalogsync, check that the
+// wrapper tests below still describe it, and update this sum in the same PR.
+const xmrigWebSHA256 = "80e5b856f5b600b5fd3ad95f841cb5fd5be9e2197874c3cac2e20cbb7f1f530b"
 
 // xmrigBinary is the image's own ENTRYPOINT (images/xmrig/Dockerfile in the web repo),
 // which the catalog's wrapper must exec.
@@ -105,6 +108,13 @@ func xmrigArgs(t *testing.T, entrypoint []string, cpuPercent *string, cpus, mach
 // reads the host's own /sys (macOS has none, and each Linux host shows its own).
 func xmrigArgsWithCaches(t *testing.T, entrypoint []string, cpuPercent *string, cpus, machine string, caches cacheFiles) []string {
 	t.Helper()
+	return xmrigArgsWithSysfs(t, entrypoint, cpuPercent, cpus, machine, caches, -1)
+}
+
+// xmrigArgsWithSysfs is xmrigArgsWithCaches with sysfs listing sysfsCPUs cpuN
+// folders (-1: as many as nproc reports, 0 when it reports no number).
+func xmrigArgsWithSysfs(t *testing.T, entrypoint []string, cpuPercent *string, cpus, machine string, caches cacheFiles, sysfsCPUs int) []string {
+	t.Helper()
 	if len(entrypoint) != 4 {
 		t.Fatalf("xmrig entrypoint = %q, want the /bin/sh -c <script> -- wrapper", entrypoint)
 	}
@@ -124,6 +134,14 @@ func xmrigArgsWithCaches(t *testing.T, entrypoint []string, cpuPercent *string, 
 		t.Fatal(err)
 	}
 	sysfs := filepath.Join(dir, "sysfs-cpu")
+	if sysfsCPUs < 0 {
+		sysfsCPUs, _ = strconv.Atoi(cpus)
+	}
+	for cpu := range sysfsCPUs {
+		if err := os.MkdirAll(filepath.Join(sysfs, fmt.Sprintf("cpu%d", cpu)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for index, files := range caches {
 		if err := os.MkdirAll(filepath.Join(sysfs, index), 0o755); err != nil {
 			t.Fatal(err)
@@ -323,7 +341,7 @@ func TestXMRigOnX86AnL3Of2048KOnAnyCPUKeepsTheHint(t *testing.T) {
 		"L3 of 2048K": {"cpu0/cache/index3": {"3", "2048K"}},
 		"L3 on cpu11": {"cpu0/cache/index0": {"1", "48K"}, "cpu11/cache/index3": {"3", "24576K"}},
 	} {
-		got := xmrigArgsWithCaches(t, ep, ptr("17"), "8", "x86_64", caches)
+		got := xmrigArgsWithCaches(t, ep, ptr("17"), "12", "x86_64", caches)
 		if len(got) != len(xmrigTestArgs)+1 || !slices.Equal(got[:len(xmrigTestArgs)], xmrigTestArgs) {
 			t.Fatalf("%s: args %q", name, got)
 		}
@@ -333,8 +351,30 @@ func TestXMRigOnX86AnL3Of2048KOnAnyCPUKeepsTheHint(t *testing.T) {
 			t.Errorf("%s: last arg %q, want the hint", name, got[len(got)-1])
 			continue
 		}
-		if threads := xmrigX86Threads(8, hint); threads != 1 {
-			t.Errorf("%s: hint %d starts %d threads of 8, want 1", name, hint, threads)
+		if threads := xmrigX86Threads(12, hint); threads != 2 {
+			t.Errorf("%s: hint %d starts %d threads of 12, want 2", name, hint, threads)
+		}
+	}
+}
+
+// XMRig applies the hint to every CPU hwloc sees, not to nproc. With an affinity
+// limit, nproc 8 and 16 CPUs in sysfs, a 50% hint started 8 threads where the cap
+// is 4. When the counts differ the cap comes from --threads.
+func TestXMRigOnX86AHiddenCPUSetsThreads(t *testing.T) {
+	ep := mustGet(t, realCatalog(t), "xmrig").Docker.Entrypoint
+	for _, tc := range []struct {
+		percent, cpus string
+		sysfsCPUs     int
+		threads       string
+	}{
+		{"50", "8", 16, "4"},
+		{"17", "6", 12, "1"},
+		{"75", "4", 64, "3"},
+	} {
+		got := xmrigArgsWithSysfs(t, ep, ptr(tc.percent), tc.cpus, "x86_64", cachesShown, tc.sysfsCPUs)
+		want := append(slices.Clone(xmrigTestArgs), "--threads="+tc.threads)
+		if !slices.Equal(got, want) {
+			t.Errorf("CPU_PERCENT %s, nproc %s, %d CPUs in sysfs: args %q, want %q", tc.percent, tc.cpus, tc.sysfsCPUs, got, want)
 		}
 	}
 }
