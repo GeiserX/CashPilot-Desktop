@@ -119,8 +119,8 @@ func TestExportIncomeCSVValidatesInputsBeforeDialog(t *testing.T) {
 	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
 
 	for _, tc := range []struct {
-		name               string
-		start, end, cur    string
+		name            string
+		start, end, cur string
 	}{
 		{"bad start", "2026-13-01", "2026-03-10", "USD"},
 		{"bad end", "2026-03-01", "not-a-date", "USD"},
