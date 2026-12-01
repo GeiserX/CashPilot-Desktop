@@ -565,3 +565,13 @@ func TestScalingLimitRunsOneCopyOfATypedDeviceID(t *testing.T) {
 		t.Fatalf("ProxyRack = %+v, want one copy per worker", got)
 	}
 }
+
+// A USB receiver feeds one reader: a second copy would split its data.
+func TestASerialReceiverServiceRunsOnce(t *testing.T) {
+	m := NewManager(newCopyFake(), newScalingCatalog(t), newTestStore(t))
+	svc := catalog.Service{Name: "onocoy", Slug: "onocoy"}
+	svc.Docker.SerialDevices = true
+	if limit := m.ScalingLimit(svc); limit.Max != 1 || !strings.Contains(limit.Reason, "USB receiver") {
+		t.Fatalf("ScalingLimit = %+v, want one copy for a USB receiver", limit)
+	}
+}

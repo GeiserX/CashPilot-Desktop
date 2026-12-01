@@ -438,12 +438,14 @@
   "catalog.kind.storage": "Penyimpanan",
   "catalog.kind.compute": "Komputasi",
   "catalog.kind.mining": "Penambangan",
+  "catalog.kind.sensors": "Sensor",
   "catalog.kind.custom": "Kustom",
   "catalog.wizard.bandwidth": "Bagikan koneksi internet Anda",
   "catalog.wizard.depin": "Jalankan infrastruktur terdesentralisasi",
   "catalog.wizard.storage": "Sewakan ruang disk",
   "catalog.wizard.compute": "Bagikan daya CPU atau GPU",
   "catalog.wizard.mining": "Menambang dengan perangkat keras Anda sendiri, atau lacak pool tempat Anda sudah menambang",
+  "catalog.wizard.sensors": "Alirkan data dari penerima Anda sendiri",
   "catalog.wizard.other": "Penyedia yang tersedia",
   "catalog.outdated.custom": "Anda mengubah image layanan ini sejak diterapkan. Terapkan ulang untuk menerapkannya.",
   "catalog.outdated.catalog": "Penyedia mengubah image layanan ini. Terapkan ulang dari katalog agar tetap menghasilkan.",
@@ -973,6 +975,7 @@
   "go.runtime.deploy.runtimeMissing": "{name} hanya berjalan di runtime {runtime}, yang tidak disediakan runtime kontainer ini (yang ada: {have}). Kontainer yang berjalan tidak disentuh",
   "go.runtime.deploy.noImage": "{name} tidak punya image Docker",
   "go.runtime.deploy.runsOnce": "{name} punya volume atau port yang dipublikasikan, jadi hanya berjalan sekali",
+  "go.runtime.deploy.oneReceiver": "{name} membaca penerima USB mesin ini, yang aliran datanya akan terbagi di antara dua salinan.",
   "go.runtime.deploy.copy": "{name} salinan {n}",
   "go.runtime.deploy.notDeployed": "{name} tidak diterapkan",
   "go.runtime.deploy.noArchBuild": "{name} tidak menerbitkan build {arch}, jadi mungkin tidak dapat dimulai di mesin ini.",
@@ -2516,5 +2519,9 @@
   "go.app.incomeExport.ratesFailed": "Tidak dapat mengambil kurs harian. Coba lagi atau ekspor dalam USD.",
   "go.app.incomeExport.saveTitle": "Simpan CSV pendapatan",
   "go.app.incomeExport.filter": "File CSV ({patterns})",
-  "go.app.incomeExport.saveFailed": "Tidak dapat menyimpan CSV pendapatan"
+  "go.app.incomeExport.saveFailed": "Tidak dapat menyimpan CSV pendapatan",
+  "thirdParty.image": "Image pihak ketiga",
+  "thirdParty.imageTitle": "Image Docker yang dikelola komunitas, bukan diterbitkan oleh penyedia atau CashPilot",
+  "thirdParty.secretAck": "Saya memahami kontainer ini menggunakan image pihak ketiga dan akan menerima kredensial akun saya.",
+  "thirdParty.secretAckRequired": "Konfirmasi peringatan kredensial image pihak ketiga sebelum men-deploy."
 }

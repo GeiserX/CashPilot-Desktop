@@ -20,6 +20,10 @@ import (
 
 const deployOrderTokenKey = "TRAFFMONETIZER_TOKEN"
 
+// The routed deploy below needs a service its terms let run through a proxy, which
+// Traffmonetizer's no longer do (requirements.proxy_prohibited), so it uses Earn.fm.
+const routedOrderSlug, routedOrderTokenKey = "earnfm", "EARNFM_TOKEN"
+
 type credentialOrderProvider struct {
 	engineProvider
 	runtime.ProxyProvider
@@ -27,12 +31,12 @@ type credentialOrderProvider struct {
 }
 
 func (p *credentialOrderProvider) Deploy(ctx context.Context, spec runtime.DeploySpec, progress func(string)) (runtime.ContainerInfo, error) {
-	p.usedToken = spec.Env[deployOrderTokenKey]
+	p.usedToken = spec.Env[routedOrderTokenKey]
 	return p.engineProvider.Deploy(ctx, spec, progress)
 }
 
 func (p *credentialOrderProvider) DeployProxied(_ context.Context, req runtime.ProxiedDeploy) (runtime.Exit, error) {
-	p.usedToken = req.Env[deployOrderTokenKey]
+	p.usedToken = req.Env[routedOrderTokenKey]
 	return runtime.Exit{IP: "192.0.2.10"}, nil
 }
 
@@ -61,7 +65,7 @@ func init() {
 }
 
 func TestDeploySavesTokenAfterAnExplicitSaveAlreadyWriting(t *testing.T) {
-	const slug = "traffmonetizer"
+	const slug = routedOrderSlug
 	const savedToken, deployToken = "1|explicit-save-fixture", "2|deploy-fixture"
 	for _, path := range []string{"direct", "routed"} {
 		t.Run(path, func(t *testing.T) {
@@ -96,7 +100,7 @@ func TestDeploySavesTokenAfterAnExplicitSaveAlreadyWriting(t *testing.T) {
 
 			saved := make(chan error, 1)
 			go func() {
-				saved <- app.SaveCredentials(slug, map[string]string{deployOrderTokenKey: savedToken})
+				saved <- app.SaveCredentials(slug, map[string]string{routedOrderTokenKey: savedToken})
 			}()
 			select {
 			case <-gate.entered:
@@ -108,7 +112,7 @@ func TestDeploySavesTokenAfterAnExplicitSaveAlreadyWriting(t *testing.T) {
 
 			deployed := make(chan error, 1)
 			go func() {
-				values := map[string]string{deployOrderTokenKey: deployToken}
+				values := map[string]string{routedOrderTokenKey: deployToken}
 				if path == "routed" {
 					_, err := app.DeployServiceRouted(slug, values, proxyID, nil)
 					deployed <- err
@@ -133,8 +137,8 @@ func TestDeploySavesTokenAfterAnExplicitSaveAlreadyWriting(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got[deployOrderTokenKey] != provider.usedToken {
-				t.Fatalf("runtime used %q, store retained %q", provider.usedToken, got[deployOrderTokenKey])
+			if got[routedOrderTokenKey] != provider.usedToken {
+				t.Fatalf("runtime used %q, store retained %q", provider.usedToken, got[routedOrderTokenKey])
 			}
 		})
 	}

@@ -231,6 +231,15 @@ func ShapeDrift(svc catalog.Service, shape ContainerShape, customImage string) [
 			}
 		}
 	}
+	// The USB receiver of a serial_devices entry comes from its SERIAL_DEVICE setting
+	// at deploy (applySerialDevice), so it is the catalog's even though it names none.
+	if dc.SerialDevices {
+		for d := range haveDevices {
+			if catalog.IsSerialDevice(d) {
+				delete(haveDevices, d)
+			}
+		}
+	}
 	if extra := minus(haveDevices, wantDevices); len(extra) > 0 {
 		found = append(found, i18n.T("go.runtime.drift.extraDevice", "devices", strings.Join(extra, ", ")))
 	}

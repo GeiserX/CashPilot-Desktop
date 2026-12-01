@@ -135,6 +135,7 @@ import { renderIncomeExport } from "./render/income_export";
 import { renderUsagePanel } from "./render/usage";
 import { renderServicesTable } from "./render/services";
 import { catalogFilterTabs, kindLabel, renderCatalogTable, wizardCategoryChoices, wizardCategoryCopy } from "./render/catalog";
+import { thirdPartyAckGiven } from "./render/third_party";
 import { wireCatalogRows } from "./render/catalog_open";
 import { wireOpenLinks } from "./render/open_links";
 import { renderAddServiceButton, renderTopnav } from "./render/topbar";
@@ -3518,6 +3519,8 @@ async function wizardDeploy(slug: string, workerId: number | null, invalidField?
     workerBusyText: (worker) => t("main.deploy.deployingToWorker", {name, worker: worker.name}),
     invalidField,
     savedSecrets,
+    thirdPartyAck: thirdPartyAckGiven(service,
+      Boolean(document.querySelector<HTMLInputElement>(`[data-third-party-ack="${CSS.escape(slug)}"]`)?.checked)),
     localReplacement: replacesLocal
       ? proxyId === null ? t("main.deploy.redeployHere", {name}) : t("main.deploy.redeployProxy", {name})
       : undefined,

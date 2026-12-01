@@ -393,6 +393,9 @@ func (p *DockerProvider) Deploy(ctx context.Context, spec DeploySpec, progress f
 		return ContainerInfo{}, err
 	}
 	applyGPU(hostConfig, gpu)
+	if err := applySerialDevice(hostConfig, svc, env, spec.Instance); err != nil {
+		return ContainerInfo{}, err
+	}
 
 	// An entry that publishes no build for this machine still deploys: the user is
 	// told plainly and the pull decides. Refusing here would block a machine whose
@@ -1798,6 +1801,28 @@ func buildHostConfig(svc catalog.Service, bindings network.PortMap, mounts []mou
 	}
 	hostConfig.Resources.Devices = devices
 	return hostConfig, nil
+}
+
+// applySerialDevice maps the USB serial receiver a docker.serial_devices entry reads
+// (SERIAL_DEVICE: /dev/ttyUSB<n> or /dev/ttyACM<n>), at the same path inside, read
+// and write, never privileged: the mapping the web worker makes
+// (app/main.py _build_deploy_devices). Only the first copy may take it, because two
+// copies would split the receiver's byte stream between them.
+func applySerialDevice(hostConfig *container.HostConfig, svc catalog.Service, env map[string]string, instance int) error {
+	dev, err := svc.SerialDevice(env)
+	if err != nil {
+		return fmt.Errorf("%s: %w", svc.Name, err)
+	}
+	if dev == "" {
+		return nil
+	}
+	if instance > 1 {
+		return errors.New(i18n.T("go.runtime.deploy.oneReceiver", "name", svc.Name))
+	}
+	hostConfig.Resources.Devices = append(hostConfig.Resources.Devices, container.DeviceMapping{
+		PathOnHost: dev, PathInContainer: dev, CgroupPermissions: "rw",
+	})
+	return nil
 }
 
 // restartPolicyFor is unless-stopped for every earner but a fence-gated one, which

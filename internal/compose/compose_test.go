@@ -584,29 +584,20 @@ func TestEveryShippingServiceExports(t *testing.T) {
 	}
 }
 
-// Every image the export can write is pinned to an immutable digest, except the two
-// ARM tags this repository knows are still floating.
+// Every image the export can write is pinned to an immutable digest, the
+// per-architecture overrides included.
 //
 // Desktop's rule is that a live entry names a digest, and internal/catalog enforces
-// it — but only for docker.image. The export is the one place that writes the
-// per-architecture overrides, and catalog-overlay has no lever for those, so
-// Traffmonetizer's ARM builds go out as moving tags: the build that was checked is
-// not necessarily the build a Raspberry Pi pulls next month.
-//
-// The exemption is two named references rather than a rule about ARM, so a new
-// unpinned override fails here, and so does leaving these in the list once the
-// overlay can pin them.
-func TestEveryExportedImageIsPinnedExceptTheKnownFloatingTags(t *testing.T) {
-	knownFloating := map[string]bool{
-		"traffmonetizer/cli_v2:arm64v8": true,
-		"traffmonetizer/cli_v2:arm32v7": true,
-	}
+// it, but only for docker.image. The export is the one place that writes the
+// per-architecture overrides (Traffmonetizer's ARM builds), so this is where an
+// unpinned one would go out as a moving tag: the build that was checked is not
+// necessarily the build a Raspberry Pi pulls next month.
+func TestEveryExportedImageIsPinned(t *testing.T) {
 	cat, err := catalog.LoadEmbedded(os.DirFS("../.."))
 	if err != nil {
 		t.Fatalf("load catalog: %v", err)
 	}
 
-	seen := map[string]bool{}
 	checked := 0
 	for _, svc := range cat.ListVisible() {
 		if svc.Docker.Image == "" || svc.Docker.FenceGated {
@@ -628,16 +619,7 @@ func TestEveryExportedImageIsPinnedExceptTheKnownFloatingTags(t *testing.T) {
 			if catalog.HasDigestPin(image) {
 				continue
 			}
-			if knownFloating[image] {
-				seen[image] = true
-				continue
-			}
 			t.Errorf("%s on %q exports the floating image %q; pin it or the file runs a build nobody checked", svc.Slug, arch, image)
-		}
-	}
-	for image := range knownFloating {
-		if !seen[image] {
-			t.Errorf("%q is no longer exported unpinned; drop it from the list so the gate stays honest", image)
 		}
 	}
 	// Four architectures over sixteen container entries. Far below that means the
@@ -768,5 +750,30 @@ func TestTheRequiredRuntimeIsExported(t *testing.T) {
 	plain := parse(t, generate(t, fakeCatalog{"honeygain": honeygain()}, []string{"honeygain"}, Options{}))
 	if _, ok := serviceBlockOf(t, plain, "cashpilot-honeygain")["runtime"]; ok {
 		t.Fatal("an entry naming no runtime must leave the daemon's default")
+	}
+}
+
+// A serial_devices entry's export maps the receiver the .env chooses, the entry's
+// default otherwise, read and write; with no valid default it has no export.
+func TestASerialEntryExportsItsReceiver(t *testing.T) {
+	svc := catalog.Service{Name: "onocoy", Slug: "onocoy"}
+	svc.Docker.SerialDevices = true
+	svc.Docker.Env = []catalog.EnvVar{{Key: catalog.SerialDeviceKey, Default: "/dev/ttyACM0"}}
+	block := &composeService{}
+	if err := serialDeviceFor(svc, block); err != nil {
+		t.Fatalf("serialDeviceFor: %v", err)
+	}
+	want := "${SERIAL_DEVICE:-/dev/ttyACM0}:${SERIAL_DEVICE:-/dev/ttyACM0}:rw"
+	if len(block.Devices) != 1 || block.Devices[0] != want {
+		t.Fatalf("devices = %q, want [%q]", block.Devices, want)
+	}
+	svc.Docker.Env[0].Default = "/dev/sda"
+	if err := serialDeviceFor(svc, &composeService{}); err == nil {
+		t.Fatal("a default that is not a USB receiver was exported")
+	}
+	plain := catalog.Service{Name: "plain"}
+	block = &composeService{}
+	if err := serialDeviceFor(plain, block); err != nil || len(block.Devices) != 0 {
+		t.Fatalf("CONTROL: plain entry: err = %v, devices = %q", err, block.Devices)
 	}
 }

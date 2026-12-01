@@ -438,12 +438,14 @@
   "catalog.kind.storage": "Stockage",
   "catalog.kind.compute": "Calcul",
   "catalog.kind.mining": "Minage",
+  "catalog.kind.sensors": "Capteurs",
   "catalog.kind.custom": "Personnalisé",
   "catalog.wizard.bandwidth": "Partagez votre connexion internet",
   "catalog.wizard.depin": "Faites tourner une infrastructure décentralisée",
   "catalog.wizard.storage": "Louez de l'espace disque",
   "catalog.wizard.compute": "Partagez la puissance de votre CPU ou GPU",
   "catalog.wizard.mining": "Minez avec votre propre matériel, ou suivez un pool sur lequel vous minez déjà",
+  "catalog.wizard.sensors": "Diffusez les données de votre propre récepteur",
   "catalog.wizard.other": "Fournisseurs disponibles",
   "catalog.outdated.custom": "Vous avez changé l'image de ce service depuis son déploiement. Redéployez-le pour appliquer le changement.",
   "catalog.outdated.catalog": "Le fournisseur a changé l'image de ce service. Redéployez-le depuis le catalogue pour continuer à gagner.",
@@ -973,6 +975,7 @@
   "go.runtime.deploy.runtimeMissing": "{name} ne tourne qu'avec le runtime {runtime}, que ce moteur de conteneurs ne fournit pas (il a {have}). Le conteneur en cours d'exécution n'a pas été touché",
   "go.runtime.deploy.noImage": "{name} n'a pas d'image Docker",
   "go.runtime.deploy.runsOnce": "{name} a des volumes ou des ports publiés, il ne tourne donc qu'une seule fois",
+  "go.runtime.deploy.oneReceiver": "{name} lit le récepteur USB de cette machine, dont deux copies se partageraient le flux de données.",
   "go.runtime.deploy.copy": "{name} copie {n}",
   "go.runtime.deploy.notDeployed": "{name} n'a pas été déployé",
   "go.runtime.deploy.noArchBuild": "{name} ne publie pas de build {arch}, il risque donc de ne pas démarrer sur cette machine.",
@@ -2516,5 +2519,9 @@
   "go.app.incomeExport.ratesFailed": "Impossible de récupérer les taux de change journaliers. Réessayez ou exportez en USD.",
   "go.app.incomeExport.saveTitle": "Enregistrer le CSV des revenus",
   "go.app.incomeExport.filter": "Fichiers CSV ({patterns})",
-  "go.app.incomeExport.saveFailed": "Impossible d'enregistrer le CSV des revenus"
+  "go.app.incomeExport.saveFailed": "Impossible d'enregistrer le CSV des revenus",
+  "thirdParty.image": "Image tierce",
+  "thirdParty.imageTitle": "Image Docker maintenue par la communauté, non publiée par le fournisseur ni par CashPilot",
+  "thirdParty.secretAck": "Je comprends que ce conteneur utilise une image tierce et recevra les identifiants de mon compte.",
+  "thirdParty.secretAckRequired": "Confirmez l'avertissement relatif aux identifiants pour les images tierces avant de déployer."
 }

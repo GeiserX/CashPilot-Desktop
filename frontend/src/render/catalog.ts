@@ -17,6 +17,7 @@ import { containerState } from "./attention.js";
 import { customBadge } from "./custom.js";
 import { gradeBadge } from "./rating.js";
 import { codeEntryCopy, hasAccount } from "./details.js";
+import { thirdPartyBadge } from "./third_party.js";
 
 /** "$0-5 / device" from the catalog's monthly estimate, or a dash when it has none. */
 export function estimateText(service: Service): string {
@@ -48,6 +49,8 @@ export function kindLabel(category: string): string {
       return t("catalog.kind.compute");
     case "mining":
       return t("catalog.kind.mining");
+    case "sensors":
+      return t("catalog.kind.sensors");
     case "custom":
       return t("catalog.kind.custom");
     default:
@@ -57,18 +60,19 @@ export function kindLabel(category: string): string {
 
 const ALWAYS_LISTED = ["bandwidth", "depin", "storage", "compute"];
 
-/** The catalog's filter tabs, in order. Mining and Custom get a tab only once a
- *  service of that kind exists, so no tab opens on an empty table. */
+/** The catalog's filter tabs, in order. Mining, Sensors and Custom get a tab only
+ *  once a service of that kind exists, so no tab opens on an empty table. */
 export function catalogFilterTabs(services: Pick<Service, "category" | "custom">[]): string[] {
   const tabs = ["all", ...ALWAYS_LISTED];
   if (services.some((svc) => svc.category === "mining")) tabs.push("mining");
+  if (services.some((svc) => svc.category === "sensors")) tabs.push("sensors");
   if (services.some((svc) => svc.custom)) tabs.push("custom");
   return tabs;
 }
 
 /** The wizard's category cards: every catalog kind that has at least one service. */
 export function wizardCategoryChoices(services: Pick<Service, "category">[]): string[] {
-  return [...ALWAYS_LISTED, "mining"].filter((category) => services.some((svc) => svc.category === category));
+  return [...ALWAYS_LISTED, "mining", "sensors"].filter((category) => services.some((svc) => svc.category === category));
 }
 
 /** The line under a wizard category card's title. */
@@ -84,6 +88,8 @@ export function wizardCategoryCopy(category: string): string {
       return t("catalog.wizard.compute");
     case "mining":
       return t("catalog.wizard.mining");
+    case "sensors":
+      return t("catalog.wizard.sensors");
     default:
       return t("catalog.wizard.other");
   }
@@ -113,6 +119,7 @@ export function catalogRow(service: Service, deployment: Deployment | undefined,
   const entry = (service.referral?.codeEntry || "").trim();
   const code = signupUrl && entry ? codeEntryCopy(service, ht("catalog.code", { code: entry })) : "";
   const tags = [
+    thirdPartyBadge(service),
     customBadge(service),
     customImageBadge(deployment?.customImage),
     outdated ? outdatedBadge(service) : "",

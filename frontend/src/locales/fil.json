@@ -438,12 +438,14 @@
   "catalog.kind.storage": "Storage",
   "catalog.kind.compute": "Compute",
   "catalog.kind.mining": "Mining",
+  "catalog.kind.sensors": "Mga Sensor",
   "catalog.kind.custom": "Custom",
   "catalog.wizard.bandwidth": "Ibahagi ang internet connection mo",
   "catalog.wizard.depin": "Magpatakbo ng decentralized na infrastructure",
   "catalog.wizard.storage": "Paupahan ang disk space",
   "catalog.wizard.compute": "Ibahagi ang lakas ng CPU o GPU",
   "catalog.wizard.mining": "Magmina gamit ang sarili mong hardware, o subaybayan ang pool na pinagmiminahan mo na",
+  "catalog.wizard.sensors": "Mag-stream ng data mula sa sarili mong receiver",
   "catalog.wizard.other": "Mga available na provider",
   "catalog.outdated.custom": "Binago mo ang image ng serbisyong ito mula nang i-deploy ito. I-redeploy ito para mailapat.",
   "catalog.outdated.catalog": "Binago ng provider ang image ng serbisyong ito. I-redeploy mula sa katalogo para patuloy na kumita.",
@@ -973,6 +975,7 @@
   "go.runtime.deploy.runtimeMissing": "Tumatakbo lang ang {name} sa ilalim ng {runtime} runtime, na hindi ibinibigay ng container runtime na ito (mayroon itong {have}). Hindi ginalaw ang tumatakbong container",
   "go.runtime.deploy.noImage": "Walang Docker image ang {name}",
   "go.runtime.deploy.runsOnce": "May mga volume o published port ang {name}, kaya isang beses lang ito tatakbo",
+  "go.runtime.deploy.oneReceiver": "Binabasa ng {name} ang USB receiver ng makinang ito, na paghahatian ng daloy ng data ng dalawang kopya.",
   "go.runtime.deploy.copy": "{name} kopya {n}",
   "go.runtime.deploy.notDeployed": "Hindi na-deploy ang {name}",
   "go.runtime.deploy.noArchBuild": "Hindi naglalathala ang {name} ng build para sa {arch}, kaya maaaring hindi ito magsimula sa makinang ito.",
@@ -2516,5 +2519,9 @@
   "go.app.incomeExport.ratesFailed": "Hindi makuha ang mga pang-araw-araw na palitan. Subukan muli o i-export sa USD.",
   "go.app.incomeExport.saveTitle": "I-save ang CSV ng kita",
   "go.app.incomeExport.filter": "Mga CSV file ({patterns})",
-  "go.app.incomeExport.saveFailed": "Hindi mai-save ang CSV ng kita"
+  "go.app.incomeExport.saveFailed": "Hindi mai-save ang CSV ng kita",
+  "thirdParty.image": "Third-party na image",
+  "thirdParty.imageTitle": "Docker image na pinapanatili ng komunidad, hindi inilathala ng provider o ng CashPilot",
+  "thirdParty.secretAck": "Naiintindihan kong gumagamit ng third-party na image ang container na ito at matatanggap nito ang mga kredensyal ng aking account.",
+  "thirdParty.secretAckRequired": "Kumpirmahin ang babala sa kredensyal para sa third-party na image bago mag-deploy."
 }

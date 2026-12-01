@@ -438,12 +438,14 @@
   "catalog.kind.storage": "स्टोरेज",
   "catalog.kind.compute": "कंप्यूट",
   "catalog.kind.mining": "माइनिंग",
+  "catalog.kind.sensors": "सेंसर",
   "catalog.kind.custom": "कस्टम",
   "catalog.wizard.bandwidth": "अपना इंटरनेट कनेक्शन शेयर करें",
   "catalog.wizard.depin": "विकेंद्रीकृत इन्फ्रास्ट्रक्चर चलाएँ",
   "catalog.wizard.storage": "डिस्क स्पेस किराए पर दें",
   "catalog.wizard.compute": "CPU या GPU की ताकत शेयर करें",
   "catalog.wizard.mining": "अपने हार्डवेयर से माइनिंग करें, या उस पूल को ट्रैक करें जिस पर आप पहले से माइनिंग करते हैं",
+  "catalog.wizard.sensors": "अपने रिसीवर से डेटा स्ट्रीम करें",
   "catalog.wizard.other": "उपलब्ध प्रदाता",
   "catalog.outdated.custom": "डिप्लॉय होने के बाद आपने इस सेवा की इमेज बदली है। लागू करने के लिए इसे फिर से डिप्लॉय करें।",
   "catalog.outdated.catalog": "प्रदाता ने इस सेवा की इमेज बदली है। कमाई जारी रखने के लिए कैटलॉग से फिर से डिप्लॉय करें।",
@@ -973,6 +975,7 @@
   "go.runtime.deploy.runtimeMissing": "{name} केवल {runtime} रनटाइम में चलता है, जो यह कंटेनर रनटाइम नहीं देता (इसके पास {have} है)। चल रहे कंटेनर को छुआ नहीं गया",
   "go.runtime.deploy.noImage": "{name} की कोई Docker इमेज नहीं है",
   "go.runtime.deploy.runsOnce": "{name} में वॉल्यूम या प्रकाशित पोर्ट हैं, इसलिए यह एक ही बार चलता है",
+  "go.runtime.deploy.oneReceiver": "{name} इस मशीन का USB रिसीवर पढ़ता है, जिसकी डेटा स्ट्रीम दो कॉपियाँ आपस में बाँट लेंगी।",
   "go.runtime.deploy.copy": "{name} कॉपी {n}",
   "go.runtime.deploy.notDeployed": "{name} डिप्लॉय नहीं हुआ",
   "go.runtime.deploy.noArchBuild": "{name} कोई {arch} बिल्ड प्रकाशित नहीं करता, इसलिए हो सकता है यह इस मशीन पर शुरू न हो।",
@@ -2516,5 +2519,9 @@
   "go.app.incomeExport.ratesFailed": "दैनिक विनिमय दरें प्राप्त नहीं हो सकीं। पुनः प्रयास करें या USD में निर्यात करें।",
   "go.app.incomeExport.saveTitle": "आय CSV सहेजें",
   "go.app.incomeExport.filter": "CSV फ़ाइलें ({patterns})",
-  "go.app.incomeExport.saveFailed": "आय CSV सहेजी नहीं जा सकी"
+  "go.app.incomeExport.saveFailed": "आय CSV सहेजी नहीं जा सकी",
+  "thirdParty.image": "तृतीय-पक्ष इमेज",
+  "thirdParty.imageTitle": "समुदाय द्वारा प्रबंधित Docker इमेज, प्रदाता या CashPilot द्वारा प्रकाशित नहीं",
+  "thirdParty.secretAck": "मैं समझता हूँ कि यह कंटेनर तृतीय-पक्ष इमेज का उपयोग करता है और इसे मेरे खाते की क्रेडेंशियल प्राप्त होंगी।",
+  "thirdParty.secretAckRequired": "डिप्लॉय करने से पहले तृतीय-पक्ष इमेज क्रेडेंशियल चेतावनी की पुष्टि करें।"
 }

@@ -19,7 +19,7 @@ referral:
     referee: "$3 sign-up bonus with this link"
 
 docker:
-  image: "honeygain/honeygain@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4"
+  image: honeygain/honeygain@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4
   platforms: [linux/amd64, linux/arm64, linux/arm/v7]
   resources:
     mem_limit: "256m"
@@ -153,7 +153,7 @@ obligations:
     loss: If the app is not used for more than 6 months, Honeygain treats the unpaid balance as
       expired, even under $20.
     how: Keep a device sharing, or request a payout. In JumpTask mode a flat balance is normal, so
-      choose Not for me.
+      mute this reminder.
     when: {since: last_activity, days: 180}
     warn_days: [90, 30, 7]
     source: https://www.honeygain.com/terms-of-use/

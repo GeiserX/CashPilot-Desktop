@@ -438,12 +438,14 @@
   "catalog.kind.storage": "ストレージ",
   "catalog.kind.compute": "コンピュート",
   "catalog.kind.mining": "マイニング",
+  "catalog.kind.sensors": "センサー",
   "catalog.kind.custom": "カスタム",
   "catalog.wizard.bandwidth": "インターネット接続を共有",
   "catalog.wizard.depin": "分散型インフラを運用",
   "catalog.wizard.storage": "ディスク容量を貸し出す",
   "catalog.wizard.compute": "CPU または GPU の処理能力を共有",
   "catalog.wizard.mining": "自分のハードウェアでマイニングするか、すでに利用しているプールを追跡",
+  "catalog.wizard.sensors": "自分の受信機からデータを配信",
   "catalog.wizard.other": "利用可能なプロバイダー",
   "catalog.outdated.custom": "デプロイ後にこのサービスのイメージを変更しました。適用するには再デプロイしてください。",
   "catalog.outdated.catalog": "プロバイダーがこのサービスのイメージを変更しました。収益を得続けるには、カタログから再デプロイしてください。",
@@ -973,6 +975,7 @@
   "go.runtime.deploy.runtimeMissing": "{name} は {runtime} ランタイムでのみ動作しますが、このコンテナ ランタイムはそれを提供していません (利用可能: {have})。実行中のコンテナには触れていません",
   "go.runtime.deploy.noImage": "{name} には Docker イメージがありません",
   "go.runtime.deploy.runsOnce": "{name} にはボリュームまたは公開ポートがあるため、1 つだけ実行されます",
+  "go.runtime.deploy.oneReceiver": "{name} はこのマシンの USB 受信機を読み取るため、2 つのコピーがそのデータの流れを分け合ってしまいます。",
   "go.runtime.deploy.copy": "{name} のコピー {n}",
   "go.runtime.deploy.notDeployed": "{name} はデプロイされませんでした",
   "go.runtime.deploy.noArchBuild": "{name} は {arch} 向けのビルドを公開していないため、このマシンでは起動しない可能性があります。",
@@ -2516,5 +2519,9 @@
   "go.app.incomeExport.ratesFailed": "日次為替レートを取得できませんでした。再試行するかUSDで書き出してください。",
   "go.app.incomeExport.saveTitle": "収入CSVを保存",
   "go.app.incomeExport.filter": "CSVファイル ({patterns})",
-  "go.app.incomeExport.saveFailed": "収入CSVを保存できませんでした"
+  "go.app.incomeExport.saveFailed": "収入CSVを保存できませんでした",
+  "thirdParty.image": "サードパーティ製イメージ",
+  "thirdParty.imageTitle": "コミュニティが管理する Docker イメージであり、プロバイダーまたは CashPilot による公開ではありません",
+  "thirdParty.secretAck": "このコンテナはサードパーティ製イメージを使用しており、アカウントの認証情報を受け取ることを理解しました。",
+  "thirdParty.secretAckRequired": "デプロイする前にサードパーティ製イメージの認証情報に関する警告を確認してください。"
 }

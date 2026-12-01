@@ -438,12 +438,14 @@
   "catalog.kind.storage": "存储",
   "catalog.kind.compute": "算力",
   "catalog.kind.mining": "挖矿",
+  "catalog.kind.sensors": "传感器",
   "catalog.kind.custom": "自定义",
   "catalog.wizard.bandwidth": "共享你的网络连接",
   "catalog.wizard.depin": "运行去中心化基础设施",
   "catalog.wizard.storage": "出租磁盘空间",
   "catalog.wizard.compute": "共享 CPU 或 GPU 算力",
   "catalog.wizard.mining": "用你自己的硬件挖矿，或跟踪你已在其中挖矿的矿池",
+  "catalog.wizard.sensors": "从你自己的接收机传输数据",
   "catalog.wizard.other": "可用的提供商",
   "catalog.outdated.custom": "自部署以来，你更改了此服务的镜像。重新部署以应用更改。",
   "catalog.outdated.catalog": "提供商更改了此服务的镜像。从目录重新部署以继续赚取收益。",
@@ -973,6 +975,7 @@
   "go.runtime.deploy.runtimeMissing": "{name} 只能在 {runtime} 运行时下运行，而此容器运行时不提供该运行时（它有 {have}）。未改动正在运行的容器",
   "go.runtime.deploy.noImage": "{name} 没有 Docker 镜像",
   "go.runtime.deploy.runsOnce": "{name} 有卷或已发布的端口，因此只运行一次",
+  "go.runtime.deploy.oneReceiver": "{name} 读取这台机器的 USB 接收机，两个副本会分走它的数据流。",
   "go.runtime.deploy.copy": "{name} 副本 {n}",
   "go.runtime.deploy.notDeployed": "{name} 未部署",
   "go.runtime.deploy.noArchBuild": "{name} 没有发布 {arch} 版本，因此可能无法在这台机器上启动。",
@@ -2516,5 +2519,9 @@
   "go.app.incomeExport.ratesFailed": "无法获取每日汇率。请重试或导出为 USD。",
   "go.app.incomeExport.saveTitle": "保存收入 CSV",
   "go.app.incomeExport.filter": "CSV 文件 ({patterns})",
-  "go.app.incomeExport.saveFailed": "无法保存收入 CSV"
+  "go.app.incomeExport.saveFailed": "无法保存收入 CSV",
+  "thirdParty.image": "第三方镜像",
+  "thirdParty.imageTitle": "社区维护的 Docker 镜像，非服务商或 CashPilot 官方发布",
+  "thirdParty.secretAck": "我了解此容器使用第三方镜像，并将接收我的账号凭据。",
+  "thirdParty.secretAckRequired": "部署前请先确认第三方镜像凭据警告。"
 }

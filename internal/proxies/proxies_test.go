@@ -142,16 +142,17 @@ func TestRefusal(t *testing.T) {
 		t.Fatalf("a plain earner must be allowed, got %q", r)
 	}
 	cases := map[string]func(*catalog.Service){
-		"host's network":     func(s *catalog.Service) { s.Docker.NetworkMode = "host" },
-		"another container":  func(s *catalog.Service) { s.Docker.NetworkMode = "container:x" },
-		"publishes a port":   func(s *catalog.Service) { s.Docker.Ports = []string{"1:1"} },
-		"LAN fence":          func(s *catalog.Service) { s.Docker.FenceGated = true },
-		"folder on the host": func(s *catalog.Service) { s.Docker.Volumes = []string{"v:/d", "/srv/earner:/e"} },
-		"device":             func(s *catalog.Service) { s.Docker.Devices = []string{"/dev/net/tun", "/dev/kvm"} },
-		"GPU":                func(s *catalog.Service) { s.Docker.GPU = &catalog.GPU{Vendor: "nvidia"} },
-		"privileged":         func(s *catalog.Service) { s.Docker.Privileged = true },
-		"SYS_ADMIN":          func(s *catalog.Service) { s.Docker.CapAdd = []string{"cap_sys_admin", "NET_ADMIN"} },
-		"ALL":                func(s *catalog.Service) { s.Docker.CapAdd = []string{"all"} },
+		"host's network":       func(s *catalog.Service) { s.Docker.NetworkMode = "host" },
+		"another container":    func(s *catalog.Service) { s.Docker.NetworkMode = "container:x" },
+		"publishes a port":     func(s *catalog.Service) { s.Docker.Ports = []string{"1:1"} },
+		"LAN fence":            func(s *catalog.Service) { s.Docker.FenceGated = true },
+		"folder on the host":   func(s *catalog.Service) { s.Docker.Volumes = []string{"v:/d", "/srv/earner:/e"} },
+		"device":               func(s *catalog.Service) { s.Docker.Devices = []string{"/dev/net/tun", "/dev/kvm"} },
+		"GPU":                  func(s *catalog.Service) { s.Docker.GPU = &catalog.GPU{Vendor: "nvidia"} },
+		"a device on the host": func(s *catalog.Service) { s.Docker.SerialDevices = true },
+		"privileged":           func(s *catalog.Service) { s.Docker.Privileged = true },
+		"SYS_ADMIN":            func(s *catalog.Service) { s.Docker.CapAdd = []string{"cap_sys_admin", "NET_ADMIN"} },
+		"ALL":                  func(s *catalog.Service) { s.Docker.CapAdd = []string{"all"} },
 		"terms forbid": func(s *catalog.Service) {
 			s.Requirements.ProxyProhibited = &catalog.ProxyProhibited{Source: "https://example.com/tos"}
 		},
