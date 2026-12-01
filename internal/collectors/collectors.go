@@ -34,6 +34,19 @@ type Registry struct {
 	// (internal/noderead). Nil, or noderead.ErrNotDeclared from it, means the
 	// collector keeps its account-API path.
 	readNodes NodeReadFunc
+	// usdRate looks up the live USD price of one unit of a currency when a
+	// reading is saved, so historical exports never invent a rate later.
+	usdRate USDRateFunc
+}
+
+// USDRateFunc returns the USD price of one unit of currency, or ok=false when
+// no live rate is known (or the currency is unpriced points).
+type USDRateFunc func(currency string) (float64, bool)
+
+// WithUSDRate attaches a USD rate lookup so every successful reading persists
+// its USD rate at collection time.
+func WithUSDRate(fn USDRateFunc) Option {
+	return func(r *Registry) { r.usdRate = fn }
 }
 
 // NodeReadFunc returns one reading per running copy of slug, or
@@ -203,12 +216,26 @@ func (r *Registry) collectRecord(ctx context.Context, slug string, credentials m
 	case errors.As(err, &classified):
 		kind = classified.kind
 	}
+	var fxRate *float64
+	if result.Error == "" {
+		cur := strings.ToUpper(strings.TrimSpace(result.Currency))
+		if cur == "USD" {
+			one := 1.0
+			fxRate = &one
+		} else if r.usdRate != nil {
+			if rate, ok := r.usdRate(cur); ok && !math.IsNaN(rate) && !math.IsInf(rate, 0) && rate > 0 {
+				v := rate
+				fxRate = &v
+			}
+		}
+	}
 	return store.EarningsRecord{
 		Platform:        result.Platform,
 		Balance:         result.Balance,
 		Currency:        result.Currency,
 		ErrorKind:       kind,
 		PoolAddressHash: result.PoolAddressHash,
+		FxRateUSD:       fxRate,
 		// Redact any secret embedded in a URL query (e.g. the Repocket Firebase
 		// sign-in URL carries ?key=<FIREBASE_KEY>) before the error is persisted
 		// verbatim into earnings.error, where it would be readable in the dashboard/DB.

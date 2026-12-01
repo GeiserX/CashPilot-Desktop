@@ -68,7 +68,10 @@ type EarningsRecord struct {
 	// PoolAddressHash identifies the payout address behind a pool balance.
 	// It stays local so history can compare reads from the same address.
 	PoolAddressHash string `json:"-"`
-	CreatedAt       string `json:"createdAt"`
+	// FxRateUSD is the USD price of one unit of Currency recorded at reading
+	// time, or nil when no valid rate was known.
+	FxRateUSD *float64 `json:"fxRateUsd,omitempty"`
+	CreatedAt string   `json:"createdAt"`
 }
 
 type DailyBalance struct {
@@ -77,6 +80,7 @@ type DailyBalance struct {
 	Day             string // "YYYY-MM-DD" (UTC)
 	Balance         float64
 	PoolAddressHash string
+	FxRateUSD       *float64
 }
 
 // HealthScore is one service's rolling health over the query window: a 0-100
@@ -510,14 +514,25 @@ func (s *Store) SaveEarningsIfCredentialsMatch(record EarningsRecord, matches fu
 	return saved, matched, err
 }
 
+func validFxRate(rate *float64) sql.NullFloat64 {
+	if rate == nil || math.IsNaN(*rate) || math.IsInf(*rate, 0) || *rate <= 0 {
+		return sql.NullFloat64{}
+	}
+	return sql.NullFloat64{Float64: *rate, Valid: true}
+}
+
 func saveEarnings(record EarningsRecord, exec func(string, ...any) (sql.Result, error)) (EarningsRecord, error) {
 	if record.CreatedAt == "" {
 		record.CreatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	}
+	rate := validFxRate(record.FxRateUSD)
+	if !rate.Valid {
+		record.FxRateUSD = nil
+	}
 	_, err := exec(`
-		INSERT INTO earnings(platform, balance, currency, error, error_kind, created_at, pool_address_hash)
-		VALUES(?, ?, ?, ?, ?, ?, ?)
-	`, record.Platform, record.Balance, record.Currency, record.Error, record.ErrorKind, record.CreatedAt, record.PoolAddressHash)
+		INSERT INTO earnings(platform, balance, currency, error, error_kind, created_at, pool_address_hash, fx_rate_usd)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+	`, record.Platform, record.Balance, record.Currency, record.Error, record.ErrorKind, record.CreatedAt, record.PoolAddressHash, rate)
 	return record, err
 }
 
@@ -531,7 +546,7 @@ func saveEarnings(record EarningsRecord, exec func(string, ...any) (sql.Result, 
 // shape ListDailyBalances already uses.
 func (s *Store) ListLatestEarnings() []EarningsRecord {
 	rows, err := s.db.Query(`
-		SELECT e.platform, e.balance, e.currency, e.error, e.error_kind, e.created_at, e.pool_address_hash
+		SELECT e.platform, e.balance, e.currency, e.error, e.error_kind, e.created_at, e.pool_address_hash, e.fx_rate_usd
 		FROM earnings e
 		INNER JOIN (
 			SELECT platform, MAX(id) AS mx FROM earnings GROUP BY platform
@@ -545,7 +560,12 @@ func (s *Store) ListLatestEarnings() []EarningsRecord {
 	var out []EarningsRecord
 	for rows.Next() {
 		var record EarningsRecord
-		if err := rows.Scan(&record.Platform, &record.Balance, &record.Currency, &record.Error, &record.ErrorKind, &record.CreatedAt, &record.PoolAddressHash); err == nil {
+		var rate sql.NullFloat64
+		if err := rows.Scan(&record.Platform, &record.Balance, &record.Currency, &record.Error, &record.ErrorKind, &record.CreatedAt, &record.PoolAddressHash, &rate); err == nil {
+			if rate.Valid && !math.IsNaN(rate.Float64) && !math.IsInf(rate.Float64, 0) && rate.Float64 > 0 {
+				v := rate.Float64
+				record.FxRateUSD = &v
+			}
 			out = append(out, record)
 		}
 	}
@@ -583,7 +603,7 @@ func (s *Store) DailyBalances(daysBack int) ([]DailyBalance, error) {
 // later earnings on the same UTC day stay in the correct address period.
 func (s *Store) ListPoolBalances(slug string, daysBack int) []DailyBalance {
 	rows, err := s.db.Query(`
-		SELECT platform, currency, date(created_at) AS day, balance, pool_address_hash
+		SELECT platform, currency, date(created_at) AS day, balance, pool_address_hash, fx_rate_usd
 		FROM earnings
 		WHERE platform = ? AND error = '' AND date(created_at) >= date('now', ?)
 		ORDER BY day, id
@@ -598,9 +618,33 @@ func (s *Store) ListPoolBalances(slug string, daysBack int) []DailyBalance {
 	return out
 }
 
+// ListIncomeDailyReadings returns the closing successful reading per
+// (platform, UTC day, pool_address_hash) on or before end (or all history when
+// end is empty), ordered chronologically. Earlier readings before an export's
+// start date are included so the caller can compute the opening baseline.
+func (s *Store) ListIncomeDailyReadings(end string) ([]DailyBalance, error) {
+	rows, err := s.db.Query(`
+		SELECT e.platform, e.currency, date(e.created_at) AS day, e.balance, e.pool_address_hash, e.fx_rate_usd
+		FROM earnings e
+		JOIN (
+			SELECT platform, date(created_at) AS day, pool_address_hash, MAX(id) AS mx
+			FROM earnings
+			WHERE error = '' AND (? = '' OR date(created_at) <= ?)
+			GROUP BY platform, date(created_at), pool_address_hash
+		) latest
+			ON e.id = latest.mx
+		WHERE e.error = ''
+		ORDER BY day ASC, e.platform ASC, e.id ASC
+	`, end, end)
+	if err != nil {
+		return nil, err
+	}
+	return scanBalances(rows, true)
+}
+
 func (s *Store) readDailyBalances(daysBack int, strict bool) ([]DailyBalance, error) {
 	rows, err := s.db.Query(`
-		SELECT e.platform, e.currency, date(e.created_at) AS day, e.balance, e.pool_address_hash
+		SELECT e.platform, e.currency, date(e.created_at) AS day, e.balance, e.pool_address_hash, e.fx_rate_usd
 		FROM earnings e
 		JOIN (
 			SELECT platform, date(created_at) AS day, MAX(id) AS mx
@@ -624,11 +668,16 @@ func scanBalances(rows *sql.Rows, strict bool) ([]DailyBalance, error) {
 	var out []DailyBalance
 	for rows.Next() {
 		var record DailyBalance
-		if err := rows.Scan(&record.Platform, &record.Currency, &record.Day, &record.Balance, &record.PoolAddressHash); err != nil {
+		var rate sql.NullFloat64
+		if err := rows.Scan(&record.Platform, &record.Currency, &record.Day, &record.Balance, &record.PoolAddressHash, &rate); err != nil {
 			if strict {
 				return nil, err
 			}
 			continue
+		}
+		if rate.Valid && !math.IsNaN(rate.Float64) && !math.IsInf(rate.Float64, 0) && rate.Float64 > 0 {
+			v := rate.Float64
+			record.FxRateUSD = &v
 		}
 		out = append(out, record)
 	}
@@ -1100,6 +1149,7 @@ func (s *Store) migrate() error {
 			error TEXT NOT NULL DEFAULT '',
 			error_kind TEXT NOT NULL DEFAULT '',
 			pool_address_hash TEXT NOT NULL DEFAULT '',
+			fx_rate_usd REAL,
 			created_at TEXT NOT NULL
 		);
 		CREATE INDEX IF NOT EXISTS idx_earnings_platform_created ON earnings(platform, created_at);
@@ -1160,6 +1210,7 @@ func (s *Store) migrate() error {
 		{"deployments", "instances", "ALTER TABLE deployments ADD COLUMN instances INTEGER NOT NULL DEFAULT 1"},
 		{"earnings", "error_kind", "ALTER TABLE earnings ADD COLUMN error_kind TEXT NOT NULL DEFAULT ''"},
 		{"earnings", "pool_address_hash", "ALTER TABLE earnings ADD COLUMN pool_address_hash TEXT NOT NULL DEFAULT ''"},
+		{"earnings", "fx_rate_usd", "ALTER TABLE earnings ADD COLUMN fx_rate_usd REAL"},
 		{"fleet_devices", "egress_ip", "ALTER TABLE fleet_devices ADD COLUMN egress_ip TEXT NOT NULL DEFAULT ''"},
 		{"deployments", "wallet_address", "ALTER TABLE deployments ADD COLUMN wallet_address TEXT NOT NULL DEFAULT ''"},
 		// What a lead needs to command a worker (fleet_commands.go).

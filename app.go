@@ -297,12 +297,18 @@ func (a *App) startCore(ctx context.Context) error {
 	a.services = services.NewManager(a.runtime, a.catalog, a.store)
 	a.services.Register(runtime.NativeRuntimeKind, a.native)
 	a.loadCustom()
-	a.collectors = collectors.NewRegistry(a.store, collectors.WithNodeReader(a.readNodes))
-
-	// Exchange rates power the earnings summary. Kick a best-effort initial fetch
-	// and a periodic refresh; a failed fetch must never fail Startup (the summary
-	// is stale-graceful and flags stale rates rather than blanking balances).
+	// Exchange rates power the earnings summary and persist USD rates on each
+	// collected reading. Kick a best-effort initial fetch and a periodic refresh;
+	// a failed fetch must never fail Startup (the summary is stale-graceful and
+	// flags stale rates rather than blanking balances).
 	a.exchange = exchange.NewService()
+	a.collectors = collectors.NewRegistry(
+		a.store,
+		collectors.WithNodeReader(a.readNodes),
+		collectors.WithUSDRate(func(currency string) (float64, bool) {
+			return a.exchange.ToUSD(1, currency)
+		}),
+	)
 	go func() { _ = a.exchange.Refresh(ctx) }()
 	go func() {
 		ticker := time.NewTicker(exchange.CacheTTL)
@@ -599,6 +605,9 @@ type EarningsSummary struct {
 	PaidOut         *float64 `json:"paidOut"`
 	EarnedAllTime   *float64 `json:"earnedAllTime"`
 	UnpricedPayouts int      `json:"unpricedPayouts"`
+	// FiatCurrencies lists the ECB fiat codes currently available for income CSV
+	// conversion (USD is always included).
+	FiatCurrencies []string `json:"fiatCurrencies,omitempty"`
 }
 
 // ServiceEarning is one service's latest balance, both native and converted to
@@ -1244,7 +1253,20 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 	// Preserve any stale flag already raised above (a non-points currency that
 	// could not be priced) and OR in the exchange's own staleness.
 	summary.RatesStale = summary.RatesStale || a.exchange.Stale()
-	summary.RatesUpdated = a.exchange.Snapshot().LastUpdated
+	snap := a.exchange.Snapshot()
+	fiatSet := map[string]bool{"USD": true}
+	for code := range snap.Fiat {
+		if code != "" {
+			fiatSet[code] = true
+		}
+	}
+	fiatCodes := make([]string, 0, len(fiatSet))
+	for code := range fiatSet {
+		fiatCodes = append(fiatCodes, code)
+	}
+	sort.Strings(fiatCodes)
+	summary.FiatCurrencies = fiatCodes
+	summary.RatesUpdated = snap.LastUpdated
 	return summary
 }
 

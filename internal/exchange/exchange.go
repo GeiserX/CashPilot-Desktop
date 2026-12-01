@@ -14,13 +14,19 @@ package exchange
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 )
+
+// ErrUnknownFiat is returned when Frankfurter has no daily ECB series for the
+// requested currency and date range.
+var ErrUnknownFiat = errors.New("exchange: unknown fiat currency")
 
 // CacheTTL is how long cached rates are considered fresh; EnsureFresh triggers
 // a refresh once the cache is older than this. StaleThreshold (2x the TTL) is
@@ -384,4 +390,63 @@ func (s *Service) getJSON(ctx context.Context, url string, out any) error {
 		return fmt.Errorf("exchange: GET %s returned HTTP %d", url, resp.StatusCode)
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+// FetchDailyFiatRates returns USD-to-fiat ECB rates by UTC day (YYYY-MM-DD) for
+// [start, end], matching the web CashPilot's fetch_daily_fiat_rates. USD returns
+// {start: 1.0} without a network request. Returns ErrUnknownFiat on HTTP 404.
+func (s *Service) FetchDailyFiatRates(ctx context.Context, currency, start, end string) (map[string]float64, error) {
+	cur := strings.ToUpper(strings.TrimSpace(currency))
+	if cur == "USD" {
+		return map[string]float64{start: 1.0}, nil
+	}
+
+	endpoint := fmt.Sprintf("%s/%s..%s?from=USD&to=%s", s.frankfurterURL, start, end, cur)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := s.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, ErrUnknownFiat
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("exchange: daily %s rates returned HTTP %d", cur, resp.StatusCode)
+	}
+
+	var payload struct {
+		Base  string                        `json:"base"`
+		Rates map[string]map[string]float64 `json:"rates"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return nil, fmt.Errorf("exchange: decode daily %s rates: %w", cur, err)
+	}
+	if payload.Base != "USD" {
+		return nil, fmt.Errorf("exchange: daily %s rates refused: base is %q, want USD", cur, payload.Base)
+	}
+	rates := make(map[string]float64, len(payload.Rates))
+	minDay := ""
+	for day, quoted := range payload.Rates {
+		parsed, err := time.Parse("2006-01-02", day)
+		if err != nil || parsed.Format("2006-01-02") != day || day > end {
+			return nil, fmt.Errorf("exchange: daily %s rates refused: invalid date %q", cur, day)
+		}
+		rate, ok := quoted[cur]
+		if !ok || math.IsNaN(rate) || math.IsInf(rate, 0) || rate <= 0 {
+			return nil, fmt.Errorf("exchange: daily %s rates refused: bad rate on %s", cur, day)
+		}
+		rates[day] = rate
+		if minDay == "" || day < minDay {
+			minDay = day
+		}
+	}
+	if len(rates) == 0 || minDay > start {
+		return nil, fmt.Errorf("exchange: daily %s rates do not cover %s", cur, start)
+	}
+	return rates, nil
 }

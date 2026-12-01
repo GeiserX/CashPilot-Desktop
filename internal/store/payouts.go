@@ -53,9 +53,9 @@ func (s *Store) AddPayout(p Payout) (Payout, error) {
 		p.PaidOn = now.Format("2006-01-02")
 	}
 	p.CreatedAt = now.Format(time.RFC3339Nano)
-	var rate sql.NullFloat64
-	if p.FxRateUSD != nil {
-		rate = sql.NullFloat64{Float64: *p.FxRateUSD, Valid: true}
+	rate := validFxRate(p.FxRateUSD)
+	if !rate.Valid {
+		p.FxRateUSD = nil
 	}
 	err := s.scanWrite(`
 		INSERT INTO payouts(platform, amount, currency, fx_rate_usd, method, paid_on, created_at)
@@ -87,6 +87,35 @@ func (s *Store) ListPayouts(platform string) ([]Payout, error) {
 		WHERE ? = '' OR platform = ?
 		ORDER BY paid_on DESC, id DESC
 	`, platform, platform)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Payout{}
+	for rows.Next() {
+		var p Payout
+		var rate sql.NullFloat64
+		if err := rows.Scan(&p.ID, &p.Platform, &p.Amount, &p.Currency, &rate, &p.Method, &p.PaidOn, &p.CreatedAt); err != nil {
+			return nil, err
+		}
+		if rate.Valid {
+			v := rate.Float64
+			p.FxRateUSD = &v
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// ListPayoutsInRange returns recorded cash-outs whose PaidOn falls within
+// [start, end] inclusive (when start is empty, all dates up to end), oldest first.
+func (s *Store) ListPayoutsInRange(start, end string) ([]Payout, error) {
+	rows, err := s.db.Query(`
+		SELECT id, platform, amount, currency, fx_rate_usd, method, paid_on, created_at
+		FROM payouts
+		WHERE (? = '' OR paid_on >= ?) AND paid_on <= ?
+		ORDER BY paid_on ASC, id ASC
+	`, start, start, end)
 	if err != nil {
 		return nil, err
 	}
