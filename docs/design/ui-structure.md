@@ -32,6 +32,11 @@ frontend/src/
     hooks.ts         the router's entry points: draw, read the state, open a view
     shell.ts         page chrome: top bar, page head and foot, nav wiring
     toast.ts         error and info toasts
+    language.ts      the language from Go and the Settings picker
+    consent.ts       session consent, behind its one shared queue
+    join.ts          the Join my CashPilot form (first run and Settings)
+    refresh.ts       read deployments and state again, then draw
+    dom.ts           small form reads more than one screen needs
   screens/           one controller per screen
     dashboard.ts  catalog.ts  import.ts  wizard.ts  fleet.ts
     activity.ts   settings.ts runtime.ts security.ts onboarding.ts
@@ -42,12 +47,12 @@ The rules:
 
 1. **A screen owns its state.** A variable that only one screen reads lives in that screen's module and is not exported.
 2. **Shared state lives in `app/store.ts`.** Today that is the `AppState` from Go and the active view. A screen reads `store.state` and never keeps its own copy.
-3. **Screens do not import each other.** One exception is `openWizard`: the dashboard, the catalog and settings all open the wizard, so `screens/wizard.ts` exports it.
+3. **Screens do not import each other.** What one screen needs from another goes through the router. The dashboard, the catalog and Settings open the wizard with `openWizard` from `app/hooks.ts`. Code that two screens share, such as the Join form, lives in `app/`.
 4. **`app/` never imports a screen.** It reaches the router through `app/hooks.ts`, which `main.ts` fills once at start-up (`setAppHooks`), so the import graph has no cycles.
 5. **What crosses screens has one owner, and it stays one.** Some behaviour is shared today, and splitting it per screen would break it:
    - A click on any tab resets the wizard's drafts. The shell calls `navigate`, and the router asks the wizard to reset.
    - Leaving a view clears what must not outlive it: the wizard's typed credentials and new seed phrase, and a seed phrase revealed on the dashboard. The router runs each screen's leave step before it draws the next one.
-   - Settings and the wizard write session consents through one queue (`queueSessionConsent`). Each answer replaces the whole consent map, so two queues would let a late Accept overwrite a newer Withdraw. The queue stays one shared module.
+   - Settings and the wizard write session consents through one queue (`queueSessionConsent`). Each answer replaces the whole consent map, so two queues would let a late Accept overwrite a newer Withdraw. The queue stays in one shared module, `app/consent.ts`.
    - The runtime page and onboarding share the Docker checklist and its `dispose`, and the `setup:resume` event. They move together, with the router.
 6. **`render/` draws and does not decide.** Render functions take state and return HTML, and never call Go or a screen. Two known exceptions stay where they are: `render/i18n.ts` holds the current locale, and `render/session_wire.ts` wires the consent card's buttons.
 
