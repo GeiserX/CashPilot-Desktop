@@ -11,6 +11,10 @@ export interface AppHooks {
   loadAppState(scope?: "all" | "runtime"): Promise<void>;
   // Open a view from a navigation button: what a click on a tab does.
   navigate(view: View): void;
+  // Read the runtime again, for the surfaces that show it.
+  refreshRuntimeSnapshot(): Promise<void>;
+  // Open the wizard, at a service when given its slug.
+  openWizard(input?: string | Event): void;
 }
 
 let hooks: AppHooks | null = null;
@@ -34,4 +38,12 @@ export function loadAppState(scope: "all" | "runtime" = "all") {
 
 export function navigate(view: View) {
   current().navigate(view);
+}
+
+export function refreshRuntimeSnapshot() {
+  return current().refreshRuntimeSnapshot();
+}
+
+export function openWizard(input?: string | Event) {
+  current().openWizard(input);
 }
