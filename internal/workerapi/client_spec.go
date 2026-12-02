@@ -139,13 +139,25 @@ func BuildDeploySpec(svc catalog.Service, in SpecInput) (DeploySpec, error) {
 	}
 	sort.Strings(moved)
 
+	devices := nonEmpty(dc.Devices)
+	// Map the USB serial receiver of a serial_devices entry (onocoy) as the web
+	// app's _build_deploy_devices does: exact /dev/ttyUSB<n> or /dev/ttyACM<n>,
+	// read and write, never privileged. Without it the worker rejects the deploy.
+	serialDev, err := svc.SerialDevice(env)
+	if err != nil {
+		return DeploySpec{}, fmt.Errorf("%s: %w", svc.Name, err)
+	}
+	if serialDev != "" {
+		devices = append(devices, serialDev+":"+serialDev+":rw")
+	}
+
 	spec := DeploySpec{
 		Image:       image,
 		Env:         env,
 		Ports:       ports,
 		Volumes:     volumes,
 		CapAdd:      nonEmpty(dc.CapAdd),
-		Devices:     nonEmpty(dc.Devices),
+		Devices:     devices,
 		Privileged:  dc.Privileged,
 		Resources:   resources(dc.Resources),
 		MovedMounts: moved,

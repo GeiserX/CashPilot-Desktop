@@ -62,3 +62,14 @@ func TestTheMappedReceiverIsNotDrift(t *testing.T) {
 		t.Fatal("CONTROL: an extra /dev/kvm is not reported")
 	}
 }
+
+// Flipping serial_devices changes the shape fingerprint so an ignored drift
+// entry re-surfaces when the catalog changes its receiver rule.
+func TestShapeFingerprintTracksSerialDevices(t *testing.T) {
+	withSerial := serialService()
+	withoutSerial := serialService()
+	withoutSerial.Docker.SerialDevices = false
+	if ShapeFingerprint(withSerial) == ShapeFingerprint(withoutSerial) {
+		t.Fatal("ShapeFingerprint ignored docker.serial_devices")
+	}
+}
