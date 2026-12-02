@@ -1748,7 +1748,7 @@ function renderImport(current: AppState) {
           ${pageHead(t("main.import.title"), `<button class="compact-btn" data-view="settings">${ht("main.import.backToSettings")}</button>`)}
           ${renderImportInput(importSource)}
           ${importPreview ? renderImportPreview(importPreview) : ""}
-          ${importResult && importResult.saved.length ? renderImportSaved(importResult, importPreview, importDeployed, importLinks, importDeploys, importWaitsForDocker(current)) : ""}
+          ${importResult && importResult.saved.length ? renderImportSaved(importResult, importPreview, importDeployed, importLinks, importDeploys, importWaitsForDocker(current), current.services || []) : ""}
         </main>
         ${pageFoot()}
       </div>
@@ -1867,6 +1867,7 @@ async function runImportDeploy(slug: string) {
     statuses[slug] = status;
     if (statuses === importDeploys) renderImportIfShown();
   };
+  const thirdPartyTicked = Boolean(document.querySelector<HTMLInputElement>(`[data-third-party-ack="${CSS.escape(slug)}"]`)?.checked);
   try {
     const name = importPreview?.rows.find((row) => row.slug === slug)?.name || slug;
     const service = state?.services?.find((item) => item.slug === slug);
@@ -1894,7 +1895,7 @@ async function runImportDeploy(slug: string) {
       },
     }, {
       savedSecrets: saved.savedSecrets,
-      thirdPartyAck: thirdPartyAckGiven(service, false),
+      thirdPartyAck: thirdPartyAckGiven(service, thirdPartyTicked),
       localReplacement: t("main.import.replaceLocal", {name}),
     });
     if (outcome.kind === "missing") setFeedback(outcome);

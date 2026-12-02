@@ -16,6 +16,7 @@
 
 import { catalogFilterTabs, catalogRow, kindLabel, wizardCategoryChoices, wizardCategoryCopy } from "../.harness-build/render/catalog.js";
 import { runCheckedDeploy } from "../.harness-build/render/deploy_consent.js";
+import { renderImportSaved } from "../.harness-build/render/importer.js";
 import { isThirdPartyImage, requiresThirdPartySecretAck, thirdPartyAckGiven, thirdPartyAckSection, thirdPartyBadge } from "../.harness-build/render/third_party.js";
 import { renderWizardServiceSetup } from "../.harness-build/render/wizard.js";
 
@@ -120,6 +121,11 @@ check("RULE 4: the catalog row shows the badge", catalogRow(onocoy, undefined, f
 check("CONTROL: an official row does not", !catalogRow(official, undefined, false).includes("badge-third-party"));
 check("RULE 4: the slug is escaped in the tick", thirdPartyAckSection({ ...onocoy, slug: '"x' }).includes('data-third-party-ack="&quot;x"'));
 check("RULE 4: the badge has a title saying who maintains it", /title="Community-maintained/.test(thirdPartyBadge(onocoy)), thirdPartyBadge(onocoy));
+const imported = renderImportSaved({ saved: ["onocoy", "own"] }, null, [], {}, {}, {}, [onocoy, official]);
+check("RULE 4: import deploy row shows the tick for a third-party secret image", /<input type="checkbox" data-third-party-ack="onocoy" \/>/.test(imported), imported);
+check("CONTROL: import deploy row omits the tick for an official image", !imported.includes('data-third-party-ack="own"'), imported);
+const importedDone = renderImportSaved({ saved: ["onocoy"] }, null, ["onocoy"], {}, {}, {}, [onocoy]);
+check("CONTROL: import deploy row omits the tick once deployed", !importedDone.includes('data-third-party-ack="onocoy"'), importedDone);
 
 // RULE 5
 const bw = { ...official };
