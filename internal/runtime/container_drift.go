@@ -361,11 +361,12 @@ func ShapeFingerprint(svc catalog.Service) string {
 		Env         []envField        `json:"env"`
 		// Only when set, so an entry without them keeps the fingerprint (and the
 		// Ignore) it had before these fields existed.
-		UIPort       *catalog.UIPort       `json:"ui_port,omitempty"`
-		UDPPortRange *catalog.UDPPortRange `json:"udp_port_range,omitempty"`
-		Runtime      string                `json:"runtime,omitempty"`
-		GPU          *catalog.GPU          `json:"gpu,omitempty"`
-	}{dc.Image, dc.ImageByArch, dc.CapAdd, dc.Devices, dc.Privileged, dc.Entrypoint, dc.NetworkMode, dc.Ports, dc.Volumes, env, dc.UIPort, dc.UDPPortRange, strings.TrimSpace(dc.Runtime), dc.GPU}
+		UIPort        *catalog.UIPort       `json:"ui_port,omitempty"`
+		UDPPortRange  *catalog.UDPPortRange `json:"udp_port_range,omitempty"`
+		Runtime       string                `json:"runtime,omitempty"`
+		GPU           *catalog.GPU          `json:"gpu,omitempty"`
+		SerialDevices bool                  `json:"serial_devices,omitempty"`
+	}{dc.Image, dc.ImageByArch, dc.CapAdd, dc.Devices, dc.Privileged, dc.Entrypoint, dc.NetworkMode, dc.Ports, dc.Volumes, env, dc.UIPort, dc.UDPPortRange, strings.TrimSpace(dc.Runtime), dc.GPU, dc.SerialDevices}
 	blob, _ := json.Marshal(judged) // map keys are sorted by encoding/json
 	sum := sha256.Sum256(blob)
 	return hex.EncodeToString(sum[:])[:16]

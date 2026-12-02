@@ -1894,6 +1894,7 @@ async function runImportDeploy(slug: string) {
       },
     }, {
       savedSecrets: saved.savedSecrets,
+      thirdPartyAck: thirdPartyAckGiven(service, false),
       localReplacement: t("main.import.replaceLocal", {name}),
     });
     if (outcome.kind === "missing") setFeedback(outcome);
