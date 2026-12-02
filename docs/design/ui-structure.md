@@ -29,6 +29,7 @@ frontend/src/
   main.ts            boot, router, backend events, language, runtime surfaces
   app/               what every screen shares
     store.ts         the app state and the active view
+    hooks.ts         the router's entry points: draw, read the state, open a view
     shell.ts         page chrome: top bar, page head and foot, nav wiring
     toast.ts         error and info toasts
   screens/           one controller per screen
@@ -42,8 +43,13 @@ The rules:
 1. **A screen owns its state.** A variable that only one screen reads lives in that screen's module and is not exported.
 2. **Shared state lives in `app/store.ts`.** Today that is the `AppState` from Go and the active view. A screen reads `store.state` and never keeps its own copy.
 3. **Screens do not import each other.** One exception is `openWizard`: the dashboard, the catalog and settings all open the wizard, so `screens/wizard.ts` exports it.
-4. **`app/` never imports a screen.** It reaches the router through hooks that `main.ts` sets at start-up (`setRender`, `setLoadAppState`), so the import graph has no cycles.
-5. **`render/` stays pure.** No DOM, no globals and no Go calls. Screens call render functions; render functions never call screens.
+4. **`app/` never imports a screen.** It reaches the router through `app/hooks.ts`, which `main.ts` fills once at start-up (`setAppHooks`), so the import graph has no cycles.
+5. **What crosses screens has one owner, and it stays one.** Some behaviour is shared today, and splitting it per screen would break it:
+   - A click on any tab resets the wizard's drafts. The shell calls `navigate`, and the router asks the wizard to reset.
+   - Leaving a view clears what must not outlive it: the wizard's typed credentials and new seed phrase, and a seed phrase revealed on the dashboard. The router runs each screen's leave step before it draws the next one.
+   - Settings and the wizard write session consents through one queue (`queueSessionConsent`). Each answer replaces the whole consent map, so two queues would let a late Accept overwrite a newer Withdraw. The queue stays one shared module.
+   - The runtime page and onboarding share the Docker checklist and its `dispose`, and the `setup:resume` event. They move together, with the router.
+6. **`render/` draws and does not decide.** Render functions take state and return HTML, and never call Go or a screen. Two known exceptions stay where they are: `render/i18n.ts` holds the current locale, and `render/session_wire.ts` wires the consent card's buttons.
 
 ## How we migrate
 
@@ -52,7 +58,10 @@ One screen per pull request. Each one is a move with no change in behaviour.
 Each one is proved the same way:
 
 - `npx tsc --noEmit`, `npm test` and `npm run test:dom` pass.
-- `scripts/preview_screens.mjs` draws every screen with invented data in headless Chrome. It writes a screenshot and the `#app` markup of each screen. We take the markup before and after the move, and it must be the same, byte for byte, on every screen.
+- `scripts/preview_screens.mjs` draws every screen with invented data in headless Chrome. For each screen it writes a screenshot, the `#app` markup, and the list of Go bindings and events the screen asked for. We take both before and after the move, and they must be the same, byte for byte, on every screen. The capture fails, rather than saving the wrong page, when a view does not open or does not settle.
+- The diff is a move. `git diff --color-moved` shows the code that left `main.ts` arriving unchanged in its module. Every line that is not a pure move is named in the pull request.
+
+The preview proves what each screen draws and asks for. It does not click every button, so a listener lost in a move would not show in it. That is what the last check is for.
 
 The order goes from the least connected screen to the most connected one: shared kernel, security and runtime, activity, fleet, settings, catalog and import, dashboard, wizard, onboarding. After the last one, `main.ts` keeps only boot, the router, backend events and language.
 
@@ -63,6 +72,6 @@ New features wait for nothing. A change to a screen that has not moved yet goes 
 These came up in the review of the UI. Each one has its own bead, because none of them is a structural change.
 
 - **Credential entry.** The deploy form saves credentials and hopes. No binding tests a login before deploying.
-- **Window state.** The window opens at 1200 x 800 each time. Wails v2 does not remember size and position, so the app would have to.
+- **Window state.** The window opens at its default size each time: 1200 x 800, or smaller on a small screen (`window_fit.go`). Wails v2 does not remember size and position, so the app would have to.
 - **Dark only.** `main.go` pins the dark appearance on macOS and the CSS sets `color-scheme: dark`. This is a choice, not a gap. Following the OS would be Go and CSS work, and a framework would not help.
 - **Money.** A platform with no reading renders as an em dash, never `0.00`, and the render checks enforce it. The move keeps those checks as they are.

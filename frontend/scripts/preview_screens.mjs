@@ -3,33 +3,58 @@
 //   npx vite build
 //   CHROME_BIN=/path/to/chrome node scripts/preview_screens.mjs [out] [view...]
 //
-// For each view it writes <view>.png (a screenshot) and <view>.html (the #app
-// markup after the view has drawn). Nothing here talks to Go: window.go is a
-// fake that answers every binding from the invented state below, so the
-// screens can be drawn on any machine, and nothing real (box names, addresses,
-// earnings) can end up in a picture.
+// For each view it writes three files:
+//   <view>.png         a screenshot
+//   <view>.html        the #app element once the view has settled
+//   <view>.calls.json  every Go binding the screen called, and every backend
+//                      event it subscribed to, in order
 //
-// Its main use is a refactor of main.ts: take the .html files before and after
-// the change and diff them. A move that changes no behaviour draws the same
-// markup, byte for byte, on every screen.
+// Nothing here talks to Go: window.go is a fake that answers every binding
+// from the invented state below, so the screens draw on any machine, and
+// nothing real (box names, addresses, earnings) can end up in a picture. The
+// user agent is pinned to macOS, so the window controls are the same on every
+// host.
+//
+// Its main use is a refactor of main.ts: draw before and after the change and
+// diff the .html and .calls.json files. The capture fails, rather than saving
+// the wrong page, when the view never opens, when its marker is missing, or
+// when a binding call is still pending at the end. What it cannot see is a
+// listener that is wired but never clicked: markup and calls show what a screen
+// draws and asks for, not what its buttons do. The DOM checks (npm run
+// test:dom) and a review of the move cover that.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { extname, join, normalize, resolve } from "node:path";
+import { promisify } from "node:util";
 
-const VIEWS = ["onboarding", "dashboard", "catalog", "wizard", "import", "fleet", "activity", "settings", "runtime", "security"];
+// What proves each view is on screen: a selector that only it draws.
+const MARKERS = {
+  onboarding: ".gate-steps",
+  dashboard: '[data-view="dashboard"][aria-current="page"]',
+  catalog: '[data-view="catalog"][aria-current="page"]',
+  wizard: '[data-view="wizard"][aria-current="page"]',
+  import: "#import-input",
+  fleet: '[data-view="fleet"][aria-current="page"]',
+  activity: "#activity-toggle",
+  settings: "#image-updates-mode",
+  runtime: '.topbar-runtime.active',
+  security: '[data-view="security"][aria-current="page"]',
+};
+const VIEWS = Object.keys(MARKERS);
+const MAC_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
 const [outArg = "preview", ...picked] = process.argv.slice(2);
 const views = picked.length ? picked : VIEWS;
 for (const view of views) assert.ok(VIEWS.includes(view), `Unknown view ${view}; choose from ${VIEWS.join(", ")}`);
 assert.ok(process.env.CHROME_BIN, "Set CHROME_BIN to your Chromium executable.");
-const dist = process.env.DIST || "dist";
+const dist = resolve(process.env.DIST || "dist");
 const out = resolve(outArg);
 mkdirSync(out, { recursive: true });
 
-// Runs in the page, before the app's bundle. Everything it needs is inside it.
-function fixture(view) {
+// Runs in the page, before the app's entry script. Everything it needs is inside it.
+function fixture(view, marker) {
   // One fixed moment, so "5 minutes ago" and chart days draw the same each run.
   const NOW = Date.UTC(2026, 10, 20, 10, 30, 0);
   const RealDate = Date;
@@ -152,7 +177,8 @@ function fixture(view) {
     GetLanguageState: () => ({ preference: "", active: "en", system: "en", languages: [{ code: "en", name: "English" }, { code: "es", name: "Español" }] }),
     SetupResume: () => null,
     UnfinishedRestores: () => [],
-    HostCheck: () => ({ facts: {}, steps: [], ready: true }),
+    // A full reading, as host_check.go sends it on macOS: no checklist.
+    HostCheck: () => ({ facts: {}, runtime: structuredClone(runtime), runtimeNotice: null, steps: null, setupFinished: false }),
     GetSettingsState: () => structuredClone(settingsState),
     GetFleetState: () => structuredClone(fleetState),
     GetProxiesState: () => ({ proxies: [], candidates: [], tunnelImage: "example/tunnel:1.0", tunnelImageError: "" }),
@@ -171,50 +197,111 @@ function fixture(view) {
     }),
     PreflightService: () => ({ findings: [], ok: true }),
   };
-  window.runtime = { EventsOnMultiple() { return () => {}; }, EventsOff() {}, BrowserOpenURL() {}, Quit() {}, WindowMinimise() {}, WindowToggleMaximise() {} };
-  window.go = { main: { App: new Proxy({}, { get: (_app, name) => async (...args) => answers[name] ? answers[name](...args) : null }) } };
+  // Every binding call and event subscription, for the .calls.json diff. A
+  // binding with no answer above resolves to null, as an unset Go pointer does,
+  // and is still recorded, so a call the app should not make shows up.
+  const calls = [];
+  let pending = 0;
+  window.runtime = {
+    EventsOnMultiple(name) { calls.push(`event ${name}`); return () => {}; },
+    EventsOff() {}, BrowserOpenURL() {}, Quit() {}, WindowMinimise() {}, WindowToggleMaximise() {},
+  };
+  window.go = { main: { App: new Proxy({}, { get: (_app, name) => async (...args) => {
+    calls.push(`${String(name)}(${args.length})${answers[name] ? "" : " -> null"}`);
+    pending++;
+    try {
+      return answers[name] ? await answers[name](...args) : null;
+    } finally {
+      setTimeout(() => pending--, 0);
+    }
+  } }) } };
 
   // Open the view the way a person would: click through to it. Import has no
   // tab; its button is on the Settings page.
   const clicks = { onboarding: [], dashboard: [], import: ["settings", "import"] }[view] ?? [view];
+  const finish = (result) => {
+    const meta = document.createElement("meta");
+    meta.id = "preview-result";
+    const app = document.querySelector("#app");
+    const html = app ? app.outerHTML : "";
+    const bytes = new TextEncoder().encode(JSON.stringify({ ...result, calls, html }));
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    meta.content = btoa(binary);
+    document.head.appendChild(meta);
+  };
+  let quiet = 0;
+  let ticks = 0;
+  const settle = () => {
+    // Settled: the marker is on screen and no binding call has been pending for
+    // 20 ticks in a row.
+    ticks++;
+    quiet = pending === 0 ? quiet + 1 : 0;
+    if (quiet >= 20 && document.querySelector(marker)) return finish({ ok: true });
+    if (ticks > 400) return finish({ ok: false, why: pending ? `${pending} binding call(s) still pending` : `marker ${marker} never appeared` });
+    setTimeout(settle, 10);
+  };
   const next = () => {
     const target = clicks.shift();
-    if (!target) return;
+    if (!target) return settle();
+    let tries = 0;
     const open = () => {
       const button = document.querySelector(`[data-view="${target}"]`);
-      if (button) { button.click(); setTimeout(next, 50); } else setTimeout(open, 20);
+      if (button && pending === 0) { button.click(); setTimeout(next, 50); }
+      else if (++tries > 200) finish({ ok: false, why: `no [data-view="${target}"] button to open the view` });
+      else setTimeout(open, 20);
     };
     open();
   };
   setTimeout(next, 50);
 }
 
+// Serve the built app as Wails does, from /, so its fonts and chunks load. The
+// page gets the fixture before the app's entry script.
 const index = readFileSync(join(dist, "index.html"), "utf8");
-const [, script] = index.match(/src="\/(assets\/[^"]+\.js)"/);
-const [, style] = index.match(/href="\/(assets\/[^"]+\.css)"/);
-const bundle = readFileSync(join(dist, script), "utf8");
-const css = readFileSync(join(dist, style), "utf8");
+const TYPES = { ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".woff": "font/woff", ".svg": "image/svg+xml", ".png": "image/png" };
+const server = createServer((request, response) => {
+  const url = new URL(request.url, "http://localhost");
+  if (url.pathname === "/" || url.pathname === "/index.html") {
+    const view = url.searchParams.get("view");
+    const page = index.replace("<script", `<script>(${fixture})(${JSON.stringify(view)}, ${JSON.stringify(MARKERS[view])})</script><script`);
+    response.writeHead(200, { "content-type": "text/html" }).end(page);
+    return;
+  }
+  const file = normalize(join(dist, decodeURIComponent(url.pathname)));
+  if (!file.startsWith(dist)) return response.writeHead(403).end();
+  try {
+    response.writeHead(200, { "content-type": TYPES[extname(file)] || "application/octet-stream" }).end(readFileSync(file));
+  } catch {
+    response.writeHead(404).end();
+  }
+});
+await new Promise((done) => server.listen(0, "127.0.0.1", done));
+const base = `http://127.0.0.1:${server.address().port}/`;
 const temp = mkdtempSync(join(tmpdir(), "cashpilot-preview-"));
+const failures = [];
 try {
   for (const view of views) {
-    const page = join(temp, `${view}.html`);
-    writeFileSync(page, `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}</style></head>
-      <body><div id="app"></div>
-      <script>(${fixture})(${JSON.stringify(view)})</script>
-      <script type="module">${bundle.replaceAll("</script", "<\\/script")}</script></body></html>`);
-    const chrome = (...flags) => execFileSync(process.env.CHROME_BIN, [
+    const chrome = (...flags) => promisify(execFile)(process.env.CHROME_BIN, [
       "--headless", "--disable-background-networking", "--no-first-run", "--hide-scrollbars",
-      "--force-device-scale-factor=1", "--window-size=1280,900", "--force-dark-mode",
-      `--user-data-dir=${join(temp, "profile")}`, "--virtual-time-budget=5000",
-      ...flags, pathToFileURL(page).href,
-    ], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
-    chrome(`--screenshot=${join(out, `${view}.png`)}`);
-    const dom = chrome("--dump-dom");
-    const app = dom.match(/<div id="app"[^>]*>([\s\S]*)<\/div>\s*<script>/);
-    assert.ok(app, `${view}: no #app in the page`);
-    writeFileSync(join(out, `${view}.html`), app[1]);
+      "--force-device-scale-factor=1", "--window-size=1280,900", `--user-agent=${MAC_AGENT}`,
+      `--user-data-dir=${join(temp, "profile")}`, "--virtual-time-budget=10000",
+      ...flags, `${base}?view=${view}`,
+    ], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    const { stdout } = await chrome("--dump-dom");
+    const meta = stdout.match(/<meta id="preview-result" content="([^"]*)">/);
+    const result = meta ? JSON.parse(Buffer.from(meta[1], "base64").toString("utf8")) : { ok: false, why: "the page never finished (no result)" };
+    if (!result.ok) {
+      failures.push(`${view}: ${result.why}`);
+      continue;
+    }
+    await chrome(`--screenshot=${join(out, `${view}.png`)}`);
+    writeFileSync(join(out, `${view}.html`), result.html);
+    writeFileSync(join(out, `${view}.calls.json`), JSON.stringify(result.calls, null, 1) + "\n");
     console.log(`${view}: ${join(out, `${view}.png`)}`);
   }
 } finally {
+  server.close();
   rmSync(temp, { recursive: true, force: true });
 }
+assert.deepEqual(failures, [], `Some views did not draw:\n${failures.join("\n")}`);
