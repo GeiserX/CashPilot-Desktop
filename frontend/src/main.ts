@@ -4,23 +4,10 @@ import {
   EventsOn,
 } from "../wailsjs/runtime/runtime";
 import {
-  SecureVMInstall,
-  SecureVMOpenScreen,
-  SecureVMPlace,
-  SecureVMStart,
-  SecureVMStatus,
-  SecureVMStop,
-  SecureVMUndo,
-  SecureVMVerify,
   AddFleetDevice,
   CommandWorkerCopy,
   DeployToWorker,
   BackgroundHelperStatus,
-  DeleteActivityData,
-  GetActivity,
-  GetActivityDetail,
-  RefreshActivityNetworks,
-  SetActivityEnabled,
   SetServerCommands,
   AllowServerCommandsThroughFirewall,
   RetryServerCommandsFirewallRemoval,
@@ -106,7 +93,7 @@ import { GetImageUpdates, RunImageUpdates, SaveImageUpdates } from "../wailsjs/g
 import { currentLocale, ht, setLocale, t, textDirection } from "./render/i18n";
 import { setAppHooks } from "./app/hooks";
 import { capitalize, chromePlatform, gatePage, maybeResetScroll, officialLogoMark, pageFoot, pageHead, requestScrollReset, root, topbar, updateRuntimeChrome, wireChrome, wireShellNav, withChrome } from "./app/shell";
-import { activeView, setActiveView, setState, state, type View } from "./app/store";
+import { activeView, dockerChanged, drewDocker, setActiveView, setState, state, type View } from "./app/store";
 import { showErrorToast, showInfoToast } from "./app/toast";
 import { renderLanguageCard } from "./render/language";
 import { renderFleetSection } from "./render/fleet";
@@ -119,7 +106,6 @@ import { createBoot } from "./render/boot";
 import { firstRunSteps, renderGateSteps, renderJoinOutcome, renderJoinedBanner, renderModeCard, type Mode, type ModeCardView } from "./render/mode";
 import { firstRunScreen } from "./render/firstrun";
 import { fleetRedrawIsCurrent, keepsLiveProxyEditor, proxyValuesFrom, renderProxiesSection } from "./render/proxies";
-import { renderActivityPage } from "./render/activity";
 import { attentionItems, renderAttention } from "./render/attention";
 import { renderReminders, withReminders } from "./render/reminders";
 import { ImageUpdateEdits, draftOf, drawsOver, renderImageUpdatesCard } from "./render/imageupdates";
@@ -148,10 +134,8 @@ import { imageChoice } from "./render/image";
 import { runtimeCard } from "./render/onboarding";
 import { checkAgainButton, setupFinished } from "./render/dockerguide";
 import { DockerGuide, type DockerGuideDeps } from "./render/dockerguide_wire";
-import { renderSecureVM, unreadSecureVM } from "./render/securevm";
-import type { SecureVMRemoveResult, SecureVMStatus as SecureVMReading } from "./wails";
 import { guidesBesideChecklist, loadRuntimePage, unknownRuntime, unknownRuntimeNotice, withRuntimeReading } from "./render/runtimepage";
-import { dockerBlockedNote, renderRuntimeSettings, runtimeProviderNote, runtimeState } from "./render/runtime_state";
+import { dockerBlockedNote, renderRuntimeSettings, runtimeProviderNote } from "./render/runtime_state";
 import { instancesChoice } from "./render/instances";
 import { chosenAcks, routeChoice, routedDeployText, runRouteDeploy, wizardAfterNav } from "./render/route";
 import { runWorkerDeploy, whereChoice, workerDeployText } from "./render/where";
@@ -165,8 +149,9 @@ import { customDefinitionFrom, customEnvRow, keepsLiveEditor, renderCustomServic
 import { renderLogLines } from "./render/logs";
 import { IMPORT_MAX_BYTES, IMPORT_MAX_FILES, importChoices, importFilesProblem, renderImportInput, renderImportPreview, renderImportSaved } from "./render/importer";
 import type { CustomEnv, LanguageState, CustomServiceView, ImportFile, ImportPreview, ImportRequest, ImportResult, ProxiesState, ProxyView } from "./wails";
-import type { ActivityDetail, AdminStep, ActivityView, AppState, BackgroundStatus, Deployment, FleetState, HostCheckResult, MinerSnapshot, InstallGuide, JoinResult, LeaveResult, ModeState, NotificationItem, PointsBalance, PreflightReport, RouteState, RuntimeStatus, Service, SessionConsent, SettingsState, SetupResumeView, UnfinishedRestore, UsageView, WalletChoice, WorkerTarget } from "./wails";
-
+import type { AdminStep, AppState, BackgroundStatus, Deployment, FleetState, HostCheckResult, MinerSnapshot, InstallGuide, JoinResult, LeaveResult, ModeState, NotificationItem, PointsBalance, PreflightReport, RouteState, RuntimeStatus, Service, SessionConsent, SettingsState, SetupResumeView, UnfinishedRestore, UsageView, WalletChoice, WorkerTarget } from "./wails";
+import { redrawActivity, renderActivity } from "./screens/activity";
+import { renderSecurityView } from "./screens/security";
 // The language picker's state, from Go. null until the first read.
 let languageState: LanguageState | null = null;
 let selectedService: Service | null = null;
@@ -242,28 +227,6 @@ let chartDays = 7;
 let usageContainer = "";
 let usageView: UsageView | null = null;
 let usageRequest = 0;
-// The Activity page's window (1, 7 or 30 days) and its expanded rows, each with
-// its detail once loaded (null while it loads).
-let activityDays = 1;
-// Moves on with every window change, switch or delete, so a page answer that
-// arrives after a newer one is dropped instead of drawn over it.
-let activityRequest = 0;
-// Moves on with every page fetch, so of two fetches in one generation only the
-// newer one is drawn.
-let activityPage = 0;
-// The Activity view last drawn: a late detail answer redraws this one, never
-// the older view its click came from.
-let activityShown: ActivityView | null = null;
-// The Docker status Import, Fleet and Activity were last drawn with. Their Docker
-// controls and lines follow it, so a change redraws them (updateRuntimeSurfaces).
-let dockerDrawn = "";
-
-function dockerKey(runtime: RuntimeStatus) {
-  return `${runtime.available}|${runtimeState(runtime).kind}|${(runtime.nativeServices || []).join(",")}`;
-}
-let activityOpen: Record<string, ActivityDetail | null> = {};
-// Deletes still running (switch-off or Delete data): rows do not open meanwhile.
-let activityDeleting = 0;
 // Moves on with every Settings draw, so an answer that arrives after the user left
 // Settings, or after a newer draw began, is dropped instead of drawn over the page.
 let settingsRequest = 0;
@@ -678,130 +641,6 @@ function renderRuntimeView(current: AppState) {
       if (!holder || !state) return;
       dockerGuide = new DockerGuide(holder, guideDeps(() => showView("dashboard")), {resume, result});
     },
-  });
-}
-
-// The Security page: the Secure VM, its fence proof and where each earner
-// runs (render/securevm.ts). It reads the status every few seconds while open,
-// because Install and Verify run for minutes and the guard changes it alone.
-let secureVM: SecureVMReading | null = null;
-let secureVMAskUndo = false;
-let secureVMRemoval: SecureVMRemoveResult | null = null;
-let secureVMTimer: number | undefined;
-
-function renderSecurityView(current: AppState) {
-  root.innerHTML = withChrome(`
-    <div class="app-layout">
-      <div class="main-content">
-        ${topbar("security", current)}
-        <main class="page-content">
-          ${pageHead(t("main.security.title"))}
-          <div id="securevm-slot">${renderSecureVM(secureVM, { askUndo: secureVMAskUndo, removal: secureVMRemoval })}</div>
-        </main>
-        ${pageFoot()}
-      </div>
-    </div>
-  `);
-  wireChrome();
-  wireShellNav();
-  maybeResetScroll();
-  wireSecureVM();
-  void refreshSecureVM();
-  if (secureVMTimer === undefined) {
-    secureVMTimer = window.setInterval(() => {
-      if (activeView !== "security" || !document.querySelector("#securevm-slot")) {
-        window.clearInterval(secureVMTimer);
-        secureVMTimer = undefined;
-        return;
-      }
-      // A read can take longer than the tick; another one then would only
-      // queue up behind it.
-      if (secureVMPolling) return;
-      secureVMPolling = true;
-      void refreshSecureVM().finally(() => { secureVMPolling = false; });
-    }, 3000);
-  }
-}
-
-// secureVMSeq numbers each read, so a slow read that ends after a newer one
-// cannot draw the older status over it.
-let secureVMSeq = 0;
-let secureVMPolling = false;
-
-async function refreshSecureVM() {
-  const seq = ++secureVMSeq;
-  let status: SecureVMReading;
-  try {
-    status = await SecureVMStatus();
-  } catch (error) {
-    if (seq !== secureVMSeq) return;
-    showErrorToast({scope: "securevm", error: String(error)});
-    // The last reading is stale now: show it as unread until a read works.
-    if (!secureVM) return;
-    status = unreadSecureVM(secureVM);
-  }
-  if (seq !== secureVMSeq) return;
-  secureVM = status;
-  const slot = document.querySelector<HTMLDivElement>("#securevm-slot");
-  if (!slot || activeView !== "security") return;
-  const focus = secureVMFocusSelector(slot);
-  slot.innerHTML = renderSecureVM(secureVM, { askUndo: secureVMAskUndo, removal: secureVMRemoval });
-  wireSecureVM();
-  if (focus) slot.querySelector<HTMLElement>(focus)?.focus();
-}
-
-// secureVMFocusSelector names the focused control by its data attributes, so
-// the redraw every few seconds puts the keyboard focus back on the same one.
-function secureVMFocusSelector(slot: HTMLElement): string {
-  const el = document.activeElement;
-  if (!(el instanceof HTMLElement) || !slot.contains(el)) return "";
-  const parts = Array.from(el.attributes)
-    .filter((a) => a.name.startsWith("data-securevm") || a.name === "data-slug")
-    .map((a) => `[${a.name}="${CSS.escape(a.value)}"]`);
-  return parts.length ? el.tagName.toLowerCase() + parts.join("") : "";
-}
-
-// runSecureVM starts an action and redraws at once, so the page shows it busy;
-// the action's own result redraws again when it ends.
-function runSecureVM(action: () => Promise<unknown>) {
-  const done = action().catch((error) => showErrorToast({scope: "securevm", error: String(error)}));
-  window.setTimeout(() => void refreshSecureVM(), 300);
-  void done.then(() => refreshSecureVM());
-}
-
-function wireSecureVM() {
-  const slot = document.querySelector<HTMLDivElement>("#securevm-slot");
-  if (!slot) return;
-  slot.querySelectorAll<HTMLButtonElement>("[data-securevm-action]").forEach((button) => {
-    button.addEventListener("click", () => {
-      switch (button.dataset.securevmAction) {
-        case "install": secureVMRemoval = null; runSecureVM(SecureVMInstall); break;
-        case "verify": runSecureVM(SecureVMVerify); break;
-        case "start": runSecureVM(SecureVMStart); break;
-        case "stop": runSecureVM(SecureVMStop); break;
-        case "screen": runSecureVM(() => SecureVMOpenScreen("")); break;
-        case "undo-ask": secureVMAskUndo = true; void refreshSecureVM(); break;
-        case "undo-cancel": secureVMAskUndo = false; void refreshSecureVM(); break;
-        case "undo":
-          secureVMAskUndo = false;
-          runSecureVM(async () => {
-            secureVMRemoval = await SecureVMUndo().catch((error) => {
-              showErrorToast({scope: "securevm", error: String(error)});
-              return null;
-            });
-          });
-          break;
-      }
-    });
-  });
-  slot.querySelectorAll<HTMLButtonElement>("[data-securevm-place]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const where = button.dataset.securevmPlace === "vm" ? "vm" : "host";
-      runSecureVM(() => SecureVMPlace(button.dataset.slug || "", where));
-    });
-  });
-  slot.querySelectorAll<HTMLButtonElement>("[data-securevm-signin]").forEach((button) => {
-    button.addEventListener("click", () => runSecureVM(() => SecureVMOpenScreen(button.dataset.securevmSignin || "")));
   });
 }
 
@@ -1344,10 +1183,10 @@ function updateRuntimeSurfaces(current: AppState) {
   }
   updateRuntimeChrome(current);
   // Import's Deploy, Fleet's proxied copies and Activity's sampling line follow Docker.
-  if (dockerKey(current.runtime) !== dockerDrawn) {
+  if (dockerChanged(current.runtime)) {
     if (activeView === "import") renderImportIfShown();
     else if (activeView === "fleet") redrawFleetProxies(current);
-    else if (activeView === "activity" && activityShown) void renderActivity(activityShown);
+    else if (activeView === "activity") redrawActivity();
   }
   if (activeView === "wizard") {
     for (const draw of wizardPreflightDraws.values()) draw();
@@ -1590,7 +1429,7 @@ function importWaitsForDocker(current: AppState): Record<string, string> {
 
 function renderImport(current: AppState) {
   const keep = renderedImportPreview === importPreview ? readImportForm() : null;
-  dockerDrawn = dockerKey(current.runtime);
+  drewDocker(current.runtime);
   root.innerHTML = withChrome(`
     <div class="app-layout">
       <div class="main-content">
@@ -2254,118 +2093,6 @@ async function toggleBackgroundHelper(event: Event) {
   }
 }
 
-async function renderActivity(view?: ActivityView) {
-  const request = activityRequest;
-  const page = view ? activityPage : ++activityPage;
-  let data: ActivityView;
-  try {
-    data = view || (await GetActivity(activityDays));
-  } catch (error) {
-    if (page !== activityPage || request !== activityRequest || activeView !== "activity") return;
-    showErrorToast({scope: "activity", error: String(error)});
-    return;
-  }
-  if (!state || page !== activityPage || activeView !== "activity" || request !== activityRequest) return;
-  activityShown = data;
-  dockerDrawn = dockerKey(state.runtime);
-  root.innerHTML = withChrome(`
-    <div class="app-layout">
-      <div class="main-content">
-        ${topbar("activity", state)}
-        <main class="page-content">
-          ${pageHead(t("main.activity.title"))}
-          ${renderActivityPage(data, activityOpen, state.runtime)}
-        </main>
-        ${pageFoot()}
-      </div>
-    </div>
-  `);
-  wireChrome();
-  wireShellNav();
-  maybeResetScroll();
-  // The actions answer with the 24-hour view; render the window the owner chose.
-  const run = async (action: () => Promise<ActivityView>) => {
-    try {
-      await action();
-      await renderActivity();
-    } catch (error) {
-      showErrorToast({scope: "activity", error: String(error)});
-      void renderActivity();
-    }
-  };
-  document.querySelector<HTMLInputElement>("#activity-toggle")?.addEventListener("change", (event) => {
-    const on = (event.target as HTMLInputElement).checked;
-    activityRequest++;
-    if (on) {
-      void run(() => SetActivityEnabled(on));
-      return;
-    }
-    // Off deletes the addresses: drop the open rows' copies, refuse to open a
-    // row until the delete is done, then drop anything opened meanwhile.
-    activityOpen = {};
-    activityDeleting++;
-    // Take the open rows' addresses off the screen now, not when the delete returns.
-    void renderActivity({...data, enabled: false});
-    void run(() => SetActivityEnabled(on)).finally(() => {
-      activityDeleting--;
-      activityOpen = {};
-    });
-  });
-  document.querySelector<HTMLSelectElement>("#activity-days")?.addEventListener("change", (event) => {
-    activityDays = Number((event.target as HTMLSelectElement).value) || 1;
-    activityRequest++;
-    activityOpen = {};
-    void renderActivity();
-  });
-  document.querySelector("#activity-delete")?.addEventListener("click", () => {
-    if (!window.confirm(t("main.activity.deleteConfirm"))) return;
-    activityRequest++;
-    activityOpen = {};
-    // As on switch-off: no row opens until the delete is done, and the open
-    // rows' addresses leave the screen now.
-    activityDeleting++;
-    void renderActivity(data);
-    void run(() => DeleteActivityData()).finally(() => {
-      activityDeleting--;
-      activityOpen = {};
-    });
-  });
-  document.querySelector("#activity-networks")?.addEventListener("click", () => {
-    showInfoToast({scope: "activity", message: t("main.activity.downloadingNetworks")});
-    void run(() => RefreshActivityNetworks());
-  });
-  document.querySelectorAll<HTMLButtonElement>("[data-activity-expand]").forEach((button) => {
-    button.addEventListener("click", async () => {
-      const name = button.dataset.activityExpand || "";
-      if (activityDeleting > 0) return;
-      if (Object.hasOwn(activityOpen, name)) {
-        delete activityOpen[name];
-        void renderActivity(data);
-        return;
-      }
-      const open = activityOpen;
-      open[name] = null;
-      void renderActivity(data);
-      let detail: ActivityDetail;
-      try {
-        detail = await GetActivityDetail(name, activityDays);
-      } catch (error) {
-        if (open !== activityOpen || open[name] !== null) return;
-        delete open[name];
-        showErrorToast({scope: "activity", error: String(error)});
-        if (activeView === "activity" && activityShown) void renderActivity(activityShown);
-        return;
-      }
-      // The window changed, the data was deleted or the row was closed meanwhile:
-      // this answer belongs to a page that is gone.
-      if (open !== activityOpen || open[name] !== null) return;
-      open[name] = detail;
-      // Redraw the newest view, not the one this click came from.
-      if (activeView === "activity" && activityShown) void renderActivity(activityShown);
-    });
-  });
-}
-
 // Counts Fleet redraws, so one that finishes after a newer one never writes the page.
 let fleetRequest = 0;
 
@@ -2389,7 +2116,7 @@ async function renderFleet() {
   }
   if (!state || !fleetRedrawIsCurrent(request, fleetRequest, activeView)) return;
   proxiesState = proxies;
-  dockerDrawn = dockerKey(state.runtime);
+  drewDocker(state.runtime);
   // The open proxy editor's typed values live only in the DOM; see keepsLiveProxyEditor.
   const liveEditor = document.querySelector<HTMLFormElement>("[data-proxy-editor]");
   const shownMiners = minersToDraw(fleetMinersLast, fleet);
@@ -2538,7 +2265,7 @@ function deviceKindLabel(kind: string) {
 // alone, so the Add Worker form, the Run a copy choices and an open proxy editor
 // keep what the user typed.
 function redrawFleetProxies(current: AppState) {
-  dockerDrawn = dockerKey(current.runtime);
+  drewDocker(current.runtime);
   const panel = document.querySelector<HTMLElement>(".proxies-panel");
   if (!panel || !proxiesState) return;
   const liveEditor = panel.querySelector<HTMLFormElement>("[data-proxy-editor]");

@@ -1,0 +1,135 @@
+import { SecureVMInstall, SecureVMOpenScreen, SecureVMPlace, SecureVMStart, SecureVMStatus, SecureVMStop, SecureVMUndo, SecureVMVerify } from "../../wailsjs/go/main/App";
+import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireChrome, wireShellNav, withChrome } from "../app/shell";
+import { activeView } from "../app/store";
+import { showErrorToast } from "../app/toast";
+import { t } from "../render/i18n";
+import { renderSecureVM, unreadSecureVM } from "../render/securevm";
+import type { AppState, SecureVMRemoveResult, SecureVMStatus as SecureVMReading } from "../wails";
+
+// The Security page: the Secure VM, its fence proof and where each earner
+// runs (render/securevm.ts). It reads the status every few seconds while open,
+// because Install and Verify run for minutes and the guard changes it alone.
+let secureVM: SecureVMReading | null = null;
+
+let secureVMAskUndo = false;
+
+let secureVMRemoval: SecureVMRemoveResult | null = null;
+
+let secureVMTimer: number | undefined;
+
+export function renderSecurityView(current: AppState) {
+  root.innerHTML = withChrome(`
+    <div class="app-layout">
+      <div class="main-content">
+        ${topbar("security", current)}
+        <main class="page-content">
+          ${pageHead(t("main.security.title"))}
+          <div id="securevm-slot">${renderSecureVM(secureVM, { askUndo: secureVMAskUndo, removal: secureVMRemoval })}</div>
+        </main>
+        ${pageFoot()}
+      </div>
+    </div>
+  `);
+  wireChrome();
+  wireShellNav();
+  maybeResetScroll();
+  wireSecureVM();
+  void refreshSecureVM();
+  if (secureVMTimer === undefined) {
+    secureVMTimer = window.setInterval(() => {
+      if (activeView !== "security" || !document.querySelector("#securevm-slot")) {
+        window.clearInterval(secureVMTimer);
+        secureVMTimer = undefined;
+        return;
+      }
+      // A read can take longer than the tick; another one then would only
+      // queue up behind it.
+      if (secureVMPolling) return;
+      secureVMPolling = true;
+      void refreshSecureVM().finally(() => { secureVMPolling = false; });
+    }, 3000);
+  }
+}
+
+// secureVMSeq numbers each read, so a slow read that ends after a newer one
+// cannot draw the older status over it.
+let secureVMSeq = 0;
+
+let secureVMPolling = false;
+
+async function refreshSecureVM() {
+  const seq = ++secureVMSeq;
+  let status: SecureVMReading;
+  try {
+    status = await SecureVMStatus();
+  } catch (error) {
+    if (seq !== secureVMSeq) return;
+    showErrorToast({scope: "securevm", error: String(error)});
+    // The last reading is stale now: show it as unread until a read works.
+    if (!secureVM) return;
+    status = unreadSecureVM(secureVM);
+  }
+  if (seq !== secureVMSeq) return;
+  secureVM = status;
+  const slot = document.querySelector<HTMLDivElement>("#securevm-slot");
+  if (!slot || activeView !== "security") return;
+  const focus = secureVMFocusSelector(slot);
+  slot.innerHTML = renderSecureVM(secureVM, { askUndo: secureVMAskUndo, removal: secureVMRemoval });
+  wireSecureVM();
+  if (focus) slot.querySelector<HTMLElement>(focus)?.focus();
+}
+
+// secureVMFocusSelector names the focused control by its data attributes, so
+// the redraw every few seconds puts the keyboard focus back on the same one.
+function secureVMFocusSelector(slot: HTMLElement): string {
+  const el = document.activeElement;
+  if (!(el instanceof HTMLElement) || !slot.contains(el)) return "";
+  const parts = Array.from(el.attributes)
+    .filter((a) => a.name.startsWith("data-securevm") || a.name === "data-slug")
+    .map((a) => `[${a.name}="${CSS.escape(a.value)}"]`);
+  return parts.length ? el.tagName.toLowerCase() + parts.join("") : "";
+}
+
+// runSecureVM starts an action and redraws at once, so the page shows it busy;
+// the action's own result redraws again when it ends.
+function runSecureVM(action: () => Promise<unknown>) {
+  const done = action().catch((error) => showErrorToast({scope: "securevm", error: String(error)}));
+  window.setTimeout(() => void refreshSecureVM(), 300);
+  void done.then(() => refreshSecureVM());
+}
+
+function wireSecureVM() {
+  const slot = document.querySelector<HTMLDivElement>("#securevm-slot");
+  if (!slot) return;
+  slot.querySelectorAll<HTMLButtonElement>("[data-securevm-action]").forEach((button) => {
+    button.addEventListener("click", () => {
+      switch (button.dataset.securevmAction) {
+        case "install": secureVMRemoval = null; runSecureVM(SecureVMInstall); break;
+        case "verify": runSecureVM(SecureVMVerify); break;
+        case "start": runSecureVM(SecureVMStart); break;
+        case "stop": runSecureVM(SecureVMStop); break;
+        case "screen": runSecureVM(() => SecureVMOpenScreen("")); break;
+        case "undo-ask": secureVMAskUndo = true; void refreshSecureVM(); break;
+        case "undo-cancel": secureVMAskUndo = false; void refreshSecureVM(); break;
+        case "undo":
+          secureVMAskUndo = false;
+          runSecureVM(async () => {
+            secureVMRemoval = await SecureVMUndo().catch((error) => {
+              showErrorToast({scope: "securevm", error: String(error)});
+              return null;
+            });
+          });
+          break;
+      }
+    });
+  });
+  slot.querySelectorAll<HTMLButtonElement>("[data-securevm-place]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const where = button.dataset.securevmPlace === "vm" ? "vm" : "host";
+      runSecureVM(() => SecureVMPlace(button.dataset.slug || "", where));
+    });
+  });
+  slot.querySelectorAll<HTMLButtonElement>("[data-securevm-signin]").forEach((button) => {
+    button.addEventListener("click", () => runSecureVM(() => SecureVMOpenScreen(button.dataset.securevmSignin || "")));
+  });
+}
