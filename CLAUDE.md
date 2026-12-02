@@ -80,8 +80,10 @@ never `0.00`. Showing zero reports a loss that did not happen, most convincingly
 to the user whose collector is broken.
 
 To see every screen with invented data, or to prove that a refactor of
-`main.ts` changed nothing, draw them in headless Chrome. Run it before and
-after the change and diff the `.html` files: a pure move leaves them identical.
+`main.ts` changed what no screen draws, draw them in headless Chrome. Run it
+before and after the change and diff the `.html` and `.calls.json` files: a pure
+move leaves them identical. It does not click buttons, so also read the move
+with `git diff --color-moved`.
 The target structure and the order of the split are in
 `docs/design/ui-structure.md`.
 
