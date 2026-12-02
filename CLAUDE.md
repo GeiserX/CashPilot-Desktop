@@ -79,6 +79,16 @@ The rule these exist for: a platform with **no reading** renders as an em dash,
 never `0.00`. Showing zero reports a loss that did not happen, most convincingly
 to the user whose collector is broken.
 
+To see every screen with invented data, or to prove that a refactor of
+`main.ts` changed nothing, draw them in headless Chrome. Run it before and
+after the change and diff the `.html` files: a pure move leaves them identical.
+The target structure and the order of the split are in
+`docs/design/ui-structure.md`.
+
+```bash
+cd frontend && npx vite build && CHROME_BIN=/path/to/chrome node scripts/preview_screens.mjs /tmp/screens
+```
+
 CI runs typecheck → render checks → `vite build` on every PR. Before this, the
 frontend was only built during a release, so a broken one reached main and was
 found at tag time.
