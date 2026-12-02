@@ -12,9 +12,10 @@
 // Pure: takes plain data, returns HTML strings or values.
 
 import { renderDeployFeedback, type DeployFeedback } from "./deploy_consent.js";
-import type { ImportField, ImportFile, ImportPreview, ImportResult, ImportRow } from "../wails";
+import type { ImportField, ImportFile, ImportPreview, ImportResult, ImportRow, Service } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, t } from "./i18n.js";
+import { thirdPartyAckSection } from "./third_party.js";
 
 /** The same limits the backend enforces, checked first so a big file never crosses. */
 export const IMPORT_MAX_FILES = 4;
@@ -167,13 +168,14 @@ export function importChoices(
  * it, to the note that says why (render/runtime_state.ts dockerBlockedNote): its
  * Deploy is disabled. A native app is never in it.
  */
-export function renderImportSaved(result: ImportResult, preview: ImportPreview | null, deployed: string[], links: Record<string, string> = {}, statuses: Record<string, DeployFeedback> = {}, waitsForDocker: Record<string, string> = {}): string {
+export function renderImportSaved(result: ImportResult, preview: ImportPreview | null, deployed: string[], links: Record<string, string> = {}, statuses: Record<string, DeployFeedback> = {}, waitsForDocker: Record<string, string> = {}, services: Pick<Service, "slug" | "docker">[] = []): string {
   const names: Record<string, string> = {};
   const labels: Record<string, Record<string, string>> = {};
   for (const row of preview?.rows || []) {
     names[row.slug] = row.name;
     labels[row.slug] = Object.fromEntries(row.fields.map((f) => [f.key, f.label]));
   }
+  const bySlug = new Map(services.map((svc) => [svc.slug, svc]));
   const items = result.saved.map((slug) => {
     const kept = (result.kept?.[slug] || []).map((k) => labels[slug]?.[k] || k);
     const keptNote = kept.length
@@ -182,9 +184,12 @@ export function renderImportSaved(result: ImportResult, preview: ImportPreview |
     const done = deployed.includes(slug);
     const status = statuses[slug];
     const waits = done ? "" : waitsForDocker[slug] || "";
+    const svc = bySlug.get(slug);
+    const ack = !done && svc ? thirdPartyAckSection(svc) : "";
     return `<li>
       <strong>${escapeHtml(names[slug] || slug)}</strong>
       ${done ? (status ? "" : `<span class="muted">${ht("importer.deployed")}</span>`) : `<button class="compact-btn" data-import-deploy="${escapeHtml(slug)}"${status?.kind === "busy" || waits ? " disabled" : ""}>${ht("importer.deploy")}</button>`}
+      ${ack}
       ${waits}
       <div class="deploy-panel" data-import-deploy-panel="${escapeHtml(slug)}" aria-live="polite">${renderDeployFeedback(status)}</div>
       ${keptNote}
