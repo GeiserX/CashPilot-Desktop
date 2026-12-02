@@ -2,9 +2,6 @@ import "./style.css";
 import {
   BrowserOpenURL,
   EventsOn,
-  Quit,
-  WindowMinimise,
-  WindowToggleMaximise,
 } from "../wailsjs/runtime/runtime";
 import {
   SecureVMInstall,
@@ -107,20 +104,23 @@ import {
 } from "../wailsjs/go/main/App";
 import { GetImageUpdates, RunImageUpdates, SaveImageUpdates } from "../wailsjs/go/main/App";
 import { currentLocale, ht, setLocale, t, textDirection } from "./render/i18n";
+import { setAppHooks } from "./app/hooks";
+import { capitalize, chromePlatform, gatePage, maybeResetScroll, officialLogoMark, pageFoot, pageHead, requestScrollReset, root, topbar, updateRuntimeChrome, wireChrome, wireShellNav, withChrome } from "./app/shell";
+import { activeView, setActiveView, setState, state, type View } from "./app/store";
+import { showErrorToast, showInfoToast } from "./app/toast";
 import { renderLanguageCard } from "./render/language";
 import { renderFleetSection } from "./render/fleet";
 import { renderServerCommands } from "./render/server_commands";
 import { wireServerCommandsFirewall } from "./render/server_commands_wire";
 import { renderFleetSnippets, type FleetSnippet } from "./render/fleet_snippets";
-import { flashCopied, wireCopyText } from "./render/copy";
+import { flashCopied } from "./render/copy";
 import { createBoot } from "./render/boot";
 import { firstRunSteps, renderGateSteps, renderJoinOutcome, renderJoinedBanner, renderModeCard, type Mode, type ModeCardView } from "./render/mode";
-import { gatePage as chromeGatePage, withChrome as chromeWithChrome, windowPlatform, type WindowPlatform } from "./render/chrome";
 import { firstRunScreen } from "./render/firstrun";
 import { fleetRedrawIsCurrent, keepsLiveProxyEditor, proxyValuesFrom, renderProxiesSection } from "./render/proxies";
 import { renderActivityPage } from "./render/activity";
 import { attentionItems, renderAttention } from "./render/attention";
-import { notificationMessage, renderReminders, withReminders } from "./render/reminders";
+import { renderReminders, withReminders } from "./render/reminders";
 import { ImageUpdateEdits, draftOf, drawsOver, renderImageUpdatesCard } from "./render/imageupdates";
 import { stallItems } from "./render/stall";
 import { adminConsentScreen, cancelledText, deployErrorText, deployNotice, renderDeployFeedback, runCheckedDeploy, runDeployWithStatus, type DeployAnswer, type DeployFeedback, type DeployStatus } from "./render/deploy_consent";
@@ -137,8 +137,6 @@ import { renderServicesTable } from "./render/services";
 import { catalogFilterTabs, kindLabel, renderCatalogTable, wizardCategoryChoices, wizardCategoryCopy } from "./render/catalog";
 import { thirdPartyAckGiven } from "./render/third_party";
 import { wireCatalogRows } from "./render/catalog_open";
-import { wireOpenLinks } from "./render/open_links";
-import { renderAddServiceButton, renderTopnav } from "./render/topbar";
 import { localDockerGap, renderPreflight } from "./render/preflight";
 import { escapeHtml, formatBalance } from "./render/format";
 import { renderWizardServiceSetup, wizardServiceMeta } from "./render/wizard";
@@ -168,7 +166,6 @@ import { IMPORT_MAX_BYTES, IMPORT_MAX_FILES, importChoices, importFilesProblem, 
 import type { CustomEnv, LanguageState, CustomServiceView, ImportFile, ImportPreview, ImportRequest, ImportResult, ProxiesState, ProxyView } from "./wails";
 import type { ActivityDetail, AdminStep, ActivityView, AppState, BackgroundStatus, Deployment, FleetState, HostCheckResult, InstallGuide, JoinResult, LeaveResult, ModeState, NotificationItem, PointsBalance, PreflightReport, RouteState, RuntimeStatus, Service, SessionConsent, SettingsState, SetupResumeView, UnfinishedRestore, UsageView, WalletChoice, WorkerTarget } from "./wails";
 
-let state: AppState | null = null;
 // The language picker's state, from Go. null until the first read.
 let languageState: LanguageState | null = null;
 let selectedService: Service | null = null;
@@ -193,9 +190,7 @@ let dockerGuide: DockerGuide | null = null;
 let modeCardView: ModeCardView = "summary";
 let modeState: ModeState | null = null;
 let modeLeft: LeaveResult | null = null;
-type View = "dashboard" | "wizard" | "catalog" | "settings" | "fleet" | "activity" | "import" | "runtime" | "security";
 
-let activeView: View = "dashboard";
 let wizardStep = 1;
 let wizardCategories: string[] = [];
 let wizardSelected: string[] = [];
@@ -238,7 +233,6 @@ let customLoadError = "";
 // proxies state, kept so the editor can find the proxy it edits.
 let proxyEditing: ProxyView | "new" | null = null;
 let proxiesState: ProxiesState | null = null;
-let resetScrollAfterRender = false;
 // The dashboard chart's window: the web console opens on 7 days.
 let chartDays = 7;
 // The usage graphs under it share chartDays. usageContainer is the picked
@@ -272,14 +266,6 @@ let activityDeleting = 0;
 // Moves on with every Settings draw, so an answer that arrives after the user left
 // Settings, or after a newer draw began, is dropped instead of drawn over the page.
 let settingsRequest = 0;
-
-const root = document.querySelector<HTMLDivElement>("#app")!;
-
-// The title bar draws the window controls of this OS (render/chrome.ts): the
-// webview's user agent says which.
-const chromePlatform: WindowPlatform = windowPlatform(navigator.userAgent);
-const withChrome = (body: string) => chromeWithChrome(body, chromePlatform);
-const gatePage = (bar: string, panel: string, opts: {wide?: boolean} = {}) => chromeGatePage(bar, panel, {...opts, platform: chromePlatform});
 
 // The window can load before the Go side has finished starting (render/boot.ts):
 // wait for it on a calm page, and keep a Try again on the failed page.
@@ -414,7 +400,7 @@ async function applySetupResume() {
   const resume = await SetupResume().catch(() => null);
   if (!resume?.active) return;
   setupResume = resume;
-  if (state?.config.firstRunComplete) activeView = "runtime";
+  if (state?.config.firstRunComplete) setActiveView("runtime");
   else onboardingStep = "runtime";
 }
 
@@ -485,18 +471,20 @@ async function loadAppState(scope: "all" | "runtime" = "all") {
   }
 
   const previous = state;
+  let current: AppState;
   if (completeRuntimeCheck(request)) {
-    state = scope === "runtime" && previous
+    current = scope === "runtime" && previous
       ? { ...previous, runtime: next.runtime, notifications: next.notifications }
       : next;
   } else if (scope === "all" && previous) {
     const notice = previous.notifications?.find((item) => item.runtime) ?? null;
-    state = { ...next, ...withRuntimeReading(next, previous.runtime, notice) };
+    current = { ...next, ...withRuntimeReading(next, previous.runtime, notice) };
   } else {
     return;
   }
+  setState(current);
   // The caller draws the first screen and the transition out of onboarding.
-  if (previous && (previous.config.firstRunComplete || !state.config.firstRunComplete)) updateRuntimeSurfaces(state);
+  if (previous && (previous.config.firstRunComplete || !current.config.firstRunComplete)) updateRuntimeSurfaces(current);
 }
 
 async function onBackendEvent() {
@@ -1332,128 +1320,12 @@ function metricCard(label: string, value: string, caption: string) {
   `;
 }
 
-// One bar, no sidebar: brand, the views, then the money and the alerts. The page
-// title moves into the page itself (pageHead), like the web console.
-function pageHead(title: string, actions = "") {
-  return `
-    <div class="page-head">
-      <h1 class="page-title">${escapeHtml(title)}</h1>
-      ${actions ? `<div class="page-actions">${actions}</div>` : ""}
-    </div>
-  `;
-}
-
-function pageFoot() {
-  return `
-    <footer class="page-foot">
-      <span>CashPilot Desktop v${__APP_VERSION__}</span>
-      <button class="footer-link" data-url="https://github.com/GeiserX/CashPilot-Desktop">${ht("main.foot.source")}</button>
-      <button class="footer-link" data-url="https://github.com/GeiserX/CashPilot-Desktop/issues">${ht("main.foot.reportProblem")}</button>
-      <button class="footer-link" data-url="https://github.com/sponsors/GeiserX">${ht("main.foot.sponsor")}</button>
-    </footer>
-  `;
-}
-
-function officialLogoMark() {
-  return `
-    <svg class="brand-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" aria-hidden="true">
-      <defs>
-        <linearGradient id="brand-sun-gradient" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#FFD54F"/>
-          <stop offset="35%" stop-color="#FF9800"/>
-          <stop offset="65%" stop-color="#E91E63"/>
-          <stop offset="100%" stop-color="#7B1FA2"/>
-        </linearGradient>
-        <clipPath id="brand-sun-clip"><circle cx="16" cy="16" r="11"/></clipPath>
-      </defs>
-      <circle cx="16" cy="16" r="11" fill="url(#brand-sun-gradient)"/>
-      <g clip-path="url(#brand-sun-clip)">
-        <rect x="4" y="16" width="24" height="1.2" fill="#0A0A1A" opacity="0.85"/>
-        <rect x="4" y="18.5" width="24" height="1.5" fill="#0A0A1A" opacity="0.85"/>
-        <rect x="4" y="21.5" width="24" height="2" fill="#0A0A1A" opacity="0.85"/>
-        <rect x="4" y="25" width="24" height="3" fill="#0A0A1A" opacity="0.85"/>
-        <g transform="translate(17.1,12.2) rotate(-17) scale(0.2)" fill="#0A0A1A" opacity="0.65">
-          <path d="M37,1.2 C35.8,-1.8 32,-3.8 26,-3.9 L-22,-3.9 L-36.5,-4.8 L-37.6,-3.2 L-15,3.6 L24,3.8 C30.5,3.8 35,3 37,1.2 Z"/>
-          <path d="M-25,-3.9 L-31.8,-18.4 L-37.2,-18.6 L-36.4,-4.6 Z"/>
-          <path d="M-28.8,-18.6 L-42.5,-19.6 L-42.2,-17.6 L-31,-16.8 Z"/>
-          <path d="M-10,-7.2 L-23,-7.2 C-25.4,-7.2 -25.4,-1.8 -23,-1.8 L-10,-1.8 C-8.4,-1.8 -8.4,-7.2 -10,-7.2 Z"/>
-          <path d="M9,3 L-6,3.4 L-16.8,12.6 L-19.5,9.4 L-20.2,9.6 L-18.6,13.4 L-12.2,13.2 Z"/>
-        </g>
-      </g>
-    </svg>
-  `;
-}
-
-
-function topbar(active: View, current: AppState) {
-  // The total was computed IN summary.displayCurrency, so it must be labelled
-  // with that -- not with the configured preference, which can differ (the
-  // summary is a snapshot and the setting can change under it). Falling back to
-  // config only when the summary has no currency of its own.
-  const disp = current.summary?.displayCurrency || current.config.displayCurrency || "USD";
-  return `
-    <header class="topbar">
-      <div class="topbar-brand">
-        ${officialLogoMark()}
-        <span>CashPilot</span>
-      </div>
-      ${renderTopnav(active)}
-      <div class="topbar-right">
-        ${renderAddServiceButton(active)}
-        <button class="topbar-runtime ${runtimeUsable(current.runtime) ? "" : "text-warn"} ${active === "runtime" ? "active" : ""}" data-view="runtime" title="${escapeHtml(current.runtime.message || "")}">${topbarRuntimeLabel(current.runtime)}</button>
-        <span class="topbar-earnings" title="${ht("main.topbar.totalTitle")}">${escapeHtml(totalText(current.summary, disp))}</span>
-        <select class="currency-select" id="currency-select" title="${ht("main.topbar.currencyTitle")}">
-          ${(current.currencies || ["USD", "EUR"]).map((currency) => `<option value="${currency}" ${currency === current.config.displayCurrency ? "selected" : ""}>${currency}</option>`).join("")}
-        </select>
-        <details class="notification-menu">
-          ${renderAlerts(current.notifications)}
-        </details>
-      </div>
-    </header>
-  `;
-}
-
-function runtimeUsable(runtime: RuntimeStatus) {
-  return runtime.available || (runtime.nativeAvailable && runtimeState(runtime).kind !== "unknown");
-}
-
-function topbarRuntimeLabel(runtime: RuntimeStatus) {
-  const label = runtime.available ? ht("main.topbar.runtimeReady")
-    : runtimeState(runtime).kind === "unknown" ? ht("main.topbar.runtimeUnknown")
-    : runtime.nativeAvailable ? ht("main.topbar.nativeMode") : ht("main.topbar.runtimeOffline");
-  return `<span class="runtime-dot ${runtimeUsable(runtime) ? "ok" : "warn"}"></span>${label}`;
-}
-
-function renderAlerts(notifications: NotificationItem[] | null) {
-  return `
-    <summary aria-label="${ht("main.alerts.title")}">${ht("main.alerts.title")}${notifications?.length ? ` <span class="notify-badge">${notifications.length}</span>` : ""}</summary>
-    <div class="notification-popover">
-      <strong>${ht("main.alerts.title")}</strong>
-      ${notifications?.length ? notifications.map((item) => `
-        <div class="notification-item ${escapeHtml(item.level)}">
-          <span>${escapeHtml(item.title)}</span>
-          <small>${escapeHtml(notificationMessage(item))}</small>
-        </div>
-      `).join("") : `<p class="muted">${ht("main.alerts.none")}</p>`}
-    </div>
-  `;
-}
-
-function updateRuntimeChrome(current: AppState) {
-  const button = document.querySelector<HTMLButtonElement>(".topbar-runtime");
-  if (button) {
-    button.classList.toggle("text-warn", !runtimeUsable(current.runtime));
-    button.title = current.runtime.message;
-    button.innerHTML = topbarRuntimeLabel(current.runtime);
-  }
-  const alerts = document.querySelector(".notification-menu");
-  if (alerts) alerts.innerHTML = renderAlerts(current.notifications);
-}
 
 function setRuntimeReading(runtime: RuntimeStatus, notice: NotificationItem | null) {
   if (!state) return;
-  state = { ...state, ...withRuntimeReading(state, runtime, notice) };
-  updateRuntimeSurfaces(state);
+  const current = { ...state, ...withRuntimeReading(state, runtime, notice) };
+  setState(current);
+  updateRuntimeSurfaces(current);
 }
 
 function updateRuntimeSurfaces(current: AppState) {
@@ -1503,33 +1375,11 @@ async function refreshRuntimeSnapshot() {
 }
 
 function showView(view: View) {
-  activeView = view;
+  setActiveView(view);
   render();
   // These views draw Docker controls from the shared reading. Docker may have
   // started or stopped outside CashPilot since it was read, so read it again.
   if (view === "dashboard" || view === "import" || view === "fleet" || view === "activity") void refreshRuntimeSnapshot();
-}
-
-function wireShellNav(scope: ParentNode = document) {
-  scope.querySelectorAll<HTMLButtonElement>("[data-view]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const next = button.dataset.view;
-      if (next === "dashboard" || next === "wizard" || next === "catalog" || next === "settings" || next === "fleet" || next === "activity" || next === "import" || next === "runtime" || next === "security") {
-        ({ step: wizardStep, drafts: wizardRouteDrafts } = wizardAfterNav(next, wizardStep));
-        wizardWhereDrafts = {};
-        resetScrollAfterRender = true;
-        showView(next);
-      }
-    });
-  });
-  wireOpenLinks(scope, BrowserOpenURL);
-  wireCopyText(scope, (text) => navigator.clipboard.writeText(text), (error) => showErrorToast({scope: "clipboard", error: String(error)}));
-  scope.querySelector<HTMLSelectElement>("#currency-select")?.addEventListener("change", async (event) => {
-    const currency = (event.target as HTMLSelectElement).value;
-    await SaveSettings({displayCurrency: currency});
-    await loadAppState();
-    render();
-  });
 }
 
 function renderCatalog(current: AppState) {
@@ -2798,12 +2648,6 @@ function valueOf(selector: string) {
   return document.querySelector<HTMLInputElement | HTMLSelectElement>(selector)?.value || "";
 }
 
-function maybeResetScroll() {
-  if (!resetScrollAfterRender) return;
-  resetScrollAfterRender = false;
-  requestAnimationFrame(() => window.scrollTo({top: 0, left: 0}));
-}
-
 // The change against the day or the month before, as a caption under the amount.
 function changeCaption(pct: number, period: "day" | "month") {
   if (!pct || !Number.isFinite(pct)) return period === "day" ? t("main.change.noneDay") : t("main.change.noneMonth");
@@ -2836,7 +2680,7 @@ function renderPointsSection(points: PointsBalance[]) {
 function openWizard(input?: string | Event) {
   closeWizardDeployDrafts();
   const slug = typeof input === "string" ? input : "";
-  activeView = "wizard";
+  setActiveView("wizard");
   wizardStep = slug ? 3 : 1;
   wizardSelected = slug ? [slug] : [];
   wizardRouteDrafts = {};
@@ -3019,7 +2863,7 @@ async function revokeSessionRisk(slug: string) {
 }
 
 function applySessionConsents(consents: Record<string, SessionConsent> | null, slug: string) {
-  if (state) state = {...state, config: {...state.config, sessionConsent: consents}};
+  if (state) setState({...state, config: {...state.config, sessionConsent: consents}});
   const service = state?.services.find((svc) => svc.slug === slug);
   const slot = document.querySelector<HTMLElement>(`[data-session-slot="${CSS.escape(slug)}"]`);
   if (slot && service) {
@@ -3085,7 +2929,7 @@ async function removePayout(service: Service, id: number) {
 async function afterPayoutChange(service: Service) {
   await hydratePayouts(service);
   const summary = await GetEarningsSummary().catch(() => null);
-  if (state && summary) state = {...state, summary};
+  if (state && summary) setState({...state, summary});
 }
 
 function renderWizardProgress() {
@@ -3298,7 +3142,7 @@ async function hydrateWizardPreflight(service: Service) {
     slot.querySelector('[data-view="runtime"]')?.addEventListener("click", () => {
       ({ step: wizardStep, drafts: wizardRouteDrafts } = wizardAfterNav("runtime", wizardStep));
       wizardWhereDrafts = {};
-      resetScrollAfterRender = true;
+      requestScrollReset();
       showView("runtime");
     });
   };
@@ -3974,7 +3818,7 @@ async function refreshState() {
   if (!state) return;
   const deployments = await RefreshDeployments().catch(() => state?.deployments || []);
   await loadAppState();
-  state = {...state, deployments};
+  setState({...state, deployments});
   render();
 }
 
@@ -4024,107 +3868,16 @@ function setLogs(value: string) {
   out.scrollTop = out.scrollHeight;
 }
 
-// showToast renders a non-intrusive, auto-dismissing toast into the bottom-right stack.
-// Backend app:error / app:notice events arrive outside a normal state render, so they
-// cannot flow through the notification bell (which is rebuilt from GetAppState); this
-// is their surface. title + message are escapeHtml'd before the innerHTML sink.
-function showToast(className: string, borderVar: string, title: string, message: string) {
-  if (!message) return;
-  let stack = document.querySelector<HTMLDivElement>("#toast-stack");
-  if (!stack) {
-    stack = document.createElement("div");
-    stack.id = "toast-stack";
-    stack.style.cssText = "position:fixed;bottom:16px;inset-inline-end:16px;z-index:9999;display:grid;gap:8px;width:320px;max-width:calc(100vw - 32px);";
-    document.body.appendChild(stack);
-  }
-  const toast = document.createElement("div");
-  toast.className = className;
-  toast.style.cssText = `border-inline-start-color:var(${borderVar});background:var(--bg-secondary);box-shadow:0 18px 60px rgba(0,0,0,0.45);`;
-  toast.innerHTML = `<span>${escapeHtml(title)}</span><small>${escapeHtml(message)}</small>`;
-  stack.appendChild(toast);
-  setTimeout(() => toast.remove(), 8000);
-}
-
-// showErrorToast surfaces a backend app:error (a background or startup failure that
-// arrives outside a normal state render). It is also reused by the frontend action
-// handlers to report a rejected bound call on views without an output pre.
-function showErrorToast(payload: {scope?: string; error?: string} | string) {
-  const scope = typeof payload === "object" && payload ? payload.scope ?? "" : "";
-  const message = typeof payload === "object" && payload ? payload.error ?? "" : String(payload);
-  showToast("notification-item error", "--error", scope ? t("main.toast.scopedError", {scope: scopeLabel(scope)}) : t("main.toast.error"), message);
-}
-
-// showInfoToast surfaces a backend app:notice — an informational advisory (e.g. a
-// "restart required" heads-up) styled distinctly from an error so a successful action
-// is not reported as a failure.
-function showInfoToast(payload: {scope?: string; message?: string} | string) {
-  const scope = typeof payload === "object" && payload ? payload.scope ?? "" : "";
-  const message = typeof payload === "object" && payload ? payload.message ?? "" : String(payload);
-  showToast("notification-item", "--warning", scope ? t("main.toast.scopedNotice", {scope: scopeLabel(scope)}) : t("main.toast.notice"), message);
-}
-
-// A toast's scope as its title says it. The scopes are this file's own and the
-// backend's (emitError, emitNotice); one this list does not know is shown as sent.
-function scopeLabel(scope: string) {
-  switch (scope) {
-    case "activity":
-      return t("main.scope.activity");
-    case "background":
-      return t("main.scope.background");
-    case "cash-out":
-      return t("main.scope.cashOut");
-    case "clipboard":
-      return t("main.scope.clipboard");
-    case "consent":
-      return t("main.scope.consent");
-    case "credentials":
-      return t("main.scope.credentials");
-    case "custom service":
-      return t("main.scope.customService");
-    case "fleet":
-      return t("main.scope.fleet");
-    case "import":
-      return t("main.scope.import");
-    case "language":
-      return t("main.scope.language");
-    case "mode":
-      return t("main.scope.mode");
-    case "proxies":
-      return t("main.scope.proxies");
-    case "proxy":
-      return t("main.scope.proxy");
-    case "proxy test":
-      return t("main.scope.proxyTest");
-    case "securevm":
-      return t("main.scope.securevm");
-    case "restore":
-      return t("main.scope.restore");
-    case "runtime":
-      return t("main.scope.runtime");
-    case "Server commands":
-      return t("main.scope.serverCommands");
-    case "settings":
-      return t("main.scope.settings");
-    case "worker":
-      return t("main.scope.worker");
-    default:
-      return scope;
-  }
-}
-
-function wireChrome() {
-  document.querySelectorAll<HTMLButtonElement>("[data-window-action]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const action = button.dataset.windowAction;
-      if (action === "close") Quit();
-      if (action === "minimise") WindowMinimise();
-      if (action === "maximise") WindowToggleMaximise();
-    });
-  });
-}
-
-function capitalize(value: string) {
-  return value ? value.charAt(0).toUpperCase() + value.slice(1) : "";
-}
+// The shell and the screens reach the router through these (app/hooks.ts).
+setAppHooks({
+  render,
+  loadAppState,
+  navigate(view) {
+    ({ step: wizardStep, drafts: wizardRouteDrafts } = wizardAfterNav(view, wizardStep));
+    wizardWhereDrafts = {};
+    requestScrollReset();
+    showView(view);
+  },
+});
 
 void boot();
