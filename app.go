@@ -1254,9 +1254,9 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 			Comparable:   rec.Currency == cash.Currency,
 		}
 		if cp.Comparable && cash.MinAfterFirst > 0 {
-			paid, err := a.store.ListPayouts(rec.Platform)
+			paid, err := a.store.HasPayoutSinceCredentialsSave(rec.Platform)
 			switch {
-			case err == nil && len(paid) > 0:
+			case err == nil && paid:
 				cp.MinAmount = cash.MinAfterFirst
 			case meetsCashoutMinimum(rec.Balance, cash.MinAfterFirst, cash.MinExclusive) &&
 				!meetsCashoutMinimum(rec.Balance, cash.MinAmount, cash.MinExclusive):

@@ -25,12 +25,18 @@ func (a *App) ListPayouts(slug string) ([]store.Payout, error) {
 	if err := a.ready(); err != nil {
 		return nil, err
 	}
-	return a.store.ListPayouts(slug)
+	paid, err := a.store.ListPayouts(slug)
+	for i := range paid {
+		if svc, ok := a.catalog.Get(paid[i].Platform); ok {
+			paid[i].Currency = svc.Cashout.CanonicalCurrency(paid[i].Currency)
+		}
+	}
+	return paid, err
 }
 
 // RecordPayout records a cash-out for a catalog service. currency "" is the unit
-// the service's balance is recorded in (then the catalog's cash-out currency,
-// then USD); date "" is today, otherwise YYYY-MM-DD and not in the future.
+// set by the cash-out policy or inferred from the balance. Date "" is today;
+// otherwise it must be YYYY-MM-DD and not in the future.
 func (a *App) RecordPayout(slug string, amount float64, currency, method, date string) (store.Payout, error) {
 	if err := a.ready(); err != nil {
 		return store.Payout{}, err
@@ -84,7 +90,7 @@ func (a *App) recordPayout(slug string, amount float64, currency, method, date s
 	if len(currency) > 12 {
 		return store.Payout{}, errors.New(i18n.T("go.app.payout.currencyLong", "n", 12))
 	}
-	if currency == "" {
+	if currency == "" && !svc.Cashout.PreferPayoutCurrency {
 		for _, rec := range a.store.ListLatestEarnings() {
 			if rec.Platform == slug && rec.Error == "" {
 				currency = rec.Currency
@@ -97,6 +103,7 @@ func (a *App) recordPayout(slug string, amount float64, currency, method, date s
 	if currency == "" {
 		currency = "USD"
 	}
+	currency = svc.Cashout.CanonicalCurrency(currency)
 	// Only today's quote exists. A past cash-out in a token priced at it would be
 	// restated by today's price, so it stays unpriced and is counted as such.
 	var rate *float64

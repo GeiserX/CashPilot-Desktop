@@ -698,13 +698,25 @@ type EarningsEstimate struct {
 }
 
 type Cashout struct {
-	Method        string  `json:"method" yaml:"method"`
-	DashboardURL  string  `json:"dashboardUrl" yaml:"dashboard_url"`
-	MinAmount     float64 `json:"minAmount" yaml:"min_amount"`
-	MinAfterFirst float64 `json:"minAfterFirst,omitempty" yaml:"min_after_first"`
-	MinExclusive  bool    `json:"minExclusive,omitempty" yaml:"min_exclusive"`
-	Currency      string  `json:"currency" yaml:"currency"`
-	Notes         string  `json:"notes" yaml:"notes"`
+	Method               string   `json:"method" yaml:"method"`
+	DashboardURL         string   `json:"dashboardUrl" yaml:"dashboard_url"`
+	MinAmount            float64  `json:"minAmount" yaml:"min_amount"`
+	MinAfterFirst        float64  `json:"minAfterFirst,omitempty" yaml:"min_after_first"`
+	MinExclusive         bool     `json:"minExclusive,omitempty" yaml:"min_exclusive"`
+	Currency             string   `json:"currency" yaml:"currency"`
+	PreferPayoutCurrency bool     `json:"preferPayoutCurrency,omitempty" yaml:"prefer_payout_currency"`
+	CurrencyAliases      []string `json:"-" yaml:"currency_aliases"`
+	Notes                string   `json:"notes" yaml:"notes"`
+}
+
+// CanonicalCurrency resolves retired tickers declared for this service.
+func (c Cashout) CanonicalCurrency(currency string) string {
+	for _, alias := range c.CurrencyAliases {
+		if c.Currency != "" && strings.EqualFold(currency, alias) {
+			return c.Currency
+		}
+	}
+	return currency
 }
 
 type CollectorMetadata struct {

@@ -267,6 +267,9 @@ func TestCashoutReadinessUsesCatalogRules(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			app := payoutApp(t)
 			if tc.priorPaid {
+				if err := app.store.SaveCredentials(tc.platform, map[string]string{"REPOCKET_EMAIL": "test@example.test"}); err != nil {
+					t.Fatal(err)
+				}
 				if _, err := app.store.AddPayout(store.Payout{Platform: tc.platform, Amount: 5, Currency: "USD"}); err != nil {
 					t.Fatal(err)
 				}
@@ -279,5 +282,59 @@ func TestCashoutReadinessUsesCatalogRules(t *testing.T) {
 				t.Fatalf("got %+v, want minimum %g, comparable %t, eligible %t", got, tc.minimum, tc.comparable, tc.eligible)
 			}
 		})
+	}
+}
+
+func TestRecordPayoutUsesCatalogCurrencyRules(t *testing.T) {
+	app := payoutApp(t)
+	for _, tc := range []struct{ slug, balanceUnit, override, want string }{
+		{"grass", "GRASS", "", "USDC"},
+		{"grass", "GRASS", "GRASS", "GRASS"},
+		{"sentinel-dvpn", "DVPN", "", "P2P"},
+		{"sentinel-dvpn", "DVPN", "DVPN", "P2P"},
+	} {
+		t.Run(tc.slug+"/"+tc.override, func(t *testing.T) {
+			_, err := app.store.SaveEarnings(store.EarningsRecord{Platform: tc.slug, Balance: 200, Currency: tc.balanceUnit})
+			if err != nil {
+				t.Fatal(err)
+			}
+			paid, err := app.recordPayout(tc.slug, 5, tc.override, "", "", payoutNow)
+			if err != nil || paid.Currency != tc.want {
+				t.Fatalf("got %+v, %v, want payout in %s", paid, err, tc.want)
+			}
+		})
+	}
+
+	if _, err := app.store.AddPayout(store.Payout{Platform: "sentinel-dvpn", Amount: 5, Currency: "DVPN"}); err != nil {
+		t.Fatal(err)
+	}
+	provider := runtime.NewDockerProvider()
+	app.runtime = provider
+	app.services = services.NewManager(provider, app.catalog, app.store)
+	paid, err := app.ListPayouts("sentinel-dvpn")
+	if err != nil || len(paid) != 3 || paid[0].Currency != "P2P" || paid[0].FxRateUSD != nil {
+		t.Fatalf("got %+v, %v, want legacy amount shown in P2P with original FX", paid, err)
+	}
+}
+
+func TestRepocketAccountChangeKeepsTheRepeatTierUnknown(t *testing.T) {
+	app := payoutApp(t)
+	reading := []store.EarningsRecord{{Platform: "repocket", Balance: 3, Currency: "USD"}}
+	saveAccount := func(email string) {
+		t.Helper()
+		if err := app.store.SaveCredentials("repocket", map[string]string{"REPOCKET_EMAIL": email}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saveAccount("first@example.test")
+	if _, err := app.store.AddPayout(store.Payout{Platform: "repocket", Amount: 5, Currency: "USD"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := app.computeEarningsSummary(reading).Breakdown[0].Cashout; !got.Eligible {
+		t.Fatalf("expected the repeat tier on the current account, got %+v", got)
+	}
+	saveAccount("other@example.test")
+	if got := app.computeEarningsSummary(reading).Breakdown[0].Cashout; got.Comparable || got.Eligible {
+		t.Fatalf("expected the new account’s tier to be unknown, got %+v", got)
 	}
 }
