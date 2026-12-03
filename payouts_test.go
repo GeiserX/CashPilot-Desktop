@@ -246,3 +246,38 @@ func TestPayoutBindingsWaitForStartupThenWork(t *testing.T) {
 		t.Fatalf("the removed cash-out is still listed: %+v", got)
 	}
 }
+
+func TestCashoutReadinessUsesCatalogRules(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		platform   string
+		balance    float64
+		priorPaid  bool
+		minimum    float64
+		comparable bool
+		eligible   bool
+	}{
+		{"Bitping at cutoff", "bitping", 0.05, false, 0.05, true, false},
+		{"Bitping above cutoff", "bitping", 0.0501, false, 0.05, true, true},
+		{"Repocket below both tiers", "repocket", 1.99, false, 4, true, false},
+		{"Repocket tier unknown", "repocket", 3, false, 4, false, false},
+		{"Repocket first minimum reached", "repocket", 4, false, 4, true, true},
+		{"Repocket repeat minimum reached", "repocket", 2, true, 2, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := payoutApp(t)
+			if tc.priorPaid {
+				if _, err := app.store.AddPayout(store.Payout{Platform: tc.platform, Amount: 5, Currency: "USD"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			summary := app.computeEarningsSummary([]store.EarningsRecord{
+				{Platform: tc.platform, Balance: tc.balance, Currency: "USD"},
+			})
+			got := summary.Breakdown[0].Cashout
+			if got.MinAmount != tc.minimum || got.Comparable != tc.comparable || got.Eligible != tc.eligible {
+				t.Fatalf("got %+v, want minimum %g, comparable %t, eligible %t", got, tc.minimum, tc.comparable, tc.eligible)
+			}
+		})
+	}
+}

@@ -634,6 +634,7 @@ type ServiceEarning struct {
 // currency; otherwise the UI hides the progress bar.
 type CashoutProgress struct {
 	MinAmount    float64 `json:"minAmount"`
+	MinExclusive bool    `json:"minExclusive,omitempty"`
 	Currency     string  `json:"currency"`
 	Percent      float64 `json:"percent"`
 	Eligible     bool    `json:"eligible"`
@@ -1245,16 +1246,28 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 		}
 		cp := CashoutProgress{
 			MinAmount:    cash.MinAmount,
+			MinExclusive: cash.MinExclusive,
 			Currency:     cash.Currency,
 			Method:       cash.Method,
 			DashboardURL: cash.DashboardURL,
 			Notes:        cash.Notes,
 			Comparable:   rec.Currency == cash.Currency,
 		}
-		if cp.Comparable && cash.MinAmount > 0 {
-			cp.Percent = max(0, min(100, rec.Balance/cash.MinAmount*100))
+		if cp.Comparable && cash.MinAfterFirst > 0 {
+			paid, err := a.store.ListPayouts(rec.Platform)
+			switch {
+			case err == nil && len(paid) > 0:
+				cp.MinAmount = cash.MinAfterFirst
+			case meetsCashoutMinimum(rec.Balance, cash.MinAfterFirst, cash.MinExclusive) &&
+				!meetsCashoutMinimum(rec.Balance, cash.MinAmount, cash.MinExclusive):
+				// A payout before installation could have unlocked the lower minimum.
+				cp.Comparable = false
+			}
 		}
-		cp.Eligible = cp.Comparable && cash.MinAmount > 0 && rec.Balance >= cash.MinAmount
+		if cp.Comparable && cp.MinAmount > 0 {
+			cp.Percent = max(0, min(100, rec.Balance/cp.MinAmount*100))
+			cp.Eligible = meetsCashoutMinimum(rec.Balance, cp.MinAmount, cp.MinExclusive)
+		}
 		se.Cashout = cp
 		summary.Breakdown = append(summary.Breakdown, se)
 	}
@@ -1277,6 +1290,10 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 	summary.FiatCurrencies = fiatCodes
 	summary.RatesUpdated = snap.LastUpdated
 	return summary
+}
+
+func meetsCashoutMinimum(balance, minimum float64, exclusive bool) bool {
+	return balance > minimum || (!exclusive && balance == minimum)
 }
 
 // serviceName resolves a catalog display name for a slug, falling back to the

@@ -1,1 +1,2 @@
 - Sync the Bitping and Repocket payout minimums and the Grass and Sentinel payout currencies from the web catalog.
+- Use Bitping’s strict cutoff and Repocket’s repeat-payout minimum in Desktop payout progress.

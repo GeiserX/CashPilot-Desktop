@@ -792,6 +792,7 @@ export interface ServiceEarning {
 
 export interface CashoutProgress {
   minAmount: number;
+  minExclusive?: boolean;
   currency: string;
   percent: number;
   eligible: boolean;
@@ -1272,7 +1273,7 @@ export interface Service {
     frequency: string;
   };
   earnings: { monthlyLow: number; monthlyHigh: number; currency: string; per: string; notes: string };
-  cashout: { method: string; dashboardUrl: string; minAmount: number; currency: string; notes: string };
+  cashout: { method: string; dashboardUrl: string; minAmount: number; minAfterFirst?: number; minExclusive?: boolean; currency: string; notes: string };
   platforms: string[];
   collector: { type: string; notes: string; credentialHint: string; perNodeEarnings: boolean; accrual?: string };
   payout: {
