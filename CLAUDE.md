@@ -7,7 +7,7 @@ Cross-platform desktop app (Wails 2.x + Go + vanilla TypeScript) for deploying a
 ## Tech Stack
 
 - **Backend**: Go 1.26.x (Wails framework)
-- **Frontend**: Vanilla TypeScript + Vite (no UI framework; single-file innerHTML templating in `frontend/src/main.ts`)
+- **Frontend**: Vanilla TypeScript + Vite (no UI framework; innerHTML templating, one module per screen in `frontend/src/screens/`)
 - **Storage**: SQLite (local state)
 - **Runtime**: Docker socket / Podman / managed VM
 - **Build**: Wails CLI (`wails build`)
@@ -57,12 +57,15 @@ go tool cover -html=coverage.out
 ### Frontend
 
 `frontend/src/render/` holds the PURE render functions — no DOM, no globals, no
-import-time side effects — so a Node harness can import them. Everything else
-still lives in `main.ts`, which grabs `#app` at module scope and therefore cannot
-be imported by anything.
+import-time side effects — so a Node harness can import them. `app/` holds what
+every screen shares: the state (`store.ts`), the router hooks, the page chrome
+and `#app` itself (`shell.ts`), toasts and language. `screens/` holds one module
+per screen. `main.ts` keeps startup, navigation, the runtime and onboarding pages.
+`app/` and `screens/` touch the document at import, so only the browser build
+imports them; `docs/design/ui-structure.md` says how the split was done.
 
 The one shared state in `render/` is the locale in `render/i18n.ts`. It starts as
-English, and only `main.ts` changes it, with `setLocale`. A check that draws
+English, and only `app/language.ts` changes it, with `setLocale`. A check that draws
 another language calls `setLocale` itself first.
 
 ```bash
