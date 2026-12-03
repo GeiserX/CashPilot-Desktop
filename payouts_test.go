@@ -337,4 +337,12 @@ func TestRepocketAccountChangeKeepsTheRepeatTierUnknown(t *testing.T) {
 	if got := app.computeEarningsSummary(reading).Breakdown[0].Cashout; got.Comparable || got.Eligible {
 		t.Fatalf("expected the new account’s tier to be unknown, got %+v", got)
 	}
+	if _, err := app.store.AddPayout(store.Payout{
+		Platform: "repocket", Amount: 5, Currency: "USD", PaidOn: "2026-01-01",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := app.computeEarningsSummary(reading).Breakdown[0].Cashout; got.Comparable || got.Eligible {
+		t.Fatalf("a backdated payout must leave the new account’s tier unknown, got %+v", got)
+	}
 }

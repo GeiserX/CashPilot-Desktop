@@ -65,11 +65,11 @@ func (s *Store) AddPayout(p Payout) (Payout, error) {
 }
 
 // HasPayoutSinceCredentialsSave looks for recorded payouts under the current
-// credentials. Payouts already in the ledger when credentials changed may
-// belong to a different account.
+// credentials. A payout made or logged before credentials changed may belong
+// to a different account.
 func (s *Store) HasPayoutSinceCredentialsSave(platform string) (bool, error) {
 	rows, err := s.db.Query(`
-		SELECT credentials.updated_at, payouts.created_at
+		SELECT credentials.updated_at, payouts.created_at, payouts.paid_on
 		FROM credentials JOIN payouts ON credentials.slug = payouts.platform
 		WHERE credentials.slug = ?
 	`, platform)
@@ -78,8 +78,8 @@ func (s *Store) HasPayoutSinceCredentialsSave(platform string) (bool, error) {
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var saved, recorded string
-		if err := rows.Scan(&saved, &recorded); err != nil {
+		var saved, recorded, paidOn string
+		if err := rows.Scan(&saved, &recorded, &paidOn); err != nil {
 			return false, err
 		}
 		after, err := time.Parse(time.RFC3339Nano, saved)
@@ -95,7 +95,7 @@ func (s *Store) HasPayoutSinceCredentialsSave(platform string) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if at.After(after) {
+		if at.After(after) && paidOn >= after.Format(time.DateOnly) {
 			return true, nil
 		}
 	}
