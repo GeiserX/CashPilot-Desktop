@@ -88,7 +88,10 @@ The target structure and the order of the split are in
 `docs/design/ui-structure.md`.
 
 ```bash
-cd frontend && npx vite build && CHROME_BIN=/path/to/chrome node scripts/preview_screens.mjs /tmp/screens
+cd frontend && npx vite build && CHROME_BIN=/path/to/chrome node scripts/preview_screens.mjs /tmp/screens-before
+# make the change, then:
+cd frontend && npx vite build && CHROME_BIN=/path/to/chrome node scripts/preview_screens.mjs /tmp/screens-after
+diff -r -x '*.png' /tmp/screens-before /tmp/screens-after
 ```
 
 CI runs typecheck → render checks → `vite build` on every PR. Before this, the
