@@ -1204,6 +1204,135 @@ func TestGuardBootUnderALockOnACleanFence(t *testing.T) {
 	}
 }
 
+func TestBootUnderProofLockKeepsTheExistingDriftCut(t *testing.T) {
+	ctx := t.Context()
+	r := newRig(t)
+	deny := netip.MustParsePrefix("10.0.0.0/8")
+	if err := r.f.RemoveDeny(ctx, r.p.VMID, r.p.Owner, []netip.Prefix{deny}); err != nil {
+		t.Fatal(err)
+	}
+	if err := expectStillCut(r.d.Pass(ctx), "acl"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.f.AddDeny(ctx, r.p.VMID, r.p.Owner, []netip.Prefix{deny}); err != nil {
+		t.Fatal(err)
+	}
+	if err := winvm.WriteProofLock(r.dir, provedAt.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	r.d.Boot(ctx)
+	if err := os.Remove(filepath.Join(r.dir, winvm.LockFile)); err != nil {
+		t.Fatal(err)
+	}
+	if err := expectStillCut(r.d.Pass(ctx), "acl"); err != nil {
+		t.Fatal(err)
+	}
+	if st := r.d.Boot(ctx); st.Network != winvm.NetConnected || st.Fence != winvm.FenceHeld {
+		t.Fatalf("unlocked boot did not lift the cut after verifying the fence: %+v", st)
+	}
+}
+
+func TestUnlockedBootClearsARepairedCutWhileAskedToStayOff(t *testing.T) {
+	ctx := t.Context()
+	r := newRig(t)
+	deny := netip.MustParsePrefix("10.0.0.0/8")
+	if err := r.f.RemoveDeny(ctx, r.p.VMID, r.p.Owner, []netip.Prefix{deny}); err != nil {
+		t.Fatal(err)
+	}
+	if err := expectStillCut(r.d.Pass(ctx), "acl"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.f.AddDeny(ctx, r.p.VMID, r.p.Owner, []netip.Prefix{deny}); err != nil {
+		t.Fatal(err)
+	}
+	r.writePrefs(`{"keepOff":true}`)
+	loop := winvm.NewGuardLoop(r.d)
+	if st := loop.Boot(ctx); st.Fence != winvm.FenceHeld || st.Network == winvm.NetConnected {
+		t.Fatalf("verified boot should lift the cut while keeping the VM off: %+v", st)
+	}
+	r.writePrefs(`{"keepOff":false,"approvedNetworks":[{"gatewayMac":"00-00-5E-00-53-01","profileId":"{6A5D2C1E-0B7F-4C3A-9E21-5F8D7C6B4A30}"}]}`)
+	if st := loop.Tick(ctx); st.Network != winvm.NetConnected || st.Fence != winvm.FenceHeld {
+		t.Fatalf("the VM did not reconnect after keep-off was cleared: %+v", st)
+	}
+}
+
+func TestBootRetriesAnUnfinishedCheckOfAnExistingCut(t *testing.T) {
+	for _, name := range []string{"proof lock", "failed host reading", "failed inventory", "failed inventory during retry"} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			r := newRig(t)
+			deny := netip.MustParsePrefix("10.0.0.0/8")
+			if err := r.f.RemoveDeny(ctx, r.p.VMID, r.p.Owner, []netip.Prefix{deny}); err != nil {
+				t.Fatal(err)
+			}
+			if err := expectStillCut(r.d.Pass(ctx), "acl"); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.f.AddDeny(ctx, r.p.VMID, r.p.Owner, []netip.Prefix{deny}); err != nil {
+				t.Fatal(err)
+			}
+			switch name {
+			case "proof lock":
+				if err := winvm.WriteProofLock(r.dir, provedAt.Add(time.Hour)); err != nil {
+					t.Fatal(err)
+				}
+			case "failed host reading", "failed inventory during retry":
+				r.f.FailNext("ReadHostNet", nil)
+			case "failed inventory":
+				r.f.FailNext("Inventory", nil)
+			}
+			loop := winvm.NewGuardLoop(r.d)
+			if st := loop.Boot(ctx); st.Network == winvm.NetConnected || st.Fence != winvm.FenceCut {
+				t.Fatalf("an unfinished check lifted the cut: %+v", st)
+			}
+			if name == "proof lock" {
+				if st := loop.Tick(ctx); st.Network == winvm.NetConnected || st.Fence != winvm.FenceCut {
+					t.Fatalf("a locked retry lifted the cut: %+v", st)
+				}
+				if err := os.Remove(filepath.Join(r.dir, winvm.LockFile)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if name == "failed inventory during retry" {
+				r.f.FailNext("Inventory", nil)
+				if st := loop.Tick(ctx); st.Network == winvm.NetConnected || st.Fence != winvm.FenceCut {
+					t.Fatalf("a failed inventory lifted the cut: %+v", st)
+				}
+			}
+			if st := loop.Tick(ctx); st.Network != winvm.NetConnected || st.Fence != winvm.FenceHeld {
+				t.Fatalf("the retry did not complete the pending fence check: %+v", st)
+			}
+		})
+	}
+}
+
+func TestBootDoesNotStartAnUnattachedAdapter(t *testing.T) {
+	ctx := t.Context()
+	r := newRig(t)
+	r.f.SetVMState(r.p.VMID, "Off")
+	unattached := true
+	r.d.HV = tamperOnConnect{r.f, func() {
+		if unattached {
+			if err := r.f.Disconnect(ctx, r.p.VMID, r.p.Owner, r.p.AdapterID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}}
+	loop := winvm.NewGuardLoop(r.d)
+	m := r.mark()
+	st := loop.Boot(ctx)
+	if calls := r.since(m); !slices.Contains(calls, "Connect") || slices.Contains(calls, "Start") {
+		t.Fatalf("guard did not wait for an actual switch attachment: %v", calls)
+	}
+	if st.Network == winvm.NetConnected || r.connectedNow() || !strings.Contains(st.Reason, "could not be connected safely") {
+		t.Fatalf("guard did not report the missing switch attachment: %+v", st)
+	}
+	unattached = false
+	if st := loop.Tick(ctx); st.Network != winvm.NetConnected || !r.connectedNow() {
+		t.Fatalf("guard did not retry attaching the adapter: %+v", st)
+	}
+}
+
 // tamperOnConnect is the fake with a fence that changes the moment the VM is
 // connected.
 type tamperOnConnect struct {

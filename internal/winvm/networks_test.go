@@ -153,6 +153,11 @@ func TestSubnetCollision(t *testing.T) {
 	if full, _ := FullTunnel(split, ourSwitchID); !full {
 		t.Errorf("the split default route is not a full tunnel")
 	}
+	physical := testHost()
+	physical.Routes = append(physical.Routes, route("128.0.0.0/1", ifEthernet, "", 0))
+	if hit, _ := SubnetCollision(physical, ourSwitchID, testSubnet); !hit {
+		t.Error("a short on-link route on a physical adapter overlaps the VM subnet")
+	}
 	// The default route via a gateway is not a collision.
 	if hit, _ := SubnetCollision(testHost(), ourSwitchID, testSubnet); hit {
 		t.Errorf("the default route counted as a collision")
