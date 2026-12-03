@@ -130,6 +130,12 @@ export function minerTick<T extends MinerFleet>(last: T | null, next: T | null |
   return next;
 }
 
+// The miners a full Fleet draw shows: the ones read now, or the last ones when Go
+// could not read the reports, as the refresh does.
+export function minersToDraw<T extends MinerFleet>(last: T | null, fleet: T): T["miners"] {
+  return (minerTick(last, fleet) ?? fleet).miners;
+}
+
 // The miner rows for each holder on the page, by device id. A device the fleet no
 // longer has gets "", so the rows of a removed worker go.
 export function minerRows(fleet: MinerFleet, ids: string[], now: number = Date.now()): Record<string, string> {
