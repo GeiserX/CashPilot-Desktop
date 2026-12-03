@@ -529,7 +529,12 @@ func TestEnableFenceListsTheEarnersToMove(t *testing.T) {
 // With isolation turned off and our network still there, the table keeps only its
 // masquerade, so earners still on the network keep their internet.
 func TestReconcileReducesTheFenceWhenTurnedOff(t *testing.T) {
-	fake := &fakeDocker{}
+	fake := &fakeDocker{earners: []map[string]any{{
+		"Id": "other-id", "Names": []string{"/fixture-other"}, "State": "running",
+		"NetworkSettings": map[string]any{
+			"Networks": map[string]any{"bridge": map[string]any{"NetworkID": "default-bridge"}},
+		},
+	}}}
 	fake.fenceNet = fake.fenceNetwork(true, map[string]string{optBridgeName: fenceBridge})
 	fake.start(t)
 	p := &DockerProvider{}
@@ -551,6 +556,38 @@ func TestReconcileReducesTheFenceWhenTurnedOff(t *testing.T) {
 	_ = json.Unmarshal(fake.fenceCreate, &body)
 	if !slices.Contains(body.Env, "FENCE_FILTER=0") {
 		t.Errorf("the helper was asked for the full fence with isolation off: %v", body.Env)
+	}
+}
+
+func TestReconcileKeepsTheFenceForAnotherRuntime(t *testing.T) {
+	for _, state := range []string{"running", "exited", "created"} {
+		t.Run(state, func(t *testing.T) {
+			networkID := "fencenet"
+			if state == "created" {
+				networkID = ""
+			}
+			worker := map[string]any{
+				"Id": "worker-id", "Names": []string{"/fixture-worker"}, "State": state,
+				"Labels":     map[string]string{LabelManaged: "true", LabelService: "fixture"},
+				"HostConfig": map[string]any{"NetworkMode": FenceNetwork},
+				"NetworkSettings": map[string]any{
+					"Networks": map[string]any{FenceNetwork: map[string]any{"NetworkID": networkID}},
+				},
+			}
+			fake := &fakeDocker{earners: []map[string]any{worker}}
+			fake.fenceNet = fake.fenceNetwork(true, map[string]string{optBridgeName: fenceBridge})
+			fake.start(t)
+			p := &DockerProvider{}
+			p.SetIsolationSetting(func() string { return "off" })
+			p.ReconcileFence(context.Background())
+			status := p.FenceStatus()
+			if status.State != "failed" || !strings.Contains(status.Error, "fixture-worker") {
+				t.Errorf("expected the shared fence to remain in place, got %+v", status)
+			}
+			if ranFence(fake) {
+				t.Errorf("the helper rewrote another runtime's fence: %v", fake.recorded())
+			}
+		})
 	}
 }
 

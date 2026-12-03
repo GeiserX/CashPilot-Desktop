@@ -234,3 +234,28 @@ func TestAComposeContainerIsNeverDesktops(t *testing.T) {
 		t.Fatalf("the compose container changed: %+v, present %v", c, ok)
 	}
 }
+
+func TestAnInspectionErrorStopsDesktopContainerActions(t *testing.T) {
+	ctx := t.Context()
+	daemon := startHarnessDocker(t)
+	provider := NewDockerProvider()
+	const slug = "cmd-example"
+	name := containerName(slug)
+	if _, err := provider.Deploy(ctx, DeploySpec{Slug: slug, Service: commandService, Env: map[string]string{"TOKEN": "example"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	daemon.FailInspect(name)
+	daemon.ResetCalls()
+
+	if err := provider.Stop(ctx, slug, 1); err == nil {
+		t.Error("Stop accepted a failed ownership check")
+	}
+	if _, err := provider.Logs(ctx, slug, 10); err == nil {
+		t.Error("Logs accepted a failed ownership check")
+	}
+	for _, call := range daemon.CallsWithQuery() {
+		if strings.Contains(call, "/stop") || strings.Contains(call, "/logs") {
+			t.Errorf("an action followed a failed inspection: %s", call)
+		}
+	}
+}

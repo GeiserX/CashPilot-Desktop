@@ -1,0 +1,1 @@
+- Keep another runtime's containers and LAN fence intact when Desktop shares its Docker daemon.
