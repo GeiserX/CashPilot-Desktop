@@ -1,8 +1,8 @@
 // Pure formatting helpers, extracted from main.ts so they can be TESTED.
 //
-// main.ts does `const root = document.querySelector("#app")!` at module scope
-// and imports the Wails runtime, so importing it from a Node harness needs a
-// DOM, a CSS loader and Wails stubs. Nothing in this file touches the document,
+// app/shell.ts grabs `#app` at module scope, and it and main.ts import the Wails
+// runtime, so importing either from a Node harness needs a DOM, a CSS loader
+// and Wails stubs. Nothing in this file touches the document,
 // the network or any global — importing it is free, which is the whole point.
 //
 // This is the first step CashPilot-Desktop-tft asks for. Behaviour is unchanged:
