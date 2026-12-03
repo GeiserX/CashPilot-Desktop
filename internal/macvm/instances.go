@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,13 +21,15 @@ import (
 
 // copiesWait is how long a start waits for copies that Tart no longer lists
 // to go away (Virtualization's XPC service can outlive `tart stop` briefly).
-// stopWait is how long a restart waits for every copy to end after a stop,
-// and stopSettle how long any stop waits for them before it returns.
+// stopSettle is how long any stop waits for them before it returns, and
+// stopWait how much longer a restart waits for every copy to end. Each read
+// of the process table and the open files is bounded by readLimit.
 var (
 	copiesWait = 30 * time.Second
-	stopWait   = 2 * time.Minute
-	stopSettle = 15 * time.Second
+	stopSettle = 45 * time.Second
+	stopWait   = 30 * time.Second
 	copiesPoll = 2 * time.Second
+	readLimit  = time.Minute
 )
 
 // errTwoCopies means a copy of the VM that Tart does not list still runs, so a
@@ -60,8 +63,9 @@ type vmState struct {
 // Any is whether some copy of the VM runs.
 func (s vmState) Any() bool { return s.Listed || len(s.PIDs) > 0 }
 
-// vmState asks Tart and the process table. Any failed read is an error: the
-// caller must not take it for "nothing runs".
+// vmState asks Tart and the process table. A failed read is an error, so the
+// caller never takes it for "nothing runs"; a VM that Tart lists runs
+// whatever the process table says.
 func (d *Daemon) vmState(ctx context.Context, inst Install) (vmState, error) {
 	var s vmState
 	listed, err := d.tartListed(ctx, inst)
@@ -70,6 +74,9 @@ func (d *Daemon) vmState(ctx context.Context, inst Install) (vmState, error) {
 	}
 	s.Listed = listed
 	s.PIDs, err = d.copies(ctx)
+	if s.Listed {
+		return s, nil
+	}
 	return s, err
 }
 
@@ -83,6 +90,8 @@ var diskSuffix = "/" + filepath.Join("vms", VMName, "disk.img")
 // vms/CashPilot-VM/disk.img open. The path is matched by its end, not by
 // device and inode, so a file open on an old mount of the volume counts too.
 func (d *Daemon) copies(ctx context.Context) ([]int, error) {
+	ctx, cancel := context.WithTimeout(ctx, readLimit)
+	defer cancel()
 	found := map[int]bool{}
 	ps, err := d.R.Run(ctx, "/bin/ps", "-axww", "-o", "pid=,args=")
 	if err != nil {
@@ -101,19 +110,25 @@ func (d *Daemon) copies(ctx context.Context) ([]int, error) {
 			found[pid] = true
 		}
 	}
-	// -w drops warnings, -F gives one field per line: p<pid> and n<name>.
-	of, err := d.R.Run(ctx, "/usr/sbin/lsof", "-nP", "-w", "-Fpn")
+	// -w drops warnings, +c 0 keeps whole command names, and -F gives one
+	// field per line: p<pid>, c<command> and n<name>.
+	of, err := d.R.Run(ctx, "/usr/sbin/lsof", "-nP", "-w", "+c", "0", "-Fpcn")
 	if err != nil {
 		return nil, fmt.Errorf("could not list the open files: %w", err)
 	}
 	if !strings.HasPrefix(of, "p") {
 		return nil, errors.New("could not list the open files: lsof printed no process")
 	}
-	for pid, path := range OpenFiles(of) {
-		for _, p := range path {
+	for pid, pf := range OpenFiles(of) {
+		for _, p := range pf.Names {
 			if strings.HasSuffix(p, diskSuffix) {
 				found[pid] = true
 			}
+		}
+		// lsof prints a note instead of a name when it cannot read a
+		// file. For a process that can run a VM, that file may be the disk.
+		if !found[pid] && mayHoldVM(pf.Cmd) && slices.ContainsFunc(pf.Names, unreadName) {
+			return nil, fmt.Errorf("could not read the open files of process %d (%s)", pid, pf.Cmd)
 		}
 	}
 	delete(found, os.Getpid())
@@ -141,9 +156,15 @@ func TartRunsVM(f []string) bool {
 	return false
 }
 
-// OpenFiles parses `lsof -Fpn`: each process's open file names by PID.
-func OpenFiles(out string) map[int][]string {
-	m := map[int][]string{}
+// ProcFiles is one process in `lsof -Fpcn`: its command and open file names.
+type ProcFiles struct {
+	Cmd   string
+	Names []string
+}
+
+// OpenFiles parses `lsof -Fpcn` by PID.
+func OpenFiles(out string) map[int]ProcFiles {
+	m := map[int]ProcFiles{}
 	pid := -1
 	for _, line := range strings.Split(out, "\n") {
 		if line == "" {
@@ -157,13 +178,33 @@ func OpenFiles(out string) map[int][]string {
 				continue
 			}
 			pid = p
+			m[pid] = ProcFiles{}
+		case 'c':
+			if pid >= 0 {
+				pf := m[pid]
+				pf.Cmd = line[1:]
+				m[pid] = pf
+			}
 		case 'n':
 			if pid >= 0 {
-				m[pid] = append(m[pid], line[1:])
+				pf := m[pid]
+				pf.Names = append(pf.Names, line[1:])
+				m[pid] = pf
 			}
 		}
 	}
 	return m
+}
+
+// mayHoldVM is whether a command can hold a VM's disk: Tart, or
+// Virtualization's XPC service.
+func mayHoldVM(cmd string) bool {
+	return cmd == "tart" || strings.Contains(cmd, "Virtualization")
+}
+
+// unreadName is a note lsof prints instead of a file name it could not read.
+func unreadName(n string) bool {
+	return strings.Contains(n, "info error") || strings.Contains(n, "no more information") || strings.Contains(n, "can't")
 }
 
 // waitCopies waits up to limit for every copy that Tart does not list to go.
@@ -193,4 +234,25 @@ func (d *Daemon) waitStopped(ctx context.Context, inst Install, limit time.Durat
 			return s, err
 		}
 	}
+}
+
+// retryAfterCopies is for a start that copies Tart does not list refused. It
+// reads the copies again: while they run it names the ones now running, and
+// once they are gone (the owner stopped them) it returns true, so the daemon
+// starts the VM. It never stops them itself.
+func (d *Daemon) retryAfterCopies(ctx context.Context) bool {
+	inst, err := d.loadInstall()
+	if err != nil {
+		return false
+	}
+	s, err := d.vmState(ctx, inst)
+	if err != nil {
+		return false
+	}
+	if s.Listed || len(s.PIDs) == 0 {
+		d.logf("the other copy of %s is gone; starting it again", VMName)
+		return true
+	}
+	d.startErr = copiesError{pids: s.PIDs}
+	return false
 }

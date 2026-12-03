@@ -56,13 +56,27 @@ func (d *Daemon) Run(ctx context.Context) error {
 		if slicesContains(st.Changes, "own-ip") && !d.restartPending {
 			d.restartPending, d.restartAt = true, time.Time{}
 		}
+		// A start that another copy refused tries again once that copy is
+		// gone, and until then names the copies that still run.
+		blocked := errors.Is(d.startErr, errTwoCopies)
 		if d.restartPending && !d.now().Before(d.restartAt) {
-			d.logf("restarting %s with the new deny list", VMName)
-			d.restart(ctx)
-			if d.startErr == nil {
-				d.restartPending = false
-			} else {
+			if blocked && !d.retryAfterCopies(ctx) {
 				d.restartAt = d.now().Add(time.Minute)
+				d.Pass(ctx, false)
+			} else {
+				d.logf("restarting %s with the new deny list", VMName)
+				d.restart(ctx)
+				if d.startErr == nil {
+					d.restartPending = false
+				} else {
+					d.restartAt = d.now().Add(time.Minute)
+				}
+			}
+		} else if blocked && !d.restartPending {
+			if d.retryAfterCopies(ctx) {
+				d.start(ctx)
+			} else {
+				d.Pass(ctx, false)
 			}
 		}
 		if st.Fence == FenceReprove && st.Network != NetOff {

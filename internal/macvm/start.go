@@ -122,6 +122,13 @@ func (d *Daemon) Start(ctx context.Context, opt StartOptions) error {
 		return err
 	}
 	beforeSet := MemberSet(before)
+	// Look once more right before Tart starts: a copy may have started
+	// while the start read the deny list and the bridges.
+	if pids, err := d.copies(ctx); err != nil {
+		return fmt.Errorf("could not check whether the Secure VM already runs, so it is not started: %w", err)
+	} else if len(pids) > 0 {
+		return copiesError{pids: pids}
+	}
 
 	// --no-graphics: Tart prints the VNC address and opens no window; the app
 	// opens the screen only when the user asks (OpenScreen).
