@@ -32,7 +32,7 @@ func TestStateBackupConfirmations(t *testing.T) {
 	if err := s.ClearStateBackup("mysterium"); err != nil {
 		t.Fatal(err)
 	}
-	if c, _ := s.StateBackup("mysterium"); c != nil {
-		t.Errorf("undo left %+v", c)
+	if c, err := s.StateBackup("mysterium"); err != nil || c != nil {
+		t.Errorf("after undo = %+v, %v", c, err)
 	}
 }
