@@ -2356,7 +2356,7 @@
   "go.macvm.guardSilent": "Bekçi henüz rapor vermedi.",
   "go.macvm.guardBooting": "Mac yeni açıldı. Bekçi, bariyeri yerleştirdikten sonra bir iki dakika içinde Secure VM'i başlatır.",
   "go.macvm.guestLimit": "macOS bir Mac'te aynı anda en fazla 2 macOS sanal makinesine izin verir. Birini onu çalıştıran uygulamada durdurun, sonra Başlat'a basın.",
-  "go.macvm.twoCopies": "Tart durdurulduğunu söylese de Secure VM'nin başka bir kopyası hâlâ çalışıyor (işlem {pids}). İki kopya asla aynı diski kullanmasın diye CashPilot onu yeniden başlatmadı. Mac'i yeniden başlatın ya da bu işlemleri Etkinlik Monitörü'nde sonlandırıp Başlat'a basın.",
+  "go.macvm.twoCopies": "Tart, Secure VM'nin durduğunu söylüyor ama {pids} işlemi onu hâlâ çalıştırıyor ya da diskini açık tutuyor. İki kopya asla aynı diski kullanmasın diye CashPilot onu başlatmadı. Bu işlemleri Etkinlik Monitörü'nde kontrol edin ve yalnızca eski VM'ye aitlerse sonlandırın ya da Mac'i yeniden başlatın. Bu işlemler kapanınca CashPilot VM'yi başlatır.",
   "go.macvm.appCutOff": "Secure VM ağdan kesik, bu yüzden şu anda kazanmıyor.",
   "go.macvm.appNotRunning": "Secure VM'de çalışmıyor.",
   "go.macvm.appSignedOut": "Oturum açık değil. Secure VM'de açmak için Oturum aç'a basın.",

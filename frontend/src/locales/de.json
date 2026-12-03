@@ -2356,7 +2356,7 @@
   "go.macvm.guardSilent": "Der Wächter hat sich noch nicht gemeldet.",
   "go.macvm.guardBooting": "Der Mac wurde gerade gestartet. Der Wächter startet die Secure VM in ein bis zwei Minuten, nachdem er die Sperre eingerichtet hat.",
   "go.macvm.guestLimit": "macOS lässt auf einem Mac höchstens 2 virtuelle macOS-Maschinen gleichzeitig laufen. Stoppe eine in der App, die sie ausführt, und klicke dann auf Starten.",
-  "go.macvm.twoCopies": "Eine andere Kopie der Secure VM läuft noch (Prozess {pids}), obwohl Tart sie als gestoppt meldet. CashPilot hat sie nicht erneut gestartet, damit nie zwei Kopien dieselbe Festplatte nutzen. Starte den Mac neu, oder beende diese Prozesse in der Aktivitätsanzeige und klicke dann auf Starten.",
+  "go.macvm.twoCopies": "Tart meldet die Secure VM als gestoppt, aber Prozess {pids} führt sie noch aus oder hält ihre Festplatte offen. CashPilot hat sie nicht gestartet, damit nie zwei Kopien dieselbe Festplatte nutzen. Prüfe diese Prozesse in der Aktivitätsanzeige und beende sie nur, wenn sie zur alten VM gehören, oder starte den Mac neu. CashPilot startet die VM, sobald sie beendet sind.",
   "go.macvm.appCutOff": "Die Secure VM ist vom Netzwerk getrennt, deshalb verdient sie gerade nichts.",
   "go.macvm.appNotRunning": "Sie läuft nicht in der Secure VM.",
   "go.macvm.appSignedOut": "Sie ist nicht angemeldet. Klicke auf Anmelden, um sie in der Secure VM zu öffnen.",

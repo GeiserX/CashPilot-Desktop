@@ -2356,7 +2356,7 @@
   "go.macvm.guardSilent": "감시자가 아직 보고하지 않았습니다.",
   "go.macvm.guardBooting": "Mac이 방금 시동되었습니다. 감시자는 차단벽을 설정한 다음 1~2분 안에 Secure VM을 시작합니다.",
   "go.macvm.guestLimit": "macOS는 Mac 한 대에서 macOS 가상 머신을 동시에 최대 2대까지 실행할 수 있게 합니다. 실행 중인 앱에서 한 대를 중지한 다음 시작을 누르세요.",
-  "go.macvm.twoCopies": "Tart는 중지되었다고 하지만 Secure VM의 다른 사본이 아직 실행 중입니다(프로세스 {pids}). 두 사본이 같은 디스크를 쓰지 않도록 CashPilot이 다시 시작하지 않았습니다. Mac을 재시동하거나, 활성 상태 보기에서 해당 프로세스를 종료한 다음 시작을 누르세요.",
+  "go.macvm.twoCopies": "Tart는 Secure VM이 중지되었다고 하지만 프로세스 {pids}이(가) 아직 이를 실행 중이거나 디스크를 열어 두고 있습니다. 두 사본이 같은 디스크를 쓰지 않도록 CashPilot이 시작하지 않았습니다. 활성 상태 보기에서 해당 프로세스를 확인하고 이전 VM의 것일 때만 종료하거나 Mac을 재시동하세요. 프로세스가 사라지면 CashPilot이 VM을 시작합니다.",
   "go.macvm.appCutOff": "Secure VM이 네트워크에서 차단되어 지금은 수익이 나지 않습니다.",
   "go.macvm.appNotRunning": "Secure VM에서 실행되고 있지 않습니다.",
   "go.macvm.appSignedOut": "로그인되어 있지 않습니다. 로그인을 눌러 Secure VM에서 여세요.",

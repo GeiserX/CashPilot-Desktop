@@ -2356,7 +2356,7 @@
   "go.macvm.guardSilent": "Bộ canh gác chưa báo cáo.",
   "go.macvm.guardBooting": "Mac vừa mới khởi động. Bộ canh gác sẽ khởi động Secure VM trong một hai phút, sau khi dựng hàng rào.",
   "go.macvm.guestLimit": "macOS chỉ cho một máy Mac chạy tối đa 2 máy ảo macOS cùng lúc. Hãy dừng một máy trong ứng dụng đang chạy nó, rồi nhấn Khởi động.",
-  "go.macvm.twoCopies": "Một bản khác của Secure VM vẫn đang chạy (tiến trình {pids}), dù Tart báo là đã dừng. CashPilot không khởi động lại nó, để hai bản không bao giờ dùng chung một ổ đĩa. Hãy khởi động lại máy Mac, hoặc thoát các tiến trình đó trong Activity Monitor rồi nhấn Khởi động.",
+  "go.macvm.twoCopies": "Tart báo Secure VM đã dừng, nhưng tiến trình {pids} vẫn đang chạy nó hoặc giữ ổ đĩa của nó mở. CashPilot không khởi động nó, để hai bản không bao giờ dùng chung một ổ đĩa. Hãy kiểm tra các tiến trình đó trong Activity Monitor và chỉ thoát nếu chúng thuộc VM cũ, hoặc khởi động lại máy Mac. CashPilot sẽ khởi động VM khi chúng không còn nữa.",
   "go.macvm.appCutOff": "Secure VM đang bị ngắt khỏi mạng, nên hiện không kiếm được tiền.",
   "go.macvm.appNotRunning": "Nó không chạy trong Secure VM.",
   "go.macvm.appSignedOut": "Nó chưa đăng nhập. Nhấn Đăng nhập để mở nó trong Secure VM.",

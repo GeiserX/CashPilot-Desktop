@@ -2356,7 +2356,7 @@
   "go.macvm.guardSilent": "守护程序还没有报告。",
   "go.macvm.guardBooting": "Mac 刚刚启动。守护程序会先设置好隔离墙，然后在一两分钟内启动 Secure VM。",
   "go.macvm.guestLimit": "macOS 允许一台 Mac 同时最多运行 2 台 macOS 虚拟机。请在运行它的应用中停止一台，然后点按“启动”。",
-  "go.macvm.twoCopies": "Secure VM 的另一个副本仍在运行（进程 {pids}），尽管 Tart 显示它已停止。CashPilot 没有再次启动它，以免两个副本使用同一块磁盘。请重新启动 Mac，或在“活动监视器”中退出这些进程，然后点按“启动”。",
+  "go.macvm.twoCopies": "Tart 显示 Secure VM 已停止，但进程 {pids} 仍在运行它或保持其磁盘打开。为避免两个副本使用同一块磁盘，CashPilot 没有启动它。请在“活动监视器”中检查这些进程，仅当它们属于旧的 VM 时才退出，或重新启动 Mac。这些进程消失后，CashPilot 会启动 VM。",
   "go.macvm.appCutOff": "Secure VM 已断开网络，所以现在没有收益。",
   "go.macvm.appNotRunning": "它没有在 Secure VM 中运行。",
   "go.macvm.appSignedOut": "它还没有登录。点按“登录”在 Secure VM 中打开它。",
