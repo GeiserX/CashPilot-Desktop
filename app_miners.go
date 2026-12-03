@@ -69,21 +69,30 @@ func startList(list string, now time.Time) *miners.Snapshot {
 	return snap
 }
 
-// setMinerList makes list the one Fleet and the heartbeat show, and makes any read
-// of another list still running drop its result. It returns the revision list
-// now has, read under the same lock, so a read of list stores its result only if
-// no other list came after it.
-func (a *App) setMinerList(list string) uint64 {
+// syncMinerList makes the saved CASHPILOT_MINERS list the one Fleet and the
+// heartbeat show, and makes any read of another list still running drop its result.
+// It reads the config and installs the list under one lock, so a save that lands
+// at the same time cannot be undone by an older copy of the list. It returns the
+// list, its revision, and whether it changed.
+func (a *App) syncMinerList() (list string, rev uint64, changed bool) {
 	a.minerRead.mu.Lock()
 	defer a.minerRead.mu.Unlock()
+	list = a.cfg.Config().Miners
+	if minerConfigRead != nil {
+		minerConfigRead()
+	}
 	if a.minerRead.snap != nil && a.minerRead.list == list {
-		return a.minerRead.rev
+		return list, a.minerRead.rev, false
 	}
 	a.minerRead.rev++
 	a.minerRead.list = list
 	a.minerRead.snap = startList(list, time.Now())
-	return a.minerRead.rev
+	return list, a.minerRead.rev, true
 }
+
+// minerConfigRead runs in syncMinerList right after it read the config. Only tests
+// set it, to save another list at that moment.
+var minerConfigRead func()
 
 // minerListSet runs in readMiners right after the list is set. Only tests set it,
 // to change the list at that moment.
@@ -91,8 +100,7 @@ var minerListSet func()
 
 // readMiners reads the listed miners once.
 func (a *App) readMiners(ctx context.Context) {
-	list := a.cfg.Config().Miners
-	rev := a.setMinerList(list)
+	list, rev, _ := a.syncMinerList()
 	if minerListSet != nil {
 		minerListSet()
 	}
@@ -127,7 +135,7 @@ func (a *App) startMinerReader(ctx context.Context) {
 	}
 	// The first heartbeat may go out before the first read: it carries the list
 	// waiting, as the web worker's does.
-	a.setMinerList(a.cfg.Config().Miners)
+	a.syncMinerList()
 	wake := make(chan struct{}, 1)
 	a.minerRead.mu.Lock()
 	a.minerRead.wake = wake
@@ -149,13 +157,17 @@ func (a *App) startMinerReader(ctx context.Context) {
 }
 
 // fleetMiners is FleetState.Miners: this computer's snapshot under "0", and each
-// worker's from its last heartbeat.
+// worker's from its last heartbeat. nil when the stored reports cannot be read, so
+// the window keeps the readings it has rather than drawing every miner gone.
 func (a *App) fleetMiners(devices []store.FleetDevice) map[string]*miners.Snapshot {
+	reports, err := a.store.FleetReports()
+	if err != nil {
+		return nil
+	}
 	out := map[string]*miners.Snapshot{}
 	if snap := a.minerSnapshot(); snap != nil {
 		out["0"] = snap
 	}
-	reports, _ := a.store.FleetReports()
 	for _, d := range devices {
 		if r, ok := reports[d.ID]; ok && d.ID > 0 && r.Miners != nil {
 			out[strconv.FormatInt(d.ID, 10)] = r.Miners

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/config"
 	"github.com/GeiserX/CashPilot-Desktop/internal/miners"
@@ -215,6 +216,82 @@ func TestAListSavedRightAfterAReadStartsIsNotGivenThatRead(t *testing.T) {
 	app.readMiners(context.Background())
 	if snap := app.minerSnapshot(); snap == nil || len(snap.Devices) != 0 {
 		t.Fatalf("the old list's reading was shown as the new list's: %+v", snap)
+	}
+}
+
+func TestAReadNeverPutsBackAListThatWasClearedWhileItStarted(t *testing.T) {
+	app := newPayloadTestApp(t, nil)
+	if _, err := app.SaveSettings(map[string]string{"miners": "axeos://10.0.0.4"}); err != nil {
+		t.Fatal(err)
+	}
+	app.minerRead.read = fakeMinerRead(1)
+	// The list is cleared after the read copied it from the config. The save may
+	// have to wait for the read to install its copy; it must still win.
+	saved := make(chan error, 1)
+	minerConfigRead = func() {
+		minerConfigRead = nil
+		go func() {
+			_, err := app.SaveSettings(map[string]string{"miners": ""})
+			saved <- err
+		}()
+		select {
+		case err := <-saved:
+			saved <- err
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	t.Cleanup(func() { minerConfigRead = nil })
+	app.readMiners(context.Background())
+	if err := <-saved; err != nil {
+		t.Fatal(err)
+	}
+	if snap := app.minerSnapshot(); snap != nil {
+		t.Fatalf("a cleared list shows a reading: %+v", snap)
+	}
+	if got := app.cfg.Config().Miners; got != "" {
+		t.Fatalf("saved list %q", got)
+	}
+}
+
+func TestASaveAlwaysShowsTheListTheConfigHolds(t *testing.T) {
+	app := newPayloadTestApp(t, nil)
+	if _, err := app.SaveSettings(map[string]string{"miners": "axeos://10.0.0.4"}); err != nil {
+		t.Fatal(err)
+	}
+	// Two saves overlapped: the config ended on the first list, the reader on the
+	// second one's.
+	app.minerRead.mu.Lock()
+	app.minerRead.rev++
+	app.minerRead.list = "axeos://10.0.0.9"
+	app.minerRead.snap = startList("axeos://10.0.0.9", time.Now())
+	app.minerRead.mu.Unlock()
+	if _, err := app.SaveSettings(map[string]string{"miners": "axeos://10.0.0.4"}); err != nil {
+		t.Fatal(err)
+	}
+	app.minerRead.mu.Lock()
+	list := app.minerRead.list
+	app.minerRead.mu.Unlock()
+	if list != "axeos://10.0.0.4" {
+		t.Fatalf("Fleet shows list %q, the config holds axeos://10.0.0.4", list)
+	}
+}
+
+func TestFleetStateSaysMinersAreUnknownWhenTheReportsCannotBeRead(t *testing.T) {
+	app := newPayloadTestApp(t, nil)
+	app.minerRead.read = fakeMinerRead(1000)
+	if _, err := app.SaveSettings(map[string]string{"miners": "axeos://10.0.0.4"}); err != nil {
+		t.Fatal(err)
+	}
+	app.readMiners(context.Background())
+	if err := app.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	state, err := app.GetFleetState()
+	if err != nil {
+		t.Fatalf("GetFleetState failed outright: %v", err)
+	}
+	if state.Miners != nil {
+		t.Fatalf("unreadable reports gave miners %v; the window would draw them gone", state.Miners)
 	}
 }
 
