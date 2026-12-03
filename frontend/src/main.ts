@@ -7,13 +7,9 @@ import {
   DeployToWorker,
   SetServerCommands,
   AllowServerCommandsThroughFirewall,
-  ListCustomServices,
-  ApplyImport,
-  PreviewImport,
   CollectService,
   CompleteOnboarding,
   ConfirmStateBackup,
-  DeleteCustomService,
   DeployService,
   DeployServiceLeavingRoute,
   DeployServiceRouted,
@@ -38,7 +34,6 @@ import {
   RemovePayout,
   RemoveService,
   SaveCredentials,
-  SaveCustomService,
   StartService,
   StartServiceCopy,
   StopService,
@@ -61,7 +56,7 @@ import {
 import { ht, t } from "./render/i18n";
 import { setAppHooks } from "./app/hooks";
 import { capitalize, chromePlatform, gatePage, maybeResetScroll, officialLogoMark, pageFoot, pageHead, requestScrollReset, root, topbar, updateRuntimeChrome, wireChrome, wireShellNav, withChrome } from "./app/shell";
-import { activeView, dockerChanged, drewDocker, setActiveView, setState, state, type View } from "./app/store";
+import { activeView, dockerChanged, setActiveView, setState, state, type View } from "./app/store";
 import { showErrorToast, showInfoToast } from "./app/toast";
 import { renderFleetSection } from "./render/fleet";
 import { renderServerCommands } from "./render/server_commands";
@@ -73,7 +68,7 @@ import { firstRunScreen } from "./render/firstrun";
 import { attentionItems, renderAttention } from "./render/attention";
 import { renderReminders, withReminders } from "./render/reminders";
 import { stallItems } from "./render/stall";
-import { adminConsentScreen, cancelledText, deployErrorText, deployNotice, renderDeployFeedback, runCheckedDeploy, runDeployWithStatus, type DeployAnswer, type DeployFeedback, type DeployStatus } from "./render/deploy_consent";
+import { cancelledText, deployErrorText, deployNotice, renderDeployFeedback, runCheckedDeploy, runDeployWithStatus, type DeployAnswer, type DeployFeedback, type DeployStatus } from "./render/deploy_consent";
 import { serviceFormFields } from "./render/fields";
 import { renderStallServerNote } from "./render/stall_server";
 import { backupExportForm, renderStateBackups } from "./render/backups";
@@ -81,9 +76,8 @@ import { renderEarningsBars } from "./render/chart";
 import { renderIncomeExport } from "./render/income_export";
 import { renderUsagePanel } from "./render/usage";
 import { renderServicesTable } from "./render/services";
-import { catalogFilterTabs, kindLabel, renderCatalogTable, wizardCategoryChoices, wizardCategoryCopy } from "./render/catalog";
+import { kindLabel, wizardCategoryChoices, wizardCategoryCopy } from "./render/catalog";
 import { thirdPartyAckGiven } from "./render/third_party";
-import { wireCatalogRows } from "./render/catalog_open";
 import { localDockerGap, renderPreflight } from "./render/preflight";
 import { escapeHtml, formatBalance } from "./render/format";
 import { renderWizardServiceSetup, wizardServiceMeta } from "./render/wizard";
@@ -93,7 +87,7 @@ import { runtimeCard } from "./render/onboarding";
 import { checkAgainButton, setupFinished } from "./render/dockerguide";
 import { DockerGuide, type DockerGuideDeps } from "./render/dockerguide_wire";
 import { guidesBesideChecklist, loadRuntimePage, unknownRuntime, unknownRuntimeNotice, withRuntimeReading } from "./render/runtimepage";
-import { dockerBlockedNote, renderRuntimeSettings, runtimeProviderNote } from "./render/runtime_state";
+import { renderRuntimeSettings, runtimeProviderNote } from "./render/runtime_state";
 import { instancesChoice } from "./render/instances";
 import { routeChoice, routedDeployText, runRouteDeploy, wizardAfterNav } from "./render/route";
 import { runWorkerDeploy, whereChoice, workerDeployText } from "./render/where";
@@ -101,10 +95,7 @@ import { composeSelectionExport, deviceLinkText, payoutLedger, renderPayoutFacts
 import { allTimeNote, totalText, totalCaption } from "./render/total";
 import { renderFenceStatusLine } from "./render/fence_status";
 import { deleteDataConfirmText, removalChoice, removeConfirmText, type RemovalChoice } from "./render/removal";
-import { customDefinitionFrom, customEnvRow, keepsLiveEditor, renderCustomServicesSection } from "./render/custom";
 import { renderLogLines } from "./render/logs";
-import { IMPORT_MAX_BYTES, IMPORT_MAX_FILES, importChoices, importFilesProblem, renderImportInput, renderImportPreview, renderImportSaved } from "./render/importer";
-import type { CustomEnv, CustomServiceView, ImportFile, ImportPreview, ImportRequest, ImportResult } from "./wails";
 import type { AdminStep, AppState, Deployment, HostCheckResult, InstallGuide, NotificationItem, PointsBalance, PreflightReport, RouteState, RuntimeStatus, Service, SetupResumeView, UsageView, WalletChoice, WorkerTarget } from "./wails";
 import { redrawActivity, renderActivity } from "./screens/activity";
 import { renderSecurityView } from "./screens/security";
@@ -115,6 +106,9 @@ import { loadImageUpdates, renderSettings } from "./screens/settings";
 import { wireJoinForm } from "./app/join";
 import { refreshState } from "./app/refresh";
 import { wireSessionConsent } from "./app/consent";
+import { renderCatalog } from "./screens/catalog";
+import { renderImport, renderImportIfShown } from "./screens/import";
+import { askDeployConsent } from "./app/deploy_consent";
 let selectedService: Service | null = null;
 let onboardingStep: "welcome" | "mode" | "join" | "runtime" = "welcome";
 // The path the first run is on: "lead" (Run everything here), "follower" (Join my
@@ -145,30 +139,7 @@ let wizardWhereDrafts: Record<string, number | null> = {};
 const wizardPreflightDraws = new Map<string, () => void>();
 const wizardDeployFeedback: Record<string, DeployFeedback> = {};
 const wizardDeploying = new Map<string, WizardDeploySettings>();
-let catalogFilter = "all";
-let catalogSearch = "";
-// Custom services on the Catalog page: the list as last loaded (null before the first
-// load), the one open in the editor ("new" for the add form), and a load failure.
-let customViews: CustomServiceView[] | null = null;
-// Import from another tool. importRequest is what was last previewed: a save sends the
-// same files again, so a masked value never has to come back from the page.
-let importSource = "auto";
-let importRequest: ImportRequest | null = null;
-let importPreview: ImportPreview | null = null;
-let importResult: ImportResult | null = null;
-let importDeployed: string[] = [];
-// The device-link step of each deployed import, shown under it (slug -> text).
-let importLinks: Record<string, string> = {};
-let importDeploys: Record<string, DeployFeedback> = {};
 const driftDeploys: Record<string, DeployStatus> = {};
-let importDeploying = new Set<string>();
-// Bumped by each preview, so a slower earlier one cannot land over a later one.
-let importPreviewSeq = 0;
-// The preview the page last drew: a redraw of the same preview keeps the ticks and
-// typed values, which live only in the page until Save.
-let renderedImportPreview: ImportPreview | null = null;
-let customEditing: CustomServiceView | "new" | null = null;
-let customLoadError = "";
 // The dashboard chart's window: the web console opens on 7 days.
 let chartDays = 7;
 // The usage graphs under it share chartDays. usageContainer is the picked
@@ -1059,390 +1030,6 @@ function showView(view: View) {
   if (view === "dashboard" || view === "import" || view === "fleet" || view === "activity") void refreshRuntimeSnapshot();
 }
 
-function renderCatalog(current: AppState) {
-  const services = (current.services || []).filter((service) => {
-    const matchesCategory = catalogFilter === "all" || service.category === catalogFilter;
-    const haystack = `${service.name} ${service.shortDescription} ${service.description}`.toLowerCase();
-    return matchesCategory && haystack.includes(catalogSearch.toLowerCase());
-  });
-  const categories = catalogFilterTabs(current.services || []);
-  // The open editor's typed values live only in the DOM. Search, the filter tabs and
-  // any refresh redraw this page, so the live form is put back over the redrawn copy.
-  const liveEditor = document.querySelector<HTMLFormElement>("[data-custom-editor]");
-  root.innerHTML = withChrome(`
-    <div class="app-layout">
-      <div class="main-content">
-        ${topbar("catalog", current)}
-        <main class="page-content">
-          ${pageHead(t("main.catalog.title"))}
-          ${renderCustomServicesSection(customViews, current.deployments || [], customEditing, customLoadError)}
-          <div class="filter-bar">
-            <div class="filter-tabs">
-              ${categories.map((category) => `<button class="filter-tab ${catalogFilter === category ? "active" : ""}" data-filter="${category}">${escapeHtml(category === "all" ? t("main.catalog.all") : kindLabel(category) || capitalize(category))}</button>`).join("")}
-            </div>
-            <input class="catalog-search" id="catalog-search" type="search" placeholder="${ht("main.catalog.search")}" aria-label="${ht("main.catalog.search")}" value="${escapeHtml(catalogSearch)}" />
-          </div>
-          <section class="catalog-block">
-            <div class="table-scroll">
-              ${renderCatalogTable(services, current.deployments || [], current.outdatedServices)}
-            </div>
-            <p class="referral-note">${ht("main.catalog.referralNote")}</p>
-          </section>
-        </main>
-        ${pageFoot()}
-      </div>
-    </div>
-  `);
-  wireChrome();
-  wireShellNav();
-  maybeResetScroll();
-  document.querySelector<HTMLInputElement>("#catalog-search")?.addEventListener("input", (event) => {
-    const input = event.target as HTMLInputElement;
-    catalogSearch = input.value;
-    const caret = input.selectionStart ?? catalogSearch.length;
-    render();
-    // render() replaces the page, input included: put the cursor back, or every
-    // keystroke after the first lands nowhere.
-    const next = document.querySelector<HTMLInputElement>("#catalog-search");
-    next?.focus();
-    next?.setSelectionRange(caret, caret);
-  });
-  document.querySelectorAll<HTMLButtonElement>("[data-filter]").forEach((button) => {
-    button.addEventListener("click", () => {
-      catalogFilter = button.dataset.filter || "all";
-      render();
-    });
-  });
-  document.querySelectorAll<HTMLButtonElement>("[data-service]").forEach((button) => {
-    button.addEventListener("click", () => openWizard(button.dataset.service));
-  });
-  wireCatalogRows(document, (slug) => openWizard(slug));
-  wireCustomServices();
-  const freshEditor = document.querySelector<HTMLFormElement>("[data-custom-editor]");
-  if (liveEditor && freshEditor && keepsLiveEditor(liveEditor.dataset.customEditor, freshEditor.dataset.customEditor)) {
-    freshEditor.replaceWith(liveEditor);
-  }
-  if (customViews === null && !customLoadError) void loadCustomViews();
-}
-
-async function loadCustomViews() {
-  try {
-    customViews = await ListCustomServices();
-    customLoadError = "";
-  } catch (error) {
-    customViews = [];
-    customLoadError = t("main.custom.loadFailed", {error: String(error)});
-  }
-  if (activeView === "catalog") render();
-}
-
-// The custom-service list and editor above the catalog. The editor's typed values
-// live only in the DOM until Save; renderCatalog carries the live form over a redraw.
-function wireCustomServices() {
-  document.querySelector<HTMLButtonElement>("[data-custom-new]")?.addEventListener("click", () => {
-    customEditing = "new";
-    render();
-  });
-  document.querySelectorAll<HTMLButtonElement>("[data-custom-edit]").forEach((button) => {
-    button.addEventListener("click", () => {
-      customEditing = customViews?.find((view) => view.slug === button.dataset.customEdit) || null;
-      render();
-    });
-  });
-  document.querySelectorAll<HTMLButtonElement>("[data-custom-delete]").forEach((button) => {
-    button.addEventListener("click", () => void deleteCustomService(button.dataset.customDelete || ""));
-  });
-  const editor = document.querySelector<HTMLFormElement>("[data-custom-editor]");
-  if (!editor) return;
-  const wireRow = (row: HTMLElement) => {
-    row.querySelector("[data-custom-env-remove]")?.addEventListener("click", () => row.remove());
-    const secret = row.querySelector<HTMLInputElement>("[data-custom-env-secret]");
-    const value = row.querySelector<HTMLInputElement>("[data-custom-env-value]");
-    secret?.addEventListener("change", () => {
-      if (value) value.type = secret.checked ? "password" : "text";
-    });
-  };
-  editor.querySelectorAll<HTMLElement>("[data-custom-env-row]").forEach(wireRow);
-  editor.querySelector("[data-custom-env-add]")?.addEventListener("click", () => {
-    const list = editor.querySelector<HTMLElement>("[data-custom-env]");
-    if (!list) return;
-    list.insertAdjacentHTML("beforeend", customEnvRow());
-    const rows = list.querySelectorAll<HTMLElement>("[data-custom-env-row]");
-    wireRow(rows[rows.length - 1]);
-  });
-  editor.querySelector("[data-custom-cancel]")?.addEventListener("click", () => {
-    customEditing = null;
-    render();
-  });
-  editor.querySelector("[data-custom-save]")?.addEventListener("click", () => void saveCustomService(editor));
-}
-
-async function saveCustomService(editor: HTMLFormElement) {
-  const output = editor.querySelector<HTMLPreElement>("[data-custom-output]");
-  const fields: Record<string, string> = {};
-  editor.querySelectorAll<HTMLInputElement>("[data-custom-field]").forEach((input) => {
-    fields[input.dataset.customField || ""] = input.value;
-  });
-  const rows: CustomEnv[] = [...editor.querySelectorAll<HTMLElement>("[data-custom-env-row]")].map((row) => ({
-    key: row.querySelector<HTMLInputElement>("[data-custom-env-key]")?.value || "",
-    value: row.querySelector<HTMLInputElement>("[data-custom-env-value]")?.value || "",
-    secret: Boolean(row.querySelector<HTMLInputElement>("[data-custom-env-secret]")?.checked),
-  }));
-  try {
-    const saved = await SaveCustomService(editor.dataset.customEditor || "", customDefinitionFrom(fields, rows));
-    // From here the service exists: if the refresh below fails, a retry from this
-    // form must update it, not add a second one.
-    editor.dataset.customEditor = saved.slug;
-    customEditing = saved;
-    customViews = await ListCustomServices();
-    await loadAppState();
-    customEditing = null;
-    render();
-    const deployed = state?.deployments?.some((dep) => dep.slug === saved.slug);
-    showInfoToast({scope: "custom service", message: `${t("main.custom.saved", {name: saved.name})}${saved.warnings?.length ? ` ${saved.warnings.join(" ")}` : ""}${deployed ? ` ${t("main.custom.redeployToApply")}` : ""}`});
-  } catch (error) {
-    if (output) output.textContent = String(error);
-  }
-}
-
-async function deleteCustomService(slug: string) {
-  const view = customViews?.find((item) => item.slug === slug);
-  if (!view) return;
-  const question = view.volume
-    ? t("main.custom.deleteConfirmVolume", {name: view.name, volume: view.volume})
-    : t("main.custom.deleteConfirm", {name: view.name});
-  if (!confirm(question)) return;
-  try {
-    await DeleteCustomService(slug);
-    customViews = await ListCustomServices();
-    await loadAppState();
-    render();
-  } catch (error) {
-    showErrorToast({scope: "custom service", error: String(error)});
-  }
-}
-
-// The import page: the files go to PreviewImport for a dry run, the ticked rows to
-// ApplyImport, and each saved service deploys through the normal DeployService.
-type ImportForm = { picks: [string, boolean][]; extras: [string, string][]; paste: string };
-
-function readImportForm(): ImportForm {
-  return {
-    picks: Array.from(document.querySelectorAll<HTMLInputElement>(".import-pick")).map((el) => [el.dataset.importSlug || "", el.checked]),
-    extras: Array.from(document.querySelectorAll<HTMLInputElement>(".import-extra")).map((el) => [`${el.dataset.importSlug}|${el.dataset.importKey}`, el.value]),
-    paste: document.querySelector<HTMLTextAreaElement>("#import-paste")?.value || "",
-  };
-}
-
-function restoreImportForm(form: ImportForm) {
-  const picks = new Map(form.picks);
-  const extras = new Map(form.extras);
-  document.querySelectorAll<HTMLInputElement>(".import-pick").forEach((el) => {
-    const checked = picks.get(el.dataset.importSlug || "");
-    if (checked !== undefined && !el.disabled) el.checked = checked;
-  });
-  document.querySelectorAll<HTMLInputElement>(".import-extra").forEach((el) => {
-    const value = extras.get(`${el.dataset.importSlug}|${el.dataset.importKey}`);
-    if (value !== undefined) el.value = value;
-  });
-  const paste = document.querySelector<HTMLTextAreaElement>("#import-paste");
-  if (paste && form.paste) paste.value = form.paste;
-}
-
-function renderImportIfShown() {
-  if (state && activeView === "import") renderImport(state);
-}
-
-// Imported services that need Docker here while it cannot run them, each with the
-// note that says why. A native app is never in it (localDockerGap).
-function importWaitsForDocker(current: AppState): Record<string, string> {
-  const waits: Record<string, string> = {};
-  for (const slug of importResult?.saved || []) {
-    const service = current.services?.find((item) => item.slug === slug);
-    if (localDockerGap(service, current.runtime)) waits[slug] = dockerBlockedNote(current.runtime);
-  }
-  return waits;
-}
-
-function renderImport(current: AppState) {
-  const keep = renderedImportPreview === importPreview ? readImportForm() : null;
-  drewDocker(current.runtime);
-  root.innerHTML = withChrome(`
-    <div class="app-layout">
-      <div class="main-content">
-        ${topbar("settings", current)}
-        <main class="page-content">
-          ${pageHead(t("main.import.title"), `<button class="compact-btn" data-view="settings">${ht("main.import.backToSettings")}</button>`)}
-          ${renderImportInput(importSource)}
-          ${importPreview ? renderImportPreview(importPreview) : ""}
-          ${importResult && importResult.saved.length ? renderImportSaved(importResult, importPreview, importDeployed, importLinks, importDeploys, importWaitsForDocker(current), current.services || []) : ""}
-        </main>
-        ${pageFoot()}
-      </div>
-    </div>
-  `);
-  renderedImportPreview = importPreview;
-  if (keep) restoreImportForm(keep);
-  wireChrome();
-  wireShellNav();
-  maybeResetScroll();
-  document.querySelector<HTMLSelectElement>("#import-source")?.addEventListener("change", (event) => {
-    importSource = (event.target as HTMLSelectElement).value;
-  });
-  document.querySelector("#import-preview-btn")?.addEventListener("click", () => void runImportPreview());
-  document.querySelector("#import-apply-btn")?.addEventListener("click", () => void runImportApply());
-  document.querySelectorAll<HTMLButtonElement>("[data-import-deploy]").forEach((button) => {
-    button.addEventListener("click", () => void runImportDeploy(button.dataset.importDeploy || ""));
-  });
-}
-
-async function readImportFiles(): Promise<ImportFile[]> {
-  const files: ImportFile[] = [];
-  const picked = Array.from(document.querySelector<HTMLInputElement>("#import-files")?.files || []);
-  // Refuse by count and size before reading, so a huge file is never loaded.
-  if (picked.length > IMPORT_MAX_FILES) throw new Error(t("main.import.tooManyFiles", {n: IMPORT_MAX_FILES}));
-  if (picked.reduce((n, f) => n + f.size, 0) > IMPORT_MAX_BYTES) {
-    throw new Error(t("main.import.tooLarge", {kib: IMPORT_MAX_BYTES / 1024}));
-  }
-  // Strict UTF-8: file.text() would turn bad bytes into U+FFFD, which the
-  // backend's UTF-8 check could then not see.
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  for (const file of picked) {
-    // Refuse before reading a file that alone is over the limit.
-    if (file.size > IMPORT_MAX_BYTES) throw new Error(t("main.import.fileTooLarge", {name: file.name}));
-    let content: string;
-    try {
-      content = decoder.decode(await file.arrayBuffer());
-    } catch {
-      throw new Error(t("main.import.notUtf8", {name: file.name}));
-    }
-    files.push({ name: file.name, content });
-  }
-  const pasted = document.querySelector<HTMLTextAreaElement>("#import-paste")?.value || "";
-  if (pasted.trim()) files.push({ name: t("main.import.pastedText"), content: pasted });
-  // A redraw empties the file picker, so a second preview (another tool picked,
-  // say) reuses the files last previewed when nothing new was added.
-  if (!files.length && importRequest) files.push(...importRequest.files);
-  const problem = importFilesProblem(files);
-  if (problem) throw new Error(problem);
-  return files;
-}
-
-async function runImportPreview() {
-  const seq = ++importPreviewSeq;
-  let files: ImportFile[];
-  try {
-    files = await readImportFiles();
-  } catch (error) {
-    showErrorToast({ scope: "import", error: error instanceof Error ? error.message : String(error) });
-    return;
-  }
-  try {
-    const preview = await PreviewImport({ source: importSource, files });
-    if (seq !== importPreviewSeq) return;
-    importRequest = { source: preview.source, files };
-    importPreview = preview;
-    importResult = null;
-    importDeployed = [];
-    importLinks = {};
-    importDeploys = {};
-    renderImportIfShown();
-  } catch (error) {
-    showErrorToast({ scope: "import", error: String(error) });
-  }
-}
-
-async function runImportApply() {
-  if (!importRequest) return;
-  const picks = Array.from(document.querySelectorAll<HTMLInputElement>(".import-pick")).map((el) => ({
-    slug: el.dataset.importSlug || "", checked: el.checked,
-  }));
-  const inputs = Array.from(document.querySelectorAll<HTMLInputElement>(".import-extra"));
-  const { slugs, extra } = importChoices(picks, inputs.map((el) => ({
-    slug: el.dataset.importSlug || "", key: el.dataset.importKey || "", value: el.value,
-  })));
-  if (!slugs.length) {
-    showErrorToast({ scope: "import", error: t("main.import.tickOne") });
-    return;
-  }
-  for (const input of inputs) {
-    // Check what is sent: importChoices trims, so the pattern sees the trimmed value.
-    input.value = input.value.trim();
-    if (slugs.includes(input.dataset.importSlug || "") && input.value && !input.checkValidity()) {
-      input.reportValidity();
-      return;
-    }
-  }
-  try {
-    importResult = await ApplyImport({ ...importRequest, slugs, extra });
-    importDeployed = [];
-    await loadAppState();
-    importLinks = {};
-    importDeploys = {};
-    showInfoToast({ scope: "import", message: t("main.import.saved", {n: importResult.saved.length}) });
-    renderImportIfShown();
-  } catch (error) {
-    showErrorToast({ scope: "import", error: String(error) });
-  }
-}
-
-async function runImportDeploy(slug: string) {
-  if (!slug || importDeploying.has(slug)) return;
-  importDeploying.add(slug);
-  const statuses = importDeploys;
-  const setFeedback = (status: DeployFeedback) => {
-    statuses[slug] = status;
-    if (statuses === importDeploys) renderImportIfShown();
-  };
-  const thirdPartyTicked = Boolean(document.querySelector<HTMLInputElement>(`[data-third-party-ack="${CSS.escape(slug)}"]`)?.checked);
-  try {
-    const name = importPreview?.rows.find((row) => row.slug === slug)?.name || slug;
-    const service = state?.services?.find((item) => item.slug === slug);
-    const fields = service ? serviceFormFields(service, state?.collectorFields) : [];
-    const saved = await GetCredentials(slug);
-    const report = await PreflightService(slug).catch(() => null);
-    if (statuses !== importDeploys || activeView !== "import") return;
-    const gap = state && localDockerGap(service, state.runtime);
-    if (gap) {
-      setFeedback({ kind: "failed", text: gap });
-      return;
-    }
-    const outcome = await runCheckedDeploy(fields, saved.values, true, t("main.deploy.deploying", {name}), {
-      confirmReplace: (message) => {
-        return confirm(report?.summary ? `${message}\n\n${report.summary}` : message);
-      },
-      adminStep: () => DeployAdminStep(slug),
-      askConsent: (step) => askDeployConsent(document.querySelector(`[data-import-deploy-panel="${CSS.escape(slug)}"]`), name, step),
-      say: (kind, text) => setFeedback({ kind, text }),
-      deploy: async (approval) => {
-        if (approval) await DeployServiceWithAdminApproval(slug, {}, null, null, false, approval);
-        else await DeployService(slug, {}, null, null);
-        if (statuses === importDeploys) importDeployed = [...importDeployed, slug];
-        return { kind: "ok", text: t("main.deploy.deployed") };
-      },
-    }, {
-      savedSecrets: saved.savedSecrets,
-      thirdPartyAck: thirdPartyAckGiven(service, thirdPartyTicked),
-      localReplacement: t("main.import.replaceLocal", {name}),
-    });
-    if (outcome.kind === "missing") setFeedback(outcome);
-    else if (outcome.kind === "blocked") setFeedback({ kind: "failed", text: outcome.message });
-    else if (outcome.kind === "cancelled") setFeedback({ kind: "cancelled", text: cancelledText() });
-    if (outcome.kind !== "done" || outcome.answer.kind !== "ok" || statuses !== importDeploys) return;
-    await loadAppState().catch(() => {});
-    const creds = await GetCredentials(slug).catch(() => null);
-    const link = deviceLinkText(state?.services?.find((service) => service.slug === slug), creds?.values || {}, state?.addedDevices?.[slug] || "", state?.retryingDevices?.[slug] || "");
-    if (link && statuses === importDeploys) {
-      importLinks = { ...importLinks, [slug]: link };
-      renderImportIfShown();
-    }
-  } catch (error) {
-    setFeedback({ kind: "failed", text: deployErrorText(error) });
-  } finally {
-    importDeploying.delete(slug);
-  }
-}
-
 // The change against the day or the month before, as a caption under the amount.
 function changeCaption(pct: number, period: "day" | "month") {
   if (!pct || !Number.isFinite(pct)) return period === "day" ? t("main.change.noneDay") : t("main.change.noneMonth");
@@ -2000,27 +1587,6 @@ function setWizardDeployFeedback(slug: string, status: DeployFeedback) {
 
 function sayDeploy(slug: string, kind: DeployStatus["kind"], text: string) {
   setWizardDeployFeedback(slug, { kind, text });
-}
-
-// A redraw or navigation can remove the screen while it waits for an answer.
-function askDeployConsent(panel: HTMLElement | null, name: string, step: AdminStep): Promise<boolean> {
-  if (!panel?.isConnected) return Promise.resolve(false);
-  return new Promise((resolve) => {
-    const finish = (approved: boolean) => {
-      observer.disconnect();
-      resolve(approved);
-    };
-    const observer = new MutationObserver(() => {
-      if (!panel.isConnected) finish(false);
-    });
-    observer.observe(root, { childList: true, subtree: true });
-    panel.innerHTML = adminConsentScreen(name, step);
-    panel.scrollIntoView({ block: "nearest" });
-    panel.querySelectorAll<HTMLButtonElement>("[data-deploy-consent]").forEach((button) => {
-      button.addEventListener("click", () => finish(panel.isConnected && button.dataset.deployConsent === "go"), { once: true });
-    });
-    panel.querySelector<HTMLButtonElement>('[data-deploy-consent="go"]')?.focus();
-  });
 }
 
 interface WizardDeploySettings {
