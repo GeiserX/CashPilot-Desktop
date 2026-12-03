@@ -105,6 +105,9 @@ const (
 	leftOff
 	// leftCut: the VM is off the network because the fence changed.
 	leftCut
+	// leftRecheck: Boot or Resume kept an existing cut while its check was
+	// interrupted. Its retry may complete that same check.
+	leftRecheck
 )
 
 // Pass refreshes the guard's own Denies, compares, may only disconnect, and
@@ -155,6 +158,8 @@ type guardLoop struct {
 type cutMemo struct {
 	held    bool
 	changes []Change
+	// recheck is an unfinished Boot or Resume check of the held cut.
+	recheck bool
 }
 
 func (l *guardLoop) boot(ctx context.Context) Status {
@@ -164,9 +169,11 @@ func (l *guardLoop) boot(ctx context.Context) Status {
 	return st
 }
 
-// note records where a routine left the VM: only a stop that was not a cut is
-// retried.
-func (l *guardLoop) note(o outcome) { l.retry = o == leftOff }
+// note records whether to retry and whether that retry can complete a cut check.
+func (l *guardLoop) note(o outcome) {
+	l.retry = o == leftOff || o == leftRecheck
+	l.cut.recheck = o == leftRecheck
+}
 
 // tick is one of Run's passes. After the wall clock jumped (the host slept) it
 // runs the boot routine as Resume. While retry holds it runs the boot routine
@@ -213,6 +220,7 @@ func (d GuardDeps) logf(format string, args ...any) {
 //
 // It also reports where it left the VM, for Run.
 func (d GuardDeps) routine(ctx context.Context, m Mode, retrying bool, mem *cutMemo) (Status, outcome) {
+	recheckCut := m != Periodic && (!retrying || mem != nil && mem.recheck)
 	now := d.now()
 	st := Status{Version: StatusVersion, WrittenAt: now, Network: NetAbsent, Fence: FenceUnproven, Changes: []Change{}}
 	defer func() {
@@ -222,6 +230,11 @@ func (d GuardDeps) routine(ctx context.Context, m Mode, retrying bool, mem *cutM
 	}()
 
 	gs := d.loadState()
+	// A failed plan or inventory read cannot finish a requested recheck.
+	beforeFenceCheck := leftOff
+	if recheckCut && (gs.Cut || mem != nil && mem.held) {
+		beforeFenceCheck = leftRecheck
+	}
 	// Even without a readable plan, a prior identity is usable only when
 	// the VM still carries the saved owner tag.
 	failClosed := func(until string, plan *Plan) {
@@ -269,13 +282,13 @@ func (d GuardDeps) routine(ctx context.Context, m Mode, retrying bool, mem *cutM
 		st.Reason = "Could not read the VM's desired state, so the guard cannot check it: " + err.Error()
 		d.logf("%s", st.Reason)
 		failClosed("the guard can read it again", nil)
-		return st, leftOff
+		return st, beforeFenceCheck
 	}
 	st.VM, st.ProvedAt = p.Names.VM, p.ProvedAt
 	if p.VMID == "" || p.AdapterID == "" || p.SwitchID == "" {
 		st.Reason = "The VM is not built yet."
 		failClosed("its desired state names it again", &p)
-		return st, leftOff
+		return st, beforeFenceCheck
 	}
 	inv, err := d.HV.Inventory(ctx, p.Names, KnownIDs{VM: p.VMID, Switch: p.SwitchID}, "")
 	if err != nil || adopt(inv.VMs, p.VMID, p.Owner) == "" {
@@ -295,7 +308,7 @@ func (d GuardDeps) routine(ctx context.Context, m Mode, retrying bool, mem *cutM
 				st.Network = NetDisconnected
 			}
 		}
-		return st, leftOff
+		return st, beforeFenceCheck
 	}
 
 	gs = gs.forPlan(p)
@@ -307,12 +320,7 @@ func (d GuardDeps) routine(ctx context.Context, m Mode, retrying bool, mem *cutM
 			d.logf("could not write the state: %v", err)
 		}
 	}()
-	switch {
-	case m != Periodic && !retrying:
-		// Boot and Resume run the exact check again: the only way back from a
-		// cut for a change to the fence. A retry never lifts a cut.
-		gs.Cut, gs.CutChanges = false, nil
-	case mem != nil && mem.held && !gs.Cut:
+	if mem != nil && mem.held && !gs.Cut {
 		// state.json lost the cut (a write that failed): Run still holds it.
 		gs.Cut, gs.CutChanges = true, slices.Clone(mem.changes)
 	}
@@ -348,6 +356,13 @@ func (d GuardDeps) routine(ctx context.Context, m Mode, retrying bool, mem *cutM
 			connected = anyConnected(l)
 		}
 		st.Network = networkState(l, err, connected)
+		if gs.Cut {
+			st.Fence = FenceCut
+			st.Changes = slices.Clone(gs.CutChanges)
+			if recheckCut {
+				return st, leftRecheck
+			}
+		}
 		// Only a plain Pass can leave the VM on here: Boot and Resume never
 		// connect under the lock, so a VM still on the network after them has
 		// an adapter that would not come off, and Run retries.
@@ -439,6 +454,11 @@ func (d GuardDeps) routine(ctx context.Context, m Mode, retrying bool, mem *cutM
 	}
 
 	act := Decide(m, in)
+	// A successful Boot or Resume check clears the cut. A retry can
+	// finish an interrupted check, but a new change always cuts again.
+	if recheckCut && len(in.Changes) == 0 {
+		gs.Cut, gs.CutChanges = false, nil
+	}
 	if (act.Disconnect || gs.Cut) && connected {
 		disconnect()
 	}
@@ -465,6 +485,7 @@ func (d GuardDeps) routine(ctx context.Context, m Mode, retrying bool, mem *cutM
 	if changedNow {
 		gs.Cut, gs.CutChanges = true, append(slices.Clone(drift), afterConnect...)
 	}
+	checkInterrupted := gs.Cut && recheckCut && (lErr != nil || hErr != nil || ownWrite)
 
 	// 4. The drop counter, the host's measures, and the status.
 	if s, err := d.HV.DropCounters(ctx, p.VMID, p.AdapterID); err != nil {
@@ -496,6 +517,8 @@ func (d GuardDeps) routine(ctx context.Context, m Mode, retrying bool, mem *cutM
 		st.Reason = reason
 	}
 	switch {
+	case checkInterrupted && !connected:
+		// Report the current reading or write failure while the cut holds.
 	case gs.Cut && !connected:
 		st.Reason = cutReason(gs.CutChanges)
 	case gs.Cut:
@@ -521,6 +544,8 @@ func (d GuardDeps) routine(ctx context.Context, m Mode, retrying bool, mem *cutM
 	}
 	st.Network = networkState(live, lErr, connected)
 	switch {
+	case checkInterrupted:
+		return st, leftRecheck
 	case gs.Cut:
 		return st, leftCut
 	case connected && (m == Periodic || booted):
@@ -609,6 +634,12 @@ func (d GuardDeps) connect(ctx context.Context, p Plan, dyn Dynamic, start bool)
 			d.logf("MISMATCH after connect %s: want %s, got %s", c.Field, c.Want, c.Got)
 		}
 		return off(), false, cs, nil
+	}
+	// The pre-connect check accepts a detached adapter. If it is still
+	// detached now, retry the connection without starting the VM.
+	if len(live.Adapters) == 1 && live.Adapters[0].SwitchID == "" {
+		d.logf("the adapter did not attach to the planned switch")
+		return off(), false, nil, nil
 	}
 	d.logf("connected: the fence matches the proven one")
 	if start && live.VMState != "Running" {
