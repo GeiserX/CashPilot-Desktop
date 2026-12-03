@@ -1,0 +1,1 @@
+- Add the Kryptex Pool options for Conflux, Nexa, Tari Cuckaroo29, and Tari RandomX to the Desktop catalog.
