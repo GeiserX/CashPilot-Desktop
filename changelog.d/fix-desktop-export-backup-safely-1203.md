@@ -1,2 +1,3 @@
 - Preserve the previous backup if replacing it fails.
 - Keep a saved backup file and ask for a fresh confirmation if the service state changes during export.
+- Confirm an export only for the container and volumes its archive was read from, so a container replaced and put back around the read is not confirmed.

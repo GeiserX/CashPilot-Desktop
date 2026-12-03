@@ -165,7 +165,7 @@ func TestAWorkersContainerIsNeverDesktops(t *testing.T) {
 		"Restart":     {func() error { return p.Restart(ctx, "worker-probe", 1) }, sayWorker},
 		"Remove":      {func() error { return p.Remove(ctx, "worker-probe", RemoveOptions{}) }, sayWorker},
 		"PlanRemoval": {func() error { _, err := p.PlanRemoval(ctx, "worker-probe", nil); return err }, sayWorker},
-		"ReadState":   {func() error { _, _, err := p.ReadState(ctx, "worker-probe", []string{"/data"}, 1<<20); return err }, sayWorker},
+		"ReadState":   {func() error { _, _, _, err := p.ReadState(ctx, "worker-probe", []string{"/data"}, 1<<20); return err }, sayWorker},
 		"Logs":        {func() error { _, err := p.Logs(ctx, "worker-probe", 10); return err }, sayWorker},
 		"Deploy":      {func() error { _, err := p.Deploy(ctx, spec("worker-probe"), nil); return err }, sayWorker},
 		"DeployTarget": {func() error {

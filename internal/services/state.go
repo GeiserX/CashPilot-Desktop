@@ -54,11 +54,12 @@ func (m *Manager) StateFingerprint(ctx context.Context, slug string) (string, er
 }
 
 // ReadState reads slug's critical volumes, and only those, refusing more than
-// statebackup.MaxStateBytes.
-func (m *Manager) ReadState(ctx context.Context, slug string) ([]byte, []string, error) {
+// statebackup.MaxStateBytes. It also returns the fingerprint of the container the
+// archive came from, "" when that could not be told.
+func (m *Manager) ReadState(ctx context.Context, slug string) ([]byte, []string, string, error) {
 	sp, err := m.stateProvider(slug)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 	return sp.ReadState(ctx, slug, m.stateTargets(slug), statebackup.MaxStateBytes)
 }
