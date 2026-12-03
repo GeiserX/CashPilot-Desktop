@@ -224,9 +224,9 @@ func TestCopiesRefuseAnUnreadVMProcess(t *testing.T) {
 		t.Fatalf("starts=%v err=%v", *starts, d.startErr)
 	}
 	d, h, starts, _ = startFixture(t)
-	h.openFiles = "p500\ncmdworker\nf3\nnno more information\n"
+	h.openFiles = "p500\ncmdworker\nf3\nnno more information\np4301\nccom.apple.Virtualization.VirtualMachine\nf4\nn/Users/earnerowner/can't stop.txt\n"
 	if err := d.Start(context.Background(), StartOptions{}); err == nil || len(*starts) != 1 {
-		t.Fatalf("an unread file of an unrelated process blocked the start: %v %v", err, *starts)
+		t.Fatalf("an unread file of an unrelated process, or a path that looks like a note, blocked the start: %v %v", err, *starts)
 	}
 }
 
@@ -259,7 +259,7 @@ func TestRetryAfterCopies(t *testing.T) {
 	if d.retryAfterCopies(context.Background()) {
 		t.Fatal("retried while a copy still runs")
 	}
-	if !strings.Contains(d.startErr.Error(), "process 4300)") {
+	if !strings.Contains(d.startErr.Error(), "process 4300 still") {
 		t.Fatalf("start error not refreshed: %v", d.startErr)
 	}
 	h.openFiles = ""

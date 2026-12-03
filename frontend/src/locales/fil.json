@@ -2356,7 +2356,7 @@
   "go.macvm.guardSilent": "Hindi pa nag-uulat ang bantay.",
   "go.macvm.guardBooting": "Kabubukas lang ng Mac. Sisimulan ng bantay ang Secure VM sa loob ng isa o dalawang minuto, pagkatapos nitong ilagay ang bakod.",
   "go.macvm.guestLimit": "Hanggang 2 macOS virtual machine lang ang sabay na pinapatakbo ng macOS sa isang Mac. Ihinto ang isa sa app na nagpapatakbo nito, saka pindutin ang Simulan.",
-  "go.macvm.twoCopies": "May isa pang kopya ng Secure VM na tumatakbo pa (process {pids}), kahit sinasabi ng Tart na nakahinto ito. Hindi ito sinimulan ulit ng CashPilot, para hindi kailanman gumamit ng iisang disk ang dalawang kopya. I-restart ang Mac, o ihinto ang mga process na iyon sa Activity Monitor, saka pindutin ang Simulan.",
+  "go.macvm.twoCopies": "Sinasabi ng Tart na nakahinto ang Secure VM, pero pinapatakbo pa ito o hawak pa ang disk nito ng process {pids}. Hindi ito sinimulan ng CashPilot, para hindi kailanman gumamit ng iisang disk ang dalawang kopya. Suriin ang mga process na iyon sa Activity Monitor at ihinto lang kung sa lumang VM sila, o i-restart ang Mac. Sisimulan ng CashPilot ang VM kapag wala na sila.",
   "go.macvm.appCutOff": "Putol sa network ang Secure VM, kaya hindi ito kumikita ngayon.",
   "go.macvm.appNotRunning": "Hindi ito tumatakbo sa Secure VM.",
   "go.macvm.appSignedOut": "Hindi ito naka-sign in. Pindutin ang Mag-sign in para buksan ito sa Secure VM.",

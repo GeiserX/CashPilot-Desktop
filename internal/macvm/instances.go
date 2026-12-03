@@ -40,7 +40,7 @@ var errTwoCopies = errors.New("a copy of the Secure VM that Tart does not list s
 type copiesError struct{ pids []int }
 
 func (e copiesError) Error() string {
-	return fmt.Sprintf("another copy of the Secure VM still runs (process %s), though Tart says it is not running. A second start would run two copies from the same disk, so CashPilot did not start it. Stop the old copy, or restart the Mac", joinPIDs(e.pids))
+	return fmt.Sprintf("Tart says the Secure VM is not running, but process %s still runs it or holds its disk open. A start now could run two copies from the same disk, so CashPilot did not start it. It starts the VM once those processes are gone", joinPIDs(e.pids))
 }
 
 func (e copiesError) Unwrap() error { return errTwoCopies }
@@ -203,7 +203,11 @@ func mayHoldVM(cmd string) bool {
 }
 
 // unreadName is a note lsof prints instead of a file name it could not read.
+// A path is a name, whatever it holds.
 func unreadName(n string) bool {
+	if strings.HasPrefix(n, "/") {
+		return false
+	}
 	return strings.Contains(n, "info error") || strings.Contains(n, "no more information") || strings.Contains(n, "can't")
 }
 
