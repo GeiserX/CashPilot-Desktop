@@ -2356,6 +2356,7 @@
   "go.macvm.guardSilent": "ガードはまだ報告していません。",
   "go.macvm.guardBooting": "Mac が起動したところです。ガードはフェンスを設定したあと、1〜2 分で Secure VM を起動します。",
   "go.macvm.guestLimit": "macOS では 1 台の Mac で同時に動かせる macOS 仮想マシンは 2 台までです。動かしているアプリで 1 台を停止してから、「開始」を押してください。",
+  "go.macvm.twoCopies": "Tart は停止中と表示していますが、Secure VM の別のコピーがまだ動いています（プロセス {pids}）。2 つのコピーが同じディスクを使わないよう、CashPilot は再起動しませんでした。Mac を再起動するか、アクティビティモニタでそれらのプロセスを終了してから「開始」を押してください。",
   "go.macvm.appCutOff": "Secure VM はネットワークから切断されているため、今は収益が出ていません。",
   "go.macvm.appNotRunning": "Secure VM で実行されていません。",
   "go.macvm.appSignedOut": "サインインしていません。「サインイン」を押して Secure VM で開いてください。",

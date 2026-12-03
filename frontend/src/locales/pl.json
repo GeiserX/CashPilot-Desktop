@@ -2356,6 +2356,7 @@
   "go.macvm.guardSilent": "Strażnik jeszcze się nie zgłosił.",
   "go.macvm.guardBooting": "Mac właśnie się uruchomił. Strażnik uruchomi Secure VM za minutę lub dwie, gdy ustawi barierę.",
   "go.macvm.guestLimit": "macOS pozwala Macowi uruchomić najwyżej 2 maszyny wirtualne macOS naraz. Zatrzymaj jedną w aplikacji, która ją uruchamia, a potem kliknij Uruchom.",
+  "go.macvm.twoCopies": "Inna kopia Secure VM nadal działa (proces {pids}), choć Tart podaje, że jest zatrzymana. CashPilot nie uruchomił jej ponownie, aby dwie kopie nigdy nie używały tego samego dysku. Uruchom Maca ponownie albo zakończ te procesy w Monitorze aktywności, a potem kliknij Uruchom.",
   "go.macvm.appCutOff": "Secure VM jest odcięta od sieci, więc teraz nie zarabia.",
   "go.macvm.appNotRunning": "Nie działa w Secure VM.",
   "go.macvm.appSignedOut": "Nie jest zalogowana. Kliknij Zaloguj się, aby otworzyć ją w Secure VM.",

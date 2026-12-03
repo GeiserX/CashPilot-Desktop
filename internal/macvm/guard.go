@@ -596,6 +596,10 @@ func (d *Daemon) writeStatus(st *Status) {
 	st.FreeDisk = d.freeDisk()
 	if d.startErr != nil {
 		st.StartError, st.GuestLimit = d.startErr.Error(), errors.Is(d.startErr, errGuestLimit)
+		var ce copiesError
+		if errors.As(d.startErr, &ce) {
+			st.OtherCopies = joinPIDs(ce.pids)
+		}
 	}
 	if err := WriteJSON(d.state(StatusFile), st, 0o644); err != nil {
 		d.logf("status.json: %v", err)

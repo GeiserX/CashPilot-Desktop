@@ -49,6 +49,9 @@ type Status struct {
 	// when it did not fail. GuestLimit marks macOS's two-guest limit.
 	StartError string `json:"startError"`
 	GuestLimit bool   `json:"guestLimit"`
+	// OtherCopies lists the processes of a copy of the VM that Tart does
+	// not list, when the last start refused to run a second copy ("" else).
+	OtherCopies string `json:"otherCopies,omitempty"`
 	// FreeDisk is the free space on the volume of the VM's disk, in bytes; 0
 	// when it could not be read.
 	FreeDisk int64 `json:"freeDisk"`

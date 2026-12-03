@@ -174,6 +174,9 @@ func (e *Engine) Status(ctx context.Context) securevm.Status {
 			st.Network, st.Fence, st.Reason, st.Changes = s.Network, s.Fence, s.Reason, s.Changes
 			st.ProvedAt, st.Proving, st.StartError, st.GuestLimit = s.ProvedAt, s.Proving, s.StartError, s.GuestLimit
 			st.FreeDisk, st.Blocked, st.BlockedSince = s.FreeDisk, s.Blocked, s.BlockedSince
+			if s.OtherCopies != "" {
+				st.StartError = i18n.T("go.macvm.twoCopies", "pids", s.OtherCopies)
+			}
 			// A proof can keep the guard from writing for minutes, and its
 			// status is not green; it gets the proof's own time limit.
 			limit := guardStaleAfter
@@ -505,6 +508,9 @@ func (e *Engine) waitProof(ctx context.Context, since time.Time, limit time.Dura
 		if s, err := ReadStatus(e.P); err == nil && s.StartError != "" && s.WrittenAt.After(since) && !s.Proving {
 			if s.GuestLimit {
 				return pr, errors.New(i18n.T("go.macvm.guestLimit"))
+			}
+			if s.OtherCopies != "" {
+				return pr, errors.New(i18n.T("go.macvm.twoCopies", "pids", s.OtherCopies))
 			}
 			return pr, errors.New(i18n.T("go.macvm.noStart", "detail", s.StartError))
 		}

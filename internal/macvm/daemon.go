@@ -3,6 +3,7 @@ package macvm
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
@@ -90,10 +91,19 @@ func (d *Daemon) restart(ctx context.Context) {
 		return
 	}
 	d.stopVM(ctx, inst)
-	if run, err := d.running(ctx, inst); err != nil || run {
-		if err == nil {
-			err = errors.New("the Secure VM did not stop, so it was not started again")
-		}
+	// Every copy must be gone, not only the one Tart lists: a copy whose lock
+	// sits on an old mount of the volume makes Tart say "not running" while
+	// it still runs. Such a copy is left for the owner to stop.
+	vs, err := d.waitStopped(ctx, inst, stopWait)
+	switch {
+	case err != nil:
+		err = fmt.Errorf("could not check that the Secure VM stopped, so it was not started again: %w", err)
+	case vs.Listed:
+		err = errors.New("the Secure VM did not stop, so it was not started again")
+	case len(vs.PIDs) > 0:
+		err = copiesError{pids: vs.PIDs}
+	}
+	if err != nil {
 		d.logf("restart: %v", err)
 		d.startErr = err
 		d.Pass(ctx, false)

@@ -2356,6 +2356,7 @@
   "go.macvm.guardSilent": "De bewaker heeft zich nog niet gemeld.",
   "go.macvm.guardBooting": "De Mac is net opgestart. De bewaker start de Secure VM over een minuut of twee, nadat hij de afscherming heeft opgezet.",
   "go.macvm.guestLimit": "macOS laat een Mac hooguit 2 virtuele macOS-machines tegelijk draaien. Stop er een in de app die hem draait en klik dan op Starten.",
+  "go.macvm.twoCopies": "Een andere kopie van de Secure VM draait nog (proces {pids}), hoewel Tart zegt dat hij gestopt is. CashPilot heeft hem niet opnieuw gestart, zodat nooit twee kopieën dezelfde schijf gebruiken. Herstart de Mac, of stop die processen in Activiteitenweergave en klik dan op Starten.",
   "go.macvm.appCutOff": "De Secure VM is afgesloten van het netwerk, dus verdient hij nu niets.",
   "go.macvm.appNotRunning": "Hij draait niet in de Secure VM.",
   "go.macvm.appSignedOut": "Hij is niet aangemeld. Klik op Aanmelden om hem in de Secure VM te openen.",
