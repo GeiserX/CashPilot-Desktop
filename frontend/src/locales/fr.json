@@ -839,6 +839,7 @@
   "go.app.payout.dateInvalid": "la date doit être un jour réel, au format {format}",
   "go.app.payout.dateFuture": "la date ne peut pas être dans le futur",
   "go.app.payout.currencyLong": "la devise peut comporter au plus {n} caractères",
+  "go.app.payout.currencyNeeded": "saisissez la devise du retrait : aucun solde ne permet de la déduire",
   "go.app.wallet.noSeed": "{name} ne conserve aucune phrase de récupération de portefeuille",
   "go.app.wallet.tooMany": "la phrase de récupération a été demandée {times} fois en {minutes} minutes. Attendez quelques minutes, puis réessayez",
   "go.app.consent.container": "{name} tourne dans un conteneur géré par CashPilot : il n'a donc aucune app de bureau à accepter",

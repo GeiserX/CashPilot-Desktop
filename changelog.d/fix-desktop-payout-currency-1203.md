@@ -1,0 +1,1 @@
+- A cash-out recorded without a currency now takes the unit of the last balance read for the saved address and coin, even after a failed check. When there is no such balance and the catalog names no unit (unMineable), the app asks for the currency instead of saving it as USD.

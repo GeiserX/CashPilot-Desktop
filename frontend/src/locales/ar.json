@@ -839,6 +839,7 @@
   "go.app.payout.dateInvalid": "يجب أن يكون التاريخ يومًا حقيقيًا، {format}",
   "go.app.payout.dateFuture": "لا يمكن أن يكون التاريخ في المستقبل",
   "go.app.payout.currencyLong": "يمكن أن تتكون العملة من {n} حرفًا كحد أقصى",
+  "go.app.payout.currencyNeeded": "اكتب العملة التي دُفع بها السحب: لا يوجد رصيد لأخذها منه",
   "go.app.wallet.noSeed": "لا يحتفظ {name} بعبارة سرية لمحفظة",
   "go.app.wallet.tooMany": "طُلبت العبارة السرية {times} مرات خلال {minutes} دقيقة. انتظر بضع دقائق، ثم حاول مجددًا",
   "go.app.consent.container": "يعمل {name} في حاوية يديرها CashPilot، لذا لا يوجد تطبيق سطح مكتب لقبوله",

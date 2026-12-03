@@ -839,6 +839,7 @@
   "go.app.payout.dateInvalid": "data musi być prawdziwym dniem, w formacie {format}",
   "go.app.payout.dateFuture": "data nie może być w przyszłości",
   "go.app.payout.currencyLong": "waluta może mieć najwyżej {n} znaków",
+  "go.app.payout.currencyNeeded": "wpisz walutę wypłaty: nie ma salda, z którego można ją wziąć",
   "go.app.wallet.noSeed": "{name} nie przechowuje frazy seed portfela",
   "go.app.wallet.tooMany": "o frazę seed poproszono {times} razy w ciągu {minutes} min. Odczekaj kilka minut i spróbuj ponownie",
   "go.app.consent.container": "{name} działa w kontenerze zarządzanym przez CashPilot, więc nie ma aplikacji desktopowej do zaakceptowania",

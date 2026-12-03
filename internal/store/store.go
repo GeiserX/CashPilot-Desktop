@@ -577,6 +577,23 @@ func (s *Store) ListLatestEarnings() []EarningsRecord {
 	return out
 }
 
+// LatestBalanceCurrency returns the currency of platform's latest successful
+// balance (MAX(id), as ListLatestEarnings). A pool passes the hash of its
+// current payout address: only a balance of that address counts. The currency is empty
+// when there is no such balance.
+func (s *Store) LatestBalanceCurrency(platform string, pool bool, poolAddressHash string) (string, error) {
+	var currency string
+	err := s.db.QueryRow(`
+		SELECT currency FROM earnings
+		WHERE platform = ? AND error = '' AND (? = 0 OR pool_address_hash = ?)
+		ORDER BY id DESC LIMIT 1
+	`, platform, pool, poolAddressHash).Scan(&currency)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return currency, err
+}
+
 // ListDailyBalances returns the latest successful balance (rows whose error column
 // is empty) for each (platform, day) over the last daysBack days. The latest row
 // per (platform, day) is chosen by MAX(id), not MAX(created_at): created_at is

@@ -839,6 +839,7 @@
   "go.app.payout.dateInvalid": "日期必须是真实存在的日期，格式为 {format}",
   "go.app.payout.dateFuture": "日期不能是将来的日期",
   "go.app.payout.currencyLong": "货币最多 {n} 个字符",
+  "go.app.payout.currencyNeeded": "请输入提现所用的货币：没有可从中获取货币的余额",
   "go.app.wallet.noSeed": "{name} 不保存钱包助记词",
   "go.app.wallet.tooMany": "{minutes} 分钟内已请求助记词 {times} 次。请等待几分钟后再试",
   "go.app.consent.container": "{name} 在 CashPilot 管理的容器中运行，因此没有需要接受的桌面应用",

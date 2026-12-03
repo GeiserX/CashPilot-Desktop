@@ -839,6 +839,7 @@
   "go.app.payout.dateInvalid": "tanggal harus hari yang valid, {format}",
   "go.app.payout.dateFuture": "tanggal tidak boleh di masa depan",
   "go.app.payout.currencyLong": "mata uang maksimal {n} karakter",
+  "go.app.payout.currencyNeeded": "ketik mata uang pencairan: tidak ada saldo untuk mengambilnya",
   "go.app.wallet.noSeed": "{name} tidak menyimpan frasa pemulihan dompet",
   "go.app.wallet.tooMany": "frasa pemulihan diminta {times} kali dalam {minutes} menit. Tunggu beberapa menit, lalu coba lagi",
   "go.app.consent.container": "{name} berjalan di kontainer yang dikelola CashPilot, jadi tidak ada aplikasi desktop yang perlu disetujui",
