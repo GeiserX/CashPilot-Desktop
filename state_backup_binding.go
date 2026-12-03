@@ -160,14 +160,10 @@ func (a *App) ExportStateBackup(slug, passphrase, passphraseRepeat, recipientPub
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	fingerprint := func() (string, error) {
-		probe, cancel := context.WithTimeout(ctx, driftTimeout)
-		defer cancel()
-		return a.services.StateFingerprint(probe, slug)
-	}
-	// Bind the confirmation to the identity seen just before the state read.
-	read, readErr := fingerprint()
-	payload, targets, err := a.services.ReadState(ctx, slug)
+	// read is the fingerprint of the container the archive was copied from. A
+	// lookup by name before or after the read can see another container: one
+	// replaced and put back around the read looks unchanged to both.
+	payload, targets, read, err := a.services.ReadState(ctx, slug)
 	if err != nil {
 		return "", err
 	}
@@ -193,8 +189,10 @@ func (a *App) ExportStateBackup(slug, passphrase, passphraseRepeat, recipientPub
 	if err := a.store.RecordExportedBackup(hex.EncodeToString(sum[:]), slug, time.Now()); err != nil {
 		return path, fmt.Errorf("%s: %w", i18n.T("go.app.backup.error.recordFailed", "path", path), err)
 	}
-	now, nowErr := fingerprint()
-	stateID, confirmable := exportedStateID(read, readErr, now, nowErr)
+	probe, cancel := context.WithTimeout(ctx, driftTimeout)
+	now, nowErr := a.services.StateFingerprint(probe, slug)
+	cancel()
+	stateID, confirmable := exportedStateID(read, now, nowErr)
 	if !confirmable {
 		// The file is good and stays: it holds the state that was read. But the
 		// service now runs on other state, so confirming would vouch for state
@@ -207,14 +205,15 @@ func (a *App) ExportStateBackup(slug, passphrase, passphraseRepeat, recipientPub
 	return path, nil
 }
 
-// exportedStateID decides what an export may confirm, from the fingerprint taken
-// as the state was read and the one taken once the file was saved. Known and equal:
+// exportedStateID decides what an export may confirm, from the fingerprint of the
+// container the archive came from ("" when unknown) and the one the service has
+// once the file was saved. Known and equal:
 // that fingerprint. Neither known: "" (unknown), which Judge asks about again as
 // soon as the state can be fingerprinted, so it never vouches for a specific
 // state. Different, or known only once: the read cannot be tied to what runs now,
 // so nothing is confirmed.
-func exportedStateID(read string, readErr error, now string, nowErr error) (string, bool) {
-	readKnown := readErr == nil && read != ""
+func exportedStateID(read string, now string, nowErr error) (string, bool) {
+	readKnown := read != ""
 	nowKnown := nowErr == nil && now != ""
 	switch {
 	case readKnown && nowKnown:

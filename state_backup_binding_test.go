@@ -159,9 +159,16 @@ func (s stateStub) StateFingerprint(context.Context, string, []string) (string, 
 	return "fp", nil
 }
 
-func (s stateStub) ReadState(context.Context, string, []string, int64) ([]byte, []string, error) {
-	return s.payload, []string{"/var/lib/keeper"}, nil
+func (s stateStub) ReadState(context.Context, string, []string, int64) ([]byte, []string, string, error) {
+	return s.payload, []string{"/var/lib/keeper"}, "fp", nil
 }
+
+// A fake whose method does not match the interface would turn every export test
+// into a "cannot export" one without a compile error.
+var (
+	_ runtime.StateProvider = stateStub{}
+	_ runtime.StateProvider = (*movingState)(nil)
+)
 
 func dirsTar(t *testing.T, n int) []byte {
 	t.Helper()
@@ -238,34 +245,29 @@ func TestExportReplacesAnExistingFileWithoutChangingItsOtherLink(t *testing.T) {
 	}
 }
 
-// movingState is a fake Docker provider whose state can move between the read and
-// the end of the export, as a redeploy that recreates the volume does. Each
-// fingerprint answer is "" with an error when unknown.
+// movingState is a fake Docker provider where the container the archive is read
+// from and the one the service's name points at can differ, as when a redeploy
+// recreates the volume or a container is replaced and put back around the read.
+// Each fingerprint is "" when unknown (an error for the name lookup).
 type movingState struct {
 	*runtime.DockerProvider
-	payload    []byte
-	atRead     string // the fingerprint up to and during the read
-	afterwards string // the fingerprint once the read is done
-	read       bool
-	deadlines  []time.Time
+	payload   []byte
+	read      string // the fingerprint of the container the archive came from
+	named     string // what every lookup by name answers
+	deadlines []time.Time
 }
 
 func (s *movingState) StateFingerprint(ctx context.Context, _ string, _ []string) (string, error) {
 	deadline, _ := ctx.Deadline()
 	s.deadlines = append(s.deadlines, deadline)
-	fp := s.atRead
-	if s.read {
-		fp = s.afterwards
-	}
-	if fp == "" {
+	if s.named == "" {
 		return "", errors.New("no such container")
 	}
-	return fp, nil
+	return s.named, nil
 }
 
-func (s *movingState) ReadState(context.Context, string, []string, int64) ([]byte, []string, error) {
-	s.read = true
-	return s.payload, []string{"/var/lib/keeper"}, nil
+func (s *movingState) ReadState(context.Context, string, []string, int64) ([]byte, []string, string, error) {
+	return s.payload, []string{"/var/lib/keeper"}, s.read, nil
 }
 
 // An export confirms only the state it read. When the service moves to other state
@@ -275,18 +277,21 @@ func (s *movingState) ReadState(context.Context, string, []string, int64) ([]byt
 func TestExportConfirmsOnlyTheStateItRead(t *testing.T) {
 	const passphrase = "correct horse battery"
 	for _, tc := range []struct {
-		name          string
-		atRead, after string
-		confirms      bool
-		wantStateID   string
+		name        string
+		read, named string
+		confirms    bool
+		wantStateID string
 	}{
-		{name: "same state", atRead: "fp-read", after: "fp-read", confirms: true, wantStateID: "fp-read"},
-		{name: "redeployed onto a new volume", atRead: "fp-read", after: "fp-new"},
-		{name: "container gone afterwards", atRead: "fp-read", after: ""},
-		{name: "unknown at the read only", atRead: "", after: "fp-new"},
+		{name: "same state", read: "fp-A", named: "fp-A", confirms: true, wantStateID: "fp-A"},
+		// A was replaced by B for the read and put back: every lookup by name
+		// sees A, but the file holds B.
+		{name: "read B while the name showed A", read: "fp-B", named: "fp-A"},
+		{name: "redeployed onto a new volume", read: "fp-A", named: "fp-new"},
+		{name: "container gone afterwards", read: "fp-A", named: ""},
+		{name: "unknown at the read only", read: "", named: "fp-new"},
 		// Nothing known either way: confirmed as unknown, never as a state, so
 		// the card asks again as soon as the state can be fingerprinted.
-		{name: "unknown throughout", atRead: "", after: "", confirms: true, wantStateID: ""},
+		{name: "unknown throughout", read: "", named: "", confirms: true, wantStateID: ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var dialogs int
@@ -294,18 +299,18 @@ func TestExportConfirmsOnlyTheStateItRead(t *testing.T) {
 			dest := filepath.Join(t.TempDir(), "keeper.cpbackup")
 			app.saveDialog = func(wailsruntime.SaveDialogOptions) (string, error) { return dest, nil }
 			payload := dirsTar(t, 3)
-			fake := &movingState{DockerProvider: runtime.NewDockerProvider(), payload: payload, atRead: tc.atRead, afterwards: tc.after}
+			fake := &movingState{DockerProvider: runtime.NewDockerProvider(), payload: payload, read: tc.read, named: tc.named}
 			app.services = services.NewManager(fake, app.catalog, app.store)
 
-			// An earlier confirmation of the state that was read.
+			// An earlier confirmation of the state the name points at.
 			earlier := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-			if err := app.store.ConfirmStateBackup("keeper", "fp-read", "manual", earlier); err != nil {
+			if err := app.store.ConfirmStateBackup("keeper", "fp-A", "manual", earlier); err != nil {
 				t.Fatal(err)
 			}
 
 			path, err := app.ExportStateBackup("keeper", passphrase, passphrase, "")
-			if len(fake.deadlines) != 2 || fake.deadlines[0].IsZero() || fake.deadlines[1].IsZero() {
-				t.Errorf("export fingerprint checks must both have deadlines, got %v", fake.deadlines)
+			if len(fake.deadlines) != 1 || fake.deadlines[0].IsZero() {
+				t.Errorf("the export's fingerprint check must have a deadline, got %v", fake.deadlines)
 			}
 			if path != dest {
 				t.Fatalf("path %q, want %q (err %v)", path, dest, err)
@@ -335,11 +340,11 @@ func TestExportConfirmsOnlyTheStateItRead(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), dest) {
 				t.Fatalf("err = %v, want one naming the saved file", err)
 			}
-			if c == nil || c.Method != "manual" || c.StateID != "fp-read" || !c.ConfirmedAt.Equal(earlier) {
+			if c == nil || c.Method != "manual" || c.StateID != "fp-A" || !c.ConfirmedAt.Equal(earlier) {
 				t.Fatalf("the export rewrote the confirmation: %+v", c)
 			}
-			if tc.after != "" {
-				if st := statebackup.Judge(c, tc.after, earlier.Add(time.Hour)); st == statebackup.StateConfirmed {
+			if tc.named != "" && tc.named != "fp-A" {
+				if st := statebackup.Judge(c, tc.named, earlier.Add(time.Hour)); st == statebackup.StateConfirmed {
 					t.Fatalf("the new state reads as backed up (%s)", st)
 				}
 			}
