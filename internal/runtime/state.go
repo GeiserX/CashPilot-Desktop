@@ -7,11 +7,18 @@ import (
 	"io"
 	"log"
 	"sort"
+	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/statebackup"
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/client"
+)
+
+const (
+	stateReadTimeout    = 2 * time.Minute
+	stateCleanupTimeout = 15 * time.Second
 )
 
 // StateProvider is a runtime that can fingerprint and read a service's
@@ -45,12 +52,14 @@ func (p *DockerProvider) StateFingerprint(ctx context.Context, slug string, targ
 }
 
 func (p *DockerProvider) ReadState(ctx context.Context, slug string, targets []string, limit int64) ([]byte, []string, error) {
+	name := containerName(slug)
+	defer p.lockReplacing(name)()
 	cli, err := dockerClient()
 	if err != nil {
 		return nil, nil, err
 	}
 	defer cli.Close()
-	return readState(ctx, cli, slug, containerName(slug), targets, limit)
+	return readState(ctx, cli, slug, name, targets, limit)
 }
 
 func stateFingerprint(ctx context.Context, cli stateClient, name string, targets []string) (string, error) {
@@ -92,6 +101,8 @@ func readState(ctx context.Context, cli stateClient, slug, name string, targets 
 	if len(targets) == 0 {
 		return nil, nil, errors.New(i18n.T("go.runtime.state.noCritical", "slug", slug))
 	}
+	ctx, cancel := context.WithTimeout(ctx, stateReadTimeout)
+	defer cancel()
 	inspect, err := cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
 	if err != nil {
 		return nil, nil, err
@@ -102,22 +113,21 @@ func readState(ctx context.Context, cli stateClient, slug, name string, targets 
 	}
 	running := ctr.State != nil && ctr.State.Running && !ctr.State.Paused
 	if running {
-		if _, err := cli.ContainerPause(ctx, name, client.ContainerPauseOptions{}); err != nil {
-			return nil, nil, fmt.Errorf("%s: %w", i18n.T("go.runtime.state.pauseFailed", "name", name), err)
-		}
+		_, pauseErr := cli.ContainerPause(ctx, ctr.ID, client.ContainerPauseOptions{})
 		defer func() {
-			// Unpause even when the read failed: a paused earner shows as up and
-			// earns nothing. The context may be gone, so use a fresh one.
-			if _, uerr := cli.ContainerUnpause(context.WithoutCancel(ctx), name, client.ContainerUnpauseOptions{}); uerr != nil {
-				log.Printf("CRITICAL: %s is still paused and earning nothing (unpause failed: %v); run: docker unpause %s", name, uerr, name)
-				if err == nil {
-					// A good backup next to a silently paused node is worse than
-					// no backup: say so instead of reporting success.
-					payload, read = nil, nil
-					err = wrapText(i18n.T("go.runtime.state.unpauseFailed", "name", name, "error", uerr), uerr)
+			if cleanupErr := unpauseAfterStateRead(ctx, cli, ctr.ID, pauseErr); cleanupErr != nil {
+				log.Printf("CRITICAL: %s may still be paused (backup cleanup failed: %v); check: docker unpause %s", name, cleanupErr, name)
+				payload, read = nil, nil
+				if err != nil {
+					err = errors.Join(err, fmt.Errorf("docker unpause %s: %w", name, cleanupErr))
+				} else {
+					err = wrapText(i18n.T("go.runtime.state.unpauseFailed", "name", name, "error", cleanupErr), cleanupErr)
 				}
 			}
 		}()
+		if pauseErr != nil {
+			return nil, nil, fmt.Errorf("%s: %w", i18n.T("go.runtime.state.pauseFailed", "name", name), pauseErr)
+		}
 	}
 
 	sorted := make([]string, 0, len(targets))
@@ -127,7 +137,7 @@ func readState(ctx context.Context, cli stateClient, slug, name string, targets 
 	sort.Strings(sorted)
 	var out []byte
 	for _, target := range sorted {
-		res, err := cli.CopyFromContainer(ctx, name, client.CopyFromContainerOptions{SourcePath: target})
+		res, err := cli.CopyFromContainer(ctx, ctr.ID, client.CopyFromContainerOptions{SourcePath: target})
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", i18n.T("go.runtime.state.readFailed", "target", target), err)
 		}
@@ -143,6 +153,30 @@ func readState(ctx context.Context, cli stateClient, slug, name string, targets 
 		read = append(read, target)
 	}
 	return out, read, nil
+}
+
+func unpauseAfterStateRead(ctx context.Context, cli stateClient, id string, pauseErr error) error {
+	// The pause may have reached Docker before the connection failed. Inspect
+	// that same container to avoid leaving it paused or acting on a replacement.
+	if cerrdefs.IsNotFound(pauseErr) || cerrdefs.IsConflict(pauseErr) {
+		return nil
+	}
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), stateCleanupTimeout)
+	defer cancel()
+	if pauseErr != nil {
+		got, err := cli.ContainerInspect(cleanup, id, client.ContainerInspectOptions{})
+		if cerrdefs.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if got.Container.State == nil || !got.Container.State.Paused {
+			return nil
+		}
+	}
+	_, err := cli.ContainerUnpause(cleanup, id, client.ContainerUnpauseOptions{})
+	return err
 }
 
 // ErrNoStateRuntime is returned when the service runs somewhere that cannot read
