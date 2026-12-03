@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
@@ -65,7 +66,7 @@ func (a *App) recordPayout(slug string, amount float64, currency, method, date s
 		return store.Payout{}, errors.New(i18n.T("go.app.payout.amount"))
 	}
 	method = strings.TrimSpace(method)
-	if len(method) > 40 {
+	if utf8.RuneCountInString(method) > 40 {
 		return store.Payout{}, errors.New(i18n.T("go.app.payout.methodLong", "n", 40))
 	}
 	today := now.Format("2006-01-02")
@@ -139,11 +140,17 @@ func (a *App) addLifetime(summary *EarningsSummary) {
 			return
 		}
 		paid += conv
+		if math.IsNaN(paid) || math.IsInf(paid, 0) {
+			log.Print("payouts: cash-out total is outside the representable range")
+			return
+		}
 	}
 	summary.UnpricedPayouts = unpriced
 	summary.PaidOut = &paid
 	if summary.TotalKnown {
 		all := summary.Total + paid
-		summary.EarnedAllTime = &all
+		if !math.IsNaN(all) && !math.IsInf(all, 0) {
+			summary.EarnedAllTime = &all
+		}
 	}
 }
