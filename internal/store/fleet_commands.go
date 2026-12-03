@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/miners"
 )
 
 // What a lead Desktop needs to command a CashPilot Docker worker that reports to it:
@@ -33,6 +35,9 @@ type FleetReport struct {
 	// GPUGrants is the heartbeat's gpu_grants, by slug, each grant as the worker
 	// sent it. nil when the heartbeat had none.
 	GPUGrants map[string]json.RawMessage `json:"gpuGrants,omitempty"`
+	// Miners is the heartbeat's LAN miner readings, kept only in their public
+	// schema (miners.SanitizeSnapshot). nil when the worker reads no miners.
+	Miners *miners.Snapshot `json:"miners,omitempty"`
 }
 
 // SetFleetDeviceIssuedKey stores a freshly issued per-worker key: its hash for the

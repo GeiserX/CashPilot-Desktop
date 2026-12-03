@@ -1036,6 +1036,37 @@ export interface FleetState {
   mobileSnippet: string;
   // Per worker id, its copies and why it takes no commands now.
   workerCommands?: Record<string, WorkerCommandsView> | null;
+  // Per device id ("0" is this computer), the LAN miners it reads. Absent for a
+  // device that reads none.
+  miners?: Record<string, MinerSnapshot> | null;
+}
+
+// internal/miners Snapshot and Device, in the heartbeat's own snake_case. A null
+// figure is unknown and is drawn blank.
+export interface MinerSnapshot {
+  read_at: string | null;
+  errors: string[] | null;
+  devices: MinerDevice[] | null;
+}
+
+export interface MinerDevice {
+  target: string;
+  protocol: string;
+  ok: boolean;
+  error: string | null;
+  read_at: string;
+  hashrate_ghs: number | null;
+  hashrate_avg_ghs: number | null;
+  watts: number | null;
+  temp_c: number | null;
+  vr_temp_c: number | null;
+  best_diff: number | null;
+  best_session_diff: number | null;
+  uptime_s: number | null;
+  model: string | null;
+  firmware: string | null;
+  pool_url: string | null;
+  pool_user: string | null;
 }
 
 export interface RuntimeStatus {

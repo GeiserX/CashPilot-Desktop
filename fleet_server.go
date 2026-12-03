@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/GeiserX/CashPilot-Desktop/internal/miners"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
@@ -83,6 +84,10 @@ type workerSystemInfo struct {
 	// slug (web app/worker_api.py). Kept raw, so a value of the wrong shape is
 	// dropped rather than failing the heartbeat.
 	GPUGrants json.RawMessage `json:"gpu_grants"`
+	// Miners is the LAN miners the worker reads (web app/miner_read.py). Kept raw
+	// and sanitized into the report, so a bad value is dropped rather than failing
+	// the heartbeat.
+	Miners json.RawMessage `json:"miners"`
 }
 
 // deviceTypeDesktop is what internal/upstream sends when this app reports to a
@@ -527,6 +532,9 @@ func heartbeatReport(body workerHeartbeat) store.FleetReport {
 	var grants map[string]json.RawMessage
 	if json.Unmarshal(body.SystemInfo.GPUGrants, &grants) == nil && grants != nil {
 		report.GPUGrants = grants
+	}
+	if len(body.SystemInfo.Miners) > 0 {
+		report.Miners = miners.SanitizeSnapshot(body.SystemInfo.Miners)
 	}
 	return report
 }

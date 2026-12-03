@@ -76,6 +76,10 @@ type AppConfig struct {
 	// (0600 file fallback) via the pairing credential store, the same
 	// way the fleet token does, so config.json never carries a bearer token.
 	UpstreamURL string `json:"upstreamUrl,omitempty"`
+	// Miners is CASHPILOT_MINERS: the LAN miners this computer reads, as a
+	// comma-separated list of axeos://host[:port] and cgminer://host[:port]
+	// (internal/miners). Empty reads none.
+	Miners string `json:"miners,omitempty"`
 	// UpstreamIntervalMinutes is how often to heartbeat when paired. Zero means
 	// use the default; see DefaultUpstreamIntervalMinutes.
 	UpstreamIntervalMinutes int `json:"upstreamIntervalMinutes,omitempty"`
