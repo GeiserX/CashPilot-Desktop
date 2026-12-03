@@ -221,6 +221,8 @@ VZ delayed every host sleep by 30 s: the kernel log shows `com.apple.Virtua time
 - The boot daemon starts Tart with `launchctl asuser` and has `AbandonProcessGroup`.
 - At boot it waits up to 300 s for the VM's disk, which may live on a volume that mounts late.
 
+**One copy only.** Tart decides "running" from a lock on the VM's `config.json`. When the volume that holds `TART_HOME` is mounted again under a running VM, the old Tart keeps its lock and its disk on the old mount, and Tart then says the VM is not running. So before every start, and after every stop in a restart, the daemon also looks for the VM's processes: any `tart run CashPilot-VM`, and any process that holds a file ending in `vms/CashPilot-VM/disk.img` open (`lsof`, matched by path, so a file on the old mount counts too). Virtualization's XPC service is one such process. If one is found, the daemon does not start a second copy. It waits up to 30 s at a start and 2 minutes at a restart, then gives up, logs the process IDs and shows them as the start error. It never stops or kills them: the owner restarts the Mac or quits them. If the check itself fails, nothing starts.
+
 ### M6. Guest image
 
 | Source | Result |

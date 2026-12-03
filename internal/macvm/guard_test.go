@@ -41,6 +41,11 @@ type fakeHost struct {
 	stopFails bool   // tart stop leaves the VM running
 	psCalls   int
 	onPS      map[int]func(h *fakeHost) // runs before the n-th process read
+	procs     string                    // extra `ps -o pid=,args=` lines
+	openFiles string                    // extra `lsof -Fpn` output
+	lsofFails bool
+	lsofCalls int
+	onLsof    map[int]func(h *fakeHost) // runs before the n-th open-file read
 }
 
 const (
@@ -117,6 +122,17 @@ func (h *fakeHost) run(call string) (string, error) {
 		return b.String(), nil
 	case call == "/sbin/pfctl -a "+Anchor+" -t cp_deny -T show":
 		return h.table, nil
+	case call == "/bin/ps -axww -o pid=,args=":
+		return "    1 /sbin/launchd\n  300 /usr/bin/login\n" + h.procs, nil
+	case call == "/usr/sbin/lsof -nP -w -Fpn":
+		h.lsofCalls++
+		if f := h.onLsof[h.lsofCalls]; f != nil {
+			f(h)
+		}
+		if h.lsofFails {
+			return "p1\nn/\n", errors.New("lsof failed")
+		}
+		return "p1\nfcwd\nn/\np300\nn/dev/ttys000\n" + h.openFiles, nil
 	case call == "/bin/ps -axww -o args=":
 		h.psCalls++
 		if f := h.onPS[h.psCalls]; f != nil {

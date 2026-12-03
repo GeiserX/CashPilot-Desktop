@@ -78,6 +78,9 @@ func asOwner(ctx context.Context, r Runner, inst Install, bin string, args ...st
 	return r.Run(ctx, "/bin/launchctl", AsOwnerArgs(inst, bin, args...)...)
 }
 
+// startTart starts Tart for Start; tests replace it.
+var startTart = startDetached
+
 // startDetached starts args as the owner in its own process group, with its
 // output in logPath, and returns at once. Tart must outlive the daemon's own
 // restarts, so the plist also sets AbandonProcessGroup.

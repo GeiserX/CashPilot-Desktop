@@ -2356,6 +2356,7 @@
   "go.macvm.guardSilent": "Penjaga belum melapor.",
   "go.macvm.guardBooting": "Mac baru saja menyala. Penjaga memulai Secure VM dalam satu atau dua menit, setelah memasang pagar.",
   "go.macvm.guestLimit": "macOS mengizinkan sebuah Mac menjalankan paling banyak 2 mesin virtual macOS sekaligus. Hentikan satu di aplikasi yang menjalankannya, lalu tekan Mulai.",
+  "go.macvm.twoCopies": "Salinan lain Secure VM masih berjalan (proses {pids}), padahal Tart menyebutnya sudah berhenti. CashPilot tidak memulainya lagi, agar dua salinan tidak pernah memakai disk yang sama. Mulai ulang Mac, atau keluar dari proses tersebut di Monitor Aktivitas lalu tekan Mulai.",
   "go.macvm.appCutOff": "Secure VM terputus dari jaringan, jadi tidak menghasilkan sekarang.",
   "go.macvm.appNotRunning": "Aplikasi ini tidak berjalan di Secure VM.",
   "go.macvm.appSignedOut": "Aplikasi ini belum masuk. Tekan Masuk untuk membukanya di Secure VM.",

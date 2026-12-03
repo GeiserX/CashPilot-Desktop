@@ -36,8 +36,15 @@ var errGuestLimit = errors.New("macOS runs at most two macOS virtual machines at
 // guestLimitText is how Tart reports the refusal.
 var guestLimitText = regexp.MustCompile(`(?i)(maximum number|number of (supported )?virtual machines|limit.*virtual machine|VZErrorDomain Code=6\b)`)
 
-// running is whether Tart lists the VM as running.
+// running is whether any copy of the VM runs: Tart lists it, or a process
+// runs it or holds its disk open (see copies). A failed read is an error.
 func (d *Daemon) running(ctx context.Context, inst Install) (bool, error) {
+	s, err := d.vmState(ctx, inst)
+	return s.Any(), err
+}
+
+// tartListed is whether Tart lists the VM as running.
+func (d *Daemon) tartListed(ctx context.Context, inst Install) (bool, error) {
 	out, err := asOwner(ctx, d.R, inst, d.P.Bin, TartExe(d.P.Bin), "list", "--format", "json")
 	if err != nil {
 		return false, err
@@ -87,13 +94,19 @@ func (d *Daemon) Start(ctx context.Context, opt StartOptions) error {
 			return err
 		}
 	}
-	run, err := d.running(ctx, inst)
+	// A copy that Tart does not list (its lock is on an old mount of the
+	// volume) must stop first, or this start would run a second copy from
+	// the same disk.
+	vs, err := d.waitCopies(ctx, inst, copiesWait)
 	if err != nil {
-		return fmt.Errorf("could not ask Tart whether the VM runs, so it is not started: %w", err)
+		return fmt.Errorf("could not check whether the Secure VM already runs, so it is not started: %w", err)
 	}
-	if run {
+	if vs.Listed {
 		d.logf("start: %s already runs; leaving it to the guard", VMName)
 		return nil
+	}
+	if len(vs.PIDs) > 0 {
+		return copiesError{pids: vs.PIDs}
 	}
 	raw, err := os.ReadFile(d.state(DenyFile))
 	if err != nil {
@@ -117,7 +130,7 @@ func (d *Daemon) Start(ctx context.Context, opt StartOptions) error {
 		args = append(args, "--net-softnet-allow", SoftnetAllow(opt.Holes))
 	}
 	logPath := d.state(TartLog)
-	if _, err := startDetached(inst, d.P.Bin, logPath, args...); err != nil {
+	if _, err := startTart(inst, d.P.Bin, logPath, args...); err != nil {
 		return err
 	}
 	started := false
@@ -378,6 +391,10 @@ func (d *Daemon) stopVM(ctx context.Context, inst Install) {
 	if _, err := asOwner(ctx, d.R, inst, d.P.Bin, TartExe(d.P.Bin), "stop", VMName); err != nil {
 		d.logf("stop: %v", err)
 	}
+	// Virtualization's XPC service can hold the disk for a moment after
+	// Tart returns; give it that moment, so a check right after a stop does
+	// not count it as a copy that still runs.
+	_, _ = d.waitCopies(ctx, inst, stopSettle)
 }
 
 func sleep(ctx context.Context, d time.Duration) error {

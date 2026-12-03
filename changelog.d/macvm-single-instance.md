@@ -1,0 +1,1 @@
+- The Secure VM daemon no longer starts a second copy of the VM when Tart reports it stopped but the old copy still runs, for example after the volume that holds the VM was mounted again. The start error names the old copy's processes.

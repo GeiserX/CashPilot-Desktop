@@ -2356,6 +2356,7 @@
   "go.macvm.guardSilent": "Il guardiano non ha ancora risposto.",
   "go.macvm.guardBooting": "Il Mac si è appena avviato. Il guardiano avvia la Secure VM tra un paio di minuti, dopo aver messo la barriera.",
   "go.macvm.guestLimit": "macOS consente a un Mac al massimo 2 macchine virtuali macOS alla volta. Fermane una nell'app che la esegue, poi premi Avvia.",
+  "go.macvm.twoCopies": "Un'altra copia della Secure VM è ancora in esecuzione (processo {pids}), anche se Tart la indica come ferma. CashPilot non l'ha riavviata, così due copie non usano mai lo stesso disco. Riavvia il Mac, oppure chiudi quei processi in Monitoraggio Attività e premi Avvia.",
   "go.macvm.appCutOff": "La Secure VM è scollegata dalla rete, quindi ora non guadagna.",
   "go.macvm.appNotRunning": "Non è in esecuzione nella Secure VM.",
   "go.macvm.appSignedOut": "Non ha eseguito l'accesso. Premi Accedi per aprirla nella Secure VM.",
