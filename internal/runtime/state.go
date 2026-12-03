@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
@@ -17,9 +18,9 @@ import (
 )
 
 const (
-	stateReadTimeout       = 2 * time.Minute
-	stateCleanupTimeout    = 15 * time.Second
-	statePausePollInterval = 100 * time.Millisecond
+	stateReadTimeout    = 2 * time.Minute
+	stateCleanupTimeout = 15 * time.Second
+	statePollInterval   = 100 * time.Millisecond
 )
 
 // StateProvider is a runtime that can fingerprint and read a service's
@@ -53,14 +54,36 @@ func (p *DockerProvider) StateFingerprint(ctx context.Context, slug string, targ
 }
 
 func (p *DockerProvider) ReadState(ctx context.Context, slug string, targets []string, limit int64) ([]byte, []string, error) {
+	ctx, cancel := context.WithTimeout(ctx, stateReadTimeout)
+	defer cancel()
 	name := containerName(slug)
-	defer p.lockReplacing(name)()
+	lock := p.replacementLock(name)
+	if err := lockForStateRead(ctx, lock); err != nil {
+		return nil, nil, err
+	}
+	defer lock.Unlock()
 	cli, err := dockerClient()
 	if err != nil {
 		return nil, nil, err
 	}
 	defer cli.Close()
 	return readState(ctx, cli, slug, name, targets, limit)
+}
+
+// A replacement can wait on Docker longer than this read's caller can wait.
+func lockForStateRead(ctx context.Context, lock *sync.Mutex) error {
+	ticker := time.NewTicker(statePollInterval)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		if lock.TryLock() {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+		case <-ticker.C:
+		}
+	}
+	return ctx.Err()
 }
 
 func stateFingerprint(ctx context.Context, cli stateClient, name string, targets []string) (string, error) {
@@ -180,7 +203,7 @@ func unpauseAfterStateRead(ctx context.Context, cli stateClient, id string, paus
 func waitForStatePause(ctx context.Context, cli stateClient, id string) (bool, error) {
 	probe, cancel := context.WithTimeout(ctx, stateCleanupTimeout)
 	defer cancel()
-	ticker := time.NewTicker(statePausePollInterval)
+	ticker := time.NewTicker(statePollInterval)
 	defer ticker.Stop()
 	for probe.Err() == nil {
 		got, err := cli.ContainerInspect(probe, id, client.ContainerInspectOptions{})

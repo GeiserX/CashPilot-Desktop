@@ -187,9 +187,14 @@ type DockerProvider struct {
 
 // lockReplacing takes name's replacement lock (replacing) and returns its release.
 func (p *DockerProvider) lockReplacing(name string) func() {
+	lock := p.replacementLock(name)
+	lock.Lock()
+	return lock.Unlock
+}
+
+func (p *DockerProvider) replacementLock(name string) *sync.Mutex {
 	mu, _ := p.replacing.LoadOrStore(name, new(sync.Mutex))
-	mu.(*sync.Mutex).Lock()
-	return mu.(*sync.Mutex).Unlock
+	return mu.(*sync.Mutex)
 }
 
 func NewDockerProvider() *DockerProvider {
