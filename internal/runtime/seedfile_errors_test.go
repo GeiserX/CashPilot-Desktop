@@ -100,6 +100,50 @@ func TestEveryWalletFileFailureLeavesTheFileAsItWas(t *testing.T) {
 	}
 }
 
+type lostWalletWriteReply struct {
+	*fakeSeedDaemon
+}
+
+func (f lostWalletWriteReply) CopyToContainer(ctx context.Context, id string, o client.CopyToContainerOptions) (client.CopyToContainerResult, error) {
+	result, err := f.fakeSeedDaemon.CopyToContainer(ctx, id, o)
+	if err == nil && f.writes == 1 {
+		return result, errors.New("daemon lost the write reply")
+	}
+	return result, err
+}
+
+func TestWalletCopyRestoredAfterLostWriteReply(t *testing.T) {
+	const file = "sia-hostd-data/hostd.yml"
+	const before = "http:\n  address: :9980\n"
+	daemon := newFakeSeedDaemon()
+	daemon.files[file] = []byte(before)
+	f := lostWalletWriteReply{daemon}
+	result, err := prepareWallet(t.Context(), f, seedService(), "img", "n", seedMounts, &WalletRequest{Mode: WalletImport, Phrase: testPhraseA}, "", nil)
+	if result != nil || walletCode(err) != "wallet_write" {
+		t.Fatal("lost write reply should stop the deploy")
+	}
+	if string(f.files[file]) != before {
+		t.Fatal("the previous wallet configuration was not restored")
+	}
+	assertNoPhraseIn(t, err)
+	assertNoHelperLeft(t, daemon)
+}
+
+func TestAnInvalidWalletFileStopsDeploy(t *testing.T) {
+	const file = "sia-hostd-data/hostd.yml"
+	f := newFakeSeedDaemon()
+	f.files[file] = []byte("recoveryPhrase: incomplete\n")
+	result, err := prepareWallet(t.Context(), f, seedService(), "img", "n", seedMounts, &WalletRequest{Mode: WalletKeep}, testPhraseB, nil)
+	if result != nil || walletCode(err) != "wallet_phrase" {
+		t.Fatal("an invalid existing phrase should stop deploy before it replaces the current node")
+	}
+	if f.writes != 0 {
+		t.Fatal("an invalid existing phrase was overwritten")
+	}
+	assertNoPhraseIn(t, err)
+	assertNoHelperLeft(t, f)
+}
+
 // What the file already holds decides: a wallet there is kept whatever was asked,
 // the same phrase pasted again is no change, and another one is refused.
 func TestTheWalletInTheFileDecides(t *testing.T) {

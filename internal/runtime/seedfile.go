@@ -268,6 +268,9 @@ func prepareWallet(ctx context.Context, cli seedClient, svc catalog.Service, ima
 		return nil, err
 	}
 	if current != "" {
+		if err := checkPhrase(current, spec.Words); err != nil {
+			return nil, err
+		}
 		if mode == WalletImport && pasted != current {
 			return nil, walletErr("wallet_exists", i18n.T("go.runtime.wallet.existsReveal"))
 		}
@@ -321,15 +324,16 @@ func prepareWallet(ctx context.Context, cli seedClient, svc catalog.Service, ima
 	if progress != nil {
 		progress(i18n.T("go.runtime.wallet.writing", "name", svc.Name))
 	}
-	if _, err := cli.CopyToContainer(ctx, helper, client.CopyToContainerOptions{DestinationPath: folder, Content: bytes.NewReader(archive)}); err != nil {
-		return nil, walletErr("wallet_write", i18n.T("go.runtime.wallet.dockerWriteFailed", "error", err))
-	}
 	// What the file held before this write: the bytes it had, or, when there was
 	// none, an empty mapping (hostd reads it as no settings, the next deploy as no
 	// wallet).
 	prior := raw
 	if prior == nil {
 		prior = []byte("{}\n")
+	}
+	// Docker may have saved the file before the client lost the reply.
+	if _, err := cli.CopyToContainer(ctx, helper, client.CopyToContainerOptions{DestinationPath: folder, Content: bytes.NewReader(archive)}); err != nil {
+		return nil, restoreSeedFile(cli, helper, folder, spec.Path, prior, walletErr("wallet_write", i18n.T("go.runtime.wallet.dockerWriteFailed", "error", err)))
 	}
 	back, err := readContainerFile(ctx, cli, helper, spec.Path)
 	if err != nil {
