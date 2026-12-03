@@ -95,14 +95,14 @@ GPU-intensive computing services. Requires compatible hardware.
 | [Flux](https://runonflux.io) | ✅ | ❌ | 220GB | Crypto (FLUX) | Active |
 | [Golem Network](https://golem.network) | ✅ | ❌ | 20GB | Crypto (GLM) | Active |
 | [io.net](https://io.net) | ✅ | ✅ | N/A | Crypto (IO) | Active |
-| [Kryptex Pool (Conflux)](https://pool.kryptex.com/?ref=2444cca8) | — | External GPU miner | — | BTC balance in your Kryptex account | Beta |
-| [Kryptex Pool (Nexa)](https://pool.kryptex.com/?ref=2444cca8) | — | External GPU miner | — | BTC balance in your Kryptex account | Beta |
-| [Kryptex Pool (Tari Cuckaroo29)](https://pool.kryptex.com/?ref=2444cca8) | — | External GPU miner | — | BTC balance in your Kryptex account | Beta |
+| [Kryptex Pool (Conflux)](https://pool.kryptex.com/?ref=2444cca8) | — | ✅ | N/A | BTC balance in your Kryptex account | Beta |
 | [Kryptex Pool (Ergo)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Beta |
+| [Kryptex Pool (Nexa)](https://pool.kryptex.com/?ref=2444cca8) | — | ✅ | N/A | BTC balance in your Kryptex account | Beta |
 | [Kryptex Pool (Pearl)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Beta |
 | [Kryptex Pool (Quai)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | QUAI paid to your own wallet | Beta |
 | [Kryptex Pool (Quantus)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Beta |
 | [Kryptex Pool (Ravencoin)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Beta |
+| [Kryptex Pool (Tari Cuckaroo29)](https://pool.kryptex.com/?ref=2444cca8) | — | ✅ | N/A | BTC balance in your Kryptex account | Beta |
 | [Kryptex Pool (Xelis)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Beta |
 | [Nosana](https://nosana.io) | ✅ | ✅ | 50GB | Crypto (NOS) | Active |
 | [Salad](https://salad.io) | ✅ | ✅ | N/A | PayPal, Gift Cards | Active |

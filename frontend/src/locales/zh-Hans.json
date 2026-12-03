@@ -842,6 +842,7 @@
   "go.app.wallet.noSeed": "{name} 不保存钱包助记词",
   "go.app.wallet.tooMany": "{minutes} 分钟内已请求助记词 {times} 次。请等待几分钟后再试",
   "go.app.consent.container": "{name} 在 CashPilot 管理的容器中运行，因此没有需要接受的桌面应用",
+  "go.app.consent.mining": "此提示适用于共享互联网连接。{name} 是一项挖矿服务。",
   "go.app.consent.offComputer": "{name} 只在手机或其专用硬件上运行，因此没有需要接受的桌面应用",
   "go.app.reminders.joined": "当这台电脑加入你的 CashPilot 服务器时，提醒由服务器保存；请在那里处理",
   "go.app.activity.spikeBytes": "{container} 在过去一小时内传输的数据超过其平常每小时的 {times} 倍。",

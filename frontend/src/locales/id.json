@@ -842,6 +842,7 @@
   "go.app.wallet.noSeed": "{name} tidak menyimpan frasa pemulihan dompet",
   "go.app.wallet.tooMany": "frasa pemulihan diminta {times} kali dalam {minutes} menit. Tunggu beberapa menit, lalu coba lagi",
   "go.app.consent.container": "{name} berjalan di kontainer yang dikelola CashPilot, jadi tidak ada aplikasi desktop yang perlu disetujui",
+  "go.app.consent.mining": "Pemberitahuan ini berlaku untuk berbagi koneksi internet. {name} adalah layanan penambangan.",
   "go.app.consent.offComputer": "{name} hanya berjalan di ponsel atau perangkat kerasnya sendiri, jadi tidak ada aplikasi desktop yang perlu disetujui",
   "go.app.reminders.joined": "server CashPilot Anda menyimpan pengingat selama komputer ini bergabung dengannya; tindak lanjuti di sana",
   "go.app.activity.spikeBytes": "{container} memindahkan data dalam satu jam terakhir lebih dari {times} kali jam biasanya.",

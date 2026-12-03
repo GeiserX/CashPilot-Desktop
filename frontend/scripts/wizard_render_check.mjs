@@ -395,6 +395,18 @@ check("OCEAN's setup checks its unpaid balance and cannot deploy", ocean.include
 check("pool setup identifies the linked instructions as the Web setup guide", ocean.includes('data-url="https://geiserx.github.io/CashPilot/guides/ocean/">Web setup guide</button>'), ocean);
 check("pool setup saves the address through the balance check", !ocean.includes('data-wizard-action="save"') && ocean.includes('data-wizard-action="collect"'), ocean);
 
+const externalMiner = renderWizardServiceSetup(service({
+  slug: "kryptex-conflux",
+  name: "Kryptex Pool (Conflux)",
+  category: "mining",
+  manualOnly: true,
+  collector: { type: "manual" },
+  docker: { env: [] },
+}), {}, "devbox");
+check("external miner: the guide is available immediately", externalMiner.includes('/guides/kryptex-conflux/'));
+check("external miner: no bandwidth-sharing consent", !externalMiner.includes("data-session-disclosure"));
+check("external miner: no automatic collection or credential saving", !/data-wizard-action="(?:save|collect)"/.test(externalMiner));
+
 const phoneApp = renderWizardServiceSetup(service({ slug: "nodle", name: "Nodle", manualOnly: true, platforms: ["ios", "android"], docker: { env: [] } }), {}, "devbox");
 check("RULE 7: a phone-only manual app keeps the plain install tip", phoneApp.includes("Install this provider's native app") && !phoneApp.includes("data-session-"), phoneApp);
 check("RULE 7: and its setup guide", phoneApp.includes('data-url="https://geiserx.github.io/CashPilot/guides/nodle/"'), phoneApp);

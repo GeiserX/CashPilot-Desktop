@@ -842,6 +842,7 @@
   "go.app.wallet.noSeed": "{name} cüzdan kurtarma ifadesi tutmuyor",
   "go.app.wallet.tooMany": "kurtarma ifadesi {minutes} dakika içinde {times} kez istendi. Birkaç dakika bekleyin, ardından yeniden deneyin",
   "go.app.consent.container": "{name}, CashPilot'un yönettiği bir konteynerde çalışır, bu yüzden onaylanacak bir masaüstü uygulaması yok",
+  "go.app.consent.mining": "Bu bildirim internet bağlantısı paylaşımı için geçerlidir. {name} bir madencilik hizmetidir.",
   "go.app.consent.offComputer": "{name} yalnızca bir telefonda veya kendi donanımında çalışır, bu yüzden onaylanacak bir masaüstü uygulaması yok",
   "go.app.reminders.joined": "bu bilgisayar CashPilot sunucunuza bağlı olduğu sürece hatırlatmaları sunucu tutar; onlarla orada ilgilenin",
   "go.app.activity.spikeBytes": "{container} son bir saatte olağan bir saatinin {times} katından fazla veri aktardı.",

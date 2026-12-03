@@ -843,6 +843,7 @@
   "go.app.wallet.noSeed": "{name} keeps no wallet seed",
   "go.app.wallet.tooMany": "the seed phrase was asked for {times} times in {minutes} minutes. Wait a few minutes, then try again",
   "go.app.consent.container": "{name} runs in a container that CashPilot manages, so it has no desktop app to accept",
+  "go.app.consent.mining": "This disclosure applies to bandwidth sharing. {name} is a mining service.",
   "go.app.consent.offComputer": "{name} runs only on a phone or its own hardware, so it has no desktop app to accept",
   "go.app.reminders.joined": "your CashPilot server keeps the reminders while this computer is joined to it; act on them there",
   "go.app.activity.spikeBytes": "{container} moved more data in the last hour than {times} times its usual hour.",

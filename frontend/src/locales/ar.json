@@ -842,6 +842,7 @@
   "go.app.wallet.noSeed": "لا يحتفظ {name} بعبارة سرية لمحفظة",
   "go.app.wallet.tooMany": "طُلبت العبارة السرية {times} مرات خلال {minutes} دقيقة. انتظر بضع دقائق، ثم حاول مجددًا",
   "go.app.consent.container": "يعمل {name} في حاوية يديرها CashPilot، لذا لا يوجد تطبيق سطح مكتب لقبوله",
+  "go.app.consent.mining": "إقرار المخاطر خاص بمشاركة اتصال الإنترنت. ‏{name} خدمة تعدين.",
   "go.app.consent.offComputer": "يعمل {name} على هاتف أو على أجهزته الخاصة فقط، لذا لا يوجد تطبيق سطح مكتب لقبوله",
   "go.app.reminders.joined": "يحتفظ خادم CashPilot لديك بالتذكيرات ما دام هذا الكمبيوتر منضمًا إليه؛ تصرّف بشأنها هناك",
   "go.app.activity.spikeBytes": "نقلت {container} في الساعة الأخيرة بيانات تزيد على {times} أضعاف ساعتها المعتادة.",

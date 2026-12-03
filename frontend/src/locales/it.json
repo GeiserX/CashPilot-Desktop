@@ -842,6 +842,7 @@
   "go.app.wallet.noSeed": "{name} non conserva alcuna frase seed del wallet",
   "go.app.wallet.tooMany": "la frase seed è stata richiesta {times} volte in {minutes} minuti. Attendi qualche minuto, poi riprova",
   "go.app.consent.container": "{name} gira in un container gestito da CashPilot, quindi non ha alcuna app desktop da accettare",
+  "go.app.consent.mining": "Questa informativa riguarda la condivisione della connessione Internet. {name} è un servizio di mining.",
   "go.app.consent.offComputer": "{name} gira solo su un telefono o sul proprio hardware, quindi non ha alcuna app desktop da accettare",
   "go.app.reminders.joined": "il tuo server CashPilot gestisce i promemoria finché questo computer è collegato; agisci lì",
   "go.app.activity.spikeBytes": "{container} nell'ultima ora ha trasferito più di {times} volte i dati di una sua ora abituale.",

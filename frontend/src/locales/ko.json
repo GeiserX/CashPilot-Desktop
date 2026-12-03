@@ -842,6 +842,7 @@
   "go.app.wallet.noSeed": "{name}은(는) 지갑 시드를 보관하지 않습니다",
   "go.app.wallet.tooMany": "{minutes}분 동안 시드 문구를 {times}번 요청했습니다. 몇 분 기다린 후 다시 시도하십시오",
   "go.app.consent.container": "{name}은(는) CashPilot이 관리하는 컨테이너에서 실행되므로 동의할 데스크톱 앱이 없습니다",
+  "go.app.consent.mining": "이 안내는 인터넷 연결 공유에 적용됩니다. {name}은 채굴 서비스입니다.",
   "go.app.consent.offComputer": "{name}은(는) 휴대폰이나 전용 하드웨어에서만 실행되므로 동의할 데스크톱 앱이 없습니다",
   "go.app.reminders.joined": "이 컴퓨터가 CashPilot 서버에 연결되어 있는 동안에는 서버가 알림을 관리합니다. 서버에서 처리하십시오",
   "go.app.activity.spikeBytes": "{container}이(가) 지난 1시간 동안 평소 1시간의 {times}배가 넘는 데이터를 전송했습니다.",

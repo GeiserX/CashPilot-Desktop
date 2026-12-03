@@ -842,6 +842,7 @@
   "go.app.wallet.noSeed": "{name} はウォレットのシードを保持していません",
   "go.app.wallet.tooMany": "シードフレーズが {minutes} 分間に {times} 回要求されました。数分待ってから再試行してください",
   "go.app.consent.container": "{name} は CashPilot が管理するコンテナで動作するため、同意が必要なデスクトップ アプリはありません",
+  "go.app.consent.mining": "この注意事項はインターネット接続の共有に関するものです。{name} はマイニングサービスです。",
   "go.app.consent.offComputer": "{name} はスマートフォンまたは専用のハードウェアでのみ動作するため、同意が必要なデスクトップ アプリはありません",
   "go.app.reminders.joined": "このコンピューターが参加している間は、CashPilot サーバーがリマインダーを管理します。対応はサーバーで行ってください",
   "go.app.activity.spikeBytes": "{container} は過去 1 時間に、通常の 1 時間の {times} 倍を超えるデータを転送しました。",

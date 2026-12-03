@@ -36,6 +36,9 @@ func newConsentTestApp(t *testing.T) *App {
 		"services/depin/unlisted.yml": {Data: []byte(
 			"name: Unlisted\nslug: unlisted\ncategory: depin\nstatus: active\nplatforms: []\n" +
 				"docker:\n  image: \"\"\n")},
+		"services/mining/external-miner.yml": {Data: []byte(
+			"name: External Miner\nslug: external-miner\ncategory: mining\nstatus: beta\n" +
+				"docker:\n  image: \"\"\ncollector:\n  type: manual\n")},
 	})
 	if err != nil {
 		t.Fatalf("catalog.LoadEmbedded: %v", err)
@@ -89,6 +92,7 @@ func TestAcceptSessionRiskRefusesWhatItCannotMean(t *testing.T) {
 		"unknown service":    {"nope", "2026-11-24"},
 		"container service":  {"keeper", "2026-11-24"},
 		"phone-only app":     {"nodle", "2026-11-24"},
+		"external miner":     {"external-miner", "2026-11-24"},
 		"missing version":    {"wipter", "  "},
 		"oversized version":  {"wipter", strings.Repeat("v", maxConsentVersion+1)},
 		"control in version": {"wipter", "2026\n11"},

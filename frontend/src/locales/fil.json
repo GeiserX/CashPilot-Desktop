@@ -842,6 +842,7 @@
   "go.app.wallet.noSeed": "Walang wallet seed na itinatago ang {name}",
   "go.app.wallet.tooMany": "hiningi ang seed phrase nang {times} beses sa loob ng {minutes} minuto. Maghintay nang ilang minuto, saka subukang muli",
   "go.app.consent.container": "Tumatakbo ang {name} sa container na pinamamahalaan ng CashPilot, kaya wala itong desktop app na kailangang tanggapin",
+  "go.app.consent.mining": "Para sa pagbabahagi ng koneksyon sa internet ang babalang ito. Serbisyo sa pagmimina ang {name}.",
   "go.app.consent.offComputer": "Sa phone o sa sarili nitong hardware lang tumatakbo ang {name}, kaya wala itong desktop app na kailangang tanggapin",
   "go.app.reminders.joined": "ang CashPilot server mo ang may hawak ng mga paalala habang nakasali rito ang computer na ito; doon kumilos sa mga ito",
   "go.app.activity.spikeBytes": "Naglipat ang {container} ng mas maraming data sa nakaraang oras kaysa sa {times} beses ng karaniwang oras nito.",
