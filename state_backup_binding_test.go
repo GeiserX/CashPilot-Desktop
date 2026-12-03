@@ -232,3 +232,32 @@ func TestExportRefusesWhatRestoreRefuses(t *testing.T) {
 		t.Fatalf("the export was not recorded: %+v", c)
 	}
 }
+
+func TestExportReplacesAnExistingFileWithoutChangingItsOtherLink(t *testing.T) {
+	var dialogs int
+	app := backupApp(t, &dialogs)
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "keeper.cpbackup")
+	older := filepath.Join(dir, "older.cpbackup")
+	const original = "previous backup"
+	if err := os.WriteFile(older, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(older, dest); err != nil {
+		t.Skipf("hard links unavailable on this test filesystem: %v", err)
+	}
+	app.saveDialog = func(wailsruntime.SaveDialogOptions) (string, error) { return dest, nil }
+	app.services = services.NewManager(
+		stateStub{runtime.NewDockerProvider(), dirsTar(t, 3)}, app.catalog, app.store,
+	)
+
+	if path, err := app.ExportStateBackup("keeper", "correct horse battery", "correct horse battery", ""); err != nil || path != dest {
+		t.Fatalf("export returned %q, %v", path, err)
+	}
+	if got, err := os.ReadFile(older); err != nil || string(got) != original {
+		t.Fatalf("the previous backup was modified through its other link: %v", err)
+	}
+	if got, err := os.ReadFile(dest); err != nil || string(got) == original {
+		t.Fatalf("the selected file was not replaced: %v", err)
+	}
+}

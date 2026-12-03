@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -96,6 +97,25 @@ func (a *App) UndoStateBackup(slug string) error {
 	return a.store.ClearStateBackup(slug)
 }
 
+// Write beside the chosen file so a failed write leaves an earlier backup intact.
+func writeStateBackupFile(path string, bundle []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".cashpilot-backup-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err := f.Write(bundle); err != nil {
+		_ = f.Close()
+		return err
+	}
+	syncErr := f.Sync()
+	closeErr := f.Close()
+	if err := errors.Join(syncErr, closeErr); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
+
 var unsafeFileChars = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
 // ExportStateBackup saves an encrypted backup of slug's critical volumes where the
@@ -160,7 +180,7 @@ func (a *App) ExportStateBackup(slug, passphrase, passphraseRepeat, recipientPub
 	if err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(path, bundle, 0o600); err != nil {
+	if err := writeStateBackupFile(path, bundle); err != nil {
 		return "", fmt.Errorf("%s: %w", i18n.T("go.app.backup.error.saveFailed"), err)
 	}
 	// A restore of this exact file needs no typed service name: this app made it,
