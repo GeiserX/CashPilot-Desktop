@@ -27,6 +27,8 @@ import (
 	"golang.org/x/term"
 )
 
+var errArchivePermissions = errors.New("could not verify private archive permissions")
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, readSecret))
 }
@@ -156,10 +158,14 @@ func run(args []string, stdout, stderr io.Writer, secret func(string) (string, e
 	}()
 	for _, name := range names {
 		path := filepath.Join(*out, name+".tar")
-		// O_EXCL: never overwrite, so an earlier restore is not lost to a typo.
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		// Create a private file without overwriting an earlier restore.
+		f, err := createArchive(path)
 		if err != nil {
-			fmt.Fprintf(stderr, "error: %s already exists or cannot be written (%v). Use an empty --out folder.\n", path, err)
+			if errors.Is(err, errArchivePermissions) {
+				fmt.Fprintf(stderr, "error: %v. Choose an --out folder on a drive that supports Windows permissions.\n", err)
+			} else {
+				fmt.Fprintf(stderr, "error: %s already exists or cannot be written (%v). Use an empty --out folder.\n", path, err)
+			}
 			return 1
 		}
 		written = append(written, path)
