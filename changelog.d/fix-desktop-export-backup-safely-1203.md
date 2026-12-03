@@ -1,0 +1,2 @@
+- Preserve the previous backup if replacing it fails.
+- Keep a saved backup file and ask for a fresh confirmation if the service state changes during export.
