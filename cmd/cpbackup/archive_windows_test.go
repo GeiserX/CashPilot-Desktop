@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,26 @@ import (
 
 	"golang.org/x/sys/windows"
 )
+
+func TestOpenPrivateArchiveRejectsAnUnexpectedAccessRule(t *testing.T) {
+	dir, me := sharedFolder(t)
+	path := filepath.Join(dir, "unexpected.tar")
+	sd, err := windows.SecurityDescriptorFromString("D:P(A;;FA;;;" + me.String() + ")(A;;FR;;;WD)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := openPrivateArchive(path, me, sd)
+	if f != nil {
+		_ = f.Close()
+		t.Fatal("opened an archive readable by Everyone")
+	}
+	if !errors.Is(err, errArchivePermissions) {
+		t.Fatalf("expected a permissions error, got %v", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the rejected archive should be removed, got %v", err)
+	}
+}
 
 func TestCreateArchiveAtAnExtendedLengthPath(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), strings.Repeat("a", 125), strings.Repeat("b", 125))
