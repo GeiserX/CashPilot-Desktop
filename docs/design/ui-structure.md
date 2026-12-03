@@ -38,6 +38,7 @@ frontend/src/
     refresh.ts       read deployments and state again, then draw
     deploy_consent.ts the deploy consent question the wizard and Import both ask
     dom.ts           small form reads more than one screen needs
+    wallet_copy.ts   the wallet copy buttons on the dashboard and in the wizard
   screens/           one controller per screen
     dashboard.ts  catalog.ts  import.ts  wizard.ts  fleet.ts
     activity.ts   settings.ts runtime.ts security.ts onboarding.ts
