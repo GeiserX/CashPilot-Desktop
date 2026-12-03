@@ -13,6 +13,8 @@ export interface AppHooks {
   navigate(view: View): void;
   // Read the runtime again, for the surfaces that show it.
   refreshRuntimeSnapshot(): Promise<void>;
+  // Show a view as it is, without what a tab click resets.
+  showView(view: View): void;
   // Open the wizard, at a service when given its slug.
   openWizard(input?: string | Event): void;
 }
@@ -46,4 +48,8 @@ export function refreshRuntimeSnapshot() {
 
 export function openWizard(input?: string | Event) {
   current().openWizard(input);
+}
+
+export function showView(view: View) {
+  current().showView(view);
 }
