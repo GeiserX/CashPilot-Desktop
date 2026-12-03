@@ -113,6 +113,14 @@ func (a *App) recordPayout(slug string, amount float64, currency, method, date s
 	} else if (date == "" || date == today) && a.exchange != nil {
 		if r, ok := a.exchange.FreshUSDRate(currency); ok {
 			rate = &r
+		} else if currency == svc.Cashout.Currency {
+			// The exchange cache may still list this asset under its retired ticker.
+			for _, alias := range svc.Cashout.CurrencyAliases {
+				if r, ok := a.exchange.FreshUSDRate(alias); ok {
+					rate = &r
+					break
+				}
+			}
 		}
 	}
 	return a.store.AddPayout(store.Payout{
