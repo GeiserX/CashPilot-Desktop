@@ -58,7 +58,7 @@ One screen per pull request. Each one is a move with no change in behaviour.
 Each one is proved the same way:
 
 - `npx tsc --noEmit`, `npm test` and `npm run test:dom` pass.
-- `scripts/preview_screens.mjs` draws every screen with invented data in headless Chrome. For each screen it writes a screenshot, the `#app` markup, and the list of Go bindings and events the screen asked for. We take both before and after the move, and they must be the same, byte for byte, on every screen. The capture fails, rather than saving the wrong page, when a view does not open or does not settle.
+- `scripts/preview_screens.mjs` draws every screen with invented data in headless Chrome. For each screen it writes a screenshot, the `#app` markup, and the list of Go bindings and events the screen asked for. We take both before and after the move, and they must be the same, byte for byte, on every screen. The list records each call's name and how many arguments it got, not the values: `GetActivity(1)` and `GetActivity(7)` look the same in it. The capture fails, rather than saving the wrong page, when a view does not open or does not settle.
 - The diff is a move. `git diff --color-moved` shows the code that left `main.ts` arriving unchanged in its module. Every line that is not a pure move is named in the pull request.
 
 The preview proves what each screen draws and asks for. It does not click every button, so a listener lost in a move would not show in it. That is what the last check is for.

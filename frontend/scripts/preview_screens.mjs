@@ -27,7 +27,7 @@ import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { extname, join, normalize, resolve } from "node:path";
+import { extname, isAbsolute, join, normalize, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 
 // What proves each view is on screen: a selector that only it draws.
@@ -269,7 +269,8 @@ const server = createServer((request, response) => {
     return;
   }
   const file = normalize(join(dist, decodeURIComponent(url.pathname)));
-  if (!file.startsWith(dist)) return response.writeHead(403).end();
+  const inside = relative(dist, file);
+  if (inside.startsWith("..") || isAbsolute(inside)) return response.writeHead(403).end();
   try {
     response.writeHead(200, { "content-type": TYPES[extname(file)] || "application/octet-stream" }).end(readFileSync(file));
   } catch {
