@@ -64,44 +64,6 @@ func (s *Store) AddPayout(p Payout) (Payout, error) {
 	return p, err
 }
 
-// HasPayoutSinceCredentialsSave looks for recorded payouts under the current
-// credentials. A payout made or logged before credentials changed may belong
-// to a different account.
-func (s *Store) HasPayoutSinceCredentialsSave(platform string) (bool, error) {
-	rows, err := s.db.Query(`
-		SELECT credentials.updated_at, payouts.created_at, payouts.paid_on
-		FROM credentials JOIN payouts ON credentials.slug = payouts.platform
-		WHERE credentials.slug = ?
-	`, platform)
-	if err != nil {
-		return false, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var saved, recorded, paidOn string
-		if err := rows.Scan(&saved, &recorded, &paidOn); err != nil {
-			return false, err
-		}
-		after, err := time.Parse(time.RFC3339Nano, saved)
-		if err != nil {
-			// SQLite used whole UTC seconds for older credential rows.
-			after, err = time.Parse(time.DateTime, saved)
-			if err != nil {
-				return false, err
-			}
-			after = after.Add(time.Second)
-		}
-		at, err := time.Parse(time.RFC3339Nano, recorded)
-		if err != nil {
-			return false, err
-		}
-		if at.After(after) && paidOn >= after.Format(time.DateOnly) {
-			return true, nil
-		}
-	}
-	return false, rows.Err()
-}
-
 // DeletePayout removes a cash-out recorded by mistake, the way back out of
 // AddPayout: a wrong entry would otherwise inflate lifetime earnings with no way
 // to correct it. False when no payout has that id.

@@ -238,9 +238,9 @@ func (s *Store) SaveCredentials(slug string, values map[string]string) error {
 	}
 	_, err = s.execWrite(`
 		INSERT INTO credentials(slug, value, updated_at)
-		VALUES(?, ?, ?)
+		VALUES(?, ?, datetime('now'))
 		ON CONFLICT(slug) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at
-	`, slug, encrypted, time.Now().UTC().Format(time.RFC3339Nano))
+	`, slug, encrypted)
 	return err
 }
 

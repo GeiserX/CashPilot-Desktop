@@ -262,7 +262,7 @@ func TestCashoutReadinessUsesCatalogRules(t *testing.T) {
 		{"Repocket below both tiers", "repocket", 1.99, false, 4, true, false},
 		{"Repocket tier unknown", "repocket", 3, false, 4, false, false},
 		{"Repocket first minimum reached", "repocket", 4, false, 4, true, true},
-		{"Repocket repeat minimum reached", "repocket", 2, true, 2, true, true},
+		{"Repocket manual payout leaves the tier unknown", "repocket", 2, true, 4, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app := payoutApp(t)
@@ -314,35 +314,5 @@ func TestRecordPayoutUsesCatalogCurrencyRules(t *testing.T) {
 	paid, err := app.ListPayouts("sentinel-dvpn")
 	if err != nil || len(paid) != 3 || paid[0].Currency != "P2P" || paid[0].FxRateUSD != nil {
 		t.Fatalf("got %+v, %v, want legacy amount shown in P2P with original FX", paid, err)
-	}
-}
-
-func TestRepocketAccountChangeKeepsTheRepeatTierUnknown(t *testing.T) {
-	app := payoutApp(t)
-	reading := []store.EarningsRecord{{Platform: "repocket", Balance: 3, Currency: "USD"}}
-	saveAccount := func(email string) {
-		t.Helper()
-		if err := app.store.SaveCredentials("repocket", map[string]string{"REPOCKET_EMAIL": email}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	saveAccount("first@example.test")
-	if _, err := app.store.AddPayout(store.Payout{Platform: "repocket", Amount: 5, Currency: "USD"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := app.computeEarningsSummary(reading).Breakdown[0].Cashout; !got.Eligible {
-		t.Fatalf("expected the repeat tier on the current account, got %+v", got)
-	}
-	saveAccount("other@example.test")
-	if got := app.computeEarningsSummary(reading).Breakdown[0].Cashout; got.Comparable || got.Eligible {
-		t.Fatalf("expected the new account’s tier to be unknown, got %+v", got)
-	}
-	if _, err := app.store.AddPayout(store.Payout{
-		Platform: "repocket", Amount: 5, Currency: "USD", PaidOn: "2026-01-01",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if got := app.computeEarningsSummary(reading).Breakdown[0].Cashout; got.Comparable || got.Eligible {
-		t.Fatalf("a backdated payout must leave the new account’s tier unknown, got %+v", got)
 	}
 }
