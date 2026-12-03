@@ -70,22 +70,32 @@ func startList(list string, now time.Time) *miners.Snapshot {
 }
 
 // setMinerList makes list the one Fleet and the heartbeat show, and makes any read
-// of another list still running drop its result.
-func (a *App) setMinerList(list string) {
+// of another list still running drop its result. It returns the revision list
+// now has, read under the same lock, so a read of list stores its result only if
+// no other list came after it.
+func (a *App) setMinerList(list string) uint64 {
 	a.minerRead.mu.Lock()
 	defer a.minerRead.mu.Unlock()
 	if a.minerRead.snap != nil && a.minerRead.list == list {
-		return
+		return a.minerRead.rev
 	}
 	a.minerRead.rev++
 	a.minerRead.list = list
 	a.minerRead.snap = startList(list, time.Now())
+	return a.minerRead.rev
 }
+
+// minerListSet runs in readMiners right after the list is set. Only tests set it,
+// to change the list at that moment.
+var minerListSet func()
 
 // readMiners reads the listed miners once.
 func (a *App) readMiners(ctx context.Context) {
 	list := a.cfg.Config().Miners
-	a.setMinerList(list)
+	rev := a.setMinerList(list)
+	if minerListSet != nil {
+		minerListSet()
+	}
 	targets, errs := miners.ParseTargets(list)
 	if len(targets) == 0 {
 		return
@@ -94,7 +104,7 @@ func (a *App) readMiners(ctx context.Context) {
 		errs = []string{}
 	}
 	a.minerRead.mu.Lock()
-	rev, read := a.minerRead.rev, a.minerRead.read
+	read := a.minerRead.read
 	a.minerRead.mu.Unlock()
 	if read == nil {
 		reader := &miners.Reader{}
