@@ -461,6 +461,11 @@ func (e *Engine) prepareGuest(ctx context.Context, progress securevm.Progress) e
 			s.Network == NetConnected && s.Fence == FenceHeld && s.StartError == "" {
 			break
 		}
+		// A restart that another copy of the VM refused does not end by
+		// itself: say why now.
+		if s, err := ReadStatus(e.P); err == nil && s.WrittenAt.After(since.Add(5*time.Second)) && s.OtherCopies != "" {
+			return errors.New(i18n.T("go.macvm.twoCopies", "pids", s.OtherCopies))
+		}
 		if time.Now().After(deadline) {
 			return errors.New(i18n.T("go.macvm.noComeback"))
 		}

@@ -44,8 +44,10 @@ type fakeHost struct {
 	procs     string                    // extra `ps -o pid=,args=` lines
 	openFiles string                    // extra `lsof -Fpn` output
 	lsofFails bool
-	lsofCalls int
-	onLsof    map[int]func(h *fakeHost) // runs before the n-th open-file read
+	// stopNotRunning: tart stop fails with Tart's "is not running"
+	stopNotRunning bool
+	lsofCalls      int
+	onLsof         map[int]func(h *fakeHost) // runs before the n-th open-file read
 }
 
 const (
@@ -89,6 +91,9 @@ func (h *fakeHost) run(call string) (string, error) {
 	case strings.HasPrefix(call, "/bin/launchctl ") && strings.HasSuffix(call, " list --format json"):
 		return fmt.Sprintf(`[{"Name":%q,"Running":%t}]`, VMName, h.vmRuns), nil
 	case strings.HasPrefix(call, "/bin/launchctl ") && strings.HasSuffix(call, " stop "+VMName):
+		if h.stopNotRunning {
+			return "", errors.New("exit status 2: VM \"" + VMName + "\" is not running")
+		}
 		if !h.stopFails {
 			h.vmRuns = false
 		}
@@ -124,7 +129,7 @@ func (h *fakeHost) run(call string) (string, error) {
 		return h.table, nil
 	case call == "/bin/ps -axww -o pid=,args=":
 		return "    1 /sbin/launchd\n  300 /usr/bin/login\n" + h.procs, nil
-	case call == "/usr/sbin/lsof -nP -w -Fpn":
+	case call == "/usr/sbin/lsof -nP -w +c 0 -Fpcn":
 		h.lsofCalls++
 		if f := h.onLsof[h.lsofCalls]; f != nil {
 			f(h)
@@ -132,7 +137,7 @@ func (h *fakeHost) run(call string) (string, error) {
 		if h.lsofFails {
 			return "p1\nn/\n", errors.New("lsof failed")
 		}
-		return "p1\nfcwd\nn/\np300\nn/dev/ttys000\n" + h.openFiles, nil
+		return "p1\nclaunchd\nfcwd\nn/\np300\nclogin\nn/dev/ttys000\n" + h.openFiles, nil
 	case call == "/bin/ps -axww -o args=":
 		h.psCalls++
 		if f := h.onPS[h.psCalls]; f != nil {

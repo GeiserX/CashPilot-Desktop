@@ -22,7 +22,7 @@ import (
 // made up: what counts is that they are not under the fixture's TART_HOME.
 const (
 	staleTart = "4242 /Library/Application Support/CashPilot/SecureVM/bin/tart.app/Contents/MacOS/tart run " + VMName + " --vnc-experimental --no-graphics\n"
-	staleXPC  = "p4300\nftxt\nn/System/Library/Frameworks/Virtualization.framework/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine\nf12\nn/Volumes/External/tart-home/vms/" + VMName + "/disk.img\n"
+	staleXPC  = "p4300\nccom.apple.Virtualization.VirtualMachine\nftxt\nn/System/Library/Frameworks/Virtualization.framework/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine\nf12\nn/Volumes/External/tart-home/vms/" + VMName + "/disk.img\n"
 )
 
 // startFixture is guardFixture with the VM's files in place and Tart's start
@@ -206,8 +206,64 @@ func TestTartRunsVM(t *testing.T) {
 }
 
 func TestOpenFiles(t *testing.T) {
-	got := OpenFiles("p10\nfcwd\nn/\np20\nf5\nn/a b/disk.img\nn/x\npbad\nn/ignored\n")
-	if !slices.Equal(got[10], []string{"/"}) || !slices.Equal(got[20], []string{"/a b/disk.img", "/x"}) || len(got) != 2 {
+	got := OpenFiles("p10\nclaunchd\nfcwd\nn/\np20\ncsome tool\nf5\nn/a b/disk.img\nn/x\npbad\nn/ignored\n")
+	if got[10].Cmd != "launchd" || !slices.Equal(got[10].Names, []string{"/"}) ||
+		got[20].Cmd != "some tool" || !slices.Equal(got[20].Names, []string{"/a b/disk.img", "/x"}) || len(got) != 2 {
 		t.Fatalf("OpenFiles = %v", got)
+	}
+}
+
+// lsof that cannot read a file of a process that can run a VM gives no
+// answer: that file may be the disk. The same note for another process is
+// not about the VM.
+func TestCopiesRefuseAnUnreadVMProcess(t *testing.T) {
+	d, h, starts, _ := startFixture(t)
+	h.openFiles = "p4300\nccom.apple.Virtualization.VirtualMachine\nf12\nnFD info error: Operation not permitted\n"
+	d.start(context.Background())
+	if len(*starts) != 0 || d.startErr == nil || !strings.Contains(d.startErr.Error(), "process 4300") {
+		t.Fatalf("starts=%v err=%v", *starts, d.startErr)
+	}
+	d, h, starts, _ = startFixture(t)
+	h.openFiles = "p500\ncmdworker\nf3\nnno more information\n"
+	if err := d.Start(context.Background(), StartOptions{}); err == nil || len(*starts) != 1 {
+		t.Fatalf("an unread file of an unrelated process blocked the start: %v %v", err, *starts)
+	}
+}
+
+// The incident's own shape: Tart does not list the VM and its stop fails
+// with "is not running", while the old XPC service holds the disk.
+func TestRestartWhenTartSaysNotRunning(t *testing.T) {
+	d, h, starts, _ := startFixture(t)
+	h.vmRuns, h.stopNotRunning, h.openFiles = false, true, staleXPC
+	d.restart(context.Background())
+	if len(*starts) != 0 || !errors.Is(d.startErr, errTwoCopies) {
+		t.Fatalf("starts=%v err=%v", *starts, d.startErr)
+	}
+}
+
+// A listed VM stays a running VM when the process scan fails.
+func TestListedVMRunsWhenTheScanFails(t *testing.T) {
+	d, h, starts, _ := startFixture(t)
+	h.vmRuns, h.lsofFails = true, true
+	if err := d.Start(context.Background(), StartOptions{}); err != nil || len(*starts) != 0 {
+		t.Fatalf("err=%v starts=%v", err, *starts)
+	}
+}
+
+// After a refused start, the daemon names the copies that still run, and
+// starts again once the owner stopped them.
+func TestRetryAfterCopies(t *testing.T) {
+	d, h, _, _ := startFixture(t)
+	h.openFiles = staleXPC
+	d.startErr = copiesError{pids: []int{4242, 4300}}
+	if d.retryAfterCopies(context.Background()) {
+		t.Fatal("retried while a copy still runs")
+	}
+	if !strings.Contains(d.startErr.Error(), "process 4300)") {
+		t.Fatalf("start error not refreshed: %v", d.startErr)
+	}
+	h.openFiles = ""
+	if !d.retryAfterCopies(context.Background()) {
+		t.Fatal("no retry once the copies are gone")
 	}
 }
