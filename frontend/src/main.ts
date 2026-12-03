@@ -110,7 +110,7 @@ import { activeView, setActiveView, setState, state, type View } from "./app/sto
 import { showErrorToast, showInfoToast } from "./app/toast";
 import { renderLanguageCard } from "./render/language";
 import { renderFleetSection } from "./render/fleet";
-import { fleetForMinerTick, renderMiners, watchesMiners } from "./render/miners";
+import { minerRows, minerTick, renderMiners, tickGate, watchesMiners } from "./render/miners";
 import { renderServerCommands } from "./render/server_commands";
 import { wireServerCommandsFirewall } from "./render/server_commands_wire";
 import { renderFleetSnippets, type FleetSnippet } from "./render/fleet_snippets";
@@ -2473,8 +2473,10 @@ async function renderFleet() {
 // draws the last one again, so it still turns stale.
 let fleetMinersTimer: number | undefined;
 let fleetMinersLast: FleetState | null = null;
+const fleetMinersGate = tickGate();
 function keepFleetMinersFresh(drawn: FleetState) {
-  fleetMinersLast = drawn;
+  fleetMinersGate.drew();
+  fleetMinersLast = minerTick(fleetMinersLast, drawn);
   if (fleetMinersTimer !== undefined) return;
   fleetMinersTimer = window.setInterval(async () => {
     if (activeView !== "fleet" || !document.querySelector("[data-fleet-miners]")) {
@@ -2482,13 +2484,21 @@ function keepFleetMinersFresh(drawn: FleetState) {
       fleetMinersTimer = undefined;
       return;
     }
-    const fleet = await fleetForMinerTick(fleetMinersLast, GetFleetState);
-    fleetMinersLast = fleet;
-    if (activeView !== "fleet" || !fleet) return;
-    for (const device of fleet.devices) {
-      const holder = document.querySelector<HTMLElement>(`[data-fleet-miners="${device.id}"]`);
-      if (holder) holder.innerHTML = renderMiners(fleet.miners?.[String(device.id)], device.status === "online");
+    const token = fleetMinersGate.start();
+    if (token === null) return;
+    let next: FleetState | null = null;
+    try {
+      next = await GetFleetState();
+    } catch {
+      // drawn again from the last reading below
     }
+    if (!fleetMinersGate.finish(token) || activeView !== "fleet") return;
+    const fleet = minerTick(fleetMinersLast, next);
+    if (!fleet) return;
+    fleetMinersLast = fleet;
+    const holders = [...document.querySelectorAll<HTMLElement>("[data-fleet-miners]")];
+    const rows = minerRows(fleet, holders.map((holder) => holder.dataset.fleetMiners || ""));
+    for (const holder of holders) holder.innerHTML = rows[holder.dataset.fleetMiners || ""] ?? "";
   }, 15_000);
 }
 

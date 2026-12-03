@@ -114,14 +114,52 @@ export function watchesMiners(fleet: { devices: unknown[] }): boolean {
   return fleet.devices.length > 0;
 }
 
-// The fleet the miner rows draw on a refresh tick: the new reading, or the last one
-// when the read failed, so the ages and stale marks still move on.
-export async function fleetForMinerTick<T>(last: T, read: () => Promise<T>): Promise<T> {
-  try {
-    return await read();
-  } catch {
-    return last;
+// A fleet as the miner refresh sees it. miners is null when Go could not read the
+// stored reports, which is not the same as no device having miners.
+export interface MinerFleet {
+  devices: { id: number; status: string }[];
+  miners?: Record<string, MinerSnapshot> | null;
+}
+
+// What a refresh tick draws. next is the fleet read now, or null when the read
+// failed: then the last fleet is drawn again, so its ages and stale marks move on.
+// A fleet whose reports could not be read keeps the last miners.
+export function minerTick<T extends MinerFleet>(last: T | null, next: T | null | undefined): T | null {
+  if (!next) return last;
+  if (next.miners == null && last) return { ...next, miners: last.miners };
+  return next;
+}
+
+// The miner rows for each holder on the page, by device id. A device the fleet no
+// longer has gets "", so the rows of a removed worker go.
+export function minerRows(fleet: MinerFleet, ids: string[], now: number = Date.now()): Record<string, string> {
+  const rows: Record<string, string> = {};
+  for (const id of ids) {
+    const device = fleet.devices.find((item) => String(item.id) === id);
+    rows[id] = device ? renderMiners(fleet.miners?.[id], device.status === "online", now) : "";
   }
+  return rows;
+}
+
+// One refresh at a time, and none that started before a newer full draw of Fleet:
+// its answer is older than what the page shows.
+export function tickGate() {
+  let drawn = 0;
+  let busy = false;
+  return {
+    drew() {
+      drawn++;
+    },
+    start(): number | null {
+      if (busy) return null;
+      busy = true;
+      return drawn;
+    },
+    finish(token: number): boolean {
+      busy = false;
+      return token === drawn;
+    },
+  };
 }
 
 /**

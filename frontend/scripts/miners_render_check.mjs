@@ -8,7 +8,7 @@
 //   node scripts/miners_render_check.mjs      # against ./.harness-build
 
 import { readFileSync } from "node:fs";
-import { fleetForMinerTick, minerErrorText, minerListErrorText, renderMiners, watchesMiners } from "../.harness-build/render/miners.js";
+import { minerErrorText, minerListErrorText, minerRows, minerTick, renderMiners, tickGate, watchesMiners } from "../.harness-build/render/miners.js";
 import { setLocale } from "../.harness-build/render/i18n.js";
 
 let failures = 0;
@@ -119,19 +119,35 @@ check("no snapshot draws nothing", renderMiners(null, true, NOW) === "" && rende
   setLocale("en");
 }
 
-// The refresh: it runs while Fleet shows a device, and a failed read keeps aging the
-// last reading instead of freezing it as fresh.
+// The refresh: it runs while Fleet shows a device, a failed read keeps aging the
+// last reading, a removed worker's rows go, and an old answer never covers a newer draw.
 {
-  check("a device with no miner report yet is watched", watchesMiners({ devices: [{ id: 1 }], miners: {} }));
+  check("a device with no miner report yet is watched", watchesMiners({ devices: [{ id: 1, status: "online" }], miners: {} }));
   check("a fleet with no device is not watched", !watchesMiners({ devices: [], miners: {} }));
-  const last = { devices: [{ id: 1 }], miners: { 1: snap([device({})]) } };
-  const kept = await fleetForMinerTick(last, async () => { throw new Error("backend gone"); });
-  check("a failed read draws the last reading again", kept === last);
-  const next = { devices: [], miners: {} };
-  check("a read that answers draws the new reading", (await fleetForMinerTick(last, async () => next)) === next);
-  const fresh = renderMiners(kept.miners[1], true, NOW);
-  const later = renderMiners(kept.miners[1], true, NOW + 200_000);
+  const last = { devices: [{ id: 0, status: "online" }, { id: 7, status: "online" }], miners: { 0: snap([device({})]), 7: snap([device({ target: "axeos://10.0.0.7" })]) } };
+  check("a failed read draws the last fleet again", minerTick(last, null) === last);
+  check("nothing drawn and nothing read stays nothing", minerTick(null, null) === null);
+  const next = { devices: [{ id: 0, status: "online" }], miners: {} };
+  check("a read that answers is drawn", minerTick(last, next) === next);
+  const blind = minerTick(last, { devices: last.devices, miners: null });
+  check("unreadable reports keep the last miners", blind.miners === last.miners);
+  check("unreadable reports with no last reading draw none", minerTick(null, { devices: [], miners: null }).miners === null);
+  const rows = minerRows(next, ["0", "7"], NOW);
+  check("a worker the fleet no longer has loses its rows", rows["7"] === "");
+  check("a device the fleet still has keeps its rows drawn", typeof rows["0"] === "string");
+  const kept = minerRows(last, ["7"], NOW)["7"];
+  check("the rows of a listed worker are drawn", kept.includes("10.0.0.7"), kept);
+  const fresh = minerRows(last, ["7"], NOW)["7"];
+  const later = minerRows(minerTick(last, null), ["7"], NOW + 200_000)["7"];
   check("the last reading turns stale while reads fail", !fresh.includes('aria-label="Stale"') && later.includes('aria-label="Stale"'), later);
+  const gate = tickGate();
+  const first = gate.start();
+  check("a refresh starts", first !== null);
+  check("a second refresh waits for the first", gate.start() === null);
+  gate.drew();
+  check("a refresh that started before a full draw is dropped", gate.finish(first) === false);
+  const second = gate.start();
+  check("the next refresh after it runs and is drawn", second !== null && gate.finish(second) === true);
 }
 
 console.log(`${checks - failures}/${checks} miner render checks passed`);

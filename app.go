@@ -1344,7 +1344,6 @@ func (a *App) SaveSettings(values map[string]string) (SettingsState, error) {
 	previousFleetPort := cfg.FleetPort
 	previousFleetBind := cfg.FleetBindAddress
 	previousIsolation := cfg.Isolation
-	previousMiners := cfg.Miners
 	if value := strings.TrimSpace(values["displayCurrency"]); value != "" {
 		upper := strings.ToUpper(value)
 		if !isSupportedCurrency(upper) {
@@ -1478,8 +1477,9 @@ func (a *App) SaveSettings(values map[string]string) (SettingsState, error) {
 	if cfg.Isolation != previousIsolation && a.fence != nil && a.ctx != nil {
 		go a.fence.ReconcileFence(a.ctx)
 	}
-	if cfg.Miners != previousMiners {
-		a.setMinerList(cfg.Miners)
+	// Every save shows the list the config now holds, even one that saved the same
+	// text as before: a save that overlapped another can find Fleet on the other's.
+	if _, _, changed := a.syncMinerList(); changed {
 		a.wakeMinerReader()
 	}
 	// Pairing DOES take effect immediately, unlike the fleet listener above --
