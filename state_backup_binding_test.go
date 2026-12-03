@@ -4,12 +4,14 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/config"
@@ -233,5 +235,114 @@ func TestExportReplacesAnExistingFileWithoutChangingItsOtherLink(t *testing.T) {
 	}
 	if got, err := os.ReadFile(dest); err != nil || string(got) == original {
 		t.Fatalf("the selected file was not replaced: %v", err)
+	}
+}
+
+// movingState is a fake Docker provider whose state can move between the read and
+// the end of the export, as a redeploy that recreates the volume does. Each
+// fingerprint answer is "" with an error when unknown.
+type movingState struct {
+	*runtime.DockerProvider
+	payload    []byte
+	atRead     string // the fingerprint up to and during the read
+	afterwards string // the fingerprint once the read is done
+	read       bool
+	deadlines  []time.Time
+}
+
+func (s *movingState) StateFingerprint(ctx context.Context, _ string, _ []string) (string, error) {
+	deadline, _ := ctx.Deadline()
+	s.deadlines = append(s.deadlines, deadline)
+	fp := s.atRead
+	if s.read {
+		fp = s.afterwards
+	}
+	if fp == "" {
+		return "", errors.New("no such container")
+	}
+	return fp, nil
+}
+
+func (s *movingState) ReadState(context.Context, string, []string, int64) ([]byte, []string, error) {
+	s.read = true
+	return s.payload, []string{"/var/lib/keeper"}, nil
+}
+
+// An export confirms only the state it read. When the service moves to other state
+// while the file is sealed and saved, or which state it is on can be told only
+// once, the file stays (it holds what was read and restores) but the new state is
+// not recorded as backed up, and an earlier confirmation is left as it was.
+func TestExportConfirmsOnlyTheStateItRead(t *testing.T) {
+	const passphrase = "correct horse battery"
+	for _, tc := range []struct {
+		name          string
+		atRead, after string
+		confirms      bool
+		wantStateID   string
+	}{
+		{name: "same state", atRead: "fp-read", after: "fp-read", confirms: true, wantStateID: "fp-read"},
+		{name: "redeployed onto a new volume", atRead: "fp-read", after: "fp-new"},
+		{name: "container gone afterwards", atRead: "fp-read", after: ""},
+		{name: "unknown at the read only", atRead: "", after: "fp-new"},
+		// Nothing known either way: confirmed as unknown, never as a state, so
+		// the card asks again as soon as the state can be fingerprinted.
+		{name: "unknown throughout", atRead: "", after: "", confirms: true, wantStateID: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var dialogs int
+			app := backupApp(t, &dialogs)
+			dest := filepath.Join(t.TempDir(), "keeper.cpbackup")
+			app.saveDialog = func(wailsruntime.SaveDialogOptions) (string, error) { return dest, nil }
+			payload := dirsTar(t, 3)
+			fake := &movingState{DockerProvider: runtime.NewDockerProvider(), payload: payload, atRead: tc.atRead, afterwards: tc.after}
+			app.services = services.NewManager(fake, app.catalog, app.store)
+
+			// An earlier confirmation of the state that was read.
+			earlier := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+			if err := app.store.ConfirmStateBackup("keeper", "fp-read", "manual", earlier); err != nil {
+				t.Fatal(err)
+			}
+
+			path, err := app.ExportStateBackup("keeper", passphrase, passphrase, "")
+			if len(fake.deadlines) != 2 || fake.deadlines[0].IsZero() || fake.deadlines[1].IsZero() {
+				t.Errorf("export fingerprint checks must both have deadlines, got %v", fake.deadlines)
+			}
+			if path != dest {
+				t.Fatalf("path %q, want %q (err %v)", path, dest, err)
+			}
+			// The saved file is kept whatever happened, and restores what was read.
+			bundle, rerr := os.ReadFile(dest)
+			if rerr != nil {
+				t.Fatalf("the saved backup is gone: %v", rerr)
+			}
+			if got, oerr := statebackup.Open(bundle, passphrase, ""); oerr != nil || !bytes.Equal(got, payload) {
+				t.Fatalf("the saved backup does not open to what was read: %v", oerr)
+			}
+
+			c, lookupErr := app.store.StateBackup("keeper")
+			if lookupErr != nil {
+				t.Fatal(lookupErr)
+			}
+			if tc.confirms {
+				if err != nil {
+					t.Fatalf("export failed: %v", err)
+				}
+				if c == nil || c.Method != "export" || c.StateID != tc.wantStateID {
+					t.Fatalf("confirmation = %+v, want export of %q", c, tc.wantStateID)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), dest) {
+				t.Fatalf("err = %v, want one naming the saved file", err)
+			}
+			if c == nil || c.Method != "manual" || c.StateID != "fp-read" || !c.ConfirmedAt.Equal(earlier) {
+				t.Fatalf("the export rewrote the confirmation: %+v", c)
+			}
+			if tc.after != "" {
+				if st := statebackup.Judge(c, tc.after, earlier.Add(time.Hour)); st == statebackup.StateConfirmed {
+					t.Fatalf("the new state reads as backed up (%s)", st)
+				}
+			}
+		})
 	}
 }
