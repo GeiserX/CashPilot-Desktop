@@ -108,6 +108,22 @@ function renderDevice(device: MinerDevice, online: boolean, now: number): string
     </li>`;
 }
 
+// Fleet keeps its miner rows fresh whenever it shows a device: a device's first
+// miner report can arrive after the page opened, with no miners in it yet.
+export function watchesMiners(fleet: { devices: unknown[] }): boolean {
+  return fleet.devices.length > 0;
+}
+
+// The fleet the miner rows draw on a refresh tick: the new reading, or the last one
+// when the read failed, so the ages and stale marks still move on.
+export async function fleetForMinerTick<T>(last: T, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch {
+    return last;
+  }
+}
+
 /**
  * The LAN miners one device reads. Empty when it reads none. online is the
  * device's own status: every reading of a device that went offline is stale.

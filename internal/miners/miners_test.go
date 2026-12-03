@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -496,9 +497,14 @@ func TestCGMinerOnlySendsTheRequestedCommandAndHandlesNUL(t *testing.T) {
 				got <- ""
 				return
 			}
-			buf := make([]byte, 64)
-			n, _ := conn.Read(buf)
-			got <- string(buf[:n])
+			// TCP may deliver the command in pieces: read all of it.
+			_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+			buf := make([]byte, len(`{"command":"summary"}`))
+			if n, err := io.ReadFull(conn, buf); err != nil {
+				got <- fmt.Sprintf("read error after %q: %v", buf[:n], err)
+			} else {
+				got <- string(buf)
+			}
 			_, _ = conn.Write([]byte(c.reply))
 			conn.Close()
 		}()

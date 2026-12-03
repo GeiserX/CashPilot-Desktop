@@ -8,7 +8,7 @@
 //   node scripts/miners_render_check.mjs      # against ./.harness-build
 
 import { readFileSync } from "node:fs";
-import { minerErrorText, minerListErrorText, renderMiners } from "../.harness-build/render/miners.js";
+import { fleetForMinerTick, minerErrorText, minerListErrorText, renderMiners, watchesMiners } from "../.harness-build/render/miners.js";
 import { setLocale } from "../.harness-build/render/i18n.js";
 
 let failures = 0;
@@ -117,6 +117,21 @@ check("no snapshot draws nothing", renderMiners(null, true, NOW) === "" && rende
   check("es: the error is translated", t.includes(es["fleet.miner.error.refused"]), t);
   check("es: the list error is translated", minerListErrorText("Miner entry 3: expected axeos://host[:port] or cgminer://host[:port]").startsWith("Entrada de minero 3"), t);
   setLocale("en");
+}
+
+// The refresh: it runs while Fleet shows a device, and a failed read keeps aging the
+// last reading instead of freezing it as fresh.
+{
+  check("a device with no miner report yet is watched", watchesMiners({ devices: [{ id: 1 }], miners: {} }));
+  check("a fleet with no device is not watched", !watchesMiners({ devices: [], miners: {} }));
+  const last = { devices: [{ id: 1 }], miners: { 1: snap([device({})]) } };
+  const kept = await fleetForMinerTick(last, async () => { throw new Error("backend gone"); });
+  check("a failed read draws the last reading again", kept === last);
+  const next = { devices: [], miners: {} };
+  check("a read that answers draws the new reading", (await fleetForMinerTick(last, async () => next)) === next);
+  const fresh = renderMiners(kept.miners[1], true, NOW);
+  const later = renderMiners(kept.miners[1], true, NOW + 200_000);
+  check("the last reading turns stale while reads fail", !fresh.includes('aria-label="Stale"') && later.includes('aria-label="Stale"'), later);
 }
 
 console.log(`${checks - failures}/${checks} miner render checks passed`);

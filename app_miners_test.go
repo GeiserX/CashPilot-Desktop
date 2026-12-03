@@ -198,6 +198,26 @@ func strconvID(id int64) string {
 	return string(b)
 }
 
+func TestAListSavedRightAfterAReadStartsIsNotGivenThatRead(t *testing.T) {
+	app := newPayloadTestApp(t, nil)
+	if _, err := app.SaveSettings(map[string]string{"miners": "axeos://10.0.0.4"}); err != nil {
+		t.Fatal(err)
+	}
+	app.minerRead.read = fakeMinerRead(1)
+	// The new list is saved after the read set the old one, before it reads.
+	minerListSet = func() {
+		minerListSet = nil
+		if _, err := app.SaveSettings(map[string]string{"miners": "axeos://10.0.0.9"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { minerListSet = nil })
+	app.readMiners(context.Background())
+	if snap := app.minerSnapshot(); snap == nil || len(snap.Devices) != 0 {
+		t.Fatalf("the old list's reading was shown as the new list's: %+v", snap)
+	}
+}
+
 func TestAReadOfAListThatCameBackNeverShows(t *testing.T) {
 	app := newPayloadTestApp(t, nil)
 	if _, err := app.SaveSettings(map[string]string{"miners": "axeos://10.0.0.4"}); err != nil {

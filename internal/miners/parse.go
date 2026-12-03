@@ -160,8 +160,9 @@ func difficulty(value any) *float64 {
 	return number(value, diffBounds)
 }
 
-// poolURL keeps a pool's scheme, host and port, and drops any user, path or query.
-// port is used when the URL itself names none.
+// poolURL keeps a pool's scheme, host and port, and drops any path or query. A URL
+// with a user in it is refused whole, as the web's _pool_url does, so the pool shows
+// blank. port is used when the URL itself names none.
 func poolURL(value any, port any) *string {
 	s, ok := value.(string)
 	if !ok || s == "" || len([]rune(s)) > 200 {

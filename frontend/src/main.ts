@@ -110,7 +110,7 @@ import { activeView, setActiveView, setState, state, type View } from "./app/sto
 import { showErrorToast, showInfoToast } from "./app/toast";
 import { renderLanguageCard } from "./render/language";
 import { renderFleetSection } from "./render/fleet";
-import { renderMiners } from "./render/miners";
+import { fleetForMinerTick, renderMiners, watchesMiners } from "./render/miners";
 import { renderServerCommands } from "./render/server_commands";
 import { wireServerCommandsFirewall } from "./render/server_commands_wire";
 import { renderFleetSnippets, type FleetSnippet } from "./render/fleet_snippets";
@@ -2452,7 +2452,7 @@ async function renderFleet() {
   if (liveEditor && freshEditor && keepsLiveProxyEditor(liveEditor.dataset.proxyEditor, freshEditor.dataset.proxyEditor)) {
     freshEditor.replaceWith(liveEditor);
   }
-  if (Object.keys(fleet.miners || {}).length) keepFleetMinersFresh();
+  if (watchesMiners(fleet)) keepFleetMinersFresh(fleet);
   // The page shows the snippets with the key masked; the real ones stay in memory.
   const snippets: Record<FleetSnippet, string> = {worker: fleet.workerSnippet, mobile: fleet.mobileSnippet};
   document.querySelectorAll<HTMLButtonElement>("[data-fleet-copy]").forEach((button) => {
@@ -2469,9 +2469,12 @@ async function renderFleet() {
 
 // While Fleet is open, a miner's "read N s ago" and its stale mark age, and a new
 // reading arrives without a redraw: read the fleet again every 15 s and redraw only
-// the miner rows, so the forms on the page keep what the user typed.
+// the miner rows, so the forms on the page keep what the user typed. A failed read
+// draws the last one again, so it still turns stale.
 let fleetMinersTimer: number | undefined;
-function keepFleetMinersFresh() {
+let fleetMinersLast: FleetState | null = null;
+function keepFleetMinersFresh(drawn: FleetState) {
+  fleetMinersLast = drawn;
   if (fleetMinersTimer !== undefined) return;
   fleetMinersTimer = window.setInterval(async () => {
     if (activeView !== "fleet" || !document.querySelector("[data-fleet-miners]")) {
@@ -2479,13 +2482,9 @@ function keepFleetMinersFresh() {
       fleetMinersTimer = undefined;
       return;
     }
-    let fleet: FleetState;
-    try {
-      fleet = await GetFleetState();
-    } catch {
-      return; // the next tick tries again
-    }
-    if (activeView !== "fleet") return;
+    const fleet = await fleetForMinerTick(fleetMinersLast, GetFleetState);
+    fleetMinersLast = fleet;
+    if (activeView !== "fleet" || !fleet) return;
     for (const device of fleet.devices) {
       const holder = document.querySelector<HTMLElement>(`[data-fleet-miners="${device.id}"]`);
       if (holder) holder.innerHTML = renderMiners(fleet.miners?.[String(device.id)], device.status === "online");
