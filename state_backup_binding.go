@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -27,13 +28,20 @@ import (
 // critical volumes, with whether its backup is confirmed.
 func (a *App) stateBackups(deployments []store.Deployment) []statebackup.Row {
 	rows := []statebackup.Row{}
-	now := time.Now()
+	base := a.ctx
+	if base == nil {
+		base = context.Background()
+	}
+	// Share one deadline across the card so a stalled daemon cannot add a
+	// full inspection timeout for every deployed service.
+	ctx, cancel := context.WithTimeout(base, driftTimeout)
+	defer cancel()
 	for _, dep := range deployments {
 		volumes := a.services.CriticalVolumes(dep.Slug)
 		if len(volumes) == 0 {
 			continue
 		}
-		live, _ := a.services.StateFingerprint(a.ctx, dep.Slug)
+		live, _ := a.services.StateFingerprint(ctx, dep.Slug)
 		found, err := a.store.StateBackup(dep.Slug)
 		if err != nil {
 			// Unknown means "not confirmed", never "confirmed".
@@ -43,7 +51,7 @@ func (a *App) stateBackups(deployments []store.Deployment) []statebackup.Row {
 			Slug:          dep.Slug,
 			Name:          a.serviceName(dep.Slug),
 			Volumes:       volumes,
-			State:         statebackup.Judge(found, live, now),
+			State:         statebackup.Judge(found, live, time.Now()),
 			TracksChanges: live != "",
 		}
 		if found != nil {
