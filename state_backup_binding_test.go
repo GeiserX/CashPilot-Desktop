@@ -4,6 +4,8 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -372,6 +374,70 @@ func TestExportConfirmsOnlyTheStateItRead(t *testing.T) {
 				if st := statebackup.Judge(c, tc.named, earlier.Add(time.Hour)); st == statebackup.StateConfirmed {
 					t.Fatalf("the new state reads as backed up (%s)", st)
 				}
+			}
+		})
+	}
+}
+
+// The export is recorded and confirmed only after the directory that names the
+// new file is synced, and a failed sync leaves it unrecorded and unconfirmed.
+func TestExportSyncsTheDirectoryBeforeConfirming(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		syncErr error
+	}{
+		{name: "synced"},
+		{name: "sync fails", syncErr: errors.New("input/output error")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var dialogs int
+			app := backupApp(t, &dialogs)
+			dir := t.TempDir()
+			dest := filepath.Join(dir, "keeper.cpbackup")
+			app.saveDialog = func(wailsruntime.SaveDialogOptions) (string, error) { return dest, nil }
+			app.services = services.NewManager(stateStub{runtime.NewDockerProvider(), dirsTar(t, 3)}, app.catalog, app.store)
+			var synced []string
+			orig := syncBackupDir
+			t.Cleanup(func() { syncBackupDir = orig })
+			syncBackupDir = func(d string) error {
+				synced = append(synced, d)
+				// The rename is done; nothing is recorded or confirmed yet.
+				if _, err := os.Stat(dest); err != nil {
+					t.Errorf("the directory was synced before the file had its name: %v", err)
+				}
+				if c, _ := app.store.StateBackup("keeper"); c != nil {
+					t.Errorf("confirmed before the directory was synced: %+v", c)
+				}
+				return tc.syncErr
+			}
+
+			path, err := app.ExportStateBackup("keeper", "correct horse battery", "correct horse battery", "")
+			if len(synced) != 1 || synced[0] != dir {
+				t.Fatalf("synced %v, want once %q", synced, dir)
+			}
+			c, lookupErr := app.store.StateBackup("keeper")
+			if lookupErr != nil {
+				t.Fatal(lookupErr)
+			}
+			if tc.syncErr == nil {
+				if err != nil || path != dest || c == nil || c.Method != "export" {
+					t.Fatalf("path %q, err %v, confirmation %+v", path, err, c)
+				}
+				return
+			}
+			if !errors.Is(err, tc.syncErr) || path != "" {
+				t.Fatalf("path %q, err %v; want the sync failure", path, err)
+			}
+			if c != nil {
+				t.Fatalf("an export whose directory was not synced was confirmed: %+v", c)
+			}
+			bundle, rerr := os.ReadFile(dest)
+			if rerr != nil {
+				t.Fatal(rerr)
+			}
+			sum := sha256.Sum256(bundle)
+			if _, rec, _ := app.store.ExportedBackup(hex.EncodeToString(sum[:])); rec {
+				t.Fatal("an export whose directory was not synced was recorded")
 			}
 		})
 	}

@@ -97,7 +97,12 @@ func (a *App) UndoStateBackup(slug string) error {
 	return a.store.ClearStateBackup(slug)
 }
 
+// syncBackupDir is syncDir, replaced in tests.
+var syncBackupDir = syncDir
+
 // Write beside the chosen file so a failed write leaves an earlier backup intact.
+// The file and then its directory entry are synced before this returns: the
+// export is recorded and confirmed only once the file is on disk under its name.
 func writeStateBackupFile(path string, bundle []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".cashpilot-backup-*")
 	if err != nil {
@@ -113,7 +118,10 @@ func writeStateBackupFile(path string, bundle []byte) error {
 	if err := errors.Join(syncErr, closeErr); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), path)
+	if err := os.Rename(f.Name(), path); err != nil {
+		return err
+	}
+	return syncBackupDir(filepath.Dir(path))
 }
 
 var unsafeFileChars = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
