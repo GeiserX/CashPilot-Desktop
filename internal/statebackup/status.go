@@ -57,6 +57,9 @@ func Judge(found *Confirmation, live string, now time.Time) string {
 	switch {
 	case found == nil:
 		return StateNone
+	case found.ConfirmedAt.After(now):
+		// The clock moved backward after the confirmation. Its age is unknown.
+		return StateNone
 	case live != "" && found.StateID == "":
 		// Confirmed while the state could not be fingerprinted, so there is
 		// nothing to compare: ask once more, now that it can be.
@@ -87,7 +90,8 @@ type MountFact struct {
 // container id when the state is not on a mount. It changes when a volume is
 // removed and made again or the service points somewhere else; it does not change
 // when the container is recreated over the same volume (every image update). It
-// never reads the files. Same recipe as the web's orchestrator.state_id.
+// never reads the files. A named volume without a creation time leaves the
+// fingerprint unknown.
 func Fingerprint(facts map[string]MountFact, containerID string) string {
 	if len(facts) == 0 {
 		return ""
@@ -104,6 +108,9 @@ func Fingerprint(facts map[string]MountFact, containerID string) string {
 		case !f.Mounted:
 			parts = append(parts, t+"|container|"+containerID)
 		case f.Type == "volume":
+			if f.Created == "" {
+				return ""
+			}
 			parts = append(parts, t+"|volume|"+f.Name+"|"+f.Created)
 		default:
 			parts = append(parts, t+"|"+f.Type+"|"+f.Source)

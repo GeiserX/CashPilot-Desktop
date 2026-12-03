@@ -26,6 +26,7 @@ func TestJudge(t *testing.T) {
 		{"unreadable now, judged on age", conf("aaaa", recent), "", StateConfirmed},
 		{"unreadable now and old", conf("aaaa", old), "", StateExpired},
 		{"unreadable time", conf("aaaa", time.Time{}), "aaaa", StateExpired},
+		{"clock corrected", conf("aaaa", now.Add(time.Hour)), "aaaa", StateNone},
 	} {
 		if got := Judge(tc.found, tc.live, now); got != tc.want {
 			t.Errorf("%s: Judge = %q, want %q", tc.name, got, tc.want)
@@ -49,6 +50,9 @@ func TestFingerprint(t *testing.T) {
 	}
 	if b := Fingerprint(vol("2026-06-01T00:00:00Z"), "container-1"); b == a {
 		t.Errorf("a recreated volume kept the fingerprint")
+	}
+	if got := Fingerprint(vol(""), "container-1"); got != "" {
+		t.Errorf("a volume with an unknown creation time gave fingerprint %q", got)
 	}
 	bind := func(src string) map[string]MountFact {
 		return map[string]MountFact{"/app/identity": {Mounted: true, Type: "bind", Source: src}}

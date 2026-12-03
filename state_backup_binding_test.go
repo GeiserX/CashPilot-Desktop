@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/config"
@@ -103,6 +104,31 @@ func TestStateBackupRowsFollowConfirmations(t *testing.T) {
 	}
 	if got := app.stateBackups(app.store.ListDeployments())[0]; got.State != statebackup.StateNone {
 		t.Fatalf("after undo = %+v", got)
+	}
+}
+
+type fingerprintProbe struct {
+	*runtime.DockerProvider
+	deadline time.Time
+}
+
+func (p *fingerprintProbe) StateFingerprint(ctx context.Context, _ string, _ []string) (string, error) {
+	p.deadline, _ = ctx.Deadline()
+	return "", context.DeadlineExceeded
+}
+
+func TestStateBackupRowsBoundFingerprintLookup(t *testing.T) {
+	var dialogs int
+	app := backupApp(t, &dialogs)
+	probe := &fingerprintProbe{DockerProvider: runtime.NewDockerProvider()}
+	app.services = services.NewManager(probe, app.catalog, app.store)
+	start := time.Now()
+	rows := app.stateBackups(app.store.ListDeployments())
+	if probe.deadline.IsZero() || probe.deadline.Sub(start) > 6*time.Second {
+		t.Fatalf("Docker fingerprint lookup has no short deadline: %v", probe.deadline)
+	}
+	if len(rows) != 1 || rows[0].TracksChanges {
+		t.Fatalf("an unavailable fingerprint should give one row without change tracking: %+v", rows)
 	}
 }
 
