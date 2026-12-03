@@ -840,6 +840,7 @@
   "go.app.payout.dateInvalid": "the date must be a real day, {format}",
   "go.app.payout.dateFuture": "the date cannot be in the future",
   "go.app.payout.currencyLong": "the currency can be at most {n} characters",
+  "go.app.payout.currencyNeeded": "type the currency the cash-out was paid in: there is no balance to take it from",
   "go.app.wallet.noSeed": "{name} keeps no wallet seed",
   "go.app.wallet.tooMany": "the seed phrase was asked for {times} times in {minutes} minutes. Wait a few minutes, then try again",
   "go.app.consent.container": "{name} runs in a container that CashPilot manages, so it has no desktop app to accept",

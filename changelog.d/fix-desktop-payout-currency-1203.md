@@ -1,0 +1,1 @@
+- When a cash-out has no currency, Desktop keeps the catalog's preferred payout unit, such as USDC for Grass. For services that use the balance currency, Desktop looks at the last successful reading for the current account or pool address and coin. If neither the balance nor the catalog gives a currency, Desktop asks for one.

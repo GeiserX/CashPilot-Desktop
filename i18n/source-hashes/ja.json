@@ -671,6 +671,7 @@
   "go.app.pairing.refused": "8e8b9123f306",
   "go.app.payout.amount": "7b248da855a9",
   "go.app.payout.currencyLong": "fc7f7f6ef7fa",
+  "go.app.payout.currencyNeeded": "17f98770cf88",
   "go.app.payout.dateFuture": "56b8bb69f96e",
   "go.app.payout.dateInvalid": "76582ddbdeb0",
   "go.app.payout.methodLong": "c2df23ae67c3",

@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/GeiserX/CashPilot-Desktop/internal/collectors"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
@@ -35,8 +36,8 @@ func (a *App) ListPayouts(slug string) ([]store.Payout, error) {
 }
 
 // RecordPayout records a cash-out for a catalog service. currency "" is the unit
-// set by the cash-out policy or inferred from the balance. Date "" is today;
-// otherwise it must be YYYY-MM-DD and not in the future.
+// set by the cash-out policy or inferred from the balance. Enter a currency
+// if neither gives one. Date "" is today, otherwise YYYY-MM-DD and not in the future.
 func (a *App) RecordPayout(slug string, amount float64, currency, method, date string) (store.Payout, error) {
 	if err := a.ready(); err != nil {
 		return store.Payout{}, err
@@ -91,17 +92,19 @@ func (a *App) recordPayout(slug string, amount float64, currency, method, date s
 		return store.Payout{}, errors.New(i18n.T("go.app.payout.currencyLong", "n", 12))
 	}
 	if currency == "" && !svc.Cashout.PreferPayoutCurrency {
-		for _, rec := range a.store.ListLatestEarnings() {
-			if rec.Platform == slug && rec.Error == "" {
-				currency = rec.Currency
-			}
+		balance, err := a.balanceCurrency(slug)
+		if err != nil {
+			return store.Payout{}, err
 		}
+		currency = strings.ToUpper(strings.TrimSpace(balance))
 	}
 	if currency == "" {
 		currency = strings.ToUpper(strings.TrimSpace(svc.Cashout.Currency))
 	}
 	if currency == "" {
-		currency = "USD"
+		// unMineable pays in the coin the miner picked, so the catalog names no
+		// unit. USD would be a guess.
+		return store.Payout{}, errors.New(i18n.T("go.app.payout.currencyNeeded"))
 	}
 	currency = svc.Cashout.CanonicalCurrency(currency)
 	// Only today's quote exists. A past cash-out in a token priced at it would be
@@ -131,6 +134,24 @@ func (a *App) recordPayout(slug string, amount float64, currency, method, date s
 		Method:    method,
 		PaidOn:    date,
 	})
+}
+
+// balanceCurrency is the unit of the service's current balance: its latest
+// successful read, even when a later check failed. For a pool that read must be
+// of the saved payout address (on unMineable, the address and the coin), as the
+// summary's Total uses. "" when there is no such read.
+func (a *App) balanceCurrency(slug string) (string, error) {
+	hash, pool := collectors.PoolAddressHash(slug, nil)
+	if pool {
+		creds, err := a.store.GetCredentials(slug)
+		if err != nil {
+			return "", err
+		}
+		if hash, _ = collectors.PoolAddressHash(slug, creds); hash == "" {
+			return "", nil
+		}
+	}
+	return a.store.LatestBalanceCurrency(slug, pool, hash)
 }
 
 // addLifetime fills PaidOut, EarnedAllTime and UnpricedPayouts on a summary

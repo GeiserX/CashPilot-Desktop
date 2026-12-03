@@ -839,6 +839,7 @@
   "go.app.payout.dateInvalid": "a data deve ser um dia real, {format}",
   "go.app.payout.dateFuture": "a data não pode estar no futuro",
   "go.app.payout.currencyLong": "a moeda pode ter no máximo {n} caracteres",
+  "go.app.payout.currencyNeeded": "digite a moeda em que o saque foi pago: não há saldo de onde tirá-la",
   "go.app.wallet.noSeed": "{name} não guarda nenhuma frase de recuperação de carteira",
   "go.app.wallet.tooMany": "a frase de recuperação foi pedida {times} vezes em {minutes} minutos. Espere alguns minutos e tente de novo",
   "go.app.consent.container": "{name} roda em um contêiner que o CashPilot gerencia, então não tem app de desktop para aceitar",

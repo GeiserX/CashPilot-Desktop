@@ -839,6 +839,7 @@
   "go.app.payout.dateInvalid": "วันที่ต้องเป็นวันที่มีอยู่จริง {format}",
   "go.app.payout.dateFuture": "วันที่ต้องไม่อยู่ในอนาคต",
   "go.app.payout.currencyLong": "สกุลเงินต้องมีไม่เกิน {n} อักขระ",
+  "go.app.payout.currencyNeeded": "พิมพ์สกุลเงินที่ได้รับการถอน: ไม่มียอดคงเหลือให้ใช้อ้างอิง",
   "go.app.wallet.noSeed": "{name} ไม่ได้เก็บวลีกู้คืนกระเป๋าเงิน",
   "go.app.wallet.tooMany": "มีการขอวลีกู้คืน {times} ครั้งใน {minutes} นาที รอสักครู่แล้วลองอีกครั้ง",
   "go.app.consent.container": "{name} ทำงานในคอนเทนเนอร์ที่ CashPilot จัดการ จึงไม่มีแอปเดสก์ท็อปให้ยอมรับ",
