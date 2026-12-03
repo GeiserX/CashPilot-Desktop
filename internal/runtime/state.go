@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	stateReadTimeout    = 2 * time.Minute
-	stateCleanupTimeout = 15 * time.Second
+	stateReadTimeout       = 2 * time.Minute
+	stateCleanupTimeout    = 15 * time.Second
+	statePausePollInterval = 100 * time.Millisecond
 )
 
 // StateProvider is a runtime that can fingerprint and read a service's
@@ -161,22 +162,43 @@ func unpauseAfterStateRead(ctx context.Context, cli stateClient, id string, paus
 	if cerrdefs.IsNotFound(pauseErr) || cerrdefs.IsConflict(pauseErr) {
 		return nil
 	}
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), stateCleanupTimeout)
-	defer cancel()
+	ctx = context.WithoutCancel(ctx)
 	if pauseErr != nil {
-		got, err := cli.ContainerInspect(cleanup, id, client.ContainerInspectOptions{})
-		if cerrdefs.IsNotFound(err) {
-			return nil
-		}
-		if err != nil {
+		paused, err := waitForStatePause(ctx, cli, id)
+		if err != nil || !paused {
 			return err
 		}
-		if got.Container.State == nil || !got.Container.State.Paused {
-			return nil
-		}
 	}
+	cleanup, cancel := context.WithTimeout(ctx, stateCleanupTimeout)
+	defer cancel()
 	_, err := cli.ContainerUnpause(cleanup, id, client.ContainerUnpauseOptions{})
 	return err
+}
+
+// Docker can finish a pause after the client has lost the response. An early
+// inspect that still sees a running container cannot settle that outcome.
+func waitForStatePause(ctx context.Context, cli stateClient, id string) (bool, error) {
+	probe, cancel := context.WithTimeout(ctx, stateCleanupTimeout)
+	defer cancel()
+	ticker := time.NewTicker(statePausePollInterval)
+	defer ticker.Stop()
+	for probe.Err() == nil {
+		got, err := cli.ContainerInspect(probe, id, client.ContainerInspectOptions{})
+		if cerrdefs.IsNotFound(err) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if got.Container.State != nil && got.Container.State.Paused {
+			return true, nil
+		}
+		select {
+		case <-probe.Done():
+		case <-ticker.C:
+		}
+	}
+	return false, probe.Err()
 }
 
 // ErrNoStateRuntime is returned when the service runs somewhere that cannot read

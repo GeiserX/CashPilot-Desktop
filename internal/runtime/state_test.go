@@ -20,20 +20,25 @@ import (
 // fakeStateDaemon stands in for Docker: a container with mounts, archives per
 // path, and a record of every pause, unpause and read.
 type fakeStateDaemon struct {
-	running                     bool
-	paused                      bool
-	managed                     bool
-	mounts                      []container.MountPoint
-	volumes                     map[string]string // name -> CreatedAt
-	archives                    map[string][]byte // path -> archive bytes
-	unpauseErr                  error
-	pauseErr                    error
-	calls                       []string
-	copyBounded, cleanupBounded bool
-	afterCopy                   func()
+	inspectCalls, pauseOnInspect int
+	running                      bool
+	paused                       bool
+	managed                      bool
+	mounts                       []container.MountPoint
+	volumes                      map[string]string // name -> CreatedAt
+	archives                     map[string][]byte // path -> archive bytes
+	unpauseErr                   error
+	pauseErr                     error
+	calls                        []string
+	copyBounded, cleanupBounded  bool
+	afterCopy                    func()
 }
 
 func (f *fakeStateDaemon) ContainerInspect(_ context.Context, _ string, _ client.ContainerInspectOptions) (client.ContainerInspectResult, error) {
+	f.inspectCalls++
+	if f.inspectCalls == f.pauseOnInspect {
+		f.paused = true
+	}
 	labels := map[string]string{}
 	if f.managed {
 		labels[LabelManaged] = "true"
@@ -57,7 +62,9 @@ func (f *fakeStateDaemon) VolumeInspect(_ context.Context, name string, _ client
 
 func (f *fakeStateDaemon) ContainerPause(context.Context, string, client.ContainerPauseOptions) (client.ContainerPauseResult, error) {
 	f.calls = append(f.calls, "pause")
-	f.paused = true
+	if f.pauseOnInspect == 0 {
+		f.paused = true
+	}
 	return client.ContainerPauseResult{}, f.pauseErr
 }
 
@@ -160,6 +167,16 @@ func TestReadStateUnpausesWhenThePauseResponseIsLost(t *testing.T) {
 	_, _, err := readState(context.Background(), d, "s", "cashpilot-s", []string{"/app/identity"}, 1<<20)
 	if !errors.Is(err, d.pauseErr) || d.paused {
 		t.Fatalf("err = %v, paused = %t, calls = %v", err, d.paused, d.calls)
+	}
+}
+
+func TestReadStateCatchesAPauseAfterTheFirstCleanupInspect(t *testing.T) {
+	d := newFakeDaemon()
+	d.pauseErr = errors.New("daemon did not return a response")
+	d.pauseOnInspect = 3 // Initial inspect, unpaused cleanup inspect, then paused.
+	_, _, err := readState(t.Context(), d, "s", "cashpilot-s", []string{"/app/identity"}, 1<<20)
+	if !errors.Is(err, d.pauseErr) || d.inspectCalls < d.pauseOnInspect || d.paused {
+		t.Fatalf("err = %v, inspections = %d, paused = %t, calls = %v", err, d.inspectCalls, d.paused, d.calls)
 	}
 }
 
