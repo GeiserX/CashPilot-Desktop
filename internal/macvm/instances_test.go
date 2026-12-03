@@ -267,3 +267,63 @@ func TestRetryAfterCopies(t *testing.T) {
 		t.Fatal("no retry once the copies are gone")
 	}
 }
+
+func TestTwoCopiesText(t *testing.T) {
+	if twoCopiesText(Status{}) != "" {
+		t.Fatal("text without copies")
+	}
+	if got := twoCopiesText(Status{OtherCopies: "4242, 4300"}); !strings.Contains(got, "4242, 4300") {
+		t.Fatalf("text = %q", got)
+	}
+}
+
+// A start waits for a copy that goes away by itself, then starts.
+func TestStartWaitsForALingeringCopy(t *testing.T) {
+	d, h, starts, _ := startFixture(t)
+	copiesWait = 5 * time.Second
+	h.openFiles = staleXPC
+	h.onLsof = map[int]func(*fakeHost){2: func(h *fakeHost) { h.openFiles = "" }}
+	_ = d.Start(context.Background(), StartOptions{})
+	if len(*starts) != 1 {
+		t.Fatalf("starts = %v", *starts)
+	}
+}
+
+// A restart whose check fails does not start.
+func TestRestartRefusesWhenTheCheckFails(t *testing.T) {
+	d, h, starts, _ := startFixture(t)
+	h.vmRuns, h.lsofFails = true, true
+	h.stopFails = false
+	h.onPS = nil
+	d.restart(context.Background())
+	if len(*starts) != 0 || d.startErr == nil || !strings.Contains(d.startErr.Error(), "could not check that the Secure VM stopped") {
+		t.Fatalf("starts=%v err=%v", *starts, d.startErr)
+	}
+}
+
+// The daemon loop's retry: a refused start waits while copies run, and starts
+// once they are gone; a held restart does the same.
+func TestRetryStartsOnceTheCopiesAreGone(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		d, h, starts, _ := startFixture(t)
+		h.openFiles = staleXPC
+		d.startErr = copiesError{pids: []int{4300}}
+		d.restartPending = restart
+		d.retry(context.Background())
+		if len(*starts) != 0 || !errors.Is(d.startErr, errTwoCopies) {
+			t.Fatalf("restart=%v: started while a copy runs: %v %v", restart, *starts, d.startErr)
+		}
+		if st, err := ReadStatus(d.P); err != nil || st.OtherCopies != "4300" {
+			t.Fatalf("status: %+v %v", st, err)
+		}
+		h.openFiles = ""
+		d.restartAt = time.Time{}
+		d.retry(context.Background())
+		if len(*starts) != 1 {
+			t.Fatalf("restart=%v: starts = %v", restart, *starts)
+		}
+		if restart && !d.restartPending {
+			t.Fatal("a failed restart was dropped")
+		}
+	}
+}

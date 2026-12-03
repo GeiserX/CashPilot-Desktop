@@ -174,8 +174,8 @@ func (e *Engine) Status(ctx context.Context) securevm.Status {
 			st.Network, st.Fence, st.Reason, st.Changes = s.Network, s.Fence, s.Reason, s.Changes
 			st.ProvedAt, st.Proving, st.StartError, st.GuestLimit = s.ProvedAt, s.Proving, s.StartError, s.GuestLimit
 			st.FreeDisk, st.Blocked, st.BlockedSince = s.FreeDisk, s.Blocked, s.BlockedSince
-			if s.OtherCopies != "" {
-				st.StartError = i18n.T("go.macvm.twoCopies", "pids", s.OtherCopies)
+			if msg := twoCopiesText(s); msg != "" {
+				st.StartError = msg
 			}
 			// A proof can keep the guard from writing for minutes, and its
 			// status is not green; it gets the proof's own time limit.
@@ -209,6 +209,15 @@ func (e *Engine) Status(ctx context.Context) securevm.Status {
 	st.LowDisk = st.FreeDisk > 0 && st.FreeDisk < LowDisk
 	st.Apps = e.appList(ctx, st)
 	return st
+}
+
+// twoCopiesText is the app's words for a start that another copy of the VM
+// refused, or "" when the status reports none.
+func twoCopiesText(s Status) string {
+	if s.OtherCopies == "" {
+		return ""
+	}
+	return i18n.T("go.macvm.twoCopies", "pids", s.OtherCopies)
 }
 
 // fromBeforeBoot drops a status that the guard wrote before this boot of the
@@ -463,8 +472,8 @@ func (e *Engine) prepareGuest(ctx context.Context, progress securevm.Progress) e
 		}
 		// A restart that another copy of the VM refused does not end by
 		// itself: say why now.
-		if s, err := ReadStatus(e.P); err == nil && s.WrittenAt.After(since.Add(5*time.Second)) && s.OtherCopies != "" {
-			return errors.New(i18n.T("go.macvm.twoCopies", "pids", s.OtherCopies))
+		if s, err := ReadStatus(e.P); err == nil && s.WrittenAt.After(since.Add(5*time.Second)) && twoCopiesText(s) != "" {
+			return errors.New(twoCopiesText(s))
 		}
 		if time.Now().After(deadline) {
 			return errors.New(i18n.T("go.macvm.noComeback"))
@@ -514,8 +523,8 @@ func (e *Engine) waitProof(ctx context.Context, since time.Time, limit time.Dura
 			if s.GuestLimit {
 				return pr, errors.New(i18n.T("go.macvm.guestLimit"))
 			}
-			if s.OtherCopies != "" {
-				return pr, errors.New(i18n.T("go.macvm.twoCopies", "pids", s.OtherCopies))
+			if msg := twoCopiesText(s); msg != "" {
+				return pr, errors.New(msg)
 			}
 			return pr, errors.New(i18n.T("go.macvm.noStart", "detail", s.StartError))
 		}
