@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 )
 
@@ -74,6 +75,55 @@ func TestAnUpdateCutOffInItsCheckIsUndoneAtTheNextStart(t *testing.T) {
 	_, newID = leaveMidCheck(t, p, node)
 	p.RecoverSetAside(context.Background())
 	sameBox(t, box(docker, svc.Slug), map[string]string{node: newID + " running"})
+}
+
+func TestRecoverSetAsideLeavesTheOtherRuntimeAlone(t *testing.T) {
+	ctx := t.Context()
+	daemon, provider, _ := rollbackDaemon(t)
+	svc := plainEarner()
+	name := containerName(svc.Slug)
+	aside := name + setAsideSuffix
+	deployed(t, daemon, provider, svc)
+	old, _ := daemon.Container(name)
+	daemon.SetState(name, "exited")
+	daemon.Rename(name, aside)
+
+	cli, err := dockerClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+	other, err := cli.ContainerCreate(ctx, client.ContainerCreateOptions{
+		Name: name,
+		Config: &container.Config{Image: svc.Docker.Image, Labels: map[string]string{
+			LabelManaged: "true", LabelService: svc.Slug, labelDeployedBy: "worker",
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cli.ContainerStart(ctx, other.ID, client.ContainerStartOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.settling.mark(name); err != nil {
+		t.Fatal(err)
+	}
+
+	provider.RecoverSetAside(ctx)
+	if current, ok := daemon.Container(name); !ok || current.ID != other.ID || current.State != "running" {
+		t.Fatal("Desktop recovery changed the other runtime's container")
+	}
+	if previous, ok := daemon.Container(aside); !ok || previous.ID != old.ID {
+		t.Fatal("Desktop recovery discarded its set-aside container")
+	}
+	if !provider.settling.pending(name) {
+		t.Fatal("the incomplete Desktop recovery lost its pending marker")
+	}
+	_, err = provider.Deploy(ctx, DeploySpec{Slug: svc.Slug, Service: svc}, nil)
+	var conflict *OtherCashPilotError
+	if !errors.As(err, &conflict) {
+		t.Fatalf("expected the usual other-runtime refusal, got %v", err)
+	}
 }
 
 // A mark with a replacement that was made and never started, or with no
