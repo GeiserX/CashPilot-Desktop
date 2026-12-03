@@ -72,6 +72,8 @@ The preview proves what each screen draws and asks for. It does not click every 
 
 The order goes from the least connected screen to the most connected one: shared kernel, security and runtime, activity, fleet, settings, catalog and import, dashboard, wizard, onboarding. After the last one, `main.ts` keeps only boot, the router, backend events and language.
 
+Where it stands: every screen up to the wizard has moved, and `main.ts` is down from 4,130 lines to about 560. The runtime page and onboarding are still in `main.ts`. They share the Docker checklist, `setupResume` and `hostCheck` with the router, and `hostCheck` shares its request counter with `loadAppState`, so a late reading cannot overwrite a newer one. Moving them means moving that runtime reading out of the router first, which is a change in its own right, not a move. It has its own bead.
+
 New features wait for nothing. A change to a screen that has not moved yet goes into `main.ts` as before, and moves with its screen.
 
 ## What the move does not fix
