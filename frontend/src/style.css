@@ -939,6 +939,12 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
   border-inline-start: 2px solid var(--border-strong);
 }
 .fleet-device strong { display: flex; align-items: center; gap: 8px; }
+[data-fleet-miners]:empty { display: none; }
+.fleet-miners { display: grid; gap: 4px; }
+.fleet-miners-title { color: var(--text-muted); font-size: var(--fs-2); }
+.miner-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.miner-list li { font-size: var(--fs-2); overflow-wrap: anywhere; }
+.miner-values { margin-top: 2px; color: var(--text-muted); font-family: var(--font-mono); }
 
 /* ----- Setup wizard ----- */
 .setup-content { display: block; }

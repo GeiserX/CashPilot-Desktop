@@ -17,6 +17,7 @@ export function envInputName(key: string) {
     CASHPILOT_FLEET_SERVER: "fleetServerEnabled",
     CASHPILOT_DRIFT_WARNINGS: "driftWarnings",
     CASHPILOT_ISOLATION: "isolation",
+    CASHPILOT_MINERS: "miners",
     CASHPILOT_UPSTREAM_URL: "upstreamUrl",
     CASHPILOT_UPSTREAM_KEY: "upstreamKey",
     TZ: "timezone",

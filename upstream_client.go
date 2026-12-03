@@ -636,6 +636,14 @@ func (a *App) upstreamPayload() upstream.Payload {
 		items = append(items, upstream.Container{Slug: dep.Slug, Name: dep.Name, Status: dep.Status})
 	}
 
+	// The LAN miners this computer reads, as the web worker reports them: the
+	// feature and the snapshot only while a list is set.
+	var features []string
+	snap := a.minerSnapshot()
+	if snap != nil {
+		features = []string{"miner_read"}
+	}
+
 	return upstream.Payload{
 		Name: name,
 		// client_id is the STABLE identity the server keys a worker on. The
@@ -658,6 +666,8 @@ func (a *App) upstreamPayload() upstream.Payload {
 			Version:       AppVersion(),
 			GPUGrants:     a.gpuGrants(),
 			EarnerSecrets: runtime.EarnerSecretsReport(),
+			Features:      features,
+			Miners:        snap,
 		},
 	}
 }

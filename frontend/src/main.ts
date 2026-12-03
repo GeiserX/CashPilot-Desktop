@@ -110,6 +110,7 @@ import { activeView, setActiveView, setState, state, type View } from "./app/sto
 import { showErrorToast, showInfoToast } from "./app/toast";
 import { renderLanguageCard } from "./render/language";
 import { renderFleetSection } from "./render/fleet";
+import { renderMiners } from "./render/miners";
 import { renderServerCommands } from "./render/server_commands";
 import { wireServerCommandsFirewall } from "./render/server_commands_wire";
 import { renderFleetSnippets, type FleetSnippet } from "./render/fleet_snippets";
@@ -164,7 +165,7 @@ import { customDefinitionFrom, customEnvRow, keepsLiveEditor, renderCustomServic
 import { renderLogLines } from "./render/logs";
 import { IMPORT_MAX_BYTES, IMPORT_MAX_FILES, importChoices, importFilesProblem, renderImportInput, renderImportPreview, renderImportSaved } from "./render/importer";
 import type { CustomEnv, LanguageState, CustomServiceView, ImportFile, ImportPreview, ImportRequest, ImportResult, ProxiesState, ProxyView } from "./wails";
-import type { ActivityDetail, AdminStep, ActivityView, AppState, BackgroundStatus, Deployment, FleetState, HostCheckResult, InstallGuide, JoinResult, LeaveResult, ModeState, NotificationItem, PointsBalance, PreflightReport, RouteState, RuntimeStatus, Service, SessionConsent, SettingsState, SetupResumeView, UnfinishedRestore, UsageView, WalletChoice, WorkerTarget } from "./wails";
+import type { ActivityDetail, AdminStep, ActivityView, AppState, BackgroundStatus, Deployment, FleetState, HostCheckResult, MinerSnapshot, InstallGuide, JoinResult, LeaveResult, ModeState, NotificationItem, PointsBalance, PreflightReport, RouteState, RuntimeStatus, Service, SessionConsent, SettingsState, SetupResumeView, UnfinishedRestore, UsageView, WalletChoice, WorkerTarget } from "./wails";
 
 // The language picker's state, from Go. null until the first read.
 let languageState: LanguageState | null = null;
@@ -2426,7 +2427,7 @@ async function renderFleet() {
               <span class="card-title">${ht("main.fleet.devices")}</span>
             </div>
             <div class="fleet-list">
-              ${fleet.devices.map((device) => renderFleetDevice(device) + (device.kind === "worker" ? workerCopiesSection(device.id, fleet.workerCommands?.[String(device.id)]) : "")).join("")}
+              ${fleet.devices.map((device) => renderFleetDevice(device, fleet.miners?.[String(device.id)]) + (device.kind === "worker" ? workerCopiesSection(device.id, fleet.workerCommands?.[String(device.id)]) : "")).join("")}
             </div>
           </section>
 
@@ -2451,6 +2452,7 @@ async function renderFleet() {
   if (liveEditor && freshEditor && keepsLiveProxyEditor(liveEditor.dataset.proxyEditor, freshEditor.dataset.proxyEditor)) {
     freshEditor.replaceWith(liveEditor);
   }
+  if (Object.keys(fleet.miners || {}).length) keepFleetMinersFresh();
   // The page shows the snippets with the key masked; the real ones stay in memory.
   const snippets: Record<FleetSnippet, string> = {worker: fleet.workerSnippet, mobile: fleet.mobileSnippet};
   document.querySelectorAll<HTMLButtonElement>("[data-fleet-copy]").forEach((button) => {
@@ -2465,7 +2467,33 @@ async function renderFleet() {
   });
 }
 
-function renderFleetDevice(device: FleetState["devices"][number]) {
+// While Fleet is open, a miner's "read N s ago" and its stale mark age, and a new
+// reading arrives without a redraw: read the fleet again every 15 s and redraw only
+// the miner rows, so the forms on the page keep what the user typed.
+let fleetMinersTimer: number | undefined;
+function keepFleetMinersFresh() {
+  if (fleetMinersTimer !== undefined) return;
+  fleetMinersTimer = window.setInterval(async () => {
+    if (activeView !== "fleet" || !document.querySelector("[data-fleet-miners]")) {
+      window.clearInterval(fleetMinersTimer);
+      fleetMinersTimer = undefined;
+      return;
+    }
+    let fleet: FleetState;
+    try {
+      fleet = await GetFleetState();
+    } catch {
+      return; // the next tick tries again
+    }
+    if (activeView !== "fleet") return;
+    for (const device of fleet.devices) {
+      const holder = document.querySelector<HTMLElement>(`[data-fleet-miners="${device.id}"]`);
+      if (holder) holder.innerHTML = renderMiners(fleet.miners?.[String(device.id)], device.status === "online");
+    }
+  }, 15_000);
+}
+
+function renderFleetDevice(device: FleetState["devices"][number], miners?: MinerSnapshot | null) {
   return `
     <article class="fleet-device ${device.kind}">
       <div class="split">
@@ -2479,6 +2507,7 @@ function renderFleetDevice(device: FleetState["devices"][number]) {
         </div>
       </div>
       <div class="badge-row">${(device.services || []).map((service) => `<span class="badge success">${escapeHtml(service)}</span>`).join("") || `<span class="badge">${ht("main.fleet.device.noServices")}</span>`}</div>
+      <div data-fleet-miners="${device.id}">${renderMiners(miners, device.status === "online")}</div>
     </article>
   `;
 }

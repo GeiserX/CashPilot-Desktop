@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/miners"
 )
 
 // Payload is the body POST /api/workers/heartbeat expects.
@@ -143,6 +144,12 @@ type SystemInfo struct {
 	// "unavailable" is a build without the start program. The server's Settings page
 	// shows it per machine.
 	EarnerSecrets string `json:"earner_secrets,omitempty"`
+	// Features names what this computer reports that an older one does not. It
+	// holds "miner_read" while Miners is set, as the web worker's does.
+	Features []string `json:"features,omitempty"`
+	// Miners is the LAN miners this computer reads, in the schema the server's
+	// sanitize_snapshot keeps. Absent when it reads none.
+	Miners *miners.Snapshot `json:"miners,omitempty"`
 }
 
 // Response is what the server sends back.

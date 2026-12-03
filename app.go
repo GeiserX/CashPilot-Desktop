@@ -29,6 +29,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/health"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/imageupdates"
+	"github.com/GeiserX/CashPilot-Desktop/internal/miners"
 	"github.com/GeiserX/CashPilot-Desktop/internal/obligations"
 	"github.com/GeiserX/CashPilot-Desktop/internal/preflight"
 	"github.com/GeiserX/CashPilot-Desktop/internal/proxies"
@@ -43,6 +44,8 @@ type App struct {
 	ctx context.Context
 	// imageUpdateHolds are the builds an app image update undid while the app runs.
 	imageUpdateHolds imageupdates.Holds
+	// minerRead is the LAN miners this computer reads (app_miners.go).
+	minerRead minerReader
 	// startErr holds the error that stopped startCore, so ready() can report it
 	// instead of errStillStarting, which the window would wait on.
 	startErr   atomic.Pointer[error]
@@ -358,6 +361,8 @@ func (a *App) startCore(ctx context.Context) error {
 	// address. Started the other way round, a new helper whose window holds
 	// the port left the server without an address for one heartbeat, a minute.
 	a.startWorkerAPI(ctx)
+	// The LAN miners in Settings, read every minute for Fleet and the heartbeat.
+	a.startMinerReader(ctx)
 	// Report to the server when this Desktop is paired.
 	a.startUpstream(ctx)
 	// The window and the background helper each run the steps above from their
@@ -693,6 +698,10 @@ type FleetState struct {
 	// WorkerCommands is, per worker id, its copies and why it takes no commands
 	// now (lead_workers.go).
 	WorkerCommands map[string]WorkerCommandsView `json:"workerCommands"`
+	// Miners is, per device id, the LAN miners it reads: "0" is this computer, the
+	// others are what each worker's last heartbeat sent. A device that reads none
+	// is absent.
+	Miners map[string]*miners.Snapshot `json:"miners"`
 }
 
 // Fleet device lifecycle tunables, matching production CashPilot. A worker/mobile that
@@ -1297,6 +1306,7 @@ func (a *App) GetSettingsState() (SettingsState, error) {
 		{Key: "CASHPILOT_FLEET_PORT", Label: i18n.T("go.app.settings.fleetPort.label"), Value: strconv.Itoa(cfg.FleetPort), Source: i18n.T("go.app.settings.source.config"), Help: i18n.T("go.app.settings.fleetPort.help")},
 		{Key: "CASHPILOT_DRIFT_WARNINGS", Label: i18n.T("go.app.settings.driftWarnings.label"), Value: strconv.FormatBool(!cfg.DriftWarningsOff), Source: i18n.T("go.app.settings.source.config"), Help: i18n.T("go.app.settings.driftWarnings.help")},
 		{Key: "CASHPILOT_ISOLATION", Label: i18n.T("go.app.settings.isolation.label"), Value: runtime.FenceSetting(cfg.Isolation), Source: i18n.T("go.app.settings.source.config"), Help: isolationHelp(a.catalog.ListVisible())},
+		{Key: "CASHPILOT_MINERS", Label: i18n.T("go.app.settings.miners.label"), Value: cfg.Miners, Source: i18n.T("go.app.settings.source.config"), Help: i18n.T("go.app.settings.miners.help")},
 		{Key: "TZ", Label: i18n.T("go.app.settings.tz.label"), Value: cfg.Timezone, Source: i18n.T("go.app.settings.source.config"), Help: i18n.T("go.app.settings.tz.help")},
 		{Key: "CASHPILOT_UPSTREAM_URL", Label: i18n.T("go.app.settings.upstreamUrl.label"), Value: cfg.UpstreamURL, Source: i18n.T("go.app.settings.source.config"), Help: i18n.T("go.app.settings.upstreamUrl.help")},
 		{Key: "CASHPILOT_UPSTREAM_KEY", Label: i18n.T("go.app.settings.upstreamKey.label"), Value: a.upstreamEnrolmentKey(), Source: i18n.T("go.app.settings.source.config"), Secret: true, Help: i18n.T("go.app.settings.upstreamKey.help", "var", "CASHPILOT_API_KEY")},
@@ -1334,6 +1344,7 @@ func (a *App) SaveSettings(values map[string]string) (SettingsState, error) {
 	previousFleetPort := cfg.FleetPort
 	previousFleetBind := cfg.FleetBindAddress
 	previousIsolation := cfg.Isolation
+	previousMiners := cfg.Miners
 	if value := strings.TrimSpace(values["displayCurrency"]); value != "" {
 		upper := strings.ToUpper(value)
 		if !isSupportedCurrency(upper) {
@@ -1375,6 +1386,14 @@ func (a *App) SaveSettings(values map[string]string) (SettingsState, error) {
 		if cfg.Isolation == "off" {
 			cfg.IsolationOn = false
 		}
+	}
+	if value, present := values["miners"]; present {
+		// Presence-keyed: an empty list is meaningful, it stops the reading.
+		value = strings.TrimSpace(value)
+		if _, errs := miners.ParseTargetList(value); len(errs) > 0 {
+			return SettingsState{}, minersSettingError(errs[0])
+		}
+		cfg.Miners = value
 	}
 	if value := strings.TrimSpace(values["fleetBindAddress"]); value != "" {
 		// Only a parseable IP or "localhost" is a valid bind host (an empty value
@@ -1428,6 +1447,11 @@ func (a *App) SaveSettings(values map[string]string) (SettingsState, error) {
 		cur.FleetBindAddress = cfg.FleetBindAddress
 		cur.CollectIntervalMinutes = cfg.CollectIntervalMinutes
 		cur.FleetPort = cfg.FleetPort
+		// Only when this save names it: a window holding an older config must not
+		// put back the list another process saved since.
+		if _, set := values["miners"]; set {
+			cur.Miners = cfg.Miners
+		}
 	})
 	if err != nil {
 		return SettingsState{}, err
@@ -1453,6 +1477,10 @@ func (a *App) SaveSettings(values map[string]string) (SettingsState, error) {
 	// pass, so turning it off drops the filtering now and the dashboard says so.
 	if cfg.Isolation != previousIsolation && a.fence != nil && a.ctx != nil {
 		go a.fence.ReconcileFence(a.ctx)
+	}
+	if cfg.Miners != previousMiners {
+		a.setMinerList(cfg.Miners)
+		a.wakeMinerReader()
 	}
 	// Pairing DOES take effect immediately, unlike the fleet listener above --
 	// startUpstream stops any previous loop first, so this cannot leave two loops
@@ -1503,6 +1531,7 @@ func (a *App) GetFleetState() (FleetState, error) {
 	uiURL := a.fleetUIURL()
 	localAPIURL := fmt.Sprintf("http://127.0.0.1:%d", cfg.FleetPort)
 	return a.withWorkerCommands(FleetState{
+		Miners:        a.fleetMiners(devices),
 		Workers:       workers,
 		Mobiles:       mobiles,
 		Online:        online,
