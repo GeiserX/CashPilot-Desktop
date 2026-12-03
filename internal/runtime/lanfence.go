@@ -919,6 +919,28 @@ func LookupPublicIP(ctx context.Context) string {
 func (f *fence) reduce(ctx context.Context, cli fenceAPI, net *network.Inspect) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	// Another runtime can use the same network. Match the name as well as the ID
+	// because a new container can have a configured endpoint without an ID yet.
+	attached, err := cli.ContainerList(ctx, client.ContainerListOptions{
+		All:     true,
+		Filters: make(client.Filters).Add("network", net.ID, net.Name),
+	})
+	if err != nil {
+		f.recordResult("failed", fenceResult{}, errors.New(i18n.T("go.runtime.fence.kept", "error", err)))
+		return
+	}
+	for _, c := range attached.Items {
+		if IsDesktopContainer(c.Labels) {
+			continue
+		}
+		name := strings.TrimPrefix(firstName(c.Names), "/")
+		if name == "" {
+			name = c.ID
+		}
+		why := i18n.T("go.runtime.other.notDesktops", "name", name)
+		f.recordResult("failed", fenceResult{}, errors.New(i18n.T("go.runtime.fence.kept", "error", why)))
+		return
+	}
 	subnet, err := networkSubnet(net)
 	if err != nil {
 		f.recordResult("failed", fenceResult{}, err)

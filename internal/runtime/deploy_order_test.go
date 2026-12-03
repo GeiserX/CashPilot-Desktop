@@ -189,6 +189,23 @@ func (f *fakeDocker) serveFence(w http.ResponseWriter, r *http.Request, path str
 	case r.Method == http.MethodGet && path == "/containers/json":
 		f.record("GET /containers/json")
 		list := f.earners
+		var filters map[string]map[string]bool
+		_ = json.Unmarshal([]byte(r.URL.Query().Get("filters")), &filters)
+		if networks := filters["network"]; len(networks) > 0 {
+			list = nil
+			for _, c := range f.earners {
+				settings, _ := c["NetworkSettings"].(map[string]any)
+				attached, _ := settings["Networks"].(map[string]any)
+				for name, endpoint := range attached {
+					fields, _ := endpoint.(map[string]any)
+					id, _ := fields["NetworkID"].(string)
+					if networks[name] || networks[id] {
+						list = append(list, c)
+						break
+					}
+				}
+			}
+		}
 		if list == nil {
 			list = []map[string]any{}
 		}
