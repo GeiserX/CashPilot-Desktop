@@ -110,7 +110,7 @@ import { activeView, setActiveView, setState, state, type View } from "./app/sto
 import { showErrorToast, showInfoToast } from "./app/toast";
 import { renderLanguageCard } from "./render/language";
 import { renderFleetSection } from "./render/fleet";
-import { minerRows, minerTick, renderMiners, tickGate, watchesMiners } from "./render/miners";
+import { minerRows, minersToDraw, minerTick, renderMiners, tickGate, watchesMiners } from "./render/miners";
 import { renderServerCommands } from "./render/server_commands";
 import { wireServerCommandsFirewall } from "./render/server_commands_wire";
 import { renderFleetSnippets, type FleetSnippet } from "./render/fleet_snippets";
@@ -2392,6 +2392,7 @@ async function renderFleet() {
   dockerDrawn = dockerKey(state.runtime);
   // The open proxy editor's typed values live only in the DOM; see keepsLiveProxyEditor.
   const liveEditor = document.querySelector<HTMLFormElement>("[data-proxy-editor]");
+  const shownMiners = minersToDraw(fleetMinersLast, fleet);
   root.innerHTML = withChrome(`
     <div class="app-layout">
       <div class="main-content">
@@ -2427,7 +2428,7 @@ async function renderFleet() {
               <span class="card-title">${ht("main.fleet.devices")}</span>
             </div>
             <div class="fleet-list">
-              ${fleet.devices.map((device) => renderFleetDevice(device, fleet.miners?.[String(device.id)]) + (device.kind === "worker" ? workerCopiesSection(device.id, fleet.workerCommands?.[String(device.id)]) : "")).join("")}
+              ${fleet.devices.map((device) => renderFleetDevice(device, shownMiners?.[String(device.id)]) + (device.kind === "worker" ? workerCopiesSection(device.id, fleet.workerCommands?.[String(device.id)]) : "")).join("")}
             </div>
           </section>
 

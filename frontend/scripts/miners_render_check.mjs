@@ -8,7 +8,7 @@
 //   node scripts/miners_render_check.mjs      # against ./.harness-build
 
 import { readFileSync } from "node:fs";
-import { minerErrorText, minerListErrorText, minerRows, minerTick, renderMiners, tickGate, watchesMiners } from "../.harness-build/render/miners.js";
+import { minerErrorText, minerListErrorText, minerRows, minersToDraw, minerTick, renderMiners, tickGate, watchesMiners } from "../.harness-build/render/miners.js";
 import { setLocale } from "../.harness-build/render/i18n.js";
 
 let failures = 0;
@@ -132,6 +132,9 @@ check("no snapshot draws nothing", renderMiners(null, true, NOW) === "" && rende
   const blind = minerTick(last, { devices: last.devices, miners: null });
   check("unreadable reports keep the last miners", blind.miners === last.miners);
   check("unreadable reports with no last reading draw none", minerTick(null, { devices: [], miners: null }).miners === null);
+  check("a full redraw with unreadable reports keeps the last miners", minersToDraw(last, { devices: last.devices, miners: null }) === last.miners);
+  check("a full redraw draws the miners read now", minersToDraw(last, next) === next.miners);
+  check("a first full redraw with unreadable reports draws none", minersToDraw(null, { devices: [], miners: null }) === null);
   const rows = minerRows(next, ["0", "7"], NOW);
   check("a worker the fleet no longer has loses its rows", rows["7"] === "");
   check("a device the fleet still has keeps its rows drawn", typeof rows["0"] === "string");
