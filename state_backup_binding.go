@@ -163,7 +163,18 @@ func (a *App) ExportStateBackup(slug, passphrase, passphraseRepeat, recipientPub
 		return "", nil
 	}
 
-	payload, targets, err := a.services.ReadState(a.ctx, slug)
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	fingerprint := func() (string, error) {
+		probe, cancel := context.WithTimeout(ctx, driftTimeout)
+		defer cancel()
+		return a.services.StateFingerprint(probe, slug)
+	}
+	// Bind the confirmation to the identity seen just before the state read.
+	read, readErr := fingerprint()
+	payload, targets, err := a.services.ReadState(ctx, slug)
 	if err != nil {
 		return "", err
 	}
@@ -189,9 +200,35 @@ func (a *App) ExportStateBackup(slug, passphrase, passphraseRepeat, recipientPub
 	if err := a.store.RecordExportedBackup(hex.EncodeToString(sum[:]), slug, time.Now()); err != nil {
 		return path, fmt.Errorf("%s: %w", i18n.T("go.app.backup.error.recordFailed", "path", path), err)
 	}
-	live, _ := a.services.StateFingerprint(a.ctx, slug)
-	if err := a.store.ConfirmStateBackup(slug, live, "export", time.Now()); err != nil {
+	now, nowErr := fingerprint()
+	stateID, confirmable := exportedStateID(read, readErr, now, nowErr)
+	if !confirmable {
+		// The file is good and stays: it holds the state that was read. But the
+		// service now runs on other state, so confirming would vouch for state
+		// nobody has a copy of. The card keeps asking for a backup.
+		return path, errors.New(i18n.T("go.app.backup.error.confirmFailed", "path", path))
+	}
+	if err := a.store.ConfirmStateBackup(slug, stateID, "export", time.Now()); err != nil {
 		return path, fmt.Errorf("%s: %w", i18n.T("go.app.backup.error.confirmFailed", "path", path), err)
 	}
 	return path, nil
+}
+
+// exportedStateID decides what an export may confirm, from the fingerprint taken
+// as the state was read and the one taken once the file was saved. Known and equal:
+// that fingerprint. Neither known: "" (unknown), which Judge asks about again as
+// soon as the state can be fingerprinted, so it never vouches for a specific
+// state. Different, or known only once: the read cannot be tied to what runs now,
+// so nothing is confirmed.
+func exportedStateID(read string, readErr error, now string, nowErr error) (string, bool) {
+	readKnown := readErr == nil && read != ""
+	nowKnown := nowErr == nil && now != ""
+	switch {
+	case readKnown && nowKnown:
+		return read, read == now
+	case !readKnown && !nowKnown:
+		return "", true
+	default:
+		return "", false
+	}
 }
