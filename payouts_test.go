@@ -40,7 +40,7 @@ func payoutApp(t *testing.T) *App {
 		t.Fatal(err)
 	}
 	cg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, `{"mysterium":{"usd":0.25}}`)
+		_, _ = io.WriteString(w, `{"mysterium":{"usd":0.25},"sentinel":{"usd":0.10}}`)
 	}))
 	t.Cleanup(cg.Close)
 	fr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -50,7 +50,7 @@ func payoutApp(t *testing.T) *App {
 	fx := exchange.NewService(
 		exchange.WithBaseURLs(cg.URL, fr.URL),
 		exchange.WithHTTPClient(&http.Client{Timeout: 5 * time.Second}),
-		exchange.WithCryptoIDs(map[string]string{"MYST": "mysterium"}),
+		exchange.WithCryptoIDs(map[string]string{"MYST": "mysterium", "DVPN": "sentinel"}),
 	)
 	if err := fx.Refresh(context.Background()); err != nil {
 		t.Fatal(err)
@@ -302,17 +302,27 @@ func TestRecordPayoutUsesCatalogCurrencyRules(t *testing.T) {
 			if err != nil || paid.Currency != tc.want {
 				t.Fatalf("got %+v, %v, want payout in %s", paid, err, tc.want)
 			}
+			if tc.slug == "sentinel-dvpn" && (paid.FxRateUSD == nil || *paid.FxRateUSD != 0.10) {
+				t.Fatalf("payout in P2P should keep the available Sentinel quote: %+v", paid)
+			}
 		})
 	}
 
-	if _, err := app.store.AddPayout(store.Payout{Platform: "sentinel-dvpn", Amount: 5, Currency: "DVPN"}); err != nil {
+	oldRate := 0.08
+	if _, err := app.store.AddPayout(store.Payout{
+		Platform: "sentinel-dvpn", Amount: 5, Currency: "DVPN", FxRateUSD: &oldRate,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	provider := runtime.NewDockerProvider()
 	app.runtime = provider
 	app.services = services.NewManager(provider, app.catalog, app.store)
 	paid, err := app.ListPayouts("sentinel-dvpn")
-	if err != nil || len(paid) != 3 || paid[0].Currency != "P2P" || paid[0].FxRateUSD != nil {
+	if err != nil || len(paid) != 3 || paid[0].Currency != "P2P" || paid[0].FxRateUSD == nil || *paid[0].FxRateUSD != oldRate {
 		t.Fatalf("got %+v, %v, want legacy amount shown in P2P with original FX", paid, err)
+	}
+	stored, err := app.store.ListPayouts("sentinel-dvpn")
+	if err != nil || len(stored) != 3 || stored[0].Currency != "DVPN" || stored[0].FxRateUSD == nil || *stored[0].FxRateUSD != oldRate {
+		t.Fatalf("got %+v, %v, want the original legacy ticker and rate in the ledger", stored, err)
 	}
 }
