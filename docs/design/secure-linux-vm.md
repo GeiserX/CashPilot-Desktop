@@ -72,7 +72,11 @@ A routed LAN peer meets layers 2 and 3, and each stops it alone (KVM steps 4a an
 
 So no transport-layer authentication is needed. Redirecting a device-bound connection needs root, and root is trusted here.
 
+**Processes of the owner's own uid are trusted.** They can read `worker.key` and drive the guest's worker, exactly as they can already read Desktop's database and settings and use the owner's Docker socket. The key keeps out other users, containers and the LAN, not the owner's own programs. The macOS and Windows engines draw the same line.
+
 **Why the guest cannot reach the host or the LAN.** Desktop mode does not emit `cpvm:ui` (`:296`). Every `10.0.0.0/8` address, `VH_IP` included, then hits the `rfc1918-10` drop (`:60-72`). The other private, CGNAT, link-local and metadata ranges are dropped the same way, and so are every host address and the home's public IP (`:303-313`). The only accept from the tap is `cpvm:internet` (`:314`). The host's `CPVM-IN` has no UI accept (`:486-488`). It accepts replies on `cpvm-host` and drops everything else.
+
+**IPv6 is off on every link of the path.** The script already turns it off inside the namespace (`:361`), on the host end of the veth (`:367`) and in the guest (`:1236-1237`). The namespace fingerprint covers those sysctls and the full `ip6tables-save` (`:337-344`, `:427`), so turning IPv6 back on is drift and the guard cuts. Desktop mode keeps all of this unchanged. KVM step 2 checks `disable_ipv6=1` on the tap and the namespace, and that the guest has no global or link-local IPv6 address.
 
 **Where the guest's traffic may go.** The guard finds the uplink with the kernel's own forwarding lookup: `ip route get 1.1.1.1 from VN_IP iif cpvm-host`. That lookup applies policy rules and more specific routes. The result's device and gateway are the path. Three rules follow from it:
 
@@ -180,11 +184,13 @@ Five of the gaps above exist in server mode today. The script PR fixes 1 to 4 in
 **What root writes and Desktop reads.**
 
 - **`install.json`** (item 20): `schema`, `install_id` (random), `owner_uid`, `phase`, `step`, `install_pid`, `boot_id`, `script_sha`, `worker_url`, `net_base`, `ram_mb`, `cpus`, `disk_gb`, `ledger`.
-- **`status.json`**: `schema`, `install_id`, `boot_id` (from `/proc/sys/kernel/random/boot_id`), `checked_at` (wall clock, for display), `checked_up` (the first field of `/proc/uptime`, which counts from boot and includes suspend), `gen`, and the guard's result `{state: ok|failed, reason}`. Also `tap: up|down|unreadable` as observed after the pass, `guest: running|stopped`, `stopped` (the marker), `host_rules: ok|failed`, `internet_ok_up` (the `/proc/uptime` reading of the last namespace-side egress lookup that worked), `path {uplink, gateway, main_default, addrs[]}`, `cuts[]`, `last_cut`, `proof_running`, and `proof {checked_at, gen, ok, leak, lines[]}`.
+- **`status.json`**: `schema`, `install_id`, `boot_id` (from `/proc/sys/kernel/random/boot_id`), `checked_at` (wall clock, for display), `checked_up` (the first field of `/proc/uptime`, which counts from boot and includes suspend), `gen`, and the guard's result `{state: ok|failed, reason}`. Also `tap: up|down|unreadable` as observed after the pass, `guest: running|stopped`, `stopped` (the marker), `host_rules: ok|failed`, `internet_ok_up` (the `/proc/uptime` reading of the last namespace-side egress lookup that worked, used for the egress IP only), `guest_internet_up` (the reading of the last pass whose 5 s `curl` run inside the guest over `guest_ssh` (`:720-726`) worked; it crosses the namespace `FORWARD` path, and it is guest-reported), `path {uplink, gateway, main_default, addrs[]}`, `cuts[]`, `last_cut`, `proof_running`, and `proof {checked_at, gen, ok, leak, earners, lines[]}`, where `earners` is the number of managed containers the proof saw.
 
 **How Desktop reads it.** `internal/linuxvm/status.go` is one pure function from these readings to `securevm.Status`. Desktop caches only its own live call to the worker, for at most 10 s. A change of `boot_id`, `install_id`, `gen`, `guest` or `tap` drops that cache. Desktop sees a `guest` or `tap` change only after the next guard pass writes it. The whole status read is bounded by the client's 2 s deadline, so the page's 3 s poll (`frontend/src/main.ts:709-721`) never keeps an old green up for long.
 
-**Freshness uses the boot clock.** Desktop reads `/proc/uptime` itself. With the same `boot_id`, the age of the file is its own reading minus `checked_up`. A wall-clock step, from NTP after resume or a dual-boot clock corrected at boot, cannot change that age. A negative age is a broken file and reads unknown. `internet_ok_up` is aged the same way.
+**Freshness uses the boot clock.** Desktop reads `/proc/uptime` itself. With the same `boot_id`, the age of the file is its own reading minus `checked_up`. A wall-clock step, from NTP after resume or a dual-boot clock corrected at boot, cannot change that age. A negative age is a broken file and reads unknown. `internet_ok_up` and `guest_internet_up` are aged the same way.
+
+The first row that matches wins.
 
 | Reading | Page |
 |---|---|
@@ -198,9 +204,9 @@ Five of the gaps above exist in server mode today. The script PR fixes 1 to 4 in
 | `script_sha` differs from the pin | UpdateNeeded: "Undo, then Install. Your earners' settings stay." |
 | status missing, unparsable, unknown `schema`, older than 150 s on the boot clock, `checked_up` ahead of Desktop's own `/proc/uptime`, from another boot or another install | Fence unknown, Network unknown, with the reason |
 | `stopped` | Off: "The VM is stopped." |
-| fresh, guard ok, `host_rules` ok, tap up, path matches, and `proof.ok` with `proof.gen == gen` | Fence held |
-| fresh, guard ok, `host_rules` ok, tap up, path matches, no green proof of the current `gen` | Fence unproven: "checking the new fence" |
 | fresh, `proof.leak` | Fence reprove-needed, with the FAIL lines |
+| fresh, guard ok, `host_rules` ok, tap up, path matches, `proof.ok` and not `proof.leak` with `proof.gen == gen`, and `proof.earners > 0` whenever Desktop's live listing shows a managed container | Fence held |
+| fresh, guard ok, `host_rules` ok, tap up, path matches, no such proof (including a proof with no earners once the listing shows one, or a listing that cannot be read) | Fence unproven: "checking the new fence" |
 | fresh, tap down with a reason from the guard or `net-changed` | Fence cut, with the reason |
 | fresh, tap unreadable, or guard failed with tap up | Fence unknown: "the guard could not cut the guest. Run `sudo cashpilot-vm stop`." |
 | Desktop's own `main` default route or IPv4 address set differs from `path.main_default` or `path.addrs` | Fence unknown: "the network changed, the guard is checking" |
@@ -209,7 +215,7 @@ Five of the gaps above exist in server mode today. The script PR fixes 1 to 4 in
 
 - **The worker answers:** Desktop's authenticated `GET /api/status` succeeded within the last 10 s.
 - **Docker is ready in the guest:** that reply had `docker_available: true`.
-- **Internet on the guest's path:** `internet_ok_up` is within 150 s on the boot clock.
+- **Internet on the guest's path:** `guest_internet_up` is within 150 s on the boot clock. The namespace-side lookup does not count here, because it crosses `OUTPUT`, not the guest's `FORWARD` path.
 
 Network is connected only when all three hold and the status is fresh, the guest is running, the tap is up, `host_rules` is ok and the path matches. It is off when the VM is stopped. Otherwise it is disconnected or unknown, with the reason.
 
@@ -403,7 +409,7 @@ The release lab runs on the five distros the script was tested on. It adds two c
 
 **Desktop unit tests** (every PR):
 
-- **`TestStatusNeverHeld`.** One all-good reading must map to held. That is the positive control: a mapping that always says unknown fails it. A generated loop flips one field at a time to its failing value. The fields are: stale, `checked_up` ahead of the boot clock, another boot, another install, another owner, stopped, guard failed, tap down, tap unreadable, host rules failed, no proof, a proof of another `gen`, a leak, a path mismatch, an unknown schema. None may read held. Cut appears only with tap down and fresh. Because each negative row changes one field, deleting any check turns its row red.
+- **`TestStatusNeverHeld`.** One all-good reading must map to held. That is the positive control: a mapping that always says unknown fails it. A generated loop flips one field at a time to its failing value. The fields are: stale, `checked_up` ahead of the boot clock, another boot, another install, another owner, stopped, guard failed, tap down, tap unreadable, host rules failed, no proof, a proof of another `gen`, a leak with `ok` still set, a proof with no earners while the listing shows one, a listing that cannot be read, a path mismatch, an unknown schema. None may read held. Cut appears only with tap down and fresh. Because each negative row changes one field, deleting any check turns its row red.
 - **`TestGateRefusesEveryHostStart`.** It points `DOCKER_HOST` at the e2e fake daemon (`internal/runtime/copies_docker_test.go:14-23`) and writes an `install.json` for the test uid. It drives each mutation entry by name: `Deploy` with copies, `DeployRouted`, `DeployProxied`, `StartProxied`, `RestartProxied`, `Start`, `Restart`, `StartCopy`, `RestartCopy`, `RestoreState`, `RecoverSetAside`, the set-aside put-back, the fence-gated start, the LAN fence's reattach, a joined server's deploy through `handleWorkerAction`, and the automatic paths `startDownCopies`, `restartStuckProxied`, auto-restart and `StartFailedStarts`. For `repocket`, no create, start, restart or unpause may reach the fake daemon. Three seeded containers are refused at start: one with compose labels and no runtime label, one named `cashpilot-repocket-2` with no labels, and a custom slug that runs repocket's image. The control: with no `install.json`, or with `phase=removed`, the same calls reach it. An unparsable file refuses, another owner allows, and a non-allowlisted slug passes. The hook is checked on the unix, tcp and TLS branches of `dockerClient`, and a client built on each still reaches the fake daemon.
 - **`TestOneDockerConstructor`.** A source scan fails if `client.NewClientWithOpts` appears outside `dockerClient` and the Windows-only probe (`engine_local_windows.go:17`). Adding one fails it.
 - **Placement.** A 500, a bare 403 and an Unknown error leave `deploying` and return `MayStillRun`. A `critical_volume_mount` refusal deletes the record. A deploy that takes longer than 2 s still succeeds, so a read deadline on the write would fail it. A DELETE answered 200 with a `proxied_error` keeps `removing`. A 404 while `DeployState` still shows a container keeps it. An empty or failed `/api/containers` never deletes a record. A host copy of the slug in any state refuses Place, including one with compose labels and no runtime label, and so does an unreadable list. Reconcile adds a record for an unrecorded guest container.
