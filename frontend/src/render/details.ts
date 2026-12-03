@@ -288,7 +288,7 @@ export function payoutLedger(service: Service, payouts: Payout[] | null | undefi
       })
       .join("")}</dl>`;
   }
-  const unit = minimumUnit(service);
+  const unit = service.cashout?.preferPayoutCurrency ? service.cashout.currency : minimumUnit(service);
   return `
     <strong class="detail-title">${ht("details.cashedOut")}</strong>
     ${list}
