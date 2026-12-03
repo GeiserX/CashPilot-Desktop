@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -84,6 +86,46 @@ func TestNoCashOutsIsAKnownZero(t *testing.T) {
 	s := app.computeEarningsSummary(nil)
 	if s.PaidOut == nil || *s.PaidOut != 0 || s.EarnedAllTime == nil || *s.EarnedAllTime != 0 {
 		t.Fatalf("PaidOut=%v EarnedAllTime=%v, want 0 and 0 on an empty ledger", s.PaidOut, s.EarnedAllTime)
+	}
+}
+
+func TestPayoutSumOverflowKeepsTheSummaryEncodable(t *testing.T) {
+	app := payoutApp(t)
+	for range 2 {
+		if _, err := app.recordPayout("earnapp", 1e308, "USD", "", "", payoutNow); err != nil {
+			t.Fatal(err)
+		}
+	}
+	summary := app.computeEarningsSummary(nil)
+	if _, err := json.Marshal(summary); err != nil {
+		t.Fatalf("the payout total made the summary unreadable: %v", err)
+	}
+	if summary.PaidOut != nil || summary.EarnedAllTime != nil {
+		t.Fatalf("overflowing cash-outs should leave both totals unknown: %+v", summary)
+	}
+}
+
+func TestLifetimeSumOverflowKeepsThePricedCashOut(t *testing.T) {
+	app := payoutApp(t)
+	if _, err := app.recordPayout("earnapp", 1e308, "USD", "", "", payoutNow); err != nil {
+		t.Fatal(err)
+	}
+	summary := EarningsSummary{DisplayCurrency: "USD", Total: 1e308, TotalKnown: true}
+	app.addLifetime(&summary)
+	if summary.PaidOut == nil || *summary.PaidOut != 1e308 || summary.EarnedAllTime != nil {
+		t.Fatalf("want a known cash-out and unknown lifetime total: %+v", summary)
+	}
+}
+
+func TestPayoutMethodLimitCountsCharacters(t *testing.T) {
+	app := payoutApp(t)
+	method := strings.Repeat("é", 40)
+	got, err := app.recordPayout("earnapp", 5, "USD", method, "", payoutNow)
+	if err != nil || got.Method != method {
+		t.Fatalf("the 40-character method was not saved: %q, %v", got.Method, err)
+	}
+	if _, err := app.recordPayout("earnapp", 5, "USD", method+"é", "", payoutNow); err == nil {
+		t.Fatal("accepted a 41-character method")
 	}
 }
 
