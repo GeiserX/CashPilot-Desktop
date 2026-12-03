@@ -1253,16 +1253,11 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 			Notes:        cash.Notes,
 			Comparable:   rec.Currency == cash.Currency,
 		}
-		if cp.Comparable && cash.MinAfterFirst > 0 {
-			paid, err := a.store.HasPayoutSinceCredentialsSave(rec.Platform)
-			switch {
-			case err == nil && paid:
-				cp.MinAmount = cash.MinAfterFirst
-			case meetsCashoutMinimum(rec.Balance, cash.MinAfterFirst, cash.MinExclusive) &&
-				!meetsCashoutMinimum(rec.Balance, cash.MinAmount, cash.MinExclusive):
-				// A payout before installation could have unlocked the lower minimum.
-				cp.Comparable = false
-			}
+		if cp.Comparable && cash.MinAfterFirst > 0 &&
+			meetsCashoutMinimum(rec.Balance, cash.MinAfterFirst, cash.MinExclusive) &&
+			!meetsCashoutMinimum(rec.Balance, cash.MinAmount, cash.MinExclusive) {
+			// Repocket's lower minimum needs proof from the current account.
+			cp.Comparable = false
 		}
 		if cp.Comparable && cp.MinAmount > 0 {
 			cp.Percent = max(0, min(100, rec.Balance/cp.MinAmount*100))
