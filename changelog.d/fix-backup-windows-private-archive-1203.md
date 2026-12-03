@@ -1,0 +1,1 @@
+- Keep Windows backup archives private when decrypting them into a shared folder.
