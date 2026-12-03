@@ -96,12 +96,14 @@ export function payoutFacts(service: Service, balance?: Balance | null): Fact[] 
   const unit = minimumUnit(service);
   const pool = service.collector?.accrual === "pool";
   const documented = typeof minimum === "number" && Number.isFinite(minimum) && minimum > 0;
-  const minimumText = documented ? `${trimNumber(minimum, unit)}${unit ? ` ${unit}` : ""}` : UNKNOWN;
-  const poolTerms = pool ? service.payment?.minimumPayout?.trim() : "";
+  const qualifier = service.cashout?.minExclusive ? "> " : "";
+  const minimumText = documented ? `${qualifier}${trimNumber(minimum, unit)}${unit ? ` ${unit}` : ""}` : UNKNOWN;
+  const tiered = (service.cashout?.minAfterFirst ?? 0) > 0;
+  const terms = pool || tiered ? service.payment?.minimumPayout?.trim() : "";
   const facts: Fact[] = [
     {
       label: pool ? t("details.payoutTerms") : t("details.minimum"),
-      value: poolTerms || minimumText,
+      value: terms || minimumText,
     },
     { label: t("details.paidBy"), value: (service.payment?.methods || []).join(", ") || UNKNOWN },
     { label: t("details.paidOut"), value: (service.payment?.frequency || "").trim() || UNKNOWN },
@@ -116,8 +118,8 @@ export function payoutFacts(service: Service, balance?: Balance | null): Fact[] 
       const amount = miningBalancePrecision(unit) === undefined ? coinAmount(balance.amount) : trimNumber(balance.amount, unit);
       facts.push({ label: t("details.unpaidPool"), value: `${amount} ${unit}`.trim() });
     }
-    const threshold = minimumIn(service, balance.currency);
-    if (threshold !== null) {
+    const threshold = tiered ? null : minimumIn(service, balance.currency);
+    if (threshold !== null && !(service.cashout?.minExclusive && balance.amount === threshold)) {
       const remaining = threshold - balance.amount;
       const reached = pool ? t("details.poolReached") : t("details.reached");
       facts.push({

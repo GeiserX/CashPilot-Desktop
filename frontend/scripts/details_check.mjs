@@ -175,6 +175,20 @@ check("a service with no hint renders nothing", credentialHint({...honeygain, co
 // ---------------------------------------------------------------------------
 // Getting paid.
 // ---------------------------------------------------------------------------
+const bitping = { ...honeygain, cashout: { minAmount: 0.05, currency: "USD", minExclusive: true } };
+const atBitpingMinimum = payoutFacts(bitping, { amount: 0.05, currency: "USD" });
+check("shows Bitping's strict minimum", valueOf(atBitpingMinimum, "Minimum to cash out") === "> 0.05 USD");
+check("does not claim Bitping can cash out at the boundary", valueOf(atBitpingMinimum, "Still to go") === undefined);
+
+const repocket = {
+  ...honeygain,
+  payment: { ...honeygain.payment, minimumPayout: "$4 ($2 after the first payout)" },
+  cashout: { minAmount: 4, minAfterFirst: 2, currency: "USD" },
+};
+const repocketFacts = payoutFacts(repocket, { amount: 3, currency: "USD" });
+check("shows both Repocket minimums", valueOf(repocketFacts, "Minimum to cash out") === repocket.payment.minimumPayout);
+check("omits the Repocket countdown without payout history", valueOf(repocketFacts, "Still to go") === undefined);
+
 const paid = payoutFacts(honeygain);
 
 check("the minimum is shown with the unit it is counted in", valueOf(paid, "Minimum to cash out") === "20 USD", JSON.stringify(paid));
