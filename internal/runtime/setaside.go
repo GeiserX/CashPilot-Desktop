@@ -99,9 +99,18 @@ func recoverSetAside(ctx context.Context, cli *client.Client, name string, unche
 	case cerrdefs.IsNotFound(err):
 	case err != nil:
 		return "", fmt.Errorf("%s: %w", i18n.T("go.runtime.aside.checkFailed", "name", name), err)
-	case held.Container.Config == nil || held.Container.Config.Labels[LabelService] != labels[LabelService] ||
-		instanceOf(held.Container.Config.Labels) != instanceOf(labels):
-		return "", nil
+	default:
+		if err := refuseOtherCashPilot(name, held.Container); err != nil {
+			return "", err
+		}
+		if err := desktopOwned(name, held.Container); err != nil {
+			return "", err
+		}
+		heldLabels := held.Container.Config.Labels
+		if IsProxied(heldLabels) || heldLabels[LabelService] != labels[LabelService] ||
+			instanceOf(heldLabels) != instanceOf(labels) {
+			return "", nil
+		}
 	}
 	if unchecked {
 		// Its check never passed: the replacement goes, made, running or gone, and the

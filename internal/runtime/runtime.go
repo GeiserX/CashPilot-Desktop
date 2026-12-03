@@ -472,6 +472,9 @@ func (p *DockerProvider) Deploy(ctx context.Context, spec DeploySpec, progress f
 	// A deploy that did not finish may have left the old container set aside
 	// (setaside.go). It is settled first, so the name below is the one that counts.
 	if note, err := p.recoverSetAside(ctx, cli, name); err != nil {
+		if _, refused := err.(*OtherCashPilotError); refused {
+			return ContainerInfo{}, err
+		}
 		return ContainerInfo{}, errors.New(i18n.T("go.runtime.deploy.errorUntouched", "error", err))
 	} else if note != "" && progress != nil {
 		progress(note)
@@ -770,6 +773,9 @@ func (p *DockerProvider) Stop(ctx context.Context, slug string, stopTimeoutSecon
 	name := containerName(slug)
 	timeout := stopTimeoutForContainer(ctx, cli, name, stopTimeoutSeconds)
 	got, inspectErr := cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
+	if inspectErr != nil && !cerrdefs.IsNotFound(inspectErr) {
+		return inspectErr
+	}
 	if inspectErr == nil {
 		if err := desktopOwned(name, got.Container); err != nil {
 			return err
@@ -1075,8 +1081,11 @@ func containerLogs(ctx context.Context, name string, lines int) (string, error) 
 // A missing container is left to the logs call, which reports it as before.
 func ownedForLogs(ctx context.Context, cli *client.Client, name string) error {
 	got, err := cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
-	if err != nil {
+	if cerrdefs.IsNotFound(err) {
 		return nil
+	}
+	if err != nil {
+		return err
 	}
 	return desktopOwned(name, got.Container)
 }
