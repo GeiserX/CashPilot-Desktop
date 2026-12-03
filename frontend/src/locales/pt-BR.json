@@ -842,6 +842,7 @@
   "go.app.wallet.noSeed": "{name} não guarda nenhuma frase de recuperação de carteira",
   "go.app.wallet.tooMany": "a frase de recuperação foi pedida {times} vezes em {minutes} minutos. Espere alguns minutos e tente de novo",
   "go.app.consent.container": "{name} roda em um contêiner que o CashPilot gerencia, então não tem app de desktop para aceitar",
+  "go.app.consent.mining": "Este aviso se aplica ao compartilhamento da conexão à internet. {name} é um serviço de mineração.",
   "go.app.consent.offComputer": "{name} roda só em um celular ou no próprio hardware, então não tem app de desktop para aceitar",
   "go.app.reminders.joined": "o seu servidor CashPilot guarda os lembretes enquanto este computador está conectado a ele; cuide deles lá",
   "go.app.activity.spikeBytes": "{container} transferiu na última hora mais de {times} vezes os dados de uma hora normal.",

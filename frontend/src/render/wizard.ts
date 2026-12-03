@@ -29,7 +29,7 @@ import { routeChoiceSection } from "./route.js";
 import { whereChoiceSection } from "./where.js";
 import { renderDeployPanel, type DeployFeedback } from "./deploy_consent.js";
 import { renderCustomServiceCard } from "./custom.js";
-import { needsSessionConsent, renderSessionSlot } from "./session.js";
+import { isExternalMiner, needsSessionConsent, renderSessionSlot } from "./session.js";
 import { walletChoiceSection } from "./wallet.js";
 import { minerFee } from "./preflight.js";
 import { thirdPartyAckSection, thirdPartyBadge } from "./third_party.js";
@@ -101,6 +101,7 @@ export function renderWizardServiceSetup(
   const earning = breakdown?.find((item) => item.platform === service.slug);
   const balance = earning && !earning.error ? {amount: earning.balance, currency: earning.currency} : null;
   const pool = service.collector?.accrual === "pool";
+  const externalMiner = isExternalMiner(service);
   const gated = needsSessionConsent(service);
   const consent = sessionConsent?.[service.slug];
   // A gated app's setup guide is its install steps, so it leaves the signup strip and
@@ -125,7 +126,7 @@ export function renderWizardServiceSetup(
       ${gated
         ? `<div data-session-slot="${escapeHtml(service.slug)}">${renderSessionSlot(service, consent)}</div>`
         : pool ? `<p class="tip">${ht("wizard.poolTip")}</p>`
-        : service.manualOnly ? `<p class="tip">${ht("wizard.manualTip")}</p>` : ""}
+        : service.manualOnly && !externalMiner ? `<p class="tip">${ht("wizard.manualTip")}</p>` : ""}
       ${credentialHint(service)}
       <div class="credential-grid">
         ${fields.map((item) => `
@@ -144,11 +145,11 @@ export function renderWizardServiceSetup(
       ${minerFee(service)}
       <div data-preflight-slug="${escapeHtml(service.slug)}"></div>
       ${thirdPartyAckSection(service)}
-      <div class="actions left">
+      ${externalMiner ? "" : `<div class="actions left">
         ${pool ? "" : `<button class="secondary" data-wizard-action="save" data-slug="${escapeHtml(service.slug)}">${ht("wizard.save")}</button>`}
         <button class="primary" data-wizard-action="deploy" data-slug="${escapeHtml(service.slug)}" ${service.manualOnly ? "disabled" : ""}>${ht("wizard.deploy")}</button>
         <button class="secondary" data-wizard-action="collect" data-slug="${escapeHtml(service.slug)}">${pool ? ht("wizard.checkPool") : ht("wizard.collect")}</button>
-      </div>
+      </div>`}
       ${renderDeployPanel(service.slug, deployFeedback)}
       ${composeExportControl(service)}
       ${serviceFacts(service, balance)}

@@ -842,6 +842,7 @@
   "go.app.wallet.noSeed": "{name} bewaart geen herstelzin van een wallet",
   "go.app.wallet.tooMany": "de herstelzin is {times} keer opgevraagd in {minutes} minuten. Wacht een paar minuten en probeer het dan opnieuw",
   "go.app.consent.container": "{name} draait in een container die CashPilot beheert, dus er is geen desktop-app om te accepteren",
+  "go.app.consent.mining": "Deze waarschuwing geldt voor het delen van je internetverbinding. {name} is een miningdienst.",
   "go.app.consent.offComputer": "{name} draait alleen op een telefoon of op eigen hardware, dus er is geen desktop-app om te accepteren",
   "go.app.reminders.joined": "je CashPilot-server beheert de herinneringen zolang deze computer erbij is aangesloten; handel ze daar af",
   "go.app.activity.spikeBytes": "{container} heeft het afgelopen uur meer dan {times} keer zijn gebruikelijke hoeveelheid gegevens per uur verplaatst.",

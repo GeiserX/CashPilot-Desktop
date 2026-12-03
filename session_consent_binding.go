@@ -36,6 +36,9 @@ func (a *App) AcceptSessionRisk(slug, textVersion string) (map[string]config.Ses
 	if !svc.ManualOnly {
 		return nil, errors.New(i18n.T("go.app.consent.container", "name", svc.Name))
 	}
+	if svc.Category == "mining" && svc.Collector.Type == "manual" {
+		return nil, errors.New(i18n.T("go.app.consent.mining", "name", svc.Name))
+	}
 	if offComputer(svc.Platforms) {
 		return nil, errors.New(i18n.T("go.app.consent.offComputer", "name", svc.Name))
 	}

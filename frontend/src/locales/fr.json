@@ -842,6 +842,7 @@
   "go.app.wallet.noSeed": "{name} ne conserve aucune phrase de récupération de portefeuille",
   "go.app.wallet.tooMany": "la phrase de récupération a été demandée {times} fois en {minutes} minutes. Attendez quelques minutes, puis réessayez",
   "go.app.consent.container": "{name} tourne dans un conteneur géré par CashPilot : il n'a donc aucune app de bureau à accepter",
+  "go.app.consent.mining": "Cet avertissement concerne le partage de connexion Internet. {name} est un service de minage.",
   "go.app.consent.offComputer": "{name} tourne uniquement sur un téléphone ou sur son propre matériel : il n'a donc aucune app de bureau à accepter",
   "go.app.reminders.joined": "votre serveur CashPilot gère les rappels tant que cet ordinateur y est relié ; traitez-les là-bas",
   "go.app.activity.spikeBytes": "{container} a transféré au cours de la dernière heure plus de {times} fois le volume de données d'une heure habituelle.",

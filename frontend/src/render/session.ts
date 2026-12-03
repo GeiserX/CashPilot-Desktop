@@ -38,9 +38,14 @@ export function sessionDisclosureVersion(secureVM = false): string {
 // Windows app, and a missing list says nothing about where the app runs.
 const OFF_COMPUTER_PLATFORMS = ["android", "ios", "hardware"];
 
+/** A mining pool the user configures and monitors outside CashPilot. */
+export function isExternalMiner(service: Service): boolean {
+  return service.manualOnly && service.category === "mining" && service.collector?.type === "manual";
+}
+
 /** Whether the service's card must ask for consent before its install steps. */
 export function needsSessionConsent(service: Service): boolean {
-  if (!service.manualOnly || service.custom || service.collector?.accrual === "pool") return false;
+  if (!service.manualOnly || service.custom || service.collector?.accrual === "pool" || isExternalMiner(service)) return false;
   const platforms = service.platforms || [];
   return platforms.length === 0 || !platforms.every((p) => OFF_COMPUTER_PLATFORMS.includes(String(p).trim().toLowerCase()));
 }

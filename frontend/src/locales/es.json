@@ -842,6 +842,7 @@
   "go.app.wallet.noSeed": "{name} no guarda ninguna frase semilla de billetera",
   "go.app.wallet.tooMany": "se pidió la frase semilla {times} veces en {minutes} minutos. Espera unos minutos y vuelve a intentarlo",
   "go.app.consent.container": "{name} funciona en un contenedor que gestiona CashPilot, así que no tiene ninguna app de escritorio que aceptar",
+  "go.app.consent.mining": "Este aviso se aplica a compartir la conexión a Internet. {name} es un servicio de minería.",
   "go.app.consent.offComputer": "{name} funciona solo en un teléfono o en su propio hardware, así que no tiene ninguna app de escritorio que aceptar",
   "go.app.reminders.joined": "tu servidor de CashPilot guarda los recordatorios mientras este ordenador está unido a él; gestiónalos allí",
   "go.app.activity.spikeBytes": "{container} movió en la última hora más de {times} veces los datos de una hora normal.",

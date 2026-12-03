@@ -842,6 +842,7 @@
   "go.app.wallet.noSeed": "{name} không giữ cụm từ khôi phục ví nào",
   "go.app.wallet.tooMany": "cụm từ khôi phục đã được yêu cầu {times} lần trong {minutes} phút. Hãy chờ vài phút rồi thử lại",
   "go.app.consent.container": "{name} chạy trong container do CashPilot quản lý, nên không có ứng dụng máy tính nào cần chấp nhận",
+  "go.app.consent.mining": "Thông báo này áp dụng cho việc chia sẻ kết nối Internet. {name} là dịch vụ đào tiền mã hóa.",
   "go.app.consent.offComputer": "{name} chỉ chạy trên điện thoại hoặc phần cứng riêng của nó, nên không có ứng dụng máy tính nào cần chấp nhận",
   "go.app.reminders.joined": "máy chủ CashPilot của bạn giữ các lời nhắc trong khi máy tính này tham gia vào nó; hãy xử lý chúng ở đó",
   "go.app.activity.spikeBytes": "{container} đã truyền nhiều dữ liệu trong giờ qua hơn {times} lần một giờ bình thường của nó.",
