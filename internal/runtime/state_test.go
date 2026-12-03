@@ -6,7 +6,10 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
@@ -17,13 +20,17 @@ import (
 // fakeStateDaemon stands in for Docker: a container with mounts, archives per
 // path, and a record of every pause, unpause and read.
 type fakeStateDaemon struct {
-	running    bool
-	managed    bool
-	mounts     []container.MountPoint
-	volumes    map[string]string // name -> CreatedAt
-	archives   map[string][]byte // path -> archive bytes
-	unpauseErr error
-	calls      []string
+	running                     bool
+	paused                      bool
+	managed                     bool
+	mounts                      []container.MountPoint
+	volumes                     map[string]string // name -> CreatedAt
+	archives                    map[string][]byte // path -> archive bytes
+	unpauseErr                  error
+	pauseErr                    error
+	calls                       []string
+	copyBounded, cleanupBounded bool
+	afterCopy                   func()
 }
 
 func (f *fakeStateDaemon) ContainerInspect(_ context.Context, _ string, _ client.ContainerInspectOptions) (client.ContainerInspectResult, error) {
@@ -34,7 +41,7 @@ func (f *fakeStateDaemon) ContainerInspect(_ context.Context, _ string, _ client
 	}
 	return client.ContainerInspectResult{Container: container.InspectResponse{
 		ID:     "c0ffee",
-		State:  &container.State{Running: f.running},
+		State:  &container.State{Running: f.running, Paused: f.paused},
 		Config: &container.Config{Labels: labels},
 		Mounts: f.mounts,
 	}}, nil
@@ -50,16 +57,28 @@ func (f *fakeStateDaemon) VolumeInspect(_ context.Context, name string, _ client
 
 func (f *fakeStateDaemon) ContainerPause(context.Context, string, client.ContainerPauseOptions) (client.ContainerPauseResult, error) {
 	f.calls = append(f.calls, "pause")
-	return client.ContainerPauseResult{}, nil
+	f.paused = true
+	return client.ContainerPauseResult{}, f.pauseErr
 }
 
-func (f *fakeStateDaemon) ContainerUnpause(context.Context, string, client.ContainerUnpauseOptions) (client.ContainerUnpauseResult, error) {
+func (f *fakeStateDaemon) ContainerUnpause(ctx context.Context, _ string, _ client.ContainerUnpauseOptions) (client.ContainerUnpauseResult, error) {
 	f.calls = append(f.calls, "unpause")
+	_, f.cleanupBounded = ctx.Deadline()
+	if ctx.Err() != nil {
+		return client.ContainerUnpauseResult{}, ctx.Err()
+	}
+	if f.unpauseErr == nil {
+		f.paused = false
+	}
 	return client.ContainerUnpauseResult{}, f.unpauseErr
 }
 
-func (f *fakeStateDaemon) CopyFromContainer(_ context.Context, _ string, opts client.CopyFromContainerOptions) (client.CopyFromContainerResult, error) {
+func (f *fakeStateDaemon) CopyFromContainer(ctx context.Context, _ string, opts client.CopyFromContainerOptions) (client.CopyFromContainerResult, error) {
 	f.calls = append(f.calls, "read "+opts.SourcePath)
+	_, f.copyBounded = ctx.Deadline()
+	if f.afterCopy != nil {
+		defer f.afterCopy()
+	}
 	data, ok := f.archives[opts.SourcePath]
 	if !ok {
 		return client.CopyFromContainerResult{}, errors.New("no such path")
@@ -132,6 +151,77 @@ func TestReadStateReportsAFailedUnpause(t *testing.T) {
 	}
 	if payload != nil {
 		t.Errorf("a payload was returned with the node left paused")
+	}
+}
+
+func TestReadStateUnpausesWhenThePauseResponseIsLost(t *testing.T) {
+	d := newFakeDaemon()
+	d.pauseErr = errors.New("daemon did not return a response")
+	_, _, err := readState(context.Background(), d, "s", "cashpilot-s", []string{"/app/identity"}, 1<<20)
+	if !errors.Is(err, d.pauseErr) || d.paused {
+		t.Fatalf("err = %v, paused = %t, calls = %v", err, d.paused, d.calls)
+	}
+}
+
+func TestReadStateReportsBothFailures(t *testing.T) {
+	d := newFakeDaemon()
+	d.unpauseErr = errors.New("unpause failed")
+	_, _, err := readState(context.Background(), d, "s", "cashpilot-s", []string{"/missing"}, 1<<20)
+	if err == nil || !strings.Contains(err.Error(), "no such path") || !errors.Is(err, d.unpauseErr) {
+		t.Fatalf("want both read and unpause failures, got %v", err)
+	}
+}
+
+func TestReadStateBoundsTheCopyAndUnpausesAfterCancellation(t *testing.T) {
+	d := newFakeDaemon()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	d.afterCopy = cancel
+	_, _, err := readState(ctx, d, "s", "cashpilot-s", []string{"/app/identity"}, 1<<20)
+	if err != nil || d.paused || !d.copyBounded || !d.cleanupBounded {
+		t.Fatalf("err = %v, paused = %t, copy deadline = %t, cleanup deadline = %t",
+			err, d.paused, d.copyBounded, d.cleanupBounded)
+	}
+}
+
+func TestReadStateHoldsTheContainerLockUntilTheArchiveIsRead(t *testing.T) {
+	d := startHarnessDocker(t)
+	p := NewDockerProvider()
+	svc := catalog.Service{
+		Slug:   "keeper",
+		Docker: catalog.DockerConfig{Image: "example/keeper:1.0", Volumes: []string{"keeper-data:/data"}},
+	}
+	if _, err := p.Deploy(t.Context(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+		t.Fatal(err)
+	}
+	name := containerName(svc.Slug)
+	d.SetState(name, "exited")
+	d.PutVolumeFile("keeper-data", "identity", []byte("invented node state"))
+	locked := make(chan bool, 1)
+	d.BeforeCall("GET /containers/"+name+"/archive", func() {
+		lock, ok := p.replacing.Load(name)
+		if !ok {
+			locked <- false
+			return
+		}
+		mu := lock.(*sync.Mutex)
+		if mu.TryLock() {
+			mu.Unlock()
+			locked <- false
+			return
+		}
+		locked <- true
+	})
+	if _, _, err := p.ReadState(t.Context(), svc.Slug, []string{"/data/identity"}, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case held := <-locked:
+		if !held {
+			t.Fatal("a second read could enter while the first read is copying")
+		}
+	default:
+		t.Fatal("the daemon did not read the archive")
 	}
 }
 
