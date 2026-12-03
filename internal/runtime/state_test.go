@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 
@@ -239,6 +240,28 @@ func TestReadStateHoldsTheContainerLockUntilTheArchiveIsRead(t *testing.T) {
 		}
 	default:
 		t.Fatal("the daemon did not read the archive")
+	}
+}
+
+func TestReadStateCancellationDoesNotWaitForAReplacement(t *testing.T) {
+	p := NewDockerProvider()
+	unlock := p.lockReplacing(containerName("keeper"))
+	defer unlock()
+	t.Setenv("DOCKER_HOST", "not a docker host")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := p.ReadState(ctx, "keeper", []string{"/data"}, 1<<20)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("want cancellation, got %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("a canceled backup still waited to acquire the container lock")
 	}
 }
 
