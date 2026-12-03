@@ -1,0 +1,1 @@
+- Sync the Bitping and Repocket payout minimums and the Grass and Sentinel payout currencies from the web catalog.
