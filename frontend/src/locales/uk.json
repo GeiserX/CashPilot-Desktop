@@ -839,6 +839,7 @@
   "go.app.payout.dateInvalid": "дата має бути справжнім днем у форматі {format}",
   "go.app.payout.dateFuture": "дата не може бути в майбутньому",
   "go.app.payout.currencyLong": "валюта може містити щонайбільше {n} символів",
+  "go.app.payout.currencyNeeded": "введіть валюту виплати: немає балансу, з якого її можна взяти",
   "go.app.wallet.noSeed": "{name} не зберігає сід-фразу гаманця",
   "go.app.wallet.tooMany": "сід-фразу запитували {times} разів за {minutes} хв. Зачекайте кілька хвилин, потім спробуйте знову",
   "go.app.consent.container": "{name} працює в контейнері, яким керує CashPilot, тож не має настільного застосунку, який треба приймати",

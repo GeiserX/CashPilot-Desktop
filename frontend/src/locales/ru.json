@@ -839,6 +839,7 @@
   "go.app.payout.dateInvalid": "дата должна быть реальным днём, {format}",
   "go.app.payout.dateFuture": "дата не может быть в будущем",
   "go.app.payout.currencyLong": "валюта может содержать не более {n} символов",
+  "go.app.payout.currencyNeeded": "введите валюту выплаты: нет баланса, из которого её можно взять",
   "go.app.wallet.noSeed": "{name} не хранит сид-фразу кошелька",
   "go.app.wallet.tooMany": "сид-фраза запрашивалась {times} раз(а) за {minutes} мин. Подождите несколько минут и повторите попытку",
   "go.app.consent.container": "{name} работает в контейнере под управлением CashPilot, поэтому у него нет настольного приложения, для которого нужно согласие",

@@ -839,6 +839,7 @@
   "go.app.payout.dateInvalid": "de datum moet een echte dag zijn, {format}",
   "go.app.payout.dateFuture": "de datum mag niet in de toekomst liggen",
   "go.app.payout.currencyLong": "de valuta mag hoogstens {n} tekens lang zijn",
+  "go.app.payout.currencyNeeded": "typ de valuta van de uitbetaling: er is geen saldo om die uit te halen",
   "go.app.wallet.noSeed": "{name} bewaart geen herstelzin van een wallet",
   "go.app.wallet.tooMany": "de herstelzin is {times} keer opgevraagd in {minutes} minuten. Wacht een paar minuten en probeer het dan opnieuw",
   "go.app.consent.container": "{name} draait in een container die CashPilot beheert, dus er is geen desktop-app om te accepteren",

@@ -839,6 +839,7 @@
   "go.app.payout.dateInvalid": "日付は実在する日を {format} の形式で入力してください",
   "go.app.payout.dateFuture": "日付に未来の日は指定できません",
   "go.app.payout.currencyLong": "通貨は最大 {n} 文字です",
+  "go.app.payout.currencyNeeded": "出金の通貨を入力してください: 通貨を取得できる残高がありません",
   "go.app.wallet.noSeed": "{name} はウォレットのシードを保持していません",
   "go.app.wallet.tooMany": "シードフレーズが {minutes} 分間に {times} 回要求されました。数分待ってから再試行してください",
   "go.app.consent.container": "{name} は CashPilot が管理するコンテナで動作するため、同意が必要なデスクトップ アプリはありません",

@@ -326,3 +326,85 @@ func TestRecordPayoutUsesCatalogCurrencyRules(t *testing.T) {
 		t.Fatalf("got %+v, %v, want the original legacy ticker and rate in the ledger", stored, err)
 	}
 }
+
+// unMineable pays in the coin the miner picked, so its catalog entry names no
+// cash-out currency. A blank currency is the unit of the balance the current
+// address and coin hold, even when the latest check failed; with no such balance
+// the user is asked to type it, never handed USD.
+
+func unMineablePayoutApp(t *testing.T, coin string) (*App, string) {
+	t.Helper()
+	app := payoutApp(t)
+	address := "D" + strings.Repeat("A", 33) // synthetic
+	if err := app.store.SaveCredentials("unmineable", map[string]string{"WALLET": address, "PAYOUT_COIN": coin}); err != nil {
+		t.Fatal(err)
+	}
+	return app, address
+}
+
+func saveFailedCheck(t *testing.T, app *App, slug string) {
+	t.Helper()
+	// What collectRecord writes for a failed read: USD, no hash.
+	if _, err := app.store.SaveEarnings(store.EarningsRecord{Platform: slug, Currency: "USD", Error: "synthetic read failure", ErrorKind: "transient"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBlankPayoutCurrencyUsesTheBalanceBeforeAFailedCheck(t *testing.T) {
+	app, address := unMineablePayoutApp(t, "DOGE")
+	if _, err := app.store.SaveEarnings(store.EarningsRecord{Platform: "unmineable", Balance: 12.5, Currency: "DOGE", PoolAddressHash: testPoolAddressHash("DOGE:" + address)}); err != nil {
+		t.Fatal(err)
+	}
+	saveFailedCheck(t, app, "unmineable")
+	p, err := app.recordPayout("unmineable", 10, "", "", "", payoutNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Currency != "DOGE" {
+		t.Fatalf("currency = %q, want DOGE (the balance's coin), not a guess", p.Currency)
+	}
+}
+
+func TestBlankPayoutCurrencyIsRefusedWhenTheCoinIsUnknown(t *testing.T) {
+	app, address := unMineablePayoutApp(t, "DOGE")
+	// A balance of the coin used before the switch is not the current balance.
+	if _, err := app.store.SaveEarnings(store.EarningsRecord{Platform: "unmineable", Balance: 0.02, Currency: "XMR", PoolAddressHash: testPoolAddressHash("XMR:" + address)}); err != nil {
+		t.Fatal(err)
+	}
+	saveFailedCheck(t, app, "unmineable")
+	if p, err := app.recordPayout("unmineable", 10, "", "", "", payoutNow); err == nil {
+		t.Fatalf("recorded %+v, want the currency asked for", p)
+	}
+	if got, _ := app.store.ListPayouts(""); len(got) != 0 {
+		t.Fatalf("a refused cash-out was stored: %+v", got)
+	}
+	p, err := app.recordPayout("unmineable", 10, "doge", "", "", payoutNow)
+	if err != nil || p.Currency != "DOGE" {
+		t.Fatalf("an explicit currency: %+v, %v; want DOGE", p, err)
+	}
+}
+
+func TestBlankPayoutCurrencyIsRefusedWithNoBalanceAtAll(t *testing.T) {
+	app := payoutApp(t) // no credentials, no balance
+	p, err := app.recordPayout("unmineable", 10, "", "", "", payoutNow)
+	if err == nil {
+		t.Fatalf("recorded %+v, want the currency asked for", p)
+	}
+	if !strings.Contains(err.Error(), "type the currency") {
+		t.Fatalf("error %q does not ask for the currency", err)
+	}
+}
+
+func TestBlankPayoutCurrencyKeepsTheCatalogDefault(t *testing.T) {
+	app := payoutApp(t)
+	saveFailedCheck(t, app, "earnapp")
+	p, err := app.recordPayout("earnapp", 5, "", "", "", payoutNow)
+	if err != nil || p.Currency != "USD" {
+		t.Fatalf("earnapp: %+v, %v; want the catalog's USD", p, err)
+	}
+	saveFailedCheck(t, app, "mysterium")
+	p, err = app.recordPayout("mysterium", 5, "", "", "", payoutNow)
+	if err != nil || p.Currency != "MYST" {
+		t.Fatalf("mysterium: %+v, %v; want the catalog's MYST", p, err)
+	}
+}
