@@ -47,7 +47,7 @@ func readSecret(prompt string) (string, error) {
 	return strings.TrimRight(line, "\r\n"), nil
 }
 
-func run(args []string, stdout, stderr io.Writer, secret func(string) (string, error)) int {
+func run(args []string, stdout, stderr io.Writer, secret func(string) (string, error)) (exitCode int) {
 	usage := "usage: cpbackup decrypt FILE --out DIR | cpbackup keygen"
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, usage)
@@ -89,7 +89,7 @@ func run(args []string, stdout, stderr io.Writer, secret func(string) (string, e
 		return 2
 	}
 
-	bundle, err := os.ReadFile(file)
+	bundle, err := statebackup.ReadBundleFile(file)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
@@ -134,7 +134,6 @@ func run(args []string, stdout, stderr io.Writer, secret func(string) (string, e
 			}
 		}
 	}
-	fmt.Fprintf(stdout, "%v from %v, checksum verified.\n", orUnknown(header.Metadata["slug"]), orUnknown(header.Metadata["worker"]))
 	if err := os.MkdirAll(*out, 0o700); err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
@@ -144,6 +143,17 @@ func run(args []string, stdout, stderr io.Writer, secret func(string) (string, e
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	written := make([]string, 0, len(names))
+	defer func() {
+		if exitCode == 0 {
+			return
+		}
+		for _, path := range written {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				fmt.Fprintf(stderr, "error: could not clean up %s: %v\n", path, err)
+			}
+		}
+	}()
 	for _, name := range names {
 		path := filepath.Join(*out, name+".tar")
 		// O_EXCL: never overwrite, so an earlier restore is not lost to a typo.
@@ -152,17 +162,21 @@ func run(args []string, stdout, stderr io.Writer, secret func(string) (string, e
 			fmt.Fprintf(stderr, "error: %s already exists or cannot be written (%v). Use an empty --out folder.\n", path, err)
 			return 1
 		}
+		written = append(written, path)
 		_, werr := f.Write(archives[name])
 		cerr := f.Close()
 		if werr != nil || cerr != nil {
 			fmt.Fprintf(stderr, "error: could not write %s\n", path)
 			return 1
 		}
+	}
+	fmt.Fprintf(stdout, "%v from %v, checksum verified.\n", orUnknown(header.Metadata["slug"]), orUnknown(header.Metadata["worker"]))
+	for _, name := range names {
 		where := targets[name]
 		if where == "" {
 			where = "/" + name
 		}
-		fmt.Fprintf(stdout, "  %s  ->  restores %s\n", path, where)
+		fmt.Fprintf(stdout, "  %s  ->  restores %s\n", filepath.Join(*out, name+".tar"), where)
 	}
 	return 0
 }
