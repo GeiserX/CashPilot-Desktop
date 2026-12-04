@@ -2,7 +2,7 @@
 
 > Some catalog links are affiliate/referral links -- see [Disclosure](#disclosure).
 
-CashPilot bundles a catalog of 64 passive-income services, 41 active and 23 in beta, across multiple categories (the catalog also carries 11 retired entries, which the app hides and refuses to deploy). A representative selection is shown below.
+CashPilot bundles a catalog of 64 passive-income services, 40 active and 24 in beta, across multiple categories (the catalog also carries 11 retired entries, which the app hides and refuses to deploy). A representative selection is shown below.
 
 ## Before you start: how bandwidth-sharing works
 
@@ -23,26 +23,25 @@ Services CashPilot can deploy and manage automatically via Docker containers.
 | [Anyone Protocol](https://anyone.io) | ✅ | ✅ | Unlimited | Undocumented | Crypto (ANYONE) |
 | [Bitping](https://app.bitping.com) | ✅ | ✅ | Unlimited | Undocumented | Crypto (SOL) |
 | [Earn.fm](https://earn.fm/ref/GEISYB91) | ✅ | ✅ | Unlimited | 1 | Crypto |
-| [EarnApp](https://earnapp.com/i/TSMD9wSm) | ✅ | ❌ | 15 | Undocumented \* | PayPal, Gift Cards, Wise |
+| [EarnApp](https://earnapp.com/i/TSMD9wSm) | ✅ | ❌ | Unlimited | Undocumented \* | PayPal, Gift Cards, Wise |
 | [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014) | ✅ | ❌ | 10 | 1 | PayPal, Crypto |
 | [IdlePay](https://idlepay.io/?ref=5896D60E) | ✅ | ✅ | Unlimited | 1 | Crypto (USDT) \*\*\*\*\* |
 | [IPRoyal Pawns](https://pawns.app?r=19266874) | ✅ | ❌ | Unlimited | 1 | PayPal, Crypto, Bank Transfer |
 | [Kryptex Pool (Monero)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ \*\*\*\* | Undocumented | Undocumented | BTC, USDT or gift cards from your Kryptex balance |
 | [Kryptex Pool (Tari RandomX)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ \*\*\*\* | Undocumented | Undocumented | BTC from your Kryptex balance |
 | [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE) | ✅ | ✅ | Unlimited | Unlimited | Crypto (MYST) |
-| [PacketStream](https://packetstream.io/?psr=7xgZ) | ✅ | ❌ | Unlimited | Undocumented | PayPal |
-| [ProxyBase](https://peer.proxybase.org/dashboard/signup?referral=nXzS3c6iTO) | ✅ | ✅ | Unlimited | Undocumented | Crypto |
+| [PacketStream](https://packetstream.io/?psr=7xgZ) | ✅ | ❌ | Unlimited | 1 | PayPal |
+| [ProxyBase](https://peer.proxybase.org/dashboard/signup?referral=nXzS3c6iTO) | ✅ | ✅ | Unlimited | 1 | Crypto |
 | [ProxyBase Markets](https://proxybase.xyz/console?ref=cashpilot) | ✅ | ✅ | Unlimited | Undocumented | Crypto (USDC) |
 | [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ) | ✅ | ✅ | Unlimited | Undocumented | Crypto, PayPal |
 | [ProxyRack](https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn) | ✅ | ✅ | 500 | Undocumented | PayPal, Gift cards, Bank |
-| [Repocket](https://link.repocket.com/b1zM) | ✅ | ❌ | 5 | Undocumented | Gift Cards, Crypto |
+| [Repocket](https://link.repocket.com/b1zM) | ✅ | ❌ | Undocumented | Undocumented | Gift Cards, Crypto |
 | [Storj](https://storj.dev/node/get-started/setup) | ✅ | ✅ | Unlimited | Undocumented \*\* | Crypto (STORJ) |
 | [Traffmonetizer](https://traffmonetizer.io/?aff=2111758) | ✅ | ✅ \*\*\* | Unlimited | Unlimited | Crypto (USDT), PayPal |
 | [unMineable (CPU mining, paid in your coin)](https://unmineable.com/?ref=awk6-j1z0) | ✅ | ✅ \*\*\*\* | No account | Undocumented | Crypto (the coin you pick) |
 | [URnetwork](https://ur.io/c?bonus=1Q3G19) | ✅ | ✅ | Unlimited | Undocumented | Crypto |
 
-> **Undocumented** means the provider publishes no per-IP device limit, not that
-> there is none. Check the provider's terms before running a second instance behind
+> **Undocumented** means the provider publishes no fixed limit. Check the provider's terms before running a second instance behind
 > one address. **Unlimited** is a limit the provider states it does not impose.
 >
 > \* EarnApp's own terms forbid running its software in containers, on virtual machines
@@ -72,16 +71,16 @@ These services have no Docker image. CashPilot lists them in the catalog with si
 | [Gradient Network](https://app.gradient.network/signup?referralCode=YSKMY7) | ✅ | ❌ | Unlimited | 1 | Crypto (GRADIENT) | Broken: node rewards ended August 2025 |
 | [Grass](https://app.grass.io/register?referralCode=kn8FNEPnUr2tMqE) | ✅ | ❌ | Unlimited | 1 | Crypto (GRASS) | Active |
 | [Helium](https://helium.com) | ✅ | ❌ | Unlimited | 1 | Crypto (HNT) | Active |
-| [Nodepay](https://app.nodepay.ai/register?ref=0wzzyznen64j9zx) | ✅ | ❌ | Unlimited | 1 | Crypto (NC) | Active |
+| [Nodepay](https://app.nodepay.ai/register?ref=0wzzyznen64j9zx) | ✅ | Undocumented | Undocumented | Undocumented | Crypto (NC) | Beta. V1 referral link |
 | [Nodle](https://join.nodle.com/p/YDFoLA4iO08LI7igSskPjw) | ✅ | ✅ | Unlimited | 1 | Crypto (NODL) | Active |
 | [PassiveApp](https://passiveapp.com/i/bqpC4M) | ✅ | ❌ | Unlimited | 1 | Crypto, PayPal | Active |
 | [Sentinel dVPN](https://sentinel.co) | ✅ | ✅ | Unlimited | 1 | Crypto (DVPN) | Active |
 | [Spide](https://spide.network/register.html?f3bc51) | ✅ | ❌ | Unlimited | 1 | Crypto | Active |
-| [Teneo Protocol](https://hub.teneo.pro/signup?ref=PSA3BHPJ) | ✅ | ❌ | Unlimited | 1 | Crypto (TENEO) | Active |
+| [Teneo Protocol](https://hub.teneo.pro/signup?ref=PSA3BHPJ) | ✅ | ❌ | Unlimited | 1 | Seasonal USDC draws | Active |
 | [Theta Edge Node](https://thetatoken.org) | ✅ | ✅ | Unlimited | 1 | Crypto (TFUEL) | Active |
-| [Titan Network](https://edge.titannet.info/signup?inviteCode=2GKKJ495) | ✅ | ❌ | Unlimited | 1 | Crypto (TNT) | Active |
+| [Titan Network](https://edge.titannet.info/signup?inviteCode=2GKKJ495) | ✅ | ❌ | Undocumented | Undocumented | Points and USDC (extension) | Active |
 | [Uprock](https://link.uprock.com/i/33e8492e) | ✅ | ❌ | Unlimited | 1 | Crypto | Active |
-| [Wipter](https://wipter.com/register?via=FB1373FBDA) | ✅ | ❌ | Unlimited | Undocumented | PayPal, Crypto | Active |
+| [Wipter](https://wipter.com/register?via=FB1373FBDA) | ✅ | ❌ | Unlimited | Undocumented | Crypto (USDT) | Active |
 
 > Dawn Internet's link does not pass the code on. Create the account in the DAWN Validator extension and enter referral code `2QLQV97F` when it asks.
 
