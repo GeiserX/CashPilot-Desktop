@@ -338,8 +338,16 @@ export function SecureVMOpenScreen(arg1) {
   return window['go']['main']['App']['SecureVMOpenScreen'](arg1);
 }
 
+export function SecureVMPickISO() {
+  return window['go']['main']['App']['SecureVMPickISO']();
+}
+
 export function SecureVMPlace(arg1, arg2) {
   return window['go']['main']['App']['SecureVMPlace'](arg1, arg2);
+}
+
+export function SecureVMSetMedia(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SecureVMSetMedia'](arg1, arg2, arg3);
 }
 
 export function SecureVMStart() {

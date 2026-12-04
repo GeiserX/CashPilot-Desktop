@@ -150,6 +150,25 @@ check("RULE 4: a leftover is listed and nothing-left is not claimed", dirty.incl
 const evil = renderSecureVM(base({ reason: "<img src=x>", network: "disconnected", fence: "cut" }), { now });
 check("the reason is escaped", !evil.includes("<img") && evil.includes("&lt;img"));
 
+// 5. Windows: the user brings Windows, earners go in by hand, the guard starts the VM.
+const win = (over = {}) => base({ platform: "windows", installed: false, network: "absent", fence: "unproven", needsMedia: true, ...over });
+const noMedia = renderSecureVM(win(), { now, media: { iso: "", edition: "pro", key: "" } });
+check("RULE 5: a first Windows install asks for the ISO, edition and key", noMedia.includes("data-securevm-media") && noMedia.includes('data-securevm-action="pick-iso"') && noMedia.includes("data-securevm-key") && noMedia.includes("data-securevm-edition"), noMedia);
+check("RULE 5: Install waits for the ISO and the key", /data-securevm-action="install" disabled/.test(noMedia), noMedia);
+check("RULE 5: the Windows licence and payback replace the macOS ones", noMedia.includes(t("securevm.win.licence").slice(0, 40)) && noMedia.includes("data-securevm-payback") && !noMedia.includes(t("securevm.licence").slice(0, 30)), noMedia);
+check("RULE 5: Microsoft's download page opens from a link", noMedia.includes('data-url="https://www.microsoft.com/software-download/windows11"'));
+const withMedia = renderSecureVM(win(), { now, media: { iso: "C:\\Users\\me\\Win11.iso", edition: "home", key: '"><img src=x>' } });
+check("RULE 5: with an ISO and a key, Install is enabled", !/data-securevm-action="install" disabled/.test(withMedia), withMedia);
+check("RULE 5: the chosen ISO and edition are shown", withMedia.includes("Win11.iso") && /value="home" selected/.test(withMedia), withMedia);
+check("RULE 5: the typed key is escaped", !withMedia.includes("<img") && withMedia.includes("&lt;img"), withMedia);
+const repair = renderSecureVM(win({ needsMedia: false, leftovers: true }), { now });
+check("RULE 5: an install that stopped half way needs no media again", !repair.includes("data-securevm-media") && !/data-securevm-action="install" disabled/.test(repair), repair);
+const winUp = renderSecureVM(win({ installed: true, needsMedia: false, network: "connected", fence: "held", apps: [app()] }), { now });
+check("RULE 5: Windows has no Start or Stop: the guard starts the VM", !winUp.includes('data-securevm-action="start"') && !winUp.includes('data-securevm-action="stop"') && winUp.includes('data-securevm-action="verify"'), winUp);
+check("RULE 5: Windows earners go in by hand, with no placement buttons", winUp.includes(t("go.winvm.engine.byHand").slice(0, 30)) && !winUp.includes("data-securevm-place"), winUp);
+check("RULE 5: the Windows undo question names the Windows prompt", renderSecureVM(win({ installed: true, needsMedia: false }), { now, askUndo: true }).includes(t("securevm.win.undoAsk").slice(-30)));
+check("RULE 5: macOS still has Start or Stop", renderSecureVM(base(), { now }).includes('data-securevm-action="stop"'));
+
 if (failures) {
   console.error(`\n${failures} of ${checks} Secure VM render checks failed`);
   process.exit(1);

@@ -1,0 +1,71 @@
+# Secure VM on Windows
+
+The Secure VM is a separate Windows 11 PC inside your PC, for earners that run only as desktop apps. A network fence keeps it off your files, your home network and the logins CashPilot keeps. CashPilot proves the fence before the VM goes online, and a guard keeps it cut off when the fence changes.
+
+It is opt-in. Open **Security** in CashPilot Desktop. Install, Verify and Remove are one click each, and each one shows one Windows permission prompt.
+
+## What it needs
+
+- Windows 11 Pro, Pro for Workstations, Education or Enterprise, on an Intel or AMD PC. Windows 11 Home has no Hyper-V, and the Security page says so.
+- Hyper-V turned on, in Windows Features.
+- Enhanced Session Mode Policy off, in Hyper-V Settings. It is a setting for the whole PC: your other VMs lose clipboard and drive sharing in their windows. Setup stops and says so while it is on.
+- At least 12 GB of installed RAM, and free space on `C:` for the VM's disk, which can grow to 128 GB. The VM uses 6 GB of memory and two processor cores while it runs.
+- A Windows 11 ISO and a Windows 11 licence for the VM. The VM is a separate Windows install, so the key of this PC does not cover it. A Home or a Pro retail key works, and it moves to a rebuilt VM. Very cheap keys from marketplaces often stop working later.
+- No other Hyper-V NAT on the PC whose address range overlaps the VM's, and an internet route that does not go through a VPN or a Tailscale exit node. Setup checks both and stops with the reason.
+
+Before you buy a licence for it, compare the cost with what the VM can earn. In our lab, seven earners in the VM made about $0 to $1.50 a month on a hosting-class line. A home line can earn more, but we have not measured it.
+
+## Install
+
+1. Download the Windows 11 ISO from Microsoft: https://www.microsoft.com/software-download/windows11
+2. In **Security**, choose **Choose the Windows 11 ISO** and pick the file.
+3. Pick the edition of your key (Home or Pro) and type the key. CashPilot opens the ISO and checks that it has that edition before anything changes.
+4. Choose **Install**. Windows shows one permission prompt, for Windows PowerShell, with Microsoft as the publisher.
+5. Wait. Windows installs itself in the VM, in about 30 to 60 minutes. The page shows the current step. When the build ends, CashPilot proves the fence and shows each step of the proof.
+
+What the permission prompt does:
+
+- It builds the VM, its own Hyper-V switch and NAT, the port rules on its network adapter, the host firewall rules and a guard task that runs as SYSTEM.
+- It adds your Windows account to Hyper-V Administrators. That group can control every VM on this PC, so other programs that run as you can too. The guard checks the VM every 60 seconds and cuts it off if its fence changes.
+- It approves the network the PC is on now as the one the VM earns on. The VM never earns on a metered connection.
+
+CashPilot keeps the passwords of the two guest accounts (`cpadmin` and `earner`) in Windows Credential Manager. The key goes to setup once and is not kept.
+
+## Install your earners
+
+On Windows you install earners by hand in the VM:
+
+1. Choose **Show its screen**. The VM window opens.
+2. Download each earner from its official download page inside the VM, install it and sign in.
+3. Never sign in to your email, wallet or password manager inside the VM. Never type a password of this PC, or your CashPilot one, in the VM window: an app in the VM can draw a fake password box there.
+
+The Security page does not yet move earners into the VM or read their state from inside it. Check them in the VM window and on each vendor's dashboard.
+
+## Verify and stay safe
+
+- **Verify the fence** runs setup again on the VM there is and proves the fence afresh. It keeps the VM, its disk and the earners in it.
+- The guard starts the VM when Windows starts, and only when the live fence is the proven one. When anything changes, the guard cuts the VM off the network and the page says why.
+- The page shows when the fence was last proven and how many packets it blocked.
+
+## Remove
+
+Choose **Remove the Secure VM**. Windows shows one permission prompt. CashPilot removes the VM, its disk, the switch, the NAT, the firewall rules and the guard task. Anything it could not remove is listed with the reason.
+
+Two things stay on purpose, and you can remove them by hand:
+
+- Your account in Hyper-V Administrators. In elevated PowerShell: `Remove-LocalGroupMember -SID S-1-5-32-578 -Member <your SID>`.
+- The vTPM guardian's two certificates, in `certlm.msc` under Shielded VM Local Certificates. A copy or backup of the VM needs them to start, so delete them only if you keep no copy.
+
+Enhanced Session stays off until you turn it on again in Hyper-V Settings.
+
+Uninstalling CashPilot Desktop does not remove the Secure VM. Remove it in CashPilot first.
+
+## The Windows download is not code-signed
+
+CashPilot Desktop for Windows is not code-signed yet.
+
+- **SmartScreen** may warn when you open the download. Choose **More info**, then **Run anyway**.
+- **Smart App Control** (Windows 11) blocks unsigned apps, and it has no exception for one app. With Smart App Control on, CashPilot and its Secure VM guard cannot start. Windows can turn it on by itself while it is in evaluation mode. Check it in Windows Security > App & browser control > Smart App Control. CashPilot never turns it off for you.
+- **Check the download.** Each release has a `SHA256SUMS` file. In PowerShell, compare the output of `Get-FileHash .\CashPilot-Desktop-windows-amd64-setup.exe` with the line for that file. With the GitHub CLI, `gh attestation verify <file> -R GeiserX/CashPilot-Desktop` checks that the release workflow built it.
+
+The admin prompt is not affected: it elevates Windows PowerShell, which Microsoft signs.

@@ -8,10 +8,12 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // The Secure VM bindings. The Security page renders securevm.Status and calls
-// these; the engine is per platform (securevm_darwin.go, securevm_other.go).
+// these; the engine is per platform (securevm_darwin.go, securevm_windows.go,
+// securevm_other.go).
 
 var (
 	secureVMOnce sync.Once
@@ -77,6 +79,30 @@ func (a *App) SecureVMStatus() securevm.Status {
 		return securevm.Status{Platform: goos(), Unavailable: err.Error(), Network: securevm.NetAbsent, Fence: securevm.FenceUnproven, Fraction: -1}
 	}
 	return e.Status(a.bg())
+}
+
+// SecureVMPickISO asks for the Windows ISO the Secure VM installs. It returns
+// "" when the user cancels.
+func (a *App) SecureVMPickISO() (string, error) {
+	return a.askWhichFile(wailsruntime.OpenDialogOptions{
+		Title:   i18n.T("securevm.win.pickISO"),
+		Filters: []wailsruntime.FileFilter{{DisplayName: "Windows ISO (*.iso)", Pattern: "*.iso"}},
+	})
+}
+
+// SecureVMSetMedia checks and keeps the Windows the Secure VM installs: the
+// ISO, the edition ("home" or "pro") and its product key. Only an engine that
+// installs a system the user brings (Windows) takes it.
+func (a *App) SecureVMSetMedia(iso, edition, key string) error {
+	e, err := a.secureVMEngine()
+	if err != nil {
+		return err
+	}
+	m, ok := e.(securevm.MediaSetter)
+	if !ok {
+		return errors.New(i18n.T("go.securevm.unavailable"))
+	}
+	return m.SetMedia(a.bg(), iso, edition, key)
 }
 
 // SecureVMInstall makes the Secure VM, with one administrator prompt.
