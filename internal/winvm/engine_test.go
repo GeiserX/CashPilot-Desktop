@@ -344,6 +344,9 @@ func TestOneActionAtATimeAndNoPlacement(t *testing.T) {
 	if err := l.e.Start(context.Background()); err == nil {
 		t.Error("Start belongs to the guard")
 	}
+	if err := l.e.Stop(context.Background()); err == nil {
+		t.Error("Stop belongs to the guard")
+	}
 	if err := l.e.OpenScreen(context.Background(), ""); err != nil || len(l.opened) != 1 || l.opened[0] != "CashPilot-VM" {
 		t.Errorf("OpenScreen: %v, opened %v", err, l.opened)
 	}
@@ -376,5 +379,26 @@ func TestNewPasswordsMeetSetupsRule(t *testing.T) {
 	b, _ := newPassword()
 	if a == b || checkPassword("cpadmin", a) != nil {
 		t.Errorf("passwords %q %q", a, b)
+	}
+}
+
+func TestEachHostReasonHasItsOwnLine(t *testing.T) {
+	seen := map[string]string{}
+	for _, r := range []string{HostHomeEdition, HostWindows10, HostArm, "something new"} {
+		line := hostReason(r)
+		if line == "" {
+			t.Fatalf("%s: no line", r)
+		}
+		if other, dup := seen[line]; dup {
+			t.Errorf("%s and %s share the line %q", r, other, line)
+		}
+		seen[line] = r
+	}
+}
+
+func TestNoScreenToOpenWithoutAVM(t *testing.T) {
+	l := newEngineLab(t)
+	if err := l.e.OpenScreen(context.Background(), ""); err == nil || len(l.opened) != 0 {
+		t.Errorf("OpenScreen with no VM: err %v, opened %v", err, l.opened)
 	}
 }
