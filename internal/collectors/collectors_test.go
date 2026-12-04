@@ -484,11 +484,8 @@ func TestCatalogCollectorParity(t *testing.T) {
 		"dawn":      true,
 		"golem":     true,
 		"helium":    true,
-		"nodepay":   true,
 		"nosana":    true,
 		"proxylite": true,
-		"teneo":     true,
-		"titan":     true,
 	}
 
 	cat, err := catalog.LoadEmbedded(os.DirFS("../.."))
