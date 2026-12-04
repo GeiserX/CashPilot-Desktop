@@ -639,7 +639,9 @@ func (d GuardDeps) connect(ctx context.Context, p Plan, dyn Dynamic, start bool)
 	// detached now, retry the connection without starting the VM.
 	if len(live.Adapters) == 1 && live.Adapters[0].SwitchID == "" {
 		d.logf("the adapter did not attach to the planned switch")
-		return off(), false, nil, nil
+		// Use the observed detached state even if cleanup fails.
+		off()
+		return false, false, nil, nil
 	}
 	d.logf("connected: the fence matches the proven one")
 	if start && live.VMState != "Running" {
