@@ -1,4 +1,4 @@
-//go:build !darwin
+//go:build !darwin && !windows
 
 package main
 
@@ -12,7 +12,7 @@ import (
 
 func goos() string { return runtime.GOOS }
 
-// The Windows engine (internal/winvm) plugs in here once it is wired.
+// Linux has no Secure VM engine in the app yet.
 func newSecureVMEngine(*App) (securevm.Engine, error) { return nil, nil }
 
 func runMacVMMain(string, []string) int {

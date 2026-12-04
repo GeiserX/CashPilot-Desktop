@@ -17,6 +17,10 @@ declare module "../wailsjs/go/main/App" {
   // administrator prompt; progress arrives as "securevm:progress" events.
   export function SecureVMStatus(): Promise<SecureVMStatus>;
   export function SecureVMInstall(): Promise<void>;
+  // Windows: the open-file dialog for the Windows ISO ("" when cancelled), then
+  // the ISO, edition and product key a first install uses.
+  export function SecureVMPickISO(): Promise<string>;
+  export function SecureVMSetMedia(iso: string, edition: "home" | "pro", key: string): Promise<void>;
   export function SecureVMVerify(): Promise<SecureVMProof>;
   export function SecureVMUndo(): Promise<SecureVMRemoveResult>;
   export function SecureVMPlace(slug: string, where: "host" | "vm"): Promise<void>;
@@ -313,6 +317,8 @@ export interface SecureVMStatus {
   updateNeeded: boolean;
   unfinished: boolean;
   leftovers?: boolean;
+  // Windows, before a first install: the ISO, edition and key are still to pick.
+  needsMedia?: boolean;
   network: "connected" | "disconnected" | "off" | "absent" | string;
   fence: "held" | "cut" | "reprove-needed" | "unproven" | string;
   reason: string;

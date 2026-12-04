@@ -158,11 +158,12 @@ function errorLines(s: SecureVMStatus, now: number): string {
   return out.join("");
 }
 
-function actions(s: SecureVMStatus, askUndo: boolean): string {
+function actions(s: SecureVMStatus, askUndo: boolean, media: SecureVMMedia): string {
   const busy = !!s.busy;
   const dis = busy ? " disabled" : "";
+  const win = s.platform === "windows";
   if (askUndo) {
-    return `<div data-securevm-undo-ask><p>${ht("securevm.undoAsk")}</p><div class="header-actions">
+    return `<div data-securevm-undo-ask><p>${ht(win ? "securevm.win.undoAsk" : "securevm.undoAsk")}</p><div class="header-actions">
       <button class="btn btn-primary" data-securevm-action="undo"${dis}>${ht("securevm.undoYes")}</button>
       <button class="btn btn-ghost" data-securevm-action="undo-cancel">${ht("securevm.undoNo")}</button></div></div>`;
   }
@@ -170,17 +171,19 @@ function actions(s: SecureVMStatus, askUndo: boolean): string {
     // A first install that failed half way can leave files and a VM: they
     // can go without a second try.
     const undo = s.leftovers ? `<button class="btn btn-ghost" data-securevm-action="undo-ask"${dis}>${ht("securevm.undo")}</button>` : "";
-    return `<div class="header-actions"><button class="btn btn-primary" data-securevm-action="install"${dis}>${ht("securevm.install")}</button>${undo}</div>`;
+    // Windows installs the Windows the user brings: the ISO and its key come first.
+    const ready = !s.needsMedia || (media.iso !== "" && media.key.trim() !== "");
+    return `<div class="header-actions"><button class="btn btn-primary" data-securevm-action="install"${dis || (ready ? "" : " disabled")}>${ht("securevm.install")}</button>${undo}</div>`;
   }
   const running = s.network === "connected" || s.network === "disconnected";
   const update = s.updateNeeded
-    ? `<p class="text-warn" data-securevm-update>${ht("securevm.updateWhy")}</p><div class="header-actions"><button class="btn btn-primary" data-securevm-action="install"${dis}>${ht("securevm.update")}</button></div>`
+    ? `<p class="text-warn" data-securevm-update>${ht(win ? "securevm.win.updateWhy" : "securevm.updateWhy")}</p><div class="header-actions"><button class="btn btn-primary" data-securevm-action="install"${dis}>${ht("securevm.update")}</button></div>`
     : s.unfinished
       ? `<p class="text-warn" data-securevm-unfinished>${ht("securevm.finishWhy")}</p><div class="header-actions"><button class="btn btn-primary" data-securevm-action="install"${dis}>${ht("securevm.finish")}</button></div>`
       : "";
   return `${update}<div class="header-actions">
     <button class="btn btn-ghost" data-securevm-action="verify"${dis || (!running ? " disabled" : "")}>${ht("securevm.verify")}</button>
-    ${running
+    ${win ? "" : running
       ? `<button class="btn btn-ghost" data-securevm-action="stop"${dis}>${ht("securevm.stop")}</button>`
       : `<button class="btn btn-ghost" data-securevm-action="start"${dis}>${ht("securevm.start")}</button>`}
     <button class="btn btn-ghost" data-securevm-action="screen"${!running ? " disabled" : ""}>${ht("securevm.screen")}</button>
@@ -248,10 +251,39 @@ export function renderSecureVMRemoval(r: SecureVMRemoveResult | null | undefined
   return `<section data-securevm-removal>${list(t("securevm.removedHead"), r.removed, "removed")}${list(t("securevm.keptHead"), r.kept, "kept")}${left}</section>`;
 }
 
+/** The Windows the VM installs, as the user picks it before a first install on Windows. */
+export interface SecureVMMedia {
+  iso: string;
+  edition: "home" | "pro";
+  key: string;
+}
+
+export const microsoftWindows11Download = "https://www.microsoft.com/software-download/windows11";
+
 export interface SecureVMView {
   askUndo?: boolean;
   removal?: SecureVMRemoveResult | null;
   now?: number;
+  media?: SecureVMMedia;
+}
+
+/** The ISO, edition and key fields of a first install on Windows. */
+function mediaForm(s: SecureVMStatus, m: SecureVMMedia): string {
+  if (s.platform !== "windows" || s.installed || !s.needsMedia) return "";
+  const dis = s.busy ? " disabled" : "";
+  const option = (v: "home" | "pro", label: string) => `<option value="${v}"${m.edition === v ? " selected" : ""}>${escapeHtml(label)}</option>`;
+  return `<div data-securevm-media>
+    <p><strong>${ht("securevm.win.mediaHead")}</strong></p>
+    <div class="header-actions">
+      <button class="btn btn-ghost" data-securevm-action="pick-iso"${dis}>${ht("securevm.win.pickISO")}</button>
+      <button class="btn btn-ghost" data-url="${microsoftWindows11Download}">${ht("securevm.win.getISO")}</button>
+    </div>
+    <p class="muted compact-copy" data-securevm-iso>${m.iso ? escapeHtml(m.iso) : ht("securevm.win.noISO")}</p>
+    <label class="setting-row"><span><strong>${ht("securevm.win.edition")}</strong></span>
+      <select data-securevm-edition${dis}>${option("pro", t("securevm.win.pro"))}${option("home", t("securevm.win.home"))}</select></label>
+    <label class="setting-row"><span><strong>${ht("securevm.win.key")}</strong></span>
+      <input type="text" autocomplete="off" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" data-securevm-key value="${escapeHtml(m.key)}"${dis}></label>
+  </div>`;
 }
 
 /** The whole Secure VM section. */
@@ -262,24 +294,33 @@ export function renderSecureVM(s: SecureVMStatus | null | undefined, view: Secur
   if (!s.available) {
     return `<section data-securevm="unavailable">${head}<p class="muted">${s.unavailable ? escapeHtml(s.unavailable) : ht("securevm.unavailable")}</p>${renderSecureVMRemoval(view.removal)}</section>`;
   }
+  const win = s.platform === "windows";
+  const media = view.media ?? { iso: "", edition: "pro", key: "" };
   const cost = !s.installed
     ? `<p><strong>${ht("securevm.installHead")}</strong></p>
        <p class="muted compact-copy">${ht("securevm.installCost", { memory: gb(s.cost.memoryGb), cores: s.cost.cores, disk: gb(s.cost.diskGb), download: gb(s.cost.downloadGb) })}</p>
-       <p class="muted compact-copy">${ht("securevm.installOnce")}</p>
-       <p class="muted compact-copy" data-securevm-licence>${ht("securevm.licence")}</p>`
+       ${win
+         ? `<p class="muted compact-copy">${ht("securevm.win.installOnce")}</p>
+            <p class="muted compact-copy">${ht("securevm.win.network")}</p>
+            <p class="muted compact-copy" data-securevm-licence>${ht("securevm.win.licence")}</p>
+            <p class="muted compact-copy" data-securevm-payback>${ht("securevm.win.payback")}</p>`
+         : `<p class="muted compact-copy">${ht("securevm.installOnce")}</p>
+            <p class="muted compact-copy" data-securevm-licence>${ht("securevm.licence")}</p>`}`
     : "";
   const apps = s.apps || [];
+  // On Windows the earners go in by hand in the VM window (no placement yet).
   const appsHtml = `<section data-securevm-apps>
     <div class="block-head"><span class="block-title">${ht("securevm.appsHead")}</span></div>
-    ${apps.length ? apps.map((a) => appRow(a, s)).join("") : `<p class="block-empty">${ht("securevm.appsEmpty")}</p>`}
+    ${win ? `<p class="block-empty">${ht("go.winvm.engine.byHand")}</p>` : apps.length ? apps.map((a) => appRow(a, s)).join("") : `<p class="block-empty">${ht("securevm.appsEmpty")}</p>`}
   </section>`;
   return `<section data-securevm="${s.installed ? "installed" : "absent"}">
     ${head}
     ${s.installed ? stateLine(s) : ""}
     ${cost}
+    ${mediaForm(s, media)}
     ${progressLine(s)}
     ${errorLines(s, now)}
-    ${actions(s, !!view.askUndo)}
+    ${actions(s, !!view.askUndo, media)}
   </section>
   ${renderSecureVMRemoval(view.removal)}
   ${s.installed ? renderSecureVMProof(s.proof) : ""}

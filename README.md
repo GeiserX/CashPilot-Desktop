@@ -32,12 +32,14 @@ CashPilot Desktop is at 2.0 and does not update itself: get new versions from th
 - **Proxied copies** -- Run extra copies through a SOCKS5, HTTP CONNECT or Tailscale exit-node proxy, so one computer earns on several IPs ([docs](docs/proxies.md))
 - **Node identities kept safe** -- Removing a service keeps its data, and encrypted backups take one click ([docs](docs/backup.md))
 - **Provider grades** -- Every catalog provider gets a letter grade on the web app's published criteria ([how we grade](https://geiserx.github.io/CashPilot/ratings/))
+- **Secure VM (Windows 11 Pro)** -- An opt-in Hyper-V VM for desktop-only earners, fenced off your files and home network, with the fence proven before it goes online ([docs](docs/secure-vm.md))
 - **Secure storage** -- Credentials encrypted at rest with AES-256-GCM and the master key in the OS keychain; the macOS build is signed and notarized by Apple
 
 ## Quick start
 
 1. Download the app from the [latest release](https://github.com/GeiserX/CashPilot-Desktop/releases/latest). Docker or Podman must be installed; the wizard helps if it is missing.
    - **CashPilot Desktop for Windows**: the installer, `CashPilot-Desktop-windows-amd64-setup.exe`. It installs for your account with no admin prompt and adds an uninstaller to Settings > Apps. The portable `CashPilot-Desktop-windows-amd64.exe` runs from any folder and installs nothing. Both use the same data.
+     The Windows build is not code-signed yet. SmartScreen may warn: choose More info, then Run anyway. Smart App Control (Windows 11) blocks unsigned apps, so CashPilot cannot start while it is on. Check the file against the release's `SHA256SUMS` ([details](docs/secure-vm.md#the-windows-download-is-not-code-signed)).
    - **CashPilot Desktop for macOS**: `CashPilot-Desktop-darwin-arm64.zip` for Apple silicon (M1 or newer), or `CashPilot-Desktop-darwin-amd64.zip` for an Intel Mac. Both need macOS 12 or newer.
    - **CashPilot Desktop for Linux**: `CashPilot-Desktop-linux-amd64.tar.gz`, for x64.
 2. Launch the app and pick how it runs: **Run everything here** (it collects your earnings and shows the dashboard) or **Join my CashPilot** (paste the block from your CashPilot's Fleet page, Add a box; the app tests the connection before it saves anything).
@@ -64,6 +66,7 @@ CashPilot bundles a catalog of 64 services, 41 active and 23 in beta in six grou
 - [Activity](docs/activity.md): what the opt-in Activity page reads, keeps and alerts on
 - [Supported services](docs/services.md): bandwidth-sharing explained, per-service limits and payouts, disclosure
 - [Custom services](docs/custom-services.md): run an image the catalog does not list, and what it may do
+- [Secure VM on Windows](docs/secure-vm.md): what it needs, install, verify and remove, SmartScreen and Smart App Control
 - [Proxied copies](docs/proxies.md): run extra copies through a proxy, what cannot, the traffic cap, Tailscale exit nodes
 - Moving from another tool: [money4band](docs/migrate/money4band.md), [CashFactory](docs/migrate/cashfactory.md), [InternetIncome](docs/migrate/internetincome.md)
 - [How it works](docs/how-it-works.md): the full design, grounded in the code
