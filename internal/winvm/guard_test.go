@@ -1307,29 +1307,46 @@ func TestBootRetriesAnUnfinishedCheckOfAnExistingCut(t *testing.T) {
 }
 
 func TestBootDoesNotStartAnUnattachedAdapter(t *testing.T) {
-	ctx := t.Context()
-	r := newRig(t)
-	r.f.SetVMState(r.p.VMID, "Off")
-	unattached := true
-	r.d.HV = tamperOnConnect{r.f, func() {
-		if unattached {
-			if err := r.f.Disconnect(ctx, r.p.VMID, r.p.Owner, r.p.AdapterID); err != nil {
-				t.Fatal(err)
+	for _, tc := range []struct {
+		name       string
+		cleanupErr error
+	}{
+		{name: "cleanup succeeds"},
+		{name: "cleanup fails", cleanupErr: errors.New("fake Hyper-V: could not undo the connect")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			r := newRig(t)
+			r.f.SetVMState(r.p.VMID, "Off")
+			unattached := true
+			r.d.HV = tamperOnConnect{r.f, func() {
+				if !unattached {
+					return
+				}
+				if err := r.f.Disconnect(ctx, r.p.VMID, r.p.Owner, r.p.AdapterID); err != nil {
+					t.Fatal(err)
+				}
+				if tc.cleanupErr != nil {
+					r.f.FailNext("Disconnect", tc.cleanupErr)
+				}
+			}}
+			loop := winvm.NewGuardLoop(r.d)
+			m := r.mark()
+			st := loop.Boot(ctx)
+			if calls := r.since(m); !slices.Contains(calls, "Connect") || slices.Contains(calls, "Start") {
+				t.Fatalf("guard did not wait for an actual switch attachment: %v", calls)
 			}
-		}
-	}}
-	loop := winvm.NewGuardLoop(r.d)
-	m := r.mark()
-	st := loop.Boot(ctx)
-	if calls := r.since(m); !slices.Contains(calls, "Connect") || slices.Contains(calls, "Start") {
-		t.Fatalf("guard did not wait for an actual switch attachment: %v", calls)
-	}
-	if st.Network == winvm.NetConnected || r.connectedNow() || !strings.Contains(st.Reason, "could not be connected safely") {
-		t.Fatalf("guard did not report the missing switch attachment: %+v", st)
-	}
-	unattached = false
-	if st := loop.Tick(ctx); st.Network != winvm.NetConnected || !r.connectedNow() {
-		t.Fatalf("guard did not retry attaching the adapter: %+v", st)
+			if tc.cleanupErr != nil && !r.logged(tc.cleanupErr.Error()) {
+				t.Fatal("the cleanup did not encounter the intended failure")
+			}
+			if st.Network != winvm.NetOff || st.Fence != winvm.FenceHeld || r.connectedNow() || !strings.Contains(st.Reason, "could not be connected safely") {
+				t.Errorf("guard did not report the missing switch attachment: %+v", st)
+			}
+			unattached = false
+			if st := loop.Tick(ctx); st.Network != winvm.NetConnected || !r.connectedNow() {
+				t.Fatalf("guard did not retry attaching the adapter: %+v", st)
+			}
+		})
 	}
 }
 
