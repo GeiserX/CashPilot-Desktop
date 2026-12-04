@@ -1,0 +1,1 @@
+- Update device limits, payout details and setup information in the Desktop catalog and service guide, including Wipter's USDT payouts.
