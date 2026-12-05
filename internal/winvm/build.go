@@ -329,6 +329,14 @@ func (b *builder) save() error {
 	return savePlanFile(b.Dir, b.p)
 }
 
+// Setup publishes just the stage the unelevated app needs. The desired plan
+// remains private to SYSTEM and Administrators.
+const (
+	installStageFile = "install-stage"
+	installNeedsVM   = "needs-vm\n"
+	installHasVM     = "has-vm\n"
+)
+
 func savePlanFile(dir string, p Plan) error {
 	raw, err := p.Marshal()
 	if err != nil {
@@ -337,7 +345,19 @@ func savePlanFile(dir string, p Plan) error {
 	if _, err := LoadPlan(raw); err != nil {
 		return fmt.Errorf("the plan would not load again: %w", err)
 	}
-	return writeAtomic(filepath.Join(dir, PlanFile), raw, adminOnly)
+	if err := writeAtomic(filepath.Join(dir, PlanFile), raw, adminOnly); err != nil {
+		return err
+	}
+	stage := installNeedsVM
+	if p.VMID != "" {
+		stage = installHasVM
+	}
+	path := filepath.Join(dir, installStageFile)
+	current, err := readCapped(path, 16, true)
+	if err == nil && string(current) == stage {
+		return nil
+	}
+	return writeAtomic(path, []byte(stage), usersRead)
 }
 
 // loadPrev reads the journal of an earlier run, if any.

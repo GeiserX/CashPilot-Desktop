@@ -66,6 +66,7 @@ func main() {
 	// elevated setup and removal, run by the admin bootstraps (vm_setup.go).
 	setup := fs.String(vmSetupFlag, "", "build or repair the Secure VM from this params file and prove its fence; admin only, no window")
 	remove := fs.String(vmRemoveFlag, "", "remove the Secure VM of this data folder; admin only, no window")
+	vmEarnerPassword := fs.Bool("vm-earner-password", false, "print the Windows Secure VM earner password and exit")
 	// --uninstall-cleanup is what the Windows uninstaller runs before it deletes the
 	// files: it removes the background helper, the RunOnce value and, when asked,
 	// the earning containers and the user's data (uninstall.go). No window.
@@ -82,6 +83,10 @@ func main() {
 	}
 	if *setup != "" || *remove != "" {
 		os.Exit(vmSetupMain(*setup, *remove, parseErr))
+	}
+
+	if *vmEarnerPassword {
+		os.Exit(vmEarnerPasswordMain(parseErr != nil || fs.NArg() != 0))
 	}
 
 	if *uninstall {

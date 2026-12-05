@@ -39,6 +39,14 @@ On Windows you install earners by hand in the VM:
 2. Download each earner from its official download page inside the VM, install it and sign in.
 3. Never sign in to your email, wallet or password manager inside the VM. Never type a password of this PC, or your CashPilot one, in the VM window: an app in the VM can draw a fake password box there.
 
+If the VM locks, use the guest's `earner` account to sign back in. On the host, search Start for **Credential Manager**, then open **Windows Credentials > Generic Credentials**. CashPilot stores the guest passwords in `CashPilot Desktop:securevm-guest-passwords`. Credential Manager hides the value, so open PowerShell under the Windows account that installed the VM and run this command to show the guest's `earner` password.
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\CashPilot Desktop\CashPilot Desktop.exe" --vm-earner-password | Write-Output
+```
+
+For a portable copy or a custom install location, use the full path to that CashPilot executable. Type the password on the VM's Windows sign-in screen.
+
 The Security page does not yet move earners into the VM or read their state from inside it. Check them in the VM window and on each vendor's dashboard.
 
 ## Verify and stay safe
@@ -65,7 +73,7 @@ Uninstalling CashPilot Desktop does not remove the Secure VM. Remove it in CashP
 CashPilot Desktop for Windows is not code-signed yet.
 
 - **SmartScreen** may warn when you open the download. Choose **More info**, then **Run anyway**.
-- **Smart App Control** (Windows 11) blocks unsigned apps, and it has no exception for one app. With Smart App Control on, CashPilot and its Secure VM guard cannot start. Windows can turn it on by itself while it is in evaluation mode. Check it in Windows Security > App & browser control > Smart App Control. CashPilot never turns it off for you.
+- **Smart App Control** (Windows 11) may block CashPilot or its Secure VM guard. Microsoft Defender's cloud check can allow an app it considers safe. If it cannot make that determination, Smart App Control requires a valid signature. Check the setting in Windows Security > App & browser control > Smart App Control. [Microsoft's Smart App Control FAQ](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions)
 - **Check the download.** Each release has a `SHA256SUMS` file. In PowerShell, compare the output of `Get-FileHash .\CashPilot-Desktop-windows-amd64-setup.exe` with the line for that file. With the GitHub CLI, `gh attestation verify <file> -R GeiserX/CashPilot-Desktop` checks that the release workflow built it.
 
 The admin prompt is not affected: it elevates Windows PowerShell, which Microsoft signs.

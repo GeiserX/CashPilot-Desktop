@@ -318,6 +318,7 @@ export interface SecureVMStatus {
   unfinished: boolean;
   leftovers?: boolean;
   // Windows, before a first install: the ISO, edition and key are still to pick.
+  mediaEditable?: boolean;
   needsMedia?: boolean;
   network: "connected" | "disconnected" | "off" | "absent" | string;
   fence: "held" | "cut" | "reprove-needed" | "unproven" | string;

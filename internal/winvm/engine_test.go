@@ -508,3 +508,48 @@ func TestStatusDistinguishesBrokenAndNewerGuardFiles(t *testing.T) {
 		t.Fatalf("status with drift in a readable guard file = %+v", st)
 	}
 }
+
+func TestRestartedInstallRequestsMediaUntilTheVMIsRecorded(t *testing.T) {
+	l := newEngineLab(t)
+	ctx := context.Background()
+	plan, err := NewPlan(testOptions(ProductNames()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := savePlanFile(l.dir, plan); err != nil {
+		t.Fatal(err)
+	}
+	st := l.e.Status(ctx)
+	if st.Installed || !st.Leftovers || !st.NeedsMedia {
+		t.Errorf("after restart with a plan and no VM, installed = %t, leftovers = %t, needs media = %t", st.Installed, st.Leftovers, st.NeedsMedia)
+	}
+	if err := l.e.Install(ctx, nil); err == nil {
+		t.Error("setup ran without the ISO needed to create the VM")
+	}
+	if len(l.stubs) != 0 {
+		t.Fatalf("setup asked for approval without media: %d requests", len(l.stubs))
+	}
+
+	if err := l.e.SetMedia(ctx, `C:\win.iso`, EditionPro, "ABCDE-ABCDE-ABCDE-ABCDE-ABCDE"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.e.Install(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(l.params) != 1 || l.params[0].ISO != `C:\win.iso` || l.params[0].ImageIndex != 6 {
+		t.Fatal("resumed setup did not get the selected ISO and edition")
+	}
+
+	if err := savePlanFile(l.dir, testPlan(t, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if st := l.e.Status(ctx); st.NeedsMedia {
+		t.Errorf("repair of a recorded VM still needs media: %+v", st)
+	}
+	if err := l.e.Install(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(l.params) != 2 || l.params[1].ISO != "" {
+		t.Fatal("repair requested Windows media")
+	}
+}

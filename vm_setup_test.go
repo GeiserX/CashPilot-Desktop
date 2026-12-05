@@ -235,3 +235,24 @@ func TestRemoveLogKeepsTheReasonWithoutStderr(t *testing.T) {
 		t.Fatalf("a finished Remove left remove.log: %v", err)
 	}
 }
+
+func TestWriteVMEarnerPasswordShowsOnlyTheGuestEarner(t *testing.T) {
+	var out bytes.Buffer
+	if err := writeVMEarnerPassword(&out, func() (string, string, error) {
+		return "fixture-admin", "fixture-earner", nil
+	}); err != nil || out.String() != "fixture-earner\n" {
+		t.Fatalf("earner password output = %q, %v", out.String(), err)
+	}
+	out.Reset()
+	failure := errors.New("fixture keychain unavailable")
+	if err := writeVMEarnerPassword(&out, func() (string, string, error) {
+		return "fixture-admin", "", failure
+	}); !errors.Is(err, failure) || out.Len() != 0 {
+		t.Fatalf("unreadable credential returned %v with output %q", err, out.String())
+	}
+	if err := writeVMEarnerPassword(&out, func() (string, string, error) {
+		return "", "", nil
+	}); err == nil || out.Len() != 0 {
+		t.Fatalf("missing credential returned %v with output %q", err, out.String())
+	}
+}

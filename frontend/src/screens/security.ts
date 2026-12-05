@@ -5,7 +5,7 @@ import { activeView } from "../app/store";
 import { showErrorToast } from "../app/toast";
 import { t } from "../render/i18n";
 import { wireOpenLinks } from "../render/open_links";
-import { renderSecureVM, unreadSecureVM, type SecureVMMedia } from "../render/securevm";
+import { canEditSecureVMMedia, hasSecureVMMedia, renderSecureVM, secureVMInstallReady, unreadSecureVM, type SecureVMMedia } from "../render/securevm";
 import type { AppState, SecureVMRemoveResult, SecureVMStatus as SecureVMReading } from "../wails";
 
 // The Security page: the Secure VM, its fence proof and where each earner
@@ -81,13 +81,18 @@ async function refreshSecureVM() {
   const slot = document.querySelector<HTMLDivElement>("#securevm-slot");
   if (!slot || activeView !== "security") return;
   const focus = secureVMFocusSelector(slot);
+  const active = document.activeElement;
+  const selection = focus && active instanceof HTMLInputElement && active.selectionStart !== null && active.selectionEnd !== null
+    ? { start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection ?? undefined }
+    : undefined;
   slot.innerHTML = renderSecureVM(secureVM, { askUndo: secureVMAskUndo, removal: secureVMRemoval, media: secureVMMedia });
   wireSecureVM();
   if (focus) {
     const el = slot.querySelector<HTMLElement>(focus);
     el?.focus();
-    // A redraw while the key is typed keeps the caret at its end.
-    if (el instanceof HTMLInputElement) el.setSelectionRange(el.value.length, el.value.length);
+    if (el instanceof HTMLInputElement && selection) {
+      el.setSelectionRange(selection.start, selection.end, selection.direction);
+    }
   }
 }
 
@@ -119,7 +124,9 @@ function wireSecureVM() {
         case "install":
           secureVMRemoval = null;
           runSecureVM(async () => {
-            if (secureVM?.needsMedia) await SecureVMSetMedia(secureVMMedia.iso, secureVMMedia.edition, secureVMMedia.key);
+            if (secureVM && canEditSecureVMMedia(secureVM) && hasSecureVMMedia(secureVMMedia)) {
+              await SecureVMSetMedia(secureVMMedia.iso, secureVMMedia.edition, secureVMMedia.key);
+            }
             await SecureVMInstall();
             secureVMMedia.key = "";
           });
@@ -154,7 +161,7 @@ function wireSecureVM() {
   slot.querySelector<HTMLInputElement>("[data-securevm-key]")?.addEventListener("input", (ev) => {
     secureVMMedia.key = (ev.target as HTMLInputElement).value;
     const install = slot.querySelector<HTMLButtonElement>('[data-securevm-action="install"]');
-    if (install && !secureVM?.busy) install.disabled = secureVMMedia.iso === "" || secureVMMedia.key.trim() === "";
+    if (install && secureVM && !secureVM.busy) install.disabled = !secureVMInstallReady(secureVM, secureVMMedia);
   });
   wireOpenLinks(slot, BrowserOpenURL);
   slot.querySelectorAll<HTMLButtonElement>("[data-securevm-place]").forEach((button) => {

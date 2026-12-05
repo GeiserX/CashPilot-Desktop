@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/GeiserX/CashPilot-Desktop/internal/config"
 	"github.com/GeiserX/CashPilot-Desktop/internal/winvm"
 )
 
@@ -281,4 +282,28 @@ func writeRemoveResult(w io.Writer, res winvm.RemoveResult, err error) {
 	if err != nil {
 		fmt.Fprintln(w, "vm-remove:", err)
 	}
+}
+
+func vmEarnerPasswordMain(badArgs bool) int {
+	if badArgs || runtime.GOOS != "windows" {
+		fmt.Fprintln(os.Stderr, "Use --vm-earner-password on Windows with no arguments.")
+		return vmExitUsage
+	}
+	if err := writeVMEarnerPassword(os.Stdout, config.SecureVMPasswords{}.Get); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return vmExitFailed
+	}
+	return vmExitOK
+}
+
+func writeVMEarnerPassword(out io.Writer, read func() (string, string, error)) error {
+	_, earner, err := read()
+	if err != nil {
+		return err
+	}
+	if earner == "" {
+		return errors.New("no Secure VM earner password is saved in this Windows account")
+	}
+	_, err = fmt.Fprintln(out, earner)
+	return err
 }
