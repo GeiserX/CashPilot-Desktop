@@ -104,8 +104,15 @@ jobs:
       - name: Test (Secure VM lab build)
         run: go test -tags winvmlab ./internal/winvm/
 
+      # Record coverage for the native archive permission tests separately
+      # from the longer Windows suite.
+      - name: Test (Windows backup archive coverage)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: go test -coverprofile=coverage.out ./cmd/cpbackup
+
       - name: Upload coverage to Codecov
-        if: matrix.coverage
+        if: matrix.coverage || runner.os == 'Windows'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: coverage.out
