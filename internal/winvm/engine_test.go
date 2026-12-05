@@ -402,3 +402,109 @@ func TestNoScreenToOpenWithoutAVM(t *testing.T) {
 		t.Errorf("OpenScreen with no VM: err %v, opened %v", err, l.opened)
 	}
 }
+
+func TestSetMediaKeepsThePreviousISOWhenReadingFails(t *testing.T) {
+	l := newEngineLab(t)
+	ctx := context.Background()
+	const key = "ABCDE-ABCDE-ABCDE-ABCDE-ABCDE"
+	if err := l.e.SetMedia(ctx, `C:\first.iso`, EditionPro, key); err != nil {
+		t.Fatal(err)
+	}
+	l.e.d.Images = func(context.Context, string) ([]WIMImage, error) {
+		return nil, errors.New("fixture ISO read failed")
+	}
+	if err := l.e.SetMedia(ctx, `C:\second.iso`, EditionPro, key); err == nil || !strings.Contains(err.Error(), "fixture ISO read failed") {
+		t.Fatalf("reading the second ISO returned %v; want the read error", err)
+	}
+	if err := l.e.Install(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(l.params) != 1 || l.params[0].ISO != `C:\first.iso` {
+		t.Fatal("the failed read replaced the selected ISO")
+	}
+}
+
+func TestInstallStopsBeforeApprovalWhenPreparationFails(t *testing.T) {
+	for _, tc := range []struct {
+		name, reason string
+		setup        func(*engineLab)
+	}{
+		{"keychain", "fixture keychain locked", func(l *engineLab) {
+			l.pw.getErr = errors.New("fixture keychain locked")
+		}},
+		{"read SID", "fixture SID unavailable", func(l *engineLab) {
+			l.e.d.UserSID = func() (string, error) { return "", errors.New("fixture SID unavailable") }
+		}},
+		{"validate SID", "not the SID of one user account", func(l *engineLab) {
+			l.e.d.UserSID = func() (string, error) { return "invalid", nil }
+		}},
+		{"read executable", "missing-executable.exe", func(l *engineLab) {
+			l.e.d.Exe = filepath.Join(l.dir, "missing-executable.exe")
+		}},
+		{"make private folder", "missing-temp-parent", func(l *engineLab) {
+			l.e.d.TempDir = filepath.Join(l.dir, "missing-temp-parent")
+		}},
+		{"build bootstrap stub", "fixture stub refused", func(l *engineLab) {
+			l.e.d.Stub = func(runtime.SecureVMStub) (string, error) { return "", errors.New("fixture stub refused") }
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newEngineLab(t)
+			ctx := context.Background()
+			if err := l.e.SetMedia(ctx, `C:\win.iso`, EditionPro, "ABCDE-ABCDE-ABCDE-ABCDE-ABCDE"); err != nil {
+				t.Fatal(err)
+			}
+			tc.setup(l)
+			l.e.d.Elevate = func(context.Context, string) (runtime.ElevatedResult, error) {
+				t.Error("setup asked for approval after preparation failed")
+				return runtime.ElevatedResult{}, errors.New("unexpected elevation")
+			}
+			err := l.e.Install(ctx, nil)
+			if err == nil || !strings.Contains(err.Error(), tc.reason) {
+				t.Fatalf("Install = %v; want %q", err, tc.reason)
+			}
+			if st := l.e.Status(ctx); st.Busy != "" || st.NeedsMedia || st.LastError != err.Error() {
+				t.Fatalf("after a failed install, busy = %q, needs media = %t, last error = %q", st.Busy, st.NeedsMedia, st.LastError)
+			}
+		})
+	}
+}
+
+func TestVerifyRequiresAPlanAndAnUpdatedProof(t *testing.T) {
+	l := newEngineLab(t)
+	ctx := context.Background()
+	if _, err := l.e.Verify(ctx, nil); err == nil || len(l.stubs) != 0 {
+		t.Fatalf("Verify before setup returned %v and ran %d admin steps", err, len(l.stubs))
+	}
+	l.write(PlanFile, "{}")
+	proof, err := l.e.Verify(ctx, nil)
+	if !errors.Is(err, os.ErrNotExist) || proof.Green || len(l.stubs) != 1 {
+		t.Fatalf("Verify without a new proof returned %+v, %v and ran %d admin steps", proof, err, len(l.stubs))
+	}
+}
+
+func TestStatusDistinguishesBrokenAndNewerGuardFiles(t *testing.T) {
+	l := newEngineLab(t)
+	ctx := context.Background()
+	l.built()
+	l.write(ProofFile, "{")
+	l.write(StatusFile, "{")
+	if st := l.e.Status(ctx); st.Installed || !st.Leftovers || st.UpdateNeeded || st.Fence != securevm.FenceUnknown || st.Reason == "" {
+		t.Fatalf("status with malformed guard files = %+v", st)
+	}
+
+	l.built()
+	l.write(StatusFile, Status{Version: StatusVersion + 1, Network: NetConnected, Fence: FenceHeld})
+	if st := l.e.Status(ctx); !st.Installed || !st.UpdateNeeded || st.Fence != securevm.FenceUnknown || st.Network != securevm.NetAbsent {
+		t.Fatalf("status with a newer guard format = %+v", st)
+	}
+
+	l.write(StatusFile, Status{
+		Version: StatusVersion, WrittenAt: l.now, Network: NetDisconnected, Fence: FenceCut,
+		Changes: []Change{{Field: "adapter", Want: "detached", Got: "attached"}},
+	})
+	st := l.e.Status(ctx)
+	if st.UpdateNeeded || st.Fence != securevm.FenceCut || len(st.Changes) != 1 || st.Changes[0] != "adapter: want detached, got attached" {
+		t.Fatalf("status with drift in a readable guard file = %+v", st)
+	}
+}
