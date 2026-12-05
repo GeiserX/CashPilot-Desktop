@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -95,8 +96,8 @@ func PoolAddressHash(slug string, credentials map[string]string) (string, bool) 
 	return poolAddressHash(address), true
 }
 
-// ErrPayoutAddressChanged means a read was discarded after a settings change.
-var ErrPayoutAddressChanged = errors.New("The saved payout address changed during the balance check. Check the balance again.")
+// ErrBalanceAccountChanged means a read was discarded after a settings change.
+var ErrBalanceAccountChanged = errors.New("The saved account settings changed during the balance check. Check the balance again.")
 
 // KindUnread is the error kind of a collect whose login worked but whose figure
 // nothing could read (a Mysterium node that is not on this machine). Not a
@@ -178,20 +179,20 @@ func (r *Registry) Collect(ctx context.Context, slug string, credentials map[str
 	return r.store.SaveEarnings(r.collectRecord(ctx, slug, credentials))
 }
 
-// CollectSaved takes credentials read from the store. A pool read is saved
-// only if its payout address still matches after the network request.
+// CollectSaved saves the read only if the saved account still matches after
+// the network request. For pools the account is the payout address and coin.
 func (r *Registry) CollectSaved(ctx context.Context, slug string, credentials map[string]string) (store.EarningsRecord, error) {
 	hash, pool := PoolAddressHash(slug, credentials)
-	if !pool {
-		return r.Collect(ctx, slug, credentials)
-	}
 	record := r.collectRecord(ctx, slug, credentials)
 	saved, matched, err := r.store.SaveEarningsIfCredentialsMatch(record, func(current map[string]string) bool {
-		currentHash, _ := PoolAddressHash(slug, current)
-		return currentHash == hash
+		if pool {
+			currentHash, _ := PoolAddressHash(slug, current)
+			return currentHash == hash
+		}
+		return maps.Equal(current, credentials)
 	})
 	if err == nil && !matched {
-		return store.EarningsRecord{}, ErrPayoutAddressChanged
+		return store.EarningsRecord{}, ErrBalanceAccountChanged
 	}
 	return saved, err
 }

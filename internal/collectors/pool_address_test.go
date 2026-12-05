@@ -85,8 +85,8 @@ func TestCollectSavedDiscardsReadForReplacedAddress(t *testing.T) {
 			})}
 
 			record, err := registry.CollectSaved(context.Background(), "supportxmr", creds)
-			if !errors.Is(err, ErrPayoutAddressChanged) || record != (store.EarningsRecord{}) {
-				t.Fatalf("CollectSaved = %+v, %v; want the read discarded with ErrPayoutAddressChanged", record, err)
+			if !errors.Is(err, ErrBalanceAccountChanged) || record != (store.EarningsRecord{}) {
+				t.Fatalf("CollectSaved = %+v, %v; want the read discarded with ErrBalanceAccountChanged", record, err)
 			}
 			if got := registry.store.ListLatestEarnings(); len(got) != 0 {
 				t.Fatalf("the read for the old address was saved: %+v", got)
@@ -112,14 +112,57 @@ func TestCollectSavedDiscardsReadForReplacedAddress(t *testing.T) {
 	}
 }
 
-// A service without a payout address saves like Collect, with no credential check.
+// A service without a payout address still saves collector errors from the current account.
 func TestCollectSavedWithoutPayoutAddressSavesTheResult(t *testing.T) {
 	registry := newTestRegistry(t, &stubTransport{})
-	record, err := registry.CollectSaved(context.Background(), "not-a-service", map[string]string{"TOKEN": "x"})
+	creds := map[string]string{"TOKEN": "x"}
+	if err := registry.store.SaveCredentials("not-a-service", creds); err != nil {
+		t.Fatal(err)
+	}
+	record, err := registry.CollectSaved(context.Background(), "not-a-service", creds)
 	if err != nil || !strings.Contains(record.Error, "not ported yet") || record.PoolAddressHash != "" {
 		t.Fatalf("CollectSaved = %+v, %v; want the collector error saved", record, err)
 	}
 	if got := registry.store.ListLatestEarnings(); len(got) != 1 || got[0].Platform != "not-a-service" {
 		t.Fatalf("latest earnings = %+v; want the one saved row", got)
+	}
+}
+
+func TestCollectSavedDiscardsReadForReplacedAccount(t *testing.T) {
+	const slug = "earnapp"
+	oldAccount := map[string]string{"EARNAPP_OAUTH_TOKEN": "old-fixture-token"}
+	newAccount := map[string]string{"EARNAPP_OAUTH_TOKEN": "new-fixture-token"}
+	stub := &stubTransport{routes: map[string]stubResponse{
+		"GET https://earnapp.com/dashboard/api/sec/rotate_xsrf": {body: "{}"},
+		"GET https://earnapp.com/dashboard/api/money":           {body: `{"balance":25}`},
+	}}
+	registry := newTestRegistry(t, stub)
+	if err := registry.store.SaveCredentials(slug, oldAccount); err != nil {
+		t.Fatal(err)
+	}
+	registry.http = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/dashboard/api/money" {
+			if err := registry.store.SaveCredentials(slug, newAccount); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return stub.RoundTrip(req)
+	})}
+
+	record, err := registry.CollectSaved(context.Background(), slug, oldAccount)
+	if !errors.Is(err, ErrBalanceAccountChanged) || record != (store.EarningsRecord{}) {
+		t.Fatalf("CollectSaved = %+v, %v; want the previous account's read discarded", record, err)
+	}
+	if got := registry.store.ListLatestEarnings(); len(got) != 0 {
+		t.Fatalf("the read for the old account was saved: %+v", got)
+	}
+
+	record, err = registry.CollectSaved(context.Background(), slug, newAccount)
+	if err != nil || record.Error != "" || record.Balance != 25 {
+		t.Fatalf("CollectSaved = %+v, %v; want the current account's balance", record, err)
+	}
+	currency, err := registry.store.LatestBalanceCurrency(slug, false, "")
+	if err != nil || currency != "USD" {
+		t.Fatalf("currency = %q, %v; want the current account's USD", currency, err)
 	}
 }

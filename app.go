@@ -1962,7 +1962,7 @@ func (a *App) CollectService(slug string) (store.EarningsRecord, error) {
 	}
 	record, err := a.collectors.CollectSaved(a.ctx, slug, creds)
 	if err != nil {
-		if !errors.Is(err, collectors.ErrPayoutAddressChanged) {
+		if !errors.Is(err, collectors.ErrBalanceAccountChanged) {
 			a.emitError("collector", err)
 		}
 		return store.EarningsRecord{}, err
@@ -1987,7 +1987,7 @@ func (a *App) collectOne(ctx context.Context, slug string) {
 	}
 	record, err := a.collectors.CollectSaved(ctx, slug, creds)
 	if err != nil {
-		if !errors.Is(err, collectors.ErrPayoutAddressChanged) {
+		if !errors.Is(err, collectors.ErrBalanceAccountChanged) {
 			a.emitError("collector", err)
 		}
 		return
@@ -2079,7 +2079,7 @@ func (a *App) collectAll(ctx context.Context) {
 				return
 			}
 			if _, err := a.collectors.CollectSaved(ctx, slug, creds); err != nil {
-				if !errors.Is(err, collectors.ErrPayoutAddressChanged) {
+				if !errors.Is(err, collectors.ErrBalanceAccountChanged) {
 					a.emitError("collector", err)
 				}
 				return
