@@ -453,3 +453,41 @@ func TestBlankPayoutCurrencyUsesTheCurrentAccount(t *testing.T) {
 	saveFailedCheck(t, app, slug)
 	wantPayoutCurrency("", "GBP")
 }
+
+func TestBlankPayoutCurrencyReportsReadErrors(t *testing.T) {
+	for _, tc := range []struct {
+		slug, fault, wantError string
+	}{
+		{
+			slug: "unmineable",
+			fault: `INSERT INTO credentials(slug, value, updated_at)
+				VALUES('unmineable', 'invalid ciphertext', datetime('now'))`,
+			wantError: "illegal base64 data",
+		},
+		{
+			slug:      "earnapp",
+			fault:     "ALTER TABLE earnings_currency_cutoffs RENAME TO unavailable_currency_cutoffs",
+			wantError: "no such table: earnings_currency_cutoffs",
+		},
+	} {
+		t.Run(tc.slug, func(t *testing.T) {
+			app := payoutApp(t)
+			db := rawDB(t, app.cfg.DataDir())
+			if _, err := db.Exec(tc.fault); err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := app.recordPayout(tc.slug, 5, "", "", "", payoutNow)
+			if err == nil || !strings.Contains(err.Error(), tc.wantError) || got != (store.Payout{}) {
+				t.Fatalf("cash-out with unreadable currency = %+v, %v; want %q", got, err, tc.wantError)
+			}
+			if ledger, err := app.store.ListPayouts(tc.slug); err != nil || len(ledger) != 0 {
+				t.Fatalf("ledger after refused cash-out = %+v, %v; want no payouts", ledger, err)
+			}
+			explicit, err := app.recordPayout(tc.slug, 5, "USD", "", "", payoutNow)
+			if err != nil || explicit.Currency != "USD" {
+				t.Fatalf("explicit cash-out = %+v, %v; want USD with no currency lookup", explicit, err)
+			}
+		})
+	}
+}
