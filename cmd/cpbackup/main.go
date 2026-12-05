@@ -30,7 +30,7 @@ import (
 var errArchivePermissions = errors.New("could not verify private archive permissions")
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, readSecret))
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, readSecret, createArchive))
 }
 
 // readSecret reads one line without echo from a terminal, or plainly from a pipe.
@@ -49,7 +49,7 @@ func readSecret(prompt string) (string, error) {
 	return strings.TrimRight(line, "\r\n"), nil
 }
 
-func run(args []string, stdout, stderr io.Writer, secret func(string) (string, error)) (exitCode int) {
+func run(args []string, stdout, stderr io.Writer, secret func(string) (string, error), create func(string) (*os.File, error)) (exitCode int) {
 	usage := "usage: cpbackup decrypt FILE --out DIR | cpbackup keygen"
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, usage)
@@ -159,7 +159,7 @@ func run(args []string, stdout, stderr io.Writer, secret func(string) (string, e
 	for _, name := range names {
 		path := filepath.Join(*out, name+".tar")
 		// Create a private file without overwriting an earlier restore.
-		f, err := createArchive(path)
+		f, err := create(path)
 		if err != nil {
 			if errors.Is(err, errArchivePermissions) {
 				fmt.Fprintf(stderr, "error: %v. Choose an --out folder on a drive that supports Windows permissions.\n", err)

@@ -33,6 +33,46 @@ func TestOpenPrivateArchiveRejectsAnUnexpectedAccessRule(t *testing.T) {
 	}
 }
 
+func TestCheckArchivePermissionsRejectsTheWrongUser(t *testing.T) {
+	f, err := createArchive(filepath.Join(t.TempDir(), "identity.tar"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	other, err := windows.CreateWellKnownSid(windows.WinWorldSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkArchivePermissions(windows.Handle(f.Fd()), other); err == nil || err.Error() != "expected full access for the current user only" {
+		t.Fatalf("expected the archive's user to differ from the supplied SID, got %v", err)
+	}
+}
+
+func TestCheckArchivePermissionsRequiresAReadableDACL(t *testing.T) {
+	if err := checkArchivePermissions(windows.InvalidHandle, nil); err == nil {
+		t.Fatal("accepted a handle whose access rules could not be read")
+	}
+}
+
+func TestCreateArchiveRejectsMalformedPaths(t *testing.T) {
+	for _, path := range []string{"invalid\x00.tar", "\\\\?\\C:\\invalid\x00.tar"} {
+		if f, err := createArchive(path); f != nil || err == nil {
+			if f != nil {
+				_ = f.Close()
+			}
+			t.Fatalf("accepted invalid archive path %q", path)
+		}
+	}
+}
+
+func TestArchiveWindowsPathExtendsLongUNCPaths(t *testing.T) {
+	path := "\\\\backup.example\\archives\\" + strings.Repeat("a", 125) + "\\" + strings.Repeat("b", 125) + "\\identity.tar"
+	want := "\\\\?\\UNC\\" + path[2:]
+	if got, err := archiveWindowsPath(path); err != nil || got != want {
+		t.Fatalf("extended UNC path = %q, %v; want %q", got, err, want)
+	}
+}
+
 func TestCreateArchiveAtAnExtendedLengthPath(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), strings.Repeat("a", 125), strings.Repeat("b", 125))
 	if err := os.MkdirAll(dir, 0o700); err != nil {

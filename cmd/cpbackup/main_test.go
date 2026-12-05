@@ -12,9 +12,8 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/statebackup"
 )
 
-// The command opens a backup the web app made and writes one tar per mount, and
-// refuses to overwrite an earlier restore.
-func TestDecryptWritesOneTarPerMount(t *testing.T) {
+func writeWebBackupFixture(t *testing.T, dir string) (string, func(string) (string, error)) {
+	t.Helper()
 	raw, err := os.ReadFile("../../internal/statebackup/testdata/web_vectors.json")
 	if err != nil {
 		t.Fatal(err)
@@ -26,17 +25,26 @@ func TestDecryptWritesOneTarPerMount(t *testing.T) {
 	if err := json.Unmarshal(raw, &v); err != nil {
 		t.Fatal(err)
 	}
-	bundle, _ := base64.StdEncoding.DecodeString(v.PassphraseBundle)
-	dir := t.TempDir()
+	bundle, err := base64.StdEncoding.DecodeString(v.PassphraseBundle)
+	if err != nil {
+		t.Fatal(err)
+	}
 	file := filepath.Join(dir, "b.cpbackup")
 	if err := os.WriteFile(file, bundle, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return file, func(string) (string, error) { return v.Passphrase, nil }
+}
+
+// The command opens a backup the web app made and writes one tar per mount, and
+// refuses to overwrite an earlier restore.
+func TestDecryptWritesOneTarPerMount(t *testing.T) {
+	dir := t.TempDir()
+	file, secret := writeWebBackupFixture(t, dir)
 	out := filepath.Join(dir, "out")
-	secret := func(string) (string, error) { return v.Passphrase, nil }
 
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"decrypt", file, "--out", out}, &stdout, &stderr, secret); code != 0 {
+	if code := run([]string{"decrypt", file, "--out", out}, &stdout, &stderr, secret, createArchive); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	for _, name := range []string{"identity.tar", "mysterium-node.tar"} {
@@ -48,11 +56,11 @@ func TestDecryptWritesOneTarPerMount(t *testing.T) {
 		t.Errorf("stdout = %s", stdout.String())
 	}
 
-	if code := run([]string{"decrypt", file, "--out", out}, &stdout, &stderr, secret); code == 0 {
+	if code := run([]string{"decrypt", file, "--out", out}, &stdout, &stderr, secret, createArchive); code == 0 {
 		t.Fatal("a second decrypt overwrote the first")
 	}
 	wrong := func(string) (string, error) { return "not the passphrase", nil }
-	if code := run([]string{"decrypt", file, "--out", filepath.Join(dir, "o2")}, &stdout, &stderr, wrong); code == 0 {
+	if code := run([]string{"decrypt", file, "--out", filepath.Join(dir, "o2")}, &stdout, &stderr, wrong, createArchive); code == 0 {
 		t.Fatal("a wrong passphrase decrypted")
 	}
 
@@ -64,7 +72,7 @@ func TestDecryptWritesOneTarPerMount(t *testing.T) {
 	if err := os.WriteFile(previous, []byte("earlier archive"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code := run([]string{"decrypt", file, "--out", mixed}, &stdout, &stderr, secret); code == 0 {
+	if code := run([]string{"decrypt", file, "--out", mixed}, &stdout, &stderr, secret, createArchive); code == 0 {
 		t.Fatal("the decrypt replaced an earlier archive")
 	}
 	if _, err := os.Stat(filepath.Join(mixed, "identity.tar")); !os.IsNotExist(err) {
@@ -72,6 +80,33 @@ func TestDecryptWritesOneTarPerMount(t *testing.T) {
 	}
 	if data, err := os.ReadFile(previous); err != nil || string(data) != "earlier archive" {
 		t.Fatalf("the failed decrypt damaged the earlier archive: %q, %v", data, err)
+	}
+}
+
+func TestDecryptReportsPrivateArchivePermissionFailure(t *testing.T) {
+	dir := t.TempDir()
+	file, secret := writeWebBackupFixture(t, dir)
+	out := filepath.Join(dir, "out")
+	create := func(path string) (*os.File, error) {
+		if filepath.Base(path) == "mysterium-node.tar" {
+			if _, err := os.Stat(filepath.Join(out, "identity.tar")); err != nil {
+				t.Fatalf("the first archive must exist before the second is refused: %v", err)
+			}
+			return nil, &os.PathError{Op: "secure create", Path: path, Err: errArchivePermissions}
+		}
+		return createArchive(path)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"decrypt", file, "--out", out}, &stdout, &stderr, secret, create); code != 1 {
+		t.Fatalf("exit = %d, want 1: %s", code, stderr.String())
+	}
+	if stdout.Len() != 0 || !strings.Contains(stderr.String(), "Choose an --out folder on a drive that supports Windows permissions") {
+		t.Fatalf("stdout = %q, stderr = %q", stdout.String(), stderr.String())
+	}
+	entries, err := os.ReadDir(out)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("failed decrypt left archives behind: %v, %v", entries, err)
 	}
 }
 
@@ -93,7 +128,7 @@ func TestDecryptRejectsAnOversizedInput(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	output := filepath.Join(t.TempDir(), "decrypt")
-	if code := run([]string{"decrypt", file.Name(), "--out", output}, &stdout, &stderr, secret); code != 1 {
+	if code := run([]string{"decrypt", file.Name(), "--out", output}, &stdout, &stderr, secret, createArchive); code != 1 {
 		t.Fatalf("exit = %d, stderr = %s", code, stderr.String())
 	}
 	if !strings.Contains(stderr.String(), "larger than any backup") {
