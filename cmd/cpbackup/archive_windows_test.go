@@ -48,9 +48,34 @@ func TestCheckArchivePermissionsRejectsTheWrongUser(t *testing.T) {
 	}
 }
 
-func TestCheckArchivePermissionsRequiresAReadableDACL(t *testing.T) {
-	if err := checkArchivePermissions(windows.InvalidHandle, nil); err == nil {
-		t.Fatal("accepted a handle whose access rules could not be read")
+func TestUnverifiedArchiveReportsReadAndCleanupFailures(t *testing.T) {
+	dir, me := sharedFolder(t)
+	path := filepath.Join(dir, "unverified.tar")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// This handle has neither READ_CONTROL nor DELETE, so both native
+	// operations fail with access denied on an otherwise usable file.
+	handle, err := windows.CreateFile(p, windows.FILE_READ_DATA, 0, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	permissionErr := checkArchivePermissions(handle, me)
+	if !errors.Is(permissionErr, windows.ERROR_ACCESS_DENIED) {
+		_ = windows.CloseHandle(handle)
+		t.Fatalf("expected the DACL read to be denied, got %v", permissionErr)
+	}
+	err = discardUnverifiedArchive(path, handle, permissionErr)
+	if !errors.Is(err, errArchivePermissions) || !strings.Contains(err.Error(), "could not remove the empty archive") {
+		t.Fatalf("expected both the permissions and cleanup failures, got %v", err)
+	}
+	// The file is still present, but the failed cleanup closed its exclusive handle.
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("could not remove the archive after the handle was closed: %v", err)
 	}
 }
 

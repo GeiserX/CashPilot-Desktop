@@ -50,17 +50,21 @@ func openPrivateArchive(path string, me *windows.SID, sd *windows.SECURITY_DESCR
 		return nil, &os.PathError{Op: "create", Path: path, Err: err}
 	}
 	if err := checkArchivePermissions(h, me); err != nil {
-		// Nothing has been written. Remove this empty file through its own
-		// handle so cleanup cannot reach a replacement at the same name.
-		deleteFile := byte(1)
-		deleteErr := windows.SetFileInformationByHandle(h, windows.FileDispositionInfo, &deleteFile, 1)
-		closeErr := windows.CloseHandle(h)
-		if deleteErr != nil {
-			deleteErr = fmt.Errorf("could not remove the empty archive: %w", deleteErr)
-		}
-		return nil, &os.PathError{Op: "secure create", Path: path, Err: errors.Join(errArchivePermissions, err, deleteErr, closeErr)}
+		return nil, discardUnverifiedArchive(path, h, err)
 	}
 	return os.NewFile(uintptr(h), path), nil
+}
+
+// Remove the empty archive through its handle so cleanup cannot reach a
+// replacement at the same name.
+func discardUnverifiedArchive(path string, handle windows.Handle, cause error) error {
+	deleteFile := byte(1)
+	deleteErr := windows.SetFileInformationByHandle(handle, windows.FileDispositionInfo, &deleteFile, 1)
+	closeErr := windows.CloseHandle(handle)
+	if deleteErr != nil {
+		deleteErr = fmt.Errorf("could not remove the empty archive: %w", deleteErr)
+	}
+	return &os.PathError{Op: "secure create", Path: path, Err: errors.Join(errArchivePermissions, cause, deleteErr, closeErr)}
 }
 
 // Some destinations ignore the supplied access rules. Read them back on the
