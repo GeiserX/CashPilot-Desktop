@@ -4,13 +4,36 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/statebackup"
 )
+
+func TestCommandWithoutArgsShowsUsage(t *testing.T) {
+	const child = "CASHPILOT_TEST_CPBACKUP_CHILD"
+	if os.Getenv(child) == "1" {
+		os.Args = os.Args[:1]
+		main()
+		t.Fatal("cpbackup returned without exiting")
+	}
+
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), executable, "-test.run=^TestCommandWithoutArgsShowsUsage$")
+	cmd.Env = append(os.Environ(), child+"=1")
+	out, err := cmd.CombinedOutput()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 2 || !bytes.Contains(out, []byte("usage: cpbackup decrypt FILE --out DIR | cpbackup keygen")) {
+		t.Fatalf("cpbackup without arguments: %v, output %q", err, out)
+	}
+}
 
 func writeWebBackupFixture(t *testing.T, dir string) (string, func(string) (string, error)) {
 	t.Helper()
