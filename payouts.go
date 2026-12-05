@@ -139,7 +139,8 @@ func (a *App) recordPayout(slug string, amount float64, currency, method, date s
 // balanceCurrency is the unit of the service's current balance: its latest
 // successful read, even when a later check failed. For a pool that read must be
 // of the saved payout address (on unMineable, the address and the coin), as the
-// summary's Total uses. "" when there is no such read.
+// summary's Total uses. For other services it must follow the last change to
+// saved credentials. The currency is empty when there is no such read.
 func (a *App) balanceCurrency(slug string) (string, error) {
 	hash, pool := collectors.PoolAddressHash(slug, nil)
 	if pool {

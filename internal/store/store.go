@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"math"
 	mrand "math/rand/v2"
 	"os"
@@ -236,18 +237,58 @@ func (s *Store) SaveCredentials(slug string, values map[string]string) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.execWrite(`
-		INSERT INTO credentials(slug, value, updated_at)
-		VALUES(?, ?, datetime('now'))
-		ON CONFLICT(slug) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at
-	`, slug, encrypted)
-	return err
+	return s.writeCredentials(slug, values, encrypted)
 }
 
 // DeleteCredentials removes what is stored for slug. Nothing stored is not an error.
 func (s *Store) DeleteCredentials(slug string) error {
-	_, err := s.execWrite(`DELETE FROM credentials WHERE slug = ?`, slug)
-	return err
+	return s.writeCredentials(slug, nil, "")
+}
+
+func (s *Store) writeCredentials(slug string, values map[string]string, encrypted string) error {
+	return retryBusy(func() error {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+
+		var previous string
+		if err := tx.QueryRow(`
+			SELECT COALESCE((SELECT value FROM credentials WHERE slug = ?), '')
+		`, slug).Scan(&previous); err != nil {
+			return err
+		}
+		var current map[string]string
+		var readErr error
+		if previous != "" {
+			current, readErr = s.decodeCredentials(previous)
+		}
+		if encrypted == "" {
+			_, err = tx.Exec(`DELETE FROM credentials WHERE slug = ?`, slug)
+		} else {
+			_, err = tx.Exec(`
+				INSERT INTO credentials(slug, value, updated_at)
+				VALUES(?, ?, datetime('now'))
+				ON CONFLICT(slug) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at
+			`, slug, encrypted)
+		}
+		if err != nil {
+			return err
+		}
+		// Keep pre-change readings in history without using their currency for
+		// new cash-outs. IDs also distinguish changes within the same second.
+		if readErr != nil || !maps.Equal(current, values) {
+			if _, err := tx.Exec(`
+				INSERT INTO earnings_currency_cutoffs(platform, after_id)
+				SELECT ?, COALESCE(MAX(id), 0) FROM earnings WHERE platform = ?
+				ON CONFLICT(platform) DO UPDATE SET after_id = excluded.after_id
+			`, slug, slug); err != nil {
+				return err
+			}
+		}
+		return tx.Commit()
+	})
 }
 
 func (s *Store) GetCredentials(slug string) (map[string]string, error) {
@@ -263,6 +304,10 @@ func (s *Store) getCredentials(slug string, queryRow func(string, ...any) *sql.R
 	if err != nil {
 		return nil, err
 	}
+	return s.decodeCredentials(encrypted)
+}
+
+func (s *Store) decodeCredentials(encrypted string) (map[string]string, error) {
 	raw, err := s.decrypt(encrypted)
 	if err != nil {
 		return nil, err
@@ -578,16 +623,18 @@ func (s *Store) ListLatestEarnings() []EarningsRecord {
 }
 
 // LatestBalanceCurrency returns the currency of platform's latest successful
-// balance (MAX(id), as ListLatestEarnings). A pool passes the hash of its
-// current payout address: only a balance of that address counts. The currency is empty
-// when there is no such balance.
+// balance for the current account. Pools match the saved address hash. Other
+// services only use readings after the last credential change.
 func (s *Store) LatestBalanceCurrency(platform string, pool bool, poolAddressHash string) (string, error) {
 	var currency string
 	err := s.db.QueryRow(`
 		SELECT currency FROM earnings
-		WHERE platform = ? AND error = '' AND (? = 0 OR pool_address_hash = ?)
+		WHERE platform = ? AND error = '' AND
+			CASE WHEN ? THEN pool_address_hash = ?
+			ELSE id > COALESCE((SELECT after_id FROM earnings_currency_cutoffs WHERE platform = ?), 0)
+			END
 		ORDER BY id DESC LIMIT 1
-	`, platform, pool, poolAddressHash).Scan(&currency)
+	`, platform, pool, poolAddressHash, platform).Scan(&currency)
 	if err == sql.ErrNoRows {
 		return "", nil
 	}
@@ -1170,6 +1217,10 @@ func (s *Store) migrate() error {
 			created_at TEXT NOT NULL
 		);
 		CREATE INDEX IF NOT EXISTS idx_earnings_platform_created ON earnings(platform, created_at);
+		CREATE TABLE IF NOT EXISTS earnings_currency_cutoffs (
+			platform TEXT PRIMARY KEY,
+			after_id INTEGER NOT NULL
+		);
 		CREATE TABLE IF NOT EXISTS runtime_events (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			slug TEXT NOT NULL,

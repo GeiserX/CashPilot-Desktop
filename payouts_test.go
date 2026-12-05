@@ -408,3 +408,48 @@ func TestBlankPayoutCurrencyKeepsTheCatalogDefault(t *testing.T) {
 		t.Fatalf("mysterium: %+v, %v; want the catalog's MYST", p, err)
 	}
 }
+
+func TestBlankPayoutCurrencyUsesTheCurrentAccount(t *testing.T) {
+	app := payoutApp(t)
+	const slug = "earnapp"
+	oldAccount := map[string]string{"EARNAPP_OAUTH_TOKEN": "first-fixture-token"}
+	newAccount := map[string]string{"EARNAPP_OAUTH_TOKEN": "second-fixture-token"}
+
+	saveCredentials := func(credentials map[string]string) {
+		t.Helper()
+		if err := app.store.SaveCredentials(slug, credentials); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saveBalance := func(currency string) {
+		t.Helper()
+		if _, err := app.store.SaveEarnings(store.EarningsRecord{Platform: slug, Balance: 30, Currency: currency}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantPayoutCurrency := func(override, want string) {
+		t.Helper()
+		p, err := app.recordPayout(slug, 5, override, "", "", payoutNow)
+		if err != nil || p.Currency != want {
+			t.Fatalf("cash-out: %+v, %v; want %s", p, err, want)
+		}
+	}
+
+	saveCredentials(oldAccount)
+	saveBalance("EUR")
+	wantPayoutCurrency("", "EUR")
+	saveCredentials(oldAccount)
+	wantPayoutCurrency("", "EUR")
+
+	saveCredentials(newAccount)
+	if history := app.store.ListDailyBalances(7); len(history) != 1 || history[0].Currency != "EUR" {
+		t.Fatalf("balance history = %+v; want the previous account's balance retained", history)
+	}
+	saveFailedCheck(t, app, slug)
+	wantPayoutCurrency("", "USD") // catalog fallback until the new account has a balance
+	wantPayoutCurrency("EUR", "EUR")
+
+	saveBalance("GBP")
+	saveFailedCheck(t, app, slug)
+	wantPayoutCurrency("", "GBP")
+}

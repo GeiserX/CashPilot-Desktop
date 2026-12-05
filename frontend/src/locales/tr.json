@@ -839,7 +839,7 @@
   "go.app.payout.dateInvalid": "tarih gerçek bir gün olmalıdır, {format}",
   "go.app.payout.dateFuture": "tarih gelecekte olamaz",
   "go.app.payout.currencyLong": "para birimi en fazla {n} karakter olabilir",
-  "go.app.payout.currencyNeeded": "ödemenin yapıldığı para birimini yazın: onu alacak bir bakiye yok",
+  "go.app.payout.currencyNeeded": "ödemenin yapıldığı para birimini yazın: para biriminin belirlenebileceği bir bakiye yok",
   "go.app.wallet.noSeed": "{name} cüzdan kurtarma ifadesi tutmuyor",
   "go.app.wallet.tooMany": "kurtarma ifadesi {minutes} dakika içinde {times} kez istendi. Birkaç dakika bekleyin, ardından yeniden deneyin",
   "go.app.consent.container": "{name}, CashPilot'un yönettiği bir konteynerde çalışır, bu yüzden onaylanacak bir masaüstü uygulaması yok",
