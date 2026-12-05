@@ -163,6 +163,21 @@ check("RULE 5: the chosen ISO and edition are shown", withMedia.includes("Win11.
 check("RULE 5: the typed key is escaped", !withMedia.includes("<img") && withMedia.includes("&lt;img"), withMedia);
 const repair = renderSecureVM(win({ needsMedia: false, leftovers: true }), { now });
 check("RULE 5: an install that stopped half way needs no media again", !repair.includes("data-securevm-media") && !/data-securevm-action="install" disabled/.test(repair), repair);
+for (const network of ["off", "absent"]) {
+  const status = win({ installed: true, needsMedia: false, network, fence: "unknown" });
+  const stalled = renderSecureVM(status, { now });
+  check(`Windows guard ${network}: Verify can repair the installed VM`,
+    stalled.includes('data-securevm-action="verify"') && !stalled.includes('data-securevm-action="verify" disabled'), stalled);
+  check(`Windows guard ${network}: Verify waits for a busy action`,
+    renderSecureVM({ ...status, busy: "install" }, { now }).includes('data-securevm-action="verify" disabled'));
+}
+const retryStatus = win({ needsMedia: false, mediaEditable: true });
+const retry = renderSecureVM(retryStatus, { now, media: { iso: "C:\\retry.iso", edition: "pro", key: "fixture-key" } });
+check("cancelled Windows install keeps the media controls editable",
+  retry.includes("data-securevm-media") && retry.includes('data-securevm-key value="fixture-key"'), retry);
+check("cancelled Windows install waits for a replacement key after clearing the draft",
+  renderSecureVM(retryStatus, { now, media: { iso: "C:\\retry.iso", edition: "pro", key: "" } })
+    .includes('data-securevm-action="install" disabled'));
 const winUp = renderSecureVM(win({ installed: true, needsMedia: false, network: "connected", fence: "held", apps: [app()] }), { now });
 check("RULE 5: Windows has no Start or Stop: the guard starts the VM", !winUp.includes('data-securevm-action="start"') && !winUp.includes('data-securevm-action="stop"') && winUp.includes('data-securevm-action="verify"'), winUp);
 check("RULE 5: Windows earners go in by hand, with no placement buttons", winUp.includes(t("go.winvm.engine.byHand").slice(0, 30)) && !winUp.includes("data-securevm-place"), winUp);

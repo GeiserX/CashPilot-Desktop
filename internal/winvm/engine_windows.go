@@ -86,17 +86,14 @@ func isoPowerShell(ctx context.Context, script, iso string) (string, error) {
 // isoImages mounts the ISO, reads its install image's edition list, and
 // unmounts it again unless it was mounted before.
 func isoImages(ctx context.Context, iso string) ([]WIMImage, error) {
-	out, err := isoPowerShell(ctx, scriptMountISO, iso)
-	if err != nil {
-		return nil, err
-	}
-	was, letter, ok := strings.Cut(out, " ")
-	if !ok || len(letter) != 1 || !(letter[0] >= 'A' && letter[0] <= 'Z' || letter[0] >= 'a' && letter[0] <= 'z') {
-		return nil, fmt.Errorf("the ISO mounted without a drive letter (%q)", out)
-	}
-	if was != "true" {
-		defer func() { _, _ = isoPowerShell(context.WithoutCancel(ctx), scriptDismountISO, iso) }()
-	}
+	return withMountedISO(ctx,
+		func(ctx context.Context) (string, error) { return isoPowerShell(ctx, scriptMountISO, iso) },
+		func(ctx context.Context) { _, _ = isoPowerShell(ctx, scriptDismountISO, iso) },
+		readISOImages,
+	)
+}
+
+func readISOImages(letter string) ([]WIMImage, error) {
 	var last error
 	for _, name := range []string{"install.wim", "install.esd"} {
 		f, err := os.Open(letter + `:\sources\` + name)

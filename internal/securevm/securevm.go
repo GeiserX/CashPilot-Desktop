@@ -57,11 +57,12 @@ type Status struct {
 	// Leftovers is set when no install completed but an earlier try left
 	// files or a VM behind; Remove clears them.
 	Leftovers bool `json:"leftovers"`
-	// NeedsMedia is set on Windows before a first install: the user picks the
-	// Windows ISO, the edition and its key (SetMedia) before Install.
-	NeedsMedia bool   `json:"needsMedia"`
-	Network    string `json:"network"`
-	Fence      string `json:"fence"`
+	// MediaEditable is set on Windows until setup records a VM. NeedsMedia
+	// means the engine still needs a validated ISO, edition and key.
+	MediaEditable bool   `json:"mediaEditable"`
+	NeedsMedia    bool   `json:"needsMedia"`
+	Network       string `json:"network"`
+	Fence         string `json:"fence"`
 	// Reason is one line for the user about Network and Fence.
 	Reason   string    `json:"reason"`
 	Changes  []string  `json:"changes"`

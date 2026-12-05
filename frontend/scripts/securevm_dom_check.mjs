@@ -1,0 +1,120 @@
+// Run after npm run build with CHROME_BIN set.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+function secureVMScenario(scenario) {
+  const state = { config: { firstRunComplete: true }, services: [], deployments: [], runtime: { available: true } };
+  const status = {
+    platform: "windows", available: true, installed: false, needsMedia: true, mediaEditable: true,
+    network: "absent", fence: "unproven", fraction: -1, cost: { memoryGb: 6, cores: 2, diskGb: 100, downloadGb: 8 },
+  };
+  const media = [];
+  let installs = 0;
+  let selectedISO = "C:\\first.iso";
+  window.runtime = { EventsOnMultiple() {} };
+  window.go = { main: { App: new Proxy({
+    GetAppState: () => state,
+    SecureVMStatus: () => ({ ...status }),
+    SecureVMPickISO: () => selectedISO,
+    SecureVMSetMedia: (...args) => { media.push(args); status.needsMedia = false; },
+    SecureVMInstall: () => {
+      if (++installs === 1) {
+        status.lastError = "Windows approval was cancelled";
+        throw Error(status.lastError);
+      }
+      status.installed = true;
+      status.mediaEditable = false;
+      status.lastError = "";
+    },
+  }, { get: (app, name) => async (...args) => app[name]?.(...args) ?? null }) } };
+
+  const q = (selector) => document.querySelector(selector);
+  const action = (name) => q(`[data-securevm-action="${name}"]`);
+  const key = () => q("[data-securevm-key]");
+  const typeKey = (value) => {
+    key().value = value;
+    key().dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  async function until(predicate, label) {
+    for (let i = 0; i < 100; i++) {
+      if (predicate()) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw Error("Waiting for " + label);
+  }
+
+  async function exercise() {
+    await until(() => q('[data-view="security"]'), "Security navigation");
+    q('[data-view="security"]').click();
+    await until(key, "Windows media controls");
+    action("pick-iso").click();
+    await until(() => q("[data-securevm-iso]")?.textContent === selectedISO, "first ISO");
+    typeKey("first-fixture-key");
+
+    if (scenario === "selection") {
+      const previous = key();
+      previous.focus();
+      previous.setSelectionRange(2, 7, "backward");
+      selectedISO = "C:\\refresh.iso";
+      action("pick-iso").click();
+      await until(() => key() !== previous && q("[data-securevm-iso]")?.textContent === selectedISO, "redrawn key");
+      return [document.activeElement === key(), key().selectionStart, key().selectionEnd, key().selectionDirection];
+    }
+
+    action("install").click();
+    await until(() => q("[data-securevm-last-error]"), "cancelled setup result");
+    if (!key() || !action("pick-iso")) throw Error("Cancelled install hid the media controls");
+    selectedISO = "C:\\replacement.iso";
+    action("pick-iso").click();
+    await until(() => q("[data-securevm-iso]")?.textContent === selectedISO, "replacement ISO");
+    const edition = q("[data-securevm-edition]");
+    edition.value = "home";
+    edition.dispatchEvent(new Event("change", { bubbles: true }));
+    typeKey("second-fixture-key");
+    action("install").click();
+    await until(() => q('[data-securevm="installed"]'), "successful retry");
+    return media;
+  }
+
+  exercise().then(
+    (result) => { q("#result").textContent = JSON.stringify(result); },
+    (error) => { q("#result").textContent = JSON.stringify({ error: String(error) }); },
+  );
+}
+
+assert.ok(process.env.CHROME_BIN, "Set CHROME_BIN to your Chromium executable.");
+const index = readFileSync("dist/index.html", "utf8");
+const [, asset] = index.match(/src="\/(assets\/[^"]+\.js)"/);
+const bundle = readFileSync(join("dist", asset), "utf8");
+const expected = {
+  selection: [true, 2, 7, "backward"],
+  "cancelled-install": [["C:\\first.iso", "pro", "first-fixture-key"], ["C:\\replacement.iso", "home", "second-fixture-key"]],
+};
+let failed = false;
+for (const [scenario, wanted] of Object.entries(expected)) {
+  const dir = mkdtempSync(join(tmpdir(), "cashpilot-securevm-"));
+  try {
+    const page = join(dir, "test.html");
+    writeFileSync(page, `<!doctype html><div id="app"></div><pre id="result"></pre>
+      <script>(${secureVMScenario})(${JSON.stringify(scenario)})</script>
+      <script type="module">${bundle.replaceAll("</script", "<\\/script")}</script>`);
+    const html = execFileSync(process.env.CHROME_BIN, [
+      "--headless", "--disable-background-networking", "--no-first-run",
+      "--user-data-dir=" + join(dir, "profile"), "--virtual-time-budget=10000",
+      "--dump-dom", pathToFileURL(page).href,
+    ], { encoding: "utf8", timeout: 120_000, maxBuffer: 8_000_000, stdio: ["ignore", "pipe", "ignore"] });
+    const got = JSON.parse(html.match(/<pre id="result">(.*?)<\/pre>/s)?.[1] || "{}");
+    assert.deepEqual(got, wanted);
+    console.log(`secure VM DOM: ${scenario} passed`);
+  } catch (error) {
+    failed = true;
+    console.error(`secure VM DOM: ${scenario} failed\n${error.message}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+if (failed) process.exit(1);

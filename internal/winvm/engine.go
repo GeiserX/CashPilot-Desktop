@@ -190,10 +190,12 @@ func (e *Engine) Status(context.Context) securevm.Status {
 	}
 	e.mu.Lock()
 	st.Busy, st.Step, st.Fraction, st.LastError = e.busy, e.step, e.fraction, e.lastErr
-	st.NeedsMedia = e.media == nil
+	mediaSet := e.media != nil
 	e.mu.Unlock()
 
 	planned := e.exists(PlanFile)
+	editable, required := e.installMedia(planned)
+	st.MediaEditable, st.NeedsMedia = editable, required && !mediaSet
 	proof, proofErr := e.readProof()
 	if !planned {
 		if v := e.host(); v.Eligible == No {
@@ -204,10 +206,9 @@ func (e *Engine) Status(context.Context) securevm.Status {
 		st.Leftovers = e.exists(filepath.Join("guard", "CashPilot-guard.exe"))
 		return st
 	}
-	st.NeedsMedia = false
 	// A plan with no proof is a build that stopped before its proof: Install
 	// runs again from where it was, and Undo clears it.
-	st.Installed = proofErr == nil
+	st.Installed = proofErr == nil && !required
 	st.Leftovers = !st.Installed
 	if st.Installed {
 		st.Proof = &proof
@@ -254,6 +255,28 @@ func hostReason(reason string) string {
 	return i18n.T("go.securevm.unavailable")
 }
 
+// installMedia reports whether the user can edit media and whether setup
+// requires it. The app can read the stage file without opening its private plan.
+func (e *Engine) installMedia(planned bool) (editable, required bool) {
+	if !planned {
+		return true, true
+	}
+	stage, _ := readCapped(e.file(installStageFile), 16, true)
+	switch string(stage) {
+	case installNeedsVM:
+		return true, true
+	case installHasVM:
+		return false, false
+	}
+	// Previous installs did not publish a stage. If their plan is private
+	// and there's no proof yet, allow media on retry without requiring it.
+	if plan, err := loadPlanFile(e.file(PlanFile)); err == nil {
+		missing := plan.VMID == ""
+		return missing, missing
+	}
+	return !e.exists(ProofFile), false
+}
+
 // readStatus reads the guard's status.json, which only SYSTEM and
 // Administrators may write.
 func (e *Engine) readStatus() (Status, error) {
@@ -291,8 +314,12 @@ func (e *Engine) Install(ctx context.Context, progress securevm.Progress) error 
 	e.mu.Lock()
 	m := e.media
 	e.mu.Unlock()
-	if m == nil && !e.exists(PlanFile) {
+	editable, required := e.installMedia(e.exists(PlanFile))
+	if required && m == nil {
 		return end(errors.New(i18n.T("go.winvm.engine.needsMedia")))
+	}
+	if !editable {
+		m = nil // A recorded VM is repaired without the ISO or product key.
 	}
 	err = e.runSetup(ctx, m, p)
 	if err == nil {

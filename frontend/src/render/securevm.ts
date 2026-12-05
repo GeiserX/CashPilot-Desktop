@@ -172,7 +172,7 @@ function actions(s: SecureVMStatus, askUndo: boolean, media: SecureVMMedia): str
     // can go without a second try.
     const undo = s.leftovers ? `<button class="btn btn-ghost" data-securevm-action="undo-ask"${dis}>${ht("securevm.undo")}</button>` : "";
     // Windows installs the Windows the user brings: the ISO and its key come first.
-    const ready = !s.needsMedia || (media.iso !== "" && media.key.trim() !== "");
+    const ready = secureVMInstallReady(s, media);
     return `<div class="header-actions"><button class="btn btn-primary" data-securevm-action="install"${dis || (ready ? "" : " disabled")}>${ht("securevm.install")}</button>${undo}</div>`;
   }
   const running = s.network === "connected" || s.network === "disconnected";
@@ -182,7 +182,7 @@ function actions(s: SecureVMStatus, askUndo: boolean, media: SecureVMMedia): str
       ? `<p class="text-warn" data-securevm-unfinished>${ht("securevm.finishWhy")}</p><div class="header-actions"><button class="btn btn-primary" data-securevm-action="install"${dis}>${ht("securevm.finish")}</button></div>`
       : "";
   return `${update}<div class="header-actions">
-    <button class="btn btn-ghost" data-securevm-action="verify"${dis || (!running ? " disabled" : "")}>${ht("securevm.verify")}</button>
+    <button class="btn btn-ghost" data-securevm-action="verify"${dis || (!win && !running ? " disabled" : "")}>${ht("securevm.verify")}</button>
     ${win ? "" : running
       ? `<button class="btn btn-ghost" data-securevm-action="stop"${dis}>${ht("securevm.stop")}</button>`
       : `<button class="btn btn-ghost" data-securevm-action="start"${dis}>${ht("securevm.start")}</button>`}
@@ -267,9 +267,22 @@ export interface SecureVMView {
   media?: SecureVMMedia;
 }
 
+export function canEditSecureVMMedia(s: SecureVMStatus): boolean {
+  return s.platform === "windows" && !s.installed && !!(s.mediaEditable || s.needsMedia);
+}
+
+export function hasSecureVMMedia(media: SecureVMMedia): boolean {
+  return media.iso !== "" && media.key.trim() !== "";
+}
+
+export function secureVMInstallReady(s: SecureVMStatus, media: SecureVMMedia): boolean {
+  return !canEditSecureVMMedia(s) || hasSecureVMMedia(media)
+    || (!s.needsMedia && !media.iso && !media.key.trim());
+}
+
 /** The ISO, edition and key fields of a first install on Windows. */
 function mediaForm(s: SecureVMStatus, m: SecureVMMedia): string {
-  if (s.platform !== "windows" || s.installed || !s.needsMedia) return "";
+  if (!canEditSecureVMMedia(s)) return "";
   const dis = s.busy ? " disabled" : "";
   const option = (v: "home" | "pro", label: string) => `<option value="${v}"${m.edition === v ? " selected" : ""}>${escapeHtml(label)}</option>`;
   return `<div data-securevm-media>
