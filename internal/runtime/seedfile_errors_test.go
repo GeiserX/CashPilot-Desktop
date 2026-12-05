@@ -129,6 +129,49 @@ func TestWalletCopyRestoredAfterLostWriteReply(t *testing.T) {
 	assertNoHelperLeft(t, daemon)
 }
 
+func TestWalletRecoveryOffersKeepOnlyForAValidPhrase(t *testing.T) {
+	const file = "sia-hostd-data/hostd.yml"
+	const before = "http:\n  address: :9980\n"
+	for _, tc := range []struct {
+		name, keepCode, damagedFile string
+		writeBeforeError            bool
+	}{
+		{name: "both writes refused", keepCode: "wallet_missing"},
+		{name: "lost reply left the wallet", writeBeforeError: true},
+		{name: "the phrase left behind is invalid", writeBeforeError: true, keepCode: "wallet_phrase", damagedFile: "recoveryPhrase: incomplete\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			daemon := newFakeSeedDaemon()
+			daemon.files[file] = []byte(before)
+			refused := map[string]error{"copyto": errors.New("read-only volume")}
+			if tc.writeBeforeError {
+				daemon.afterWrite = func() {
+					daemon.fail = refused
+					if tc.damagedFile != "" {
+						daemon.files[file] = []byte(tc.damagedFile)
+					}
+				}
+			} else {
+				daemon.fail = refused
+			}
+			f := lostWalletWriteReply{daemon}
+			result, err := prepareWallet(t.Context(), f, seedService(), "img", "n", seedMounts, &WalletRequest{Mode: WalletImport, Phrase: testPhraseA}, "", nil)
+			if result != nil || walletCode(err) != "wallet_write" || f.writes != 2 {
+				t.Fatalf("expected a refused deploy and two write attempts, got code %q and %d writes", walletCode(err), f.writes)
+			}
+			assertNoPhraseIn(t, err)
+			if gotKeep := strings.Contains(err.Error(), "keep this node's wallet"); gotKeep != (tc.keepCode == "") {
+				t.Errorf("Keep guidance = %t, want %t: %v", gotKeep, tc.keepCode == "", err)
+			}
+			kept, err := prepareWallet(t.Context(), f, seedService(), "img", "n", seedMounts, &WalletRequest{Mode: WalletKeep}, "", nil)
+			if code := walletCode(err); code != tc.keepCode || (kept != nil) != (tc.keepCode == "") {
+				t.Fatalf("Keep returned code %q and a wallet = %t, want code %q", code, kept != nil, tc.keepCode)
+			}
+			assertNoHelperLeft(t, daemon)
+		})
+	}
+}
+
 func TestAnInvalidWalletFileStopsDeploy(t *testing.T) {
 	const file = "sia-hostd-data/hostd.yml"
 	f := newFakeSeedDaemon()

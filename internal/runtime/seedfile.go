@@ -333,14 +333,14 @@ func prepareWallet(ctx context.Context, cli seedClient, svc catalog.Service, ima
 	}
 	// Docker may have saved the file before the client lost the reply.
 	if _, err := cli.CopyToContainer(ctx, helper, client.CopyToContainerOptions{DestinationPath: folder, Content: bytes.NewReader(archive)}); err != nil {
-		return nil, restoreSeedFile(cli, helper, folder, spec.Path, prior, walletErr("wallet_write", i18n.T("go.runtime.wallet.dockerWriteFailed", "error", err)))
+		return nil, restoreSeedFile(cli, helper, spec, prior, walletErr("wallet_write", i18n.T("go.runtime.wallet.dockerWriteFailed", "error", err)))
 	}
 	back, err := readContainerFile(ctx, cli, helper, spec.Path)
 	if err != nil {
-		return nil, restoreSeedFile(cli, helper, folder, spec.Path, prior, walletErr("wallet_write", i18n.T("go.runtime.wallet.readBackFailed", "error", err)))
+		return nil, restoreSeedFile(cli, helper, spec, prior, walletErr("wallet_write", i18n.T("go.runtime.wallet.readBackFailed", "error", err)))
 	}
 	if _, got, err := parseSeedFile(back, spec.Key); err != nil || got != phrase {
-		return nil, restoreSeedFile(cli, helper, folder, spec.Path, prior, walletErr("wallet_write", i18n.T("go.runtime.wallet.readBackDiffers")))
+		return nil, restoreSeedFile(cli, helper, spec, prior, walletErr("wallet_write", i18n.T("go.runtime.wallet.readBackDiffers")))
 	}
 	if address == "" {
 		address = walletAddress(svc, phrase)
@@ -354,7 +354,7 @@ func prepareWallet(ctx context.Context, cli seedClient, svc catalog.Service, ima
 		// owner never saw a new one, and the next deploy must not keep it silently.
 		// A moved one stays: it is the wallet the node already ran.
 		result.undo = func(cause error) error {
-			return undoWallet(cli, image, name, *volume, folder, spec.Path, prior, cause)
+			return undoWallet(cli, image, name, *volume, spec, prior, cause)
 		}
 	}
 	return result, nil
@@ -364,28 +364,35 @@ func prepareWallet(ctx context.Context, cli seedClient, svc catalog.Service, ima
 // wallet into it (prior), after cause stopped that deploy. It uses a fresh
 // context: a cancelled deploy is still undone. The answer is cause, with a line
 // when the undo itself failed.
-func undoWallet(cli seedClient, image, name string, volume mount.Mount, folder, file string, prior []byte, cause error) error {
+func undoWallet(cli seedClient, image, name string, volume mount.Mount, spec catalog.SeedFile, prior []byte, cause error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	helper, err := createFileHelper(ctx, cli, image, name+"-wallet", volume, folder)
+	helper, err := createFileHelper(ctx, cli, image, name+"-wallet", volume, path.Dir(spec.Path))
 	if err != nil {
-		return walletKept(cause, file)
+		return walletKept(cause, spec.Path)
 	}
 	defer removeHelper(cli, helper)
-	return restoreSeedFile(cli, helper, folder, file, prior, cause)
+	return restoreSeedFile(cli, helper, spec, prior, cause)
 }
 
-// restoreSeedFile writes prior back as file through helper, after cause, and
-// answers cause, with a line when the write failed.
-func restoreSeedFile(cli seedClient, helper, folder, file string, prior []byte, cause error) error {
+// restoreSeedFile writes prior back through helper after cause stops the deploy.
+// A failed restore adds Keep guidance only if a valid phrase can still be read.
+func restoreSeedFile(cli seedClient, helper string, spec catalog.SeedFile, prior []byte, cause error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	archive, err := secretFileTar(path.Base(file), prior)
+	archive, err := secretFileTar(path.Base(spec.Path), prior)
 	if err == nil {
-		_, err = cli.CopyToContainer(ctx, helper, client.CopyToContainerOptions{DestinationPath: folder, Content: bytes.NewReader(archive)})
+		_, err = cli.CopyToContainer(ctx, helper, client.CopyToContainerOptions{DestinationPath: path.Dir(spec.Path), Content: bytes.NewReader(archive)})
 	}
+	if err == nil {
+		return cause
+	}
+	raw, err := readContainerFile(ctx, cli, helper, spec.Path)
 	if err != nil {
-		return walletKept(cause, file)
+		return cause
+	}
+	if _, phrase, err := parseSeedFile(raw, spec.Key); err == nil && siaseed.Problem(phrase, spec.Words) == "" {
+		return walletKept(cause, spec.Path)
 	}
 	return cause
 }
