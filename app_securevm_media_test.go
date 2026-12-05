@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
@@ -26,10 +27,67 @@ type noMediaEngine struct{ securevm.Engine }
 
 func useSecureVMEngine(t *testing.T, e securevm.Engine) {
 	t.Helper()
-	secureVMOnce.Do(func() {})
+	wasLazy := false
+	secureVMOnce.Do(func() { wasLazy = true })
 	old, oldErr := secureVM, secureVMErr
 	secureVM, secureVMErr = e, nil
-	t.Cleanup(func() { secureVM, secureVMErr = old, oldErr })
+	t.Cleanup(func() {
+		secureVM, secureVMErr = old, oldErr
+		if wasLazy {
+			secureVMOnce = sync.Once{}
+		}
+	})
+}
+
+func TestUseSecureVMEngineRestoresCacheState(t *testing.T) {
+	// Keep the surrounding suite's cache isolated while setting up both states.
+	useSecureVMEngine(t, nil)
+	t.Cleanup(func() { secureVMOnce.Do(func() {}) })
+
+	a := &App{}
+	for _, tc := range []struct {
+		name        string
+		initialized bool
+		cached      securevm.Engine
+	}{
+		{name: "lazy"},
+		{name: "cached engine", initialized: true, cached: &mediaEngine{}},
+		{name: "cached unavailable", initialized: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			secureVMOnce = sync.Once{}
+			secureVM, secureVMErr = nil, nil
+			if tc.initialized {
+				secureVMOnce.Do(func() { secureVM = tc.cached })
+			}
+			t.Run("temporary engine", func(t *testing.T) {
+				stub := &mediaEngine{}
+				useSecureVMEngine(t, stub)
+				if got, err := a.secureVMEngine(); got != stub || err != nil {
+					t.Fatalf("temporary engine = %v, %v; want the stub", got, err)
+				}
+			})
+
+			// Probe the same Once used by secureVMEngine, without constructing a
+			// platform engine. Only a cache that was lazy should run the probe.
+			initialized := false
+			built := &mediaEngine{}
+			secureVMOnce.Do(func() {
+				initialized = true
+				secureVM = built
+			})
+			if initialized == tc.initialized {
+				t.Fatalf("initializer ran = %t; want %t after helper cleanup", initialized, !tc.initialized)
+			}
+			want := tc.cached
+			if !tc.initialized {
+				want = built
+			}
+			if got, err := a.secureVMEngine(); got != want || (err != nil) != (want == nil) {
+				t.Fatalf("restored engine = %v, %v; want %v", got, err, want)
+			}
+		})
+	}
 }
 
 func TestSecureVMSetMediaReachesAnEngineThatTakesIt(t *testing.T) {
