@@ -61,7 +61,11 @@ func (e *Engine) Place(ctx context.Context, slug string, where securevm.Placemen
 	if e.d.Placements == nil {
 		return errors.New(i18n.T("go.securevm.unavailable"))
 	}
-	p, end, err := e.begin("place", progress)
+	placing := ""
+	if where == securevm.VM {
+		placing = slug
+	}
+	p, end, err := e.beginPlacing("place", placing, progress)
 	if err != nil {
 		return err
 	}
@@ -573,7 +577,13 @@ func appRows(r Readings) []securevm.App {
 			row.Record = rec.State
 			switch rec.State {
 			case store.PlacementDeploying:
-				row.Detail = i18n.T("go.linuxvm.app.placingStuck")
+				// The deploy a Place is sending now is in flight; only a
+				// deploying record no Place works on is stuck.
+				if r.Busy == "place" && r.Placing == a.Slug {
+					row.Detail = i18n.T("go.linuxvm.app.placing")
+				} else {
+					row.Detail = i18n.T("go.linuxvm.app.placingStuck")
+				}
 			case store.PlacementRemoving:
 				row.Detail = i18n.T("go.linuxvm.app.removing")
 			}
