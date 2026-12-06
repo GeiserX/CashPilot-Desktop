@@ -152,6 +152,59 @@ func TestPlaceProgressHasNoRemoveAdvice(t *testing.T) {
 	}
 }
 
+// While a Place sends its deploy, the row of that earner says it is being
+// put in the VM. The advice to remove the whole VM shows only on a deploying
+// row no Place works on: another earner's while this one deploys, and this
+// one's once its deploy returned MayStillRun. Try again's resend reads as in
+// flight too.
+func TestPlaceRowInFlightIsNotStuck(t *testing.T) {
+	placing, stuck := i18n.T("go.linuxvm.app.placing"), i18n.T("go.linuxvm.app.placingStuck")
+	l := newPlaceLab(t)
+	l.put("repocket", store.PlacementDeploying)
+	var inFlight []securevm.Status
+	l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
+		inFlight = append(inFlight, l.e.Status(context.Background()))
+		return workerapi.DeployResult{}, &workerapi.Error{Status: 500, Message: "boom"}
+	}
+	var may securevm.MayStillRun
+	if err := l.place("iproyal", securevm.VM); !errors.As(err, &may) {
+		t.Fatalf("first deploy: %v, want MayStillRun", err)
+	}
+	if len(inFlight) != 1 {
+		t.Fatalf("%d deploys", len(inFlight))
+	}
+	st := inFlight[0]
+	if st.Busy != "place" {
+		t.Fatalf("busy %q during the deploy", st.Busy)
+	}
+	if row := appRow(t, st, "iproyal"); row.Record != store.PlacementDeploying || row.Detail != placing {
+		t.Fatalf("the row being placed: %+v", row)
+	}
+	if row := appRow(t, st, "repocket"); row.Detail != stuck {
+		t.Fatalf("another deploying row during the deploy: %+v", row)
+	}
+	// MayStillRun left the record deploying, and no Place runs.
+	st = l.status()
+	if row := appRow(t, st, "iproyal"); st.Busy != "" || row.Record != store.PlacementDeploying || row.Detail != stuck {
+		t.Fatalf("after MayStillRun: busy %q, row %+v", st.Busy, row)
+	}
+	// Try again's resend is in flight as well.
+	l.put("repocket", store.PlacementPlaced)
+	l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
+		inFlight = append(inFlight, l.e.Status(context.Background()))
+		return workerapi.DeployResult{Status: "deployed", ContainerID: guestID(3)}, nil
+	}
+	if err := l.place("iproyal", securevm.VM); err != nil {
+		t.Fatalf("Try again: %v", err)
+	}
+	if len(inFlight) != 2 {
+		t.Fatalf("Try again sent no deploy: %d", len(inFlight))
+	}
+	if row := appRow(t, inFlight[1], "iproyal"); row.Record != store.PlacementDeploying || row.Detail != placing {
+		t.Fatalf("Try again's row: %+v", row)
+	}
+}
+
 // The spec: the stored settings, {hostname} as the device name the worker's
 // client_id gives, the amd64 image, a first deploy that replaces nothing,
 // and the worker's deploy timeout.
@@ -473,18 +526,33 @@ func TestPlaceRefusesUnrecordedGuestContainer(t *testing.T) {
 	if rec, _ := l.record("iproyal"); rec.State != store.PlacementPlaced || rec.ContainerID != id || len(l.worker.deploys) != 0 {
 		t.Fatalf("Try again: record %+v after %d deploys", rec, len(l.worker.deploys))
 	}
-	// A worker that cannot check, or names no container, is too old.
+	// A worker that cannot check, or names no container, is too old, for a
+	// first deploy and for Try again alike. Try again neither settles the
+	// record nor resends on such a read.
 	for name, st := range map[string]workerapi.DeployTargetState{
 		"unchecked":    {},
 		"no container": {Checked: true},
 		// Only the checked route names a container; a state that names one
 		// without the check is still too old to trust.
 		"unchecked, naming none": {Container: workerapi.NoContainer},
+		"unchecked, exists":      {Exists: true, Container: id},
 	} {
-		l := newPlaceLab(t)
-		l.worker.state = func(string) (workerapi.DeployTargetState, error) { return st, nil }
-		if err := l.place("iproyal", securevm.VM); err == nil || err.Error() != i18n.T("go.linuxvm.workerTooOld") || len(l.worker.deploys) != 0 {
-			t.Errorf("%s: Place = %v after %d deploys", name, err, len(l.worker.deploys))
+		for _, retry := range []bool{false, true} {
+			l := newPlaceLab(t)
+			if retry {
+				l.put("iproyal", store.PlacementDeploying)
+			}
+			l.worker.state = func(string) (workerapi.DeployTargetState, error) { return st, nil }
+			if err := l.place("iproyal", securevm.VM); err == nil || err.Error() != i18n.T("go.linuxvm.workerTooOld") || len(l.worker.deploys) != 0 {
+				t.Errorf("%s, retry %v: Place = %v after %d deploys", name, retry, err, len(l.worker.deploys))
+			}
+			rec, ok := l.record("iproyal")
+			if retry && (!ok || rec.State != store.PlacementDeploying || rec.ContainerID != "") {
+				t.Errorf("%s, retry: record %+v, %v; want deploying", name, rec, ok)
+			}
+			if !retry && ok {
+				t.Errorf("%s: a record was written: %+v", name, rec)
+			}
 		}
 	}
 }

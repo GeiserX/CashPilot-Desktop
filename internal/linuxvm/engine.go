@@ -28,8 +28,11 @@ import (
 type Engine struct {
 	d Deps
 
-	mu       sync.Mutex
-	busy     string
+	mu   sync.Mutex
+	busy string
+	// placing is the slug a Place into the VM works on while busy is
+	// "place"; "" otherwise. Its deploying row is in flight, not stuck.
+	placing  string
 	step     string
 	fraction float64
 	lastErr  string
@@ -263,12 +266,19 @@ func (e *Engine) isFile(p string) bool {
 // begin marks an action as running; only one runs at a time. It clears the
 // last error and the admin command: they belong to the last action.
 func (e *Engine) begin(action string, progress securevm.Progress) (securevm.Progress, func(error) error, error) {
+	return e.beginPlacing(action, "", progress)
+}
+
+// beginPlacing is begin that also notes the slug a Place into the VM works
+// on, under the same lock as busy, so Status never sees one without the
+// other.
+func (e *Engine) beginPlacing(action, placing string, progress securevm.Progress) (securevm.Progress, func(error) error, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.busy != "" {
 		return nil, nil, errors.New(i18n.T("go.macvm.busy", "action", e.busy))
 	}
-	e.busy, e.step, e.fraction, e.lastErr, e.admin = action, "", -1, "", ""
+	e.busy, e.placing, e.step, e.fraction, e.lastErr, e.admin = action, placing, "", -1, "", ""
 	e.removeBefore, e.removal = nil, nil
 	e.oursPending, e.hostNote = false, ""
 	p := func(step string, fraction float64) {
@@ -281,7 +291,7 @@ func (e *Engine) begin(action string, progress securevm.Progress) (securevm.Prog
 	}
 	end := func(err error) error {
 		e.mu.Lock()
-		e.busy, e.step, e.fraction = "", "", -1
+		e.busy, e.placing, e.step, e.fraction = "", "", "", -1
 		if err != nil {
 			e.lastErr = err.Error()
 		}
@@ -354,7 +364,7 @@ func (e *Engine) read(ctx context.Context) Readings {
 	e.readRecords(&r)
 	e.readSudoRemove()
 	e.mu.Lock()
-	r.Busy, r.Step, r.Fraction, r.LastErr, r.AdminCommand = e.busy, e.step, e.fraction, e.lastErr, e.admin
+	r.Busy, r.Placing, r.Step, r.Fraction, r.LastErr, r.AdminCommand = e.busy, e.placing, e.step, e.fraction, e.lastErr, e.admin
 	r.Removal = e.removal
 	r.RemoveHostCopies, r.HostNote = e.oursPending, e.hostNote
 	e.mu.Unlock()
