@@ -4,6 +4,13 @@ package runtime
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
 	"net"
 	"os"
 	"path/filepath"
@@ -314,5 +321,140 @@ func TestRemoveHostCopy(t *testing.T) {
 	}
 	if err := RemoveHostCopy(ctx, "", here); err != nil {
 		t.Fatalf("a copy already gone: %v", err)
+	}
+}
+
+// Docker lists the image ID as Image once a pull moved the tag the
+// container came from. A copy that matches only by its image is still found:
+// the list inspects it, as the gate does. An inspect that fails fails the
+// list.
+func TestHostCopiesImageIDAfterTagMoved(t *testing.T) {
+	setup := func(t *testing.T) *harness.Docker {
+		home := hostCopyEnv(t)
+		sock := filepath.Join(home, ".colima", "default", "docker.sock")
+		d := unixDocker(t, sock)
+		d.Seed(harness.Container{Name: "rp", Image: "repocket/repocket", State: "running"})
+		d.Seed(harness.Container{Name: "web", Image: "nginx:1", State: "running"})
+		d.SetImage("repocket/repocket", "sha256:"+strings.Repeat("9", 64), "")
+		d.SetImage("nginx:1", "sha256:"+strings.Repeat("8", 64), "")
+		return d
+	}
+	d := setup(t)
+	scan, err := listHostCopies(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := copyKeys(scan); !slices.Equal(got, []string{" rp repocket running other"}) {
+		t.Fatalf("copies %q", got)
+	}
+	inspected := 0
+	for _, c := range d.Calls() {
+		if strings.HasPrefix(c, "GET /containers/") && strings.HasSuffix(c, "/json") && c != "GET /containers/json" {
+			inspected++
+		}
+	}
+	if inspected != 2 {
+		t.Fatalf("%d inspects, want one for each container listed by its image ID: %q", inspected, d.Calls())
+	}
+	d = setup(t)
+	d.FailInspect("rp")
+	if _, err := listHostCopies(t); err == nil {
+		t.Fatal("a list whose inspect failed read as clean")
+	}
+}
+
+// DOCKER_HOST or a context that names a socket with nothing there is an
+// engine that stopped, not an engine with no copies: the list fails and
+// names it. With nothing named, a missing default socket is no engine.
+func TestHostCopiesNamedSocketMissingFailsClosed(t *testing.T) {
+	t.Run("DOCKER_HOST", func(t *testing.T) {
+		home := hostCopyEnv(t)
+		sock := filepath.Join(home, "xdg", "docker.sock")
+		t.Setenv("DOCKER_HOST", "unix://"+sock)
+		if _, err := listHostCopies(t); err == nil || !strings.Contains(err.Error(), sock) {
+			t.Fatalf("error %v, want one that names %s", err, sock)
+		}
+	})
+	t.Run("context", func(t *testing.T) {
+		home := hostCopyEnv(t)
+		sock := filepath.Join(home, "rootless", "docker.sock")
+		writeContext(t, home, "rootless", "unix://"+sock, true)
+		if _, err := listHostCopies(t); err == nil || !strings.Contains(err.Error(), sock) {
+			t.Fatalf("error %v, want one that names %s", err, sock)
+		}
+	})
+	t.Run("nothing named", func(t *testing.T) {
+		hostCopyEnv(t)
+		scan, err := listHostCopies(t)
+		if err != nil || len(scan.Copies) != 0 {
+			t.Fatalf("no engine at all: %v, %q", err, copyKeys(scan))
+		}
+	})
+}
+
+// writeDockerCerts writes a self-signed CA, a client certificate and its
+// key as DOCKER_CERT_PATH holds them. The key is made at run time.
+func writeDockerCerts(t *testing.T, dir string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "docker"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		IsCA: true, BasicConstraintsValid: true,
+		KeyUsage:    x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der2, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	for name, data := range map[string][]byte{
+		"ca.pem":   cert,
+		"cert.pem": cert,
+		"key.pem":  pem.EncodeToMemory(&pem.Block{Type: "EC " + "PRIVATE KEY", Bytes: der2}),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// DOCKER_CERT_PATH is for DOCKER_HOST's engine. A local socket speaks plain
+// HTTP, so its list and its removal never use that TLS.
+func TestHostCopiesSocketIgnoresEnvTLS(t *testing.T) {
+	home := hostCopyEnv(t)
+	certs := filepath.Join(home, "certs")
+	if err := os.MkdirAll(certs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeDockerCerts(t, certs)
+	t.Setenv("DOCKER_CERT_PATH", certs)
+	t.Setenv("DOCKER_TLS_VERIFY", "1")
+	t.Setenv("DOCKER_HOST", "tcp://127.0.0.1:1")
+	sock := filepath.Join(home, ".colima", "default", "docker.sock")
+	d := unixDocker(t, sock)
+	id := d.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:1", State: "running"})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	l := &hostCopyLister{seen: map[string]bool{}}
+	if err := l.socket(ctx, sock, "unix://"+sock); err != nil {
+		t.Fatal(err)
+	}
+	if got := copyKeys(l.scan); !slices.Equal(got, []string{"unix://" + sock + " cashpilot-repocket repocket running other"}) {
+		t.Fatalf("copies %q", got)
+	}
+	if err := RemoveHostCopy(ctx, "unix://"+sock, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := d.Container(id); ok {
+		t.Fatal("the copy is still there")
 	}
 }

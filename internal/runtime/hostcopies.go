@@ -62,7 +62,8 @@ type hostCopyLister struct {
 // resolved reads the engine Desktop resolves for its own work, through the
 // same client, so DOCKER_HOST and a TLS context behave as they do there.
 func (l *hostCopyLister) resolved(ctx context.Context) error {
-	if ep := dockerhost.Resolve(); ep.SSH != "" {
+	ep := dockerhost.Resolve()
+	if ep.SSH != "" {
 		l.scan.Skipped = append(l.scan.Skipped, ep.SSH)
 		return nil
 	}
@@ -73,7 +74,13 @@ func (l *hostCopyLister) resolved(ctx context.Context) error {
 	host := cli.DaemonHost()
 	cli.Close()
 	if path, ok := strings.CutPrefix(host, "unix://"); ok {
-		return l.socket(ctx, path, "")
+		// DOCKER_HOST or a context names the engine Desktop works with. Its
+		// socket goes away when the engine stops, and its copies come back
+		// when it starts. A missing socket there is an engine that cannot be
+		// read, not an empty one. The client's default socket and the
+		// sockets found in the home folder are only guesses.
+		named := os.Getenv("DOCKER_HOST") != "" || ep.Host != ""
+		return l.socketAt(ctx, path, "", named)
 	}
 	return l.list(ctx, "", host)
 }
@@ -82,8 +89,15 @@ func (l *hostCopyLister) resolved(ctx context.Context) error {
 // copies carry, "" for the resolved engine. A path with nothing there is
 // skipped without a word.
 func (l *hostCopyLister) socket(ctx context.Context, path, engine string) error {
+	return l.socketAt(ctx, path, engine, false)
+}
+
+// socketAt is socket. With named, a path with nothing there fails the list.
+func (l *hostCopyLister) socketAt(ctx context.Context, path, engine string, named bool) error {
 	info, err := os.Stat(path)
 	switch {
+	case named && (errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)):
+		return fmt.Errorf("%s: the engine is not running: %w", path, err)
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
 		// A file where a folder of the path should be holds no socket either.
 		return nil
@@ -92,6 +106,8 @@ func (l *hostCopyLister) socket(ctx context.Context, path, engine string) error 
 		return nil
 	case err != nil:
 		return fmt.Errorf("%s: %w", path, err)
+	case info.Mode()&fs.ModeSocket == 0 && named:
+		return fmt.Errorf("%s: not a socket", path)
 	case info.Mode()&fs.ModeSocket == 0:
 		return nil
 	}
@@ -112,6 +128,9 @@ func (l *hostCopyLister) socket(ctx context.Context, path, engine string) error 
 	case endpointPresent:
 		return l.list(ctx, engine, "unix://"+path)
 	case endpointAbsent:
+		if named {
+			return fmt.Errorf("%s: the engine is not running: %w", path, err)
+		}
 		return nil
 	case endpointDenied:
 		l.scan.Skipped = append(l.scan.Skipped, path)
@@ -146,6 +165,19 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string) error {
 			name = strings.TrimPrefix(c.Names[0], "/")
 		}
 		slug, ok := allow.IsHostCopy(c.Labels, name, c.Image)
+		if !ok && listedByID(c.Image, c.ImageID) {
+			// Docker lists the image ID once the tag the container came from
+			// has moved. The inspect keeps the name it was made from, as the
+			// gate reads it.
+			image, gone, err := inspectImage(lctx, cli, c.ID)
+			if err != nil {
+				return fmt.Errorf("%s: %w", addr, err)
+			}
+			if gone {
+				continue
+			}
+			slug, ok = allow.IsHostCopy(c.Labels, name, image)
+		}
 		if !ok {
 			continue
 		}
@@ -155,6 +187,38 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string) error {
 		})
 	}
 	return nil
+}
+
+// listedByID reports a list entry whose Image is an image ID, not a name.
+func listedByID(image, imageID string) bool {
+	if image == "" || image == imageID || strings.HasPrefix(image, "sha256:") {
+		return true
+	}
+	if len(image) < 12 || len(image) > 64 {
+		return false
+	}
+	for _, r := range image {
+		if !strings.ContainsRune("0123456789abcdef", r) {
+			return false
+		}
+	}
+	return true
+}
+
+// inspectImage is the image name container id was made from. gone is true
+// when the container went after the list.
+func inspectImage(ctx context.Context, cli *client.Client, id string) (image string, gone bool, err error) {
+	r, err := cli.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
+	if cerrdefs.IsNotFound(err) {
+		return "", true, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if r.Container.Config != nil {
+		image = r.Container.Config.Image
+	}
+	return image, false, nil
 }
 
 // RemoveHostCopy removes the container id on engine ("" is the engine

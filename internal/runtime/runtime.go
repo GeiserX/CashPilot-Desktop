@@ -1419,6 +1419,12 @@ func dockerClient(host ...string) (*client.Client, error) {
 	g := &gate{}
 	opts := []client.Opt{client.FromEnv, client.WithHTTPRequestHook(g.check)}
 	if len(host) > 0 && host[0] != "" {
+		if strings.HasPrefix(host[0], "unix://") {
+			// A local socket speaks plain HTTP. FromEnv would put the TLS of
+			// DOCKER_CERT_PATH on it, which is meant for DOCKER_HOST's engine,
+			// and every request would then fail.
+			opts = []client.Opt{client.WithAPIVersionFromEnv(), client.WithHTTPRequestHook(g.check)}
+		}
 		return g.bind(client.NewClientWithOpts(append(opts, client.WithHost(host[0]))...))
 	}
 	ep := dockerhost.Resolve()

@@ -573,21 +573,95 @@ func TestReconcileAdoptsOnlyAfterLiveCheck(t *testing.T) {
 	}
 }
 
-// A deploying record the guest shows becomes placed, from a new listing.
+// A deploying record the guest lists becomes placed only once a live,
+// checked state read shows its container. The listing can be 600 s old and
+// still show a container a removal deleted, so the listing alone changes
+// nothing.
 func TestReconcilePromotesDeploying(t *testing.T) {
 	l := newPlaceLab(t)
 	l.put("iproyal", store.PlacementDeploying)
 	l.worker.list = []Container{{Slug: "iproyal", Name: "cashpilot-iproyal", ContainerID: "0123456789ab", Status: "running"}}
-	st := l.status()
-	if rec, _ := l.record("iproyal"); rec.State != store.PlacementPlaced {
-		t.Fatalf("record %+v", rec)
+	// The guest says absent: the listing is older than the removal.
+	l.status()
+	if rec, _ := l.record("iproyal"); rec.State != store.PlacementDeploying {
+		t.Fatalf("the listing alone promoted %+v", rec)
 	}
-	if len(l.worker.stateCalls) != 0 {
-		t.Fatalf("a recorded slug was looked up: %q", l.worker.stateCalls)
+	if !slices.Equal(l.worker.stateCalls, []string{"iproyal"}) {
+		t.Fatalf("state reads %q, want one for iproyal", l.worker.stateCalls)
+	}
+	id := guestID(7)
+	l.worker.state = present(id)
+	l.now = l.now.Add(WorkerFresh + time.Second)
+	st := l.status()
+	if rec, _ := l.record("iproyal"); rec.State != store.PlacementPlaced || rec.ContainerID != id {
+		t.Fatalf("record %+v", rec)
 	}
 	if row := appRow(t, st, "iproyal"); row.Placement != securevm.VM || row.Running != securevm.Yes {
 		t.Fatalf("row %+v", row)
 	}
+}
+
+// A deploy that failed before the worker made anything leaves a deploying
+// record. When the proof saw no earner, the fence then reads unproven, as
+// the held row asks. Try again still settles it: it resends once the state
+// read says the guest has no container, or records the one the guest shows.
+func TestTryAgainWhenTheProofSawNoEarner(t *testing.T) {
+	setup := func(t *testing.T) *placeLab {
+		l := newPlaceLab(t)
+		s := statusFixture(t)
+		s.Proof.Earners = intp(0)
+		l.writeJSON(StatusFile, s)
+		if st := l.status(); st.Fence != securevm.FenceHeld {
+			t.Fatalf("control: fence %s (%s) with no earner", st.Fence, st.Reason)
+		}
+		l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
+			return workerapi.DeployResult{}, &workerapi.Error{Status: 500, Message: "the pull failed"}
+		}
+		var may securevm.MayStillRun
+		if err := l.place("iproyal", securevm.VM); !errors.As(err, &may) {
+			t.Fatalf("Place = %v, want MayStillRun", err)
+		}
+		if st := l.status(); st.Fence != securevm.FenceUnproven {
+			t.Fatalf("fence %s with a deploying record and a proof of no earner", st.Fence)
+		}
+		return l
+	}
+	t.Run("resend", func(t *testing.T) {
+		l := setup(t)
+		id := guestID(8)
+		l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
+			return workerapi.DeployResult{Status: "deployed", ContainerID: id}, nil
+		}
+		if err := l.place("iproyal", securevm.VM); err != nil {
+			t.Fatalf("Try again: %v", err)
+		}
+		if rec, _ := l.record("iproyal"); rec.State != store.PlacementPlaced || rec.ContainerID != id || len(l.worker.deploys) != 2 {
+			t.Fatalf("record %+v after %d deploys", rec, len(l.worker.deploys))
+		}
+		if spec := l.worker.deploys[1]; spec.ExpectedContainer != workerapi.NoContainer || spec.ReplaceExisting {
+			t.Fatalf("the resend expected %q, replace %v", spec.ExpectedContainer, spec.ReplaceExisting)
+		}
+	})
+	t.Run("settle", func(t *testing.T) {
+		l := setup(t)
+		id := guestID(9)
+		l.worker.state = present(id)
+		if err := l.place("iproyal", securevm.VM); err != nil {
+			t.Fatalf("Try again: %v", err)
+		}
+		if rec, _ := l.record("iproyal"); rec.State != store.PlacementPlaced || rec.ContainerID != id || len(l.worker.deploys) != 1 {
+			t.Fatalf("record %+v after %d deploys", rec, len(l.worker.deploys))
+		}
+	})
+	// Another earner's record still needs a proof that saw an earner.
+	t.Run("another record", func(t *testing.T) {
+		l := setup(t)
+		l.put("repocket", store.PlacementPlaced)
+		err := l.place("iproyal", securevm.VM)
+		if err == nil || !strings.HasPrefix(err.Error(), i18n.T("go.linuxvm.placeNeedsHeld")) || len(l.worker.deploys) != 1 {
+			t.Fatalf("Try again = %v after %d deploys", err, len(l.worker.deploys))
+		}
+	})
 }
 
 // Every record goes when install.json reads removed, is gone, or is
