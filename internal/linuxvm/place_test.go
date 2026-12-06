@@ -128,6 +128,30 @@ func TestPlaceIntoTheVM(t *testing.T) {
 	}
 }
 
+// A first deploy that has not failed shows the short progress line. The
+// advice to remove the whole VM belongs only on a stuck row's detail.
+func TestPlaceProgressHasNoRemoveAdvice(t *testing.T) {
+	l := newPlaceLab(t)
+	l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
+		return workerapi.DeployResult{Status: "deployed", ContainerID: guestID(3)}, nil
+	}
+	var steps []string
+	if err := l.e.Place(context.Background(), "iproyal", securevm.VM, func(step string, _ float64) {
+		steps = append(steps, step)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(steps, i18n.T("go.linuxvm.app.placing")) {
+		t.Fatalf("steps %q have no placing line", steps)
+	}
+	if slices.Contains(steps, i18n.T("go.linuxvm.app.placingStuck")) {
+		t.Fatalf("a first deploy shows the stuck advice: %q", steps)
+	}
+	if i18n.T("go.linuxvm.app.placing") == i18n.T("go.linuxvm.app.placingStuck") {
+		t.Fatal("the progress line and the stuck row say the same")
+	}
+}
+
 // The spec: the stored settings, {hostname} as the device name the worker's
 // client_id gives, the amd64 image, a first deploy that replaces nothing,
 // and the worker's deploy timeout.
@@ -1017,7 +1041,7 @@ func TestAppRowsShowWhereEachRuns(t *testing.T) {
 		installed, runnin securevm.Tri
 	}{
 		"earnfm":       {where: securevm.Host, installed: securevm.No, runnin: securevm.No},
-		"iproyal":      {where: securevm.VM, record: store.PlacementDeploying, detail: i18n.T("go.linuxvm.app.placing"), installed: securevm.No, runnin: securevm.No},
+		"iproyal":      {where: securevm.VM, record: store.PlacementDeploying, detail: i18n.T("go.linuxvm.app.placingStuck"), installed: securevm.No, runnin: securevm.No},
 		"packetstream": {where: securevm.VM, record: store.PlacementRemoving, detail: i18n.T("go.linuxvm.app.removing"), installed: securevm.No, runnin: securevm.No},
 		"repocket":     {where: securevm.VM, installed: securevm.Yes, runnin: securevm.No},
 		"proxylite":    {where: "", installed: securevm.No, runnin: securevm.No},

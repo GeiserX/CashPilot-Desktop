@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -247,7 +248,9 @@ func TestLinuxHostCopiesCountAStoppedEngine(t *testing.T) {
 // with the docker CLI, keeps Install and Place refused until the user
 // presses Remove on the dashboard. Remove clears the row once the engine
 // Desktop uses answers that it holds no such container. While that engine
-// cannot be reached, Remove fails and the row and the refusal stay.
+// cannot be reached, Remove fails and the row and the refusal stay. The
+// engine drops after the copy lists, at the provider's own inspect, so the
+// error the gone check reads is a real unreachable engine, not NotFound.
 func TestLinuxStaleDeploymentRowHasAWayOut(t *testing.T) {
 	docker := linuxDepsDocker(t)
 	a := linuxDepsApp(t)
@@ -260,9 +263,15 @@ func TestLinuxStaleDeploymentRowHasAWayOut(t *testing.T) {
 	if _, err := d.HostCopies(context.Background()); err == nil || err.Error() != want {
 		t.Fatalf("a row with no container: %v, want %q", err, want)
 	}
-	docker.SetDown(true)
-	if err := a.services.Remove(context.Background(), "repocket", false, false); err == nil {
+	// The first list arms the cut-off; the engine goes away after the second
+	// list (Copies), before the provider inspects cashpilot-repocket.
+	docker.BeforeCall("GET /containers/json", func() { docker.SetDownAfter("GET /containers/json") })
+	err := a.services.Remove(context.Background(), "repocket", false, false)
+	if err == nil {
 		t.Fatal("Remove cleared the row while the engine could not be reached")
+	}
+	if !strings.Contains(err.Error(), "containers/cashpilot-repocket/json") {
+		t.Fatalf("Remove failed before the provider's inspect: %v", err)
 	}
 	if deps, _ := a.store.Deployments(); len(deps) != 1 {
 		t.Fatalf("rows %+v", deps)
