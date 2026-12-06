@@ -452,12 +452,15 @@ export function renderSecureVM(s: SecureVMStatus | null | undefined, view: Secur
   const now = view.now ?? Date.now();
   if (!s) return `<section data-securevm="loading"><p class="muted">…</p></section>`;
   const linux = s.platform === "linux";
+  // Undo's own result first; else one that came after it returned (the sudo
+  // line on Linux), which the status carries.
+  const removal = view.removal ?? s.removal;
   // On Linux the guard connects the VM after each good pass and proves the
   // fence from inside it afterwards, so the macOS "proves before online" line
   // does not hold there.
   const head = `<div class="block-head"><span class="block-title">${ht("securevm.title")}</span></div><p class="muted compact-copy">${ht(linux ? "securevm.linux.intro" : "securevm.intro")}</p>`;
   if (!s.available) {
-    return `<section data-securevm="unavailable">${head}<p class="muted">${s.unavailable ? escapeHtml(s.unavailable) : ht("securevm.unavailable")}</p>${renderSecureVMRemoval(view.removal, s.platform)}</section>`;
+    return `<section data-securevm="unavailable">${head}<p class="muted">${s.unavailable ? escapeHtml(s.unavailable) : ht("securevm.unavailable")}</p>${renderSecureVMRemoval(removal, s.platform)}</section>`;
   }
   const win = s.platform === "windows";
   const media = view.media ?? { iso: "", edition: "pro", key: "" };
@@ -493,7 +496,7 @@ export function renderSecureVM(s: SecureVMStatus | null | undefined, view: Secur
     ${errorLines(s, now)}${adminCommand(s)}
     ${actions(s, !!view.askUndo, media)}
   </section>
-  ${renderSecureVMRemoval(view.removal, s.platform)}
+  ${renderSecureVMRemoval(removal, s.platform)}
   ${s.installed ? renderSecureVMProof(s.proof, s.platform) : ""}
   ${appsHtml}`;
 }
