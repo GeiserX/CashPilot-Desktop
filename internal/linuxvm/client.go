@@ -10,11 +10,15 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
 
+	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/workerapi"
 )
 
@@ -226,6 +230,115 @@ func (c *Client) WorkerAPI() (*workerapi.Client, error) {
 		return nil, err
 	}
 	return &workerapi.Client{BaseURL: c.Target.URL, Key: key, HTTP: c.HTTP}, nil
+}
+
+// DeployState asks the worker whether cashpilot-<slug> exists now. It is a
+// read, so it gets ReadTimeout, whatever workerapi's own default is.
+func (c *Client) DeployState(ctx context.Context, slug string) (workerapi.DeployTargetState, error) {
+	w, err := c.WorkerAPI()
+	if err != nil {
+		return workerapi.DeployTargetState{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, ReadTimeout)
+	defer cancel()
+	return w.DeployState(ctx, slug)
+}
+
+// DeployChecked sends one checked deploy. It is a write: only timeout bounds
+// it, never ReadTimeout, because the worker answers once the container runs.
+// A reply whose container_id is not a full Docker ID is not a success the
+// page can record, so it reads as unknown: the earner may still run.
+func (c *Client) DeployChecked(ctx context.Context, slug string, spec workerapi.DeploySpec, timeout time.Duration) (workerapi.DeployResult, error) {
+	w, err := c.WorkerAPI()
+	if err != nil {
+		return workerapi.DeployResult{}, err
+	}
+	res, err := w.DeployChecked(ctx, slug, spec, timeout)
+	if err != nil {
+		return res, err
+	}
+	if res.ContainerID == workerapi.NoContainer || !workerapi.ContainerRef(res.ContainerID) {
+		return workerapi.DeployResult{}, &workerapi.Error{Status: http.StatusOK, Unknown: true, Message: i18n.T("go.linuxvm.badContainerID")}
+	}
+	return res, nil
+}
+
+// RemoveReply is what the worker answered a DELETE of a service.
+type RemoveReply struct {
+	// Status is the HTTP status; 0 when no answer came.
+	Status int
+	// Removed is true only for a 200 that says "removed" with no
+	// proxied_error: the worker removed the service and all its copies.
+	Removed bool
+	// ProxiedError is the worker's own words when it removed the service
+	// but could not say its proxied copies are gone.
+	ProxiedError string
+}
+
+// Remove sends DELETE /api/containers/{slug} and reads the answer, which
+// workerapi's Command discards. It reads the key fresh, goes over the same
+// device-bound transport, and has the worker's removal timeout. Any answer
+// but 200 comes back with its status and an error; a 200 comes back with
+// nil, and Removed says whether it is done.
+func (c *Client) Remove(ctx context.Context, slug string) (RemoveReply, error) {
+	key, err := ReadKey(c.KeyPath, c.UID)
+	if err != nil {
+		return RemoveReply{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, workerapi.CommandTimeout(workerapi.CommandRemove, 0, false))
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.Target.URL+"/api/containers/"+url.PathEscape(slug), nil)
+	if err != nil {
+		return RemoveReply{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return RemoveReply{}, err
+	}
+	defer resp.Body.Close()
+	out := RemoveReply{Status: resp.StatusCode}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxReplyBytes+1))
+	if err != nil {
+		return out, err
+	}
+	if len(raw) > maxReplyBytes {
+		return out, fmt.Errorf("DELETE answered more than %d bytes", maxReplyBytes)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return out, errors.New(i18n.T("go.linuxvm.removeAnswered", "status", resp.StatusCode))
+	}
+	var body struct {
+		Status       string `json:"status"`
+		ProxiedError *any   `json:"proxied_error"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		return out, fmt.Errorf("DELETE: %w", err)
+	}
+	if body.ProxiedError != nil && *body.ProxiedError != nil {
+		text, _ := (*body.ProxiedError).(string)
+		out.ProxiedError = oneLine(text)
+		if out.ProxiedError == "" {
+			out.ProxiedError = "?"
+		}
+	}
+	out.Removed = body.Status == "removed" && out.ProxiedError == ""
+	return out, nil
+}
+
+// oneLine is a worker's text as one printable line of at most 300 runes.
+func oneLine(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return -1
+	}, s)
+	if r := []rune(s); len(r) > 300 {
+		s = string(r[:300])
+	}
+	return s
 }
 
 func (c *Client) get(ctx context.Context, path string, out any) error {
