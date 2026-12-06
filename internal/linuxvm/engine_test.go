@@ -695,7 +695,7 @@ func TestUndoReadsOnlyThisRunsResult(t *testing.T) {
 		left := `{"removed": [], "kept": [], "left": ["the guest (it could not be cut off, so its fence stays)"]}`
 		l.next = []run{{exit: 1, before: func() { writeRemove(l, left, l.now) }}}
 		res, err := l.e.Undo(context.Background(), nil)
-		if len(res.Left) != 1 || err == nil || err.Error() != i18n.T("go.linuxvm.leftBehind", "n", 1) {
+		if len(res.Left) != 1 || err == nil || err.Error() != i18n.T("go.linuxvm.leftBehind") {
 			t.Fatalf("result %+v, %v", res, err)
 		}
 	})
@@ -813,7 +813,7 @@ func TestTheSudoLinesRemovalShowsOnThePage(t *testing.T) {
 			t.Fatal(err)
 		}
 		st := l.status()
-		if st.Removal == nil || len(st.Removal.Left) != 1 || st.LastError != i18n.T("go.linuxvm.leftBehind", "n", 1) {
+		if st.Removal == nil || len(st.Removal.Left) != 1 || st.LastError != i18n.T("go.linuxvm.leftBehind") {
 			t.Fatalf("removal %+v, last error %q", st.Removal, st.LastError)
 		}
 	})
@@ -830,7 +830,7 @@ func TestTheSudoLinesRemovalShowsOnThePage(t *testing.T) {
 		in.Phase = PhaseRemoved
 		l.writeJSON(InstallFile, in)
 		st := l.status()
-		if st.Removal == nil || len(st.Removal.Left) != 1 || st.LastError != i18n.T("go.linuxvm.leftBehind", "n", 1) ||
+		if st.Removal == nil || len(st.Removal.Left) != 1 || st.LastError != i18n.T("go.linuxvm.leftBehind") ||
 			!st.Leftovers || st.AdminCommand != SudoCommand(VerbRemove) {
 			t.Fatalf("after the first run: %+v", st)
 		}
