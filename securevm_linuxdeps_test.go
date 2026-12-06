@@ -8,10 +8,14 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/config"
 	"github.com/GeiserX/CashPilot-Desktop/internal/dockerhost"
+	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm"
 	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
@@ -156,12 +160,110 @@ func TestLinuxDepsReadTheApp(t *testing.T) {
 	if d.HostnamePrefix() != "" {
 		t.Fatal("a prefix with no config")
 	}
+	// The prefix is the user's, read when the engine asks.
+	t.Setenv("CASHPILOT_DESKTOP_DATA_DIR", t.TempDir())
+	cfgm, err := config.NewManager()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.cfg = cfgm
+	cfg := cfgm.Config()
+	cfg.HostnamePrefix = "Desk Top"
+	if err := cfgm.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.HostnamePrefix(); got != "Desk Top" {
+		t.Fatalf("prefix %q, want the user's", got)
+	}
+	// {hostname} is this computer's, as Desktop gives it on the host.
+	for name, deps := range map[string]linuxvm.Deps{"app": d, "no app": (*App)(nil).linuxVMDeps()} {
+		if deps.LocalHostname == nil || deps.LocalHostname() != runtime.DeviceHostname() {
+			t.Fatalf("%s: LocalHostname is not this computer's", name)
+		}
+	}
+}
+
+// The window's status read starts the sweep of a new install through the
+// engine's InstallSeen, and shows its lines once it ran.
+func TestLinuxDepsInstallSeenRunsTheSweep(t *testing.T) {
+	a := &App{ctx: context.Background()}
+	d := a.linuxVMDeps()
+	if lines := d.InstallSeen(sweepID); lines != nil {
+		t.Fatalf("lines with no sweeper: %q", lines)
+	}
+	l := newSweepLab(t)
+	l.copies = []allow.HostCopy{oursHere}
+	a.secureVMSweeper = l.s
+	if lines := d.InstallSeen(sweepID); lines != nil {
+		t.Fatalf("lines before the sweep ran: %q", lines)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, ok, _ := l.st.GetSecureVMSweep(sweepID); ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("InstallSeen never started the sweep")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	want := []string{i18n.T("go.linuxvm.sweptOurs", "names", "cashpilot-repocket")}
+	if lines := d.InstallSeen(sweepID); !slices.Equal(lines, want) {
+		t.Fatalf("lines %q, want %q", lines, want)
+	}
+}
+
+// Desktop's own deployment of an allowlisted earner that no engine lists
+// sits on an engine that stopped, and that engine starts it again. The list
+// that Install and Place read then fails and names it. A deployment the
+// list shows, or one of an earner that never goes in the VM, does not.
+func TestLinuxHostCopiesCountAStoppedEngine(t *testing.T) {
+	docker := linuxDepsDocker(t)
+	a := linuxDepsApp(t)
+	if err := a.store.UpsertDeployment(store.Deployment{Slug: "honeygain"}); err != nil {
+		t.Fatal(err)
+	}
+	d := a.linuxVMDeps()
+	if scan, err := d.HostCopies(context.Background()); err != nil || len(scan.Copies) != 0 {
+		t.Fatalf("control: %+v, %v", scan, err)
+	}
+	if err := a.store.UpsertDeployment(store.Deployment{Slug: "repocket"}); err != nil {
+		t.Fatal(err)
+	}
+	svc, _ := a.catalog.Get("repocket")
+	want := i18n.T("go.linuxvm.deployedEngineDown", "names", svc.Name)
+	if _, err := d.HostCopies(context.Background()); err == nil || err.Error() != want {
+		t.Fatalf("a deployment no engine lists: %v, want %q", err, want)
+	}
+	docker.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:1", State: "running",
+		Labels: map[string]string{"cashpilot.managed": "true", "cashpilot.runtime": "existing-docker", "cashpilot.service": "repocket"}})
+	scan, err := d.HostCopies(context.Background())
+	if err != nil || len(scan.Copies) != 1 || scan.Copies[0].Slug != "repocket" {
+		t.Fatalf("a listed deployment: %+v, %v", scan, err)
+	}
 }
 
 // The engine's host-copy list is the real lister: a copy from Desktop's
 // exported compose file, with no runtime label, counts as a host copy of
 // its earner, which Place refuses (TestPlaceRefusesHostCopy).
 func TestLinuxDepsSeeComposeHostCopy(t *testing.T) {
+	docker := linuxDepsDocker(t)
+	docker.Seed(harness.Container{Name: "iproyal-1", Image: "busybox:1", State: "exited",
+		Labels: map[string]string{"cashpilot.managed": "true", "cashpilot.service": "iproyal", "cashpilot.deployed-by": "compose"}})
+	docker.Seed(harness.Container{Name: "web", Image: "nginx:1", State: "running"})
+	scan, err := linuxDepsApp(t).linuxVMDeps().HostCopies(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(scan.Copies) != 1 || scan.Copies[0].Slug != "iproyal" || scan.Copies[0].Ours || scan.Copies[0].Name != "iproyal-1" {
+		t.Fatalf("copies %+v", scan.Copies)
+	}
+}
+
+// linuxDepsDocker points every engine Desktop can open at one fake daemon,
+// DOCKER_HOST's, which lists every container as Docker does.
+func linuxDepsDocker(t *testing.T) *harness.Docker {
+	t.Helper()
 	home, err := os.MkdirTemp("/tmp", "cplx")
 	if err != nil {
 		t.Fatal(err)
@@ -179,16 +281,7 @@ func TestLinuxDepsSeeComposeHostCopy(t *testing.T) {
 	t.Cleanup(docker.Close)
 	docker.SetListAll(true)
 	t.Setenv("DOCKER_HOST", docker.Host())
-	docker.Seed(harness.Container{Name: "iproyal-1", Image: "busybox:1", State: "exited",
-		Labels: map[string]string{"cashpilot.managed": "true", "cashpilot.service": "iproyal", "cashpilot.deployed-by": "compose"}})
-	docker.Seed(harness.Container{Name: "web", Image: "nginx:1", State: "running"})
-	scan, err := linuxDepsApp(t).linuxVMDeps().HostCopies(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(scan.Copies) != 1 || scan.Copies[0].Slug != "iproyal" || scan.Copies[0].Ours || scan.Copies[0].Name != "iproyal-1" {
-		t.Fatalf("copies %+v", scan.Copies)
-	}
+	return docker
 }
 
 // undoPlanEngine answers UndoPlan.
@@ -215,3 +308,24 @@ func TestSecureVMUndoPlanBinding(t *testing.T) {
 }
 
 type placeEngineStub struct{ securevm.Engine }
+
+// SecureVMPlace on Linux holds the slug's deploy lock while the engine
+// places the earner, in both directions, so a deploy here never runs at the
+// same time. Its Linux branch runs here on every OS.
+func TestLinuxSecureVMPlaceTakesTheDeployLock(t *testing.T) {
+	a := linuxDepsApp(t)
+	e := &lockingEngine{a: a}
+	useSecureVMEngine(t, e)
+	for _, where := range []string{"vm", "host"} {
+		e.held = false
+		if err := a.secureVMPlace("linux", "iproyal", where); err != nil {
+			t.Fatalf("Place %s: %v", where, err)
+		}
+		if !e.held {
+			t.Fatalf("Place %s ran without the deploy lock", where)
+		}
+	}
+	if !slices.Equal(e.placed, []string{"iproyal vm", "iproyal host"}) {
+		t.Fatalf("the engine was asked %q", e.placed)
+	}
+}

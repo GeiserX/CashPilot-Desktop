@@ -11,6 +11,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
+	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
@@ -246,19 +247,46 @@ func TestSweepOneAtATime(t *testing.T) {
 	}
 }
 
-// The binding removes only Desktop's own copies, with no install.
-func TestSecureVMRemoveHostCopiesNeedsTheSweeper(t *testing.T) {
-	a := &App{}
-	if _, err := a.SecureVMRemoveHostCopies(); err == nil {
+// installEngine counts Install.
+type installEngine struct {
+	securevm.Engine
+	installs int
+}
+
+func (e *installEngine) Install(context.Context, securevm.Progress) error {
+	e.installs++
+	return nil
+}
+
+// The binding removes Desktop's own copies and leaves the others. It then
+// runs Install again, so the command shows once nothing is left. It records
+// no sweep, because no install has run. Without a sweeper it refuses, and a
+// removal that fails runs no Install.
+func TestSecureVMRemoveHostCopiesBinding(t *testing.T) {
+	if _, err := (&App{}).SecureVMRemoveHostCopies(); err == nil {
 		t.Fatal("no error without a sweeper")
 	}
 	l := newSweepLab(t)
 	l.copies = []allow.HostCopy{oursHere, otherHere}
-	removed, left, err := l.s.removeOurs(context.Background())
-	if err != nil || !slices.Equal(removed, []string{"cashpilot-repocket"}) || len(left.Copies) != 1 || left.Copies[0] != otherHere {
-		t.Fatalf("removeOurs = %q, %+v, %v", removed, left, err)
+	e := &installEngine{}
+	useSecureVMEngine(t, e)
+	a := &App{secureVMSweeper: l.s, ctx: context.Background()}
+	removed, err := a.SecureVMRemoveHostCopies()
+	if err != nil || !slices.Equal(removed, []string{"cashpilot-repocket"}) {
+		t.Fatalf("removed %q, %v", removed, err)
+	}
+	if len(l.copies) != 1 || l.copies[0] != otherHere {
+		t.Fatalf("left %+v", l.copies)
+	}
+	if e.installs != 1 {
+		t.Fatalf("Install ran %d times, want once", e.installs)
 	}
 	if _, ok, _ := l.st.GetSecureVMSweep(sweepID); ok {
 		t.Fatal("the binding's removal recorded a sweep")
+	}
+	l.copies = []allow.HostCopy{oursHere}
+	l.slugErr, l.idErr = errors.New("the engine refused"), errors.New("the engine refused")
+	if _, err := a.SecureVMRemoveHostCopies(); err == nil || e.installs != 1 {
+		t.Fatalf("a failed removal: %v, %d installs", err, e.installs)
 	}
 }

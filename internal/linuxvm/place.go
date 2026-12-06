@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
@@ -75,10 +76,10 @@ func (e *Engine) Place(ctx context.Context, slug string, where securevm.Placemen
 func (e *Engine) placeVM(ctx context.Context, slug string, p securevm.Progress) error {
 	r := e.read(ctx)
 	st := Map(r)
-	if !st.Installed || st.Fence != securevm.FenceHeld || st.Network != securevm.NetConnected {
+	in := r.Install
+	if !st.Installed || in == nil {
 		return errors.New(strings.TrimSpace(i18n.T("go.linuxvm.placeNeedsHeld") + " " + st.Reason))
 	}
-	in := r.Install
 	rec, has, err := e.d.Placements.GetSecureVMPlacement(slug)
 	if err != nil {
 		return err
@@ -90,7 +91,14 @@ func (e *Engine) placeVM(ctx context.Context, slug string, p securevm.Progress) 
 		case store.PlacementRemoving:
 			return errors.New(i18n.T("go.linuxvm.beingRemoved"))
 		}
-		// deploying: this is Try again.
+	}
+	// A deploying record is Try again. It first settles from a checked state
+	// read, which needs no held fence: it sends nothing.
+	retry := has
+	if retry {
+		r.Records -= recordCounted(r, rec)
+	} else if err := needsHeld(st); err != nil {
+		return err
 	}
 	p(i18n.T("go.linuxvm.checkingHost"), -1)
 	scan, err := e.d.HostCopies(ctx)
@@ -102,16 +110,28 @@ func (e *Engine) placeVM(ctx context.Context, slug string, p securevm.Progress) 
 			return errors.New(i18n.T("go.linuxvm.runsHere"))
 		}
 	}
-	stored, configured, err := e.d.Settings(slug)
-	if err != nil {
-		return err
+	var (
+		stored map[string]string
+		svc    catalog.Service
+	)
+	saved := func() error {
+		var configured, ok bool
+		var err error
+		if stored, configured, err = e.d.Settings(slug); err != nil {
+			return err
+		}
+		if !configured {
+			return errors.New(i18n.T("go.linuxvm.saveSettings"))
+		}
+		if svc, ok = e.d.Service(slug); !ok {
+			return errors.New(i18n.T("go.linuxvm.notAllowed"))
+		}
+		return nil
 	}
-	if !configured {
-		return errors.New(i18n.T("go.linuxvm.saveSettings"))
-	}
-	svc, ok := e.d.Service(slug)
-	if !ok {
-		return errors.New(i18n.T("go.linuxvm.notAllowed"))
+	if !retry {
+		if err := saved(); err != nil {
+			return err
+		}
 	}
 	t, err := TargetOf(*in)
 	if err != nil {
@@ -130,12 +150,22 @@ func (e *Engine) placeVM(ctx context.Context, slug string, p securevm.Progress) 
 		return errors.New(i18n.T("go.linuxvm.workerTooOld"))
 	}
 	if state.Exists {
-		if has {
+		if retry {
 			// Try again: the deploy that may still run did finish.
 			return e.d.Placements.UpsertSecureVMPlacement(store.SecureVMPlacement{
 				Slug: slug, State: store.PlacementPlaced, InstallID: in.InstallID, SentAt: rec.SentAt, ContainerID: state.Container})
 		}
 		return errors.New(i18n.T("go.linuxvm.otherInVM", "id", shortID(state.Container)))
+	}
+	if retry {
+		// The resend needs the fence as a first deploy does. The guest has no
+		// container of this record, so the proof need not have seen one.
+		if err := needsHeld(Map(r)); err != nil {
+			return err
+		}
+		if err := saved(); err != nil {
+			return err
+		}
 	}
 	spec, err := workerapi.BuildDeploySpec(svc, workerapi.SpecInput{
 		Stored:        stored,
@@ -231,6 +261,25 @@ func (e *Engine) placeHost(ctx context.Context, slug string, p securevm.Progress
 	return e.d.Placements.DeleteSecureVMPlacement(slug)
 }
 
+// needsHeld refuses a deploy unless the VM is installed, its fence is held
+// and its network is connected.
+func needsHeld(st securevm.Status) error {
+	if !st.Installed || st.Fence != securevm.FenceHeld || st.Network != securevm.NetConnected {
+		return errors.New(strings.TrimSpace(i18n.T("go.linuxvm.placeNeedsHeld") + " " + st.Reason))
+	}
+	return nil
+}
+
+// recordCounted is 1 when readRecords counted rec in r.Records.
+func recordCounted(r Readings, rec store.SecureVMPlacement) int {
+	for _, p := range r.Placements {
+		if p.Slug == rec.Slug && (p.State == store.PlacementDeploying || p.State == store.PlacementPlaced) {
+			return 1
+		}
+	}
+	return 0
+}
+
 func shortID(id string) string {
 	if len(id) > 12 {
 		return id[:12]
@@ -240,11 +289,12 @@ func shortID(id string) string {
 
 // reconcile updates the records from a listing the worker just gave. The
 // listing can be up to 600 s old, so a record is only ever added or
-// confirmed from it, never dropped. A deploying record the guest shows
-// becomes placed. An allowlisted earner the guest shows with no record gets
-// a placed record only once a live, checked state read shows it: at most
-// one such read per listing. A Place that runs holds placeMu, and then the
-// listing waits for the next refresh.
+// confirmed from it, never dropped, and the listing alone changes nothing.
+// A deploying record the guest shows becomes placed, and an allowlisted
+// earner the guest shows with no record gets a placed record, only once a
+// live, checked state read shows its container: at most one such read per
+// listing. A Place that runs holds placeMu, and then the listing waits for
+// the next refresh.
 func (e *Engine) reconcile(ctx context.Context, w Worker, installID string, list []Container) {
 	if e.d.Placements == nil || installID == "" || !e.placeMu.TryLock() {
 		return
@@ -260,27 +310,35 @@ func (e *Engine) reconcile(ctx context.Context, w Worker, installID string, list
 	}
 	asked := false
 	for _, c := range list {
-		if !allow.Allowed(c.Slug) {
+		if !allow.Allowed(c.Slug) || asked {
 			continue
 		}
 		rec, has := bySlug[c.Slug]
-		switch {
-		case has && rec.State == store.PlacementDeploying && rec.InstallID == installID:
-			rec.State = store.PlacementPlaced
-			_ = e.d.Placements.UpsertSecureVMPlacement(rec)
-		case !has && !asked:
-			asked = true
-			state, err := w.DeployState(ctx, c.Slug)
-			if err != nil || !state.Checked || !state.Exists || !workerapi.ContainerRef(state.Container) {
-				continue
-			}
-			// Write only when the slug still has no record.
-			if _, has, err := e.d.Placements.GetSecureVMPlacement(c.Slug); err != nil || has {
-				continue
-			}
-			_ = e.d.Placements.UpsertSecureVMPlacement(store.SecureVMPlacement{
-				Slug: c.Slug, State: store.PlacementPlaced, InstallID: installID, ContainerID: state.Container})
+		deploying := has && rec.State == store.PlacementDeploying && rec.InstallID == installID
+		if has && !deploying {
+			continue
 		}
+		asked = true
+		state, err := w.DeployState(ctx, c.Slug)
+		if err != nil || !state.Checked || !state.Exists || !workerapi.ContainerRef(state.Container) {
+			continue
+		}
+		// Write only when the record is still what this listing saw: still
+		// deploying for this install, or still missing.
+		now, hasNow, err := e.d.Placements.GetSecureVMPlacement(c.Slug)
+		switch {
+		case err != nil:
+			continue
+		case deploying && (!hasNow || now.State != store.PlacementDeploying || now.InstallID != installID):
+			continue
+		case !deploying && hasNow:
+			continue
+		}
+		next := store.SecureVMPlacement{Slug: c.Slug, State: store.PlacementPlaced, InstallID: installID, ContainerID: state.Container}
+		if deploying {
+			next.SentAt = now.SentAt
+		}
+		_ = e.d.Placements.UpsertSecureVMPlacement(next)
 	}
 }
 

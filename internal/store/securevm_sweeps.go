@@ -31,21 +31,38 @@ type SecureVMSweep struct {
 	Skipped   []string
 }
 
-// RecordSecureVMSweep records the sweep of installID. A second record for the
-// same install replaces the first.
+// RecordSecureVMSweep records the sweep of installID. The window and the
+// --daemon helper can each sweep the same install, and the later one can
+// find nothing because the first already removed it. So a second record
+// keeps the first one's time and adds its names to the first one's lists,
+// in one statement: an empty record never hides one that removed a copy.
 func (s *Store) RecordSecureVMSweep(rec SecureVMSweep) error {
 	if rec.SweptAt.IsZero() {
 		rec.SweptAt = time.Now()
 	}
 	list := func(v []string) string {
+		if v == nil {
+			v = []string{}
+		}
 		b, _ := json.Marshal(v)
 		return string(b)
 	}
 	_, err := s.execWrite(`INSERT INTO securevm_sweeps (install_id, swept_at, removed, others, skipped) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT(install_id) DO UPDATE SET swept_at = excluded.swept_at, removed = excluded.removed,
-		others = excluded.others, skipped = excluded.skipped`,
+		ON CONFLICT(install_id) DO UPDATE SET
+		removed = `+sweepUnion("removed")+`,
+		others = `+sweepUnion("others")+`,
+		skipped = `+sweepUnion("skipped"),
 		rec.InstallID, rec.SweptAt.Unix(), list(rec.Removed), list(rec.Others), list(rec.Skipped))
 	return err
+}
+
+// sweepUnion is the SQL for the sorted union of column's list in the row
+// and in the new record. Only text items count: an older row can hold null.
+func sweepUnion(column string) string {
+	return `(SELECT json_group_array(value) FROM (
+		SELECT value FROM json_each(securevm_sweeps.` + column + `) WHERE type = 'text'
+		UNION SELECT value FROM json_each(excluded.` + column + `) WHERE type = 'text'
+		ORDER BY value))`
 }
 
 // GetSecureVMSweep is the sweep recorded for installID, and whether there is one.

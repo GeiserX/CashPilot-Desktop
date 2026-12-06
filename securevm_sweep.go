@@ -24,7 +24,9 @@ import (
 // settings, and records what it did, which the page shows in Changes. It
 // names the others and leaves them. The window's status read and the gate
 // in the --daemon helper both start it; whichever comes first runs it, and
-// a second run finds the record and does nothing.
+// a later run finds the record and does nothing. Two processes can still
+// run it at once. Then the store adds the second record to the first, so
+// the line that says what Desktop removed stays.
 
 // sweepRetry is how long a sweep that failed waits before it runs again.
 const sweepRetry = 60 * time.Second

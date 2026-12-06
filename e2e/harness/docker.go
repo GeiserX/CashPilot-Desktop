@@ -359,7 +359,8 @@ func (d *Docker) Seed(c Container) string {
 }
 
 // SetListAll makes a container list with no filters answer every container,
-// labelled or not, and honour all=1, as Docker does. Without it the fake
+// labelled or not, and honour all=1, as Docker does. Such a list also gives
+// the image ID as Image once SetImage moved the container's tag. Without it the fake
 // answers only containers labelled cashpilot.managed=true, whatever the
 // request asks.
 func (d *Docker) SetListAll(all bool) {
@@ -837,10 +838,17 @@ func (d *Docker) list(w http.ResponseWriter, r *http.Request) {
 		case !every && c.Labels["cashpilot.managed"] != "true":
 			continue
 		}
+		image := c.Image
+		if every && d.build(c.Image).ID != c.ImageID {
+			// Docker lists the image ID once the name the container was made
+			// from points at another build, after a pull moved its tag.
+			image = c.ImageID
+		}
 		out = append(out, map[string]any{
 			"Id":              c.ID,
 			"Names":           []string{"/" + c.Name},
-			"Image":           c.Image,
+			"Image":           image,
+			"ImageID":         c.ImageID,
 			"State":           c.State,
 			"Status":          c.State,
 			"Labels":          c.Labels,

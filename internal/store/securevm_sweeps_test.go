@@ -29,12 +29,31 @@ func TestSecureVMSweepRoundTrip(t *testing.T) {
 	if !slices.Equal(got.Removed, rec.Removed) || !slices.Equal(got.Others, rec.Others) || len(got.Skipped) != 0 || got.SweptAt.IsZero() {
 		t.Fatalf("read back %+v", got)
 	}
-	rec.Skipped = []string{"/run/podman/podman.sock"}
-	if err := s.RecordSecureVMSweep(rec); err != nil {
+	// A second sweep of the same install, in another Desktop process, ran
+	// after the first had removed the copy. Its empty record adds to the
+	// first one and never hides what the first removed.
+	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Skipped: []string{"/run/podman/podman.sock"}, Others: []string{"another-copy"}}); err != nil {
 		t.Fatal(err)
 	}
-	if got, _, _ := s.GetSecureVMSweep(id); !slices.Equal(got.Skipped, rec.Skipped) {
-		t.Fatalf("a second record did not replace the first: %+v", got)
+	got, _, err = s.GetSecureVMSweep(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Removed, []string{"cashpilot-repocket"}) || !slices.Equal(got.Others, []string{"another-copy", "repocket-mine"}) ||
+		!slices.Equal(got.Skipped, []string{"/run/podman/podman.sock"}) {
+		t.Fatalf("a second record did not add to the first: %+v", got)
+	}
+	// An older record wrote an empty list as null. Adding to it keeps the
+	// lists readable.
+	old := strings.Repeat("ab", 16)
+	if _, err := s.db.Exec(`INSERT INTO securevm_sweeps (install_id, swept_at, removed, others, skipped) VALUES (?, 1, 'null', 'null', 'null')`, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: old, Removed: []string{"cashpilot-iproyal"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok, err := s.GetSecureVMSweep(old); err != nil || !ok || !slices.Equal(got.Removed, []string{"cashpilot-iproyal"}) || len(got.Others) != 0 {
+		t.Fatalf("adding to a null list: %+v %v %v", got, ok, err)
 	}
 	if _, ok, _ := s.GetSecureVMSweep(strings.Repeat("f", 32)); ok {
 		t.Fatal("another install has a sweep")

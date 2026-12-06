@@ -2627,6 +2627,7 @@
   "go.linuxvm.hostCopiesUnread": "CashPilot could not check this computer's earners, so it does not show the install command yet: {error}",
   "go.linuxvm.hostCopies": "These earners run on this computer: {names}. Remove them from this computer first. Their settings stay.",
   "go.linuxvm.hostCopiesOther": "{names} run on this computer outside CashPilot. Remove each with docker rm -f <name>, or docker compose down in its folder.",
+  "go.linuxvm.deployedEngineDown": "CashPilot deployed {names} on this computer, and no running engine shows it now. Its engine starts it again when the engine starts. Start that engine, then remove it here.",
   "go.linuxvm.socketsSkipped": "CashPilot may not open {sockets}, so it never started an earner there.",
   "go.linuxvm.sweptOurs": "When the Secure VM was installed, CashPilot removed {names} from this computer. Their settings stay.",
   "go.linuxvm.sweptOthers": "{names} still run on this computer outside CashPilot. Remove each with docker rm -f <name>, or docker compose down in its folder.",
