@@ -715,19 +715,27 @@ func TestUndoReadsOnlyThisRunsResult(t *testing.T) {
 func TestTheSudoLinesRemovalShowsOnThePage(t *testing.T) {
 	stale := `{"removed": ["an older remove"], "kept": [], "left": ["something old"]}`
 	fresh := `{"removed": ["the guest", "the worker key"], "kept": [{"what": "IPv4 forwarding, which the install turned on", "undo": "sudo sysctl -w net.ipv4.ip_forward=0"}], "left": []}`
-	// sudoRemove is what the printed line does: remove deletes the old
-	// file, writes the new one through a rename, and here takes the VM
-	// away in full.
-	sudoRemove := func(l *engineLab, body string) {
+	// renameRemove is how remove writes its result: it deletes the old
+	// file and writes the new one through a rename.
+	renameRemove := func(l *engineLab, body string) {
 		t.Helper()
 		_ = os.Remove(l.path(RemoveFile))
 		tmp := l.path(RemoveFile) + ".new"
+		if err := os.MkdirAll(filepath.Dir(tmp), 0o755); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(tmp, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Rename(tmp, l.path(RemoveFile)); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// sudoRemove is what the printed line does: it writes remove.json and
+	// here takes the VM away in full.
+	sudoRemove := func(l *engineLab, body string) {
+		t.Helper()
+		renameRemove(l, body)
 		for _, p := range []string{DesktopDir, Wrapper, InstalledScript} {
 			if err := os.RemoveAll(l.path(p)); err != nil {
 				t.Fatal(err)
@@ -807,6 +815,101 @@ func TestTheSudoLinesRemovalShowsOnThePage(t *testing.T) {
 		st := l.status()
 		if st.Removal == nil || len(st.Removal.Left) != 1 || st.LastError != i18n.T("go.linuxvm.leftBehind", "n", 1) {
 			t.Fatalf("removal %+v, last error %q", st.Removal, st.LastError)
+		}
+	})
+	// remove left something, so the folder, install.json (phase=removed),
+	// the wrapper and the sudo line stay. The user runs the same line
+	// again, and its result replaces the first one on the page.
+	t.Run("a second run of the sudo line replaces the first result", func(t *testing.T) {
+		l := newEngineLab(t)
+		l.built()
+		undoNoAgent(t, l, noAgents[0].setup)
+		left := `{"removed": ["the worker key"], "kept": [], "left": ["the guest (it could not be cut off, so its fence stays)"]}`
+		renameRemove(l, left)
+		in := installFixture(t)
+		in.Phase = PhaseRemoved
+		l.writeJSON(InstallFile, in)
+		st := l.status()
+		if st.Removal == nil || len(st.Removal.Left) != 1 || st.LastError != i18n.T("go.linuxvm.leftBehind", "n", 1) ||
+			!st.Leftovers || st.AdminCommand != SudoCommand(VerbRemove) {
+			t.Fatalf("after the first run: %+v", st)
+		}
+		// The same file read again changes nothing.
+		if st := l.status(); st.Removal == nil || len(st.Removal.Left) != 1 {
+			t.Fatalf("the first result went on a second read: %+v", st.Removal)
+		}
+		sudoRemove(l, fresh)
+		_ = os.Remove(l.path(InstallFile))
+		st = l.status()
+		if st.Removal == nil || !slices.Equal(st.Removal.Removed, []string{"the guest", "the worker key"}) || len(st.Removal.Left) != 0 {
+			t.Fatalf("after the second run: removal %+v", st.Removal)
+		}
+		if st.LastError != "" || st.Installed || st.Leftovers {
+			t.Fatalf("after the second run: %+v", st)
+		}
+	})
+	// Undo failed for a reason no sudo line fixes, so no sudo line shows.
+	// A remove.json someone writes later is never this Undo's result.
+	for _, c := range []struct {
+		name    string
+		setup   func(l *engineLab)
+		wantErr string
+	}{
+		{"cancelled", func(l *engineLab) { l.next = []run{{exit: 126}} }, i18n.T("go.linuxvm.adminCancelled")},
+		{"pkexec could not run", func(l *engineLab) { l.next = []run{{exit: -1, err: errors.New("fork failed")}} },
+			i18n.T("go.linuxvm.runFailed", "error", "fork failed")},
+		{"a broken install", func(l *engineLab) {
+			_ = os.Remove(l.path(InstalledScript))
+			l.next = []run{{exit: 127}}
+		}, i18n.T("go.linuxvm.brokenInstall")},
+		{"the wrapper refusing", func(l *engineLab) { l.next = []run{{exit: 2}} }, i18n.T("go.linuxvm.badWrapper", "code", 2)},
+	} {
+		t.Run(c.name+": a later remove.json never shows", func(t *testing.T) {
+			l := newEngineLab(t)
+			l.built()
+			l.writeFile(RemoveFile, stale, 0o644)
+			c.setup(l)
+			if _, err := l.e.Undo(context.Background(), nil); err == nil || err.Error() != c.wantErr {
+				t.Fatalf("Undo = %v, want %q", err, c.wantErr)
+			}
+			if st := l.status(); st.AdminCommand != "" || st.Removal != nil || st.LastError != c.wantErr {
+				t.Fatalf("after Undo: %+v", st)
+			}
+			renameRemove(l, fresh)
+			for range 2 {
+				if st := l.status(); st.Removal != nil || st.LastError != c.wantErr {
+					t.Fatalf("a later remove.json shows as this Undo's: removal %+v, last error %q", st.Removal, st.LastError)
+				}
+			}
+		})
+	}
+	// The page reads remove.json while the user starts another action: the
+	// result read across that action never lands in it.
+	t.Run("a result read across a new action is dropped", func(t *testing.T) {
+		l := newEngineLab(t)
+		l.built()
+		undoNoAgent(t, l, noAgents[0].setup)
+		renameRemove(l, `{"removed": [], "kept": [], "left": ["the guest (it could not be cut off, so its fence stays)"]}`)
+		var end func(error) error
+		l.e.afterRemoveRead = func() {
+			l.e.afterRemoveRead = nil
+			var err error
+			if _, end, err = l.e.begin("start", nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		st := l.status()
+		if end == nil {
+			t.Fatal("the hook never ran: remove.json was not read")
+		}
+		if st.Busy != "start" || st.Removal != nil || st.LastError != "" {
+			t.Fatalf("during the new action: busy %q, removal %+v, last error %q", st.Busy, st.Removal, st.LastError)
+		}
+		if err := end(nil); err != nil {
+			t.Fatal(err)
+		}
+		if st := l.status(); st.Removal != nil || st.LastError != "" {
+			t.Fatalf("after the new action: removal %+v, last error %q", st.Removal, st.LastError)
 		}
 	})
 	t.Run("a new action drops the noted file", func(t *testing.T) {
