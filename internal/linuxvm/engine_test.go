@@ -177,6 +177,18 @@ func (l *engineLab) built() {
 
 func (l *engineLab) status() securevm.Status { return l.e.Status(context.Background()) }
 
+// undoRefuses is Undo refusing with want before any root call (the lab fails
+// on one).
+func undoRefuses(t *testing.T, l *engineLab, want string) {
+	t.Helper()
+	if want == "" {
+		t.Fatal("no refusal to expect")
+	}
+	if _, err := l.e.Undo(context.Background(), nil); err == nil || err.Error() != want || len(l.argvs) != 0 {
+		t.Fatalf("Undo = %v, root calls %q; want %q", err, l.argvs, want)
+	}
+}
+
 func TestStatusReadsHeldFromRootsFiles(t *testing.T) {
 	l := newEngineLab(t)
 	l.built()
@@ -274,9 +286,31 @@ func TestStatusFromRootsFilesRowByRow(t *testing.T) {
 		l.built()
 		l.writeFile(InstallFile, "{", 0o644)
 		// No owner can be read: it may be another user's, so no Undo.
-		if st := l.status(); st.Available || st.Unfinished || st.Installed || st.Fence == securevm.FenceHeld {
+		st := l.status()
+		if st.Available || st.Unfinished || st.Installed || st.Fence == securevm.FenceHeld {
 			t.Fatalf("%+v", st)
 		}
+		undoRefuses(t, l, st.Unavailable)
+	})
+	t.Run("a newer install.json with a null owner", func(t *testing.T) {
+		l := newEngineLab(t)
+		l.built()
+		b, err := json.Marshal(installFixture(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Fatal(err)
+		}
+		m["schema"], m["owner_uid"] = 2, nil
+		l.writeJSON(InstallFile, m)
+		st := l.status()
+		// installOwnerUnread, which names the sudo line, not otherUser.
+		if st.Available || !strings.Contains(st.Unavailable, SudoCommand(VerbRemove)) {
+			t.Fatalf("%+v", st)
+		}
+		undoRefuses(t, l, st.Unavailable)
 	})
 	// A newer script's install.json: schema 2 and a field more. Its owner
 	// still decides.
@@ -307,10 +341,7 @@ func TestStatusFromRootsFilesRowByRow(t *testing.T) {
 		if st := l.status(); st.Available || st.Unavailable != i18n.T("go.linuxvm.otherUser") || st.Unfinished {
 			t.Fatalf("%+v", st)
 		}
-		// Undo refuses before any root call (the lab fails on one).
-		if _, err := l.e.Undo(context.Background(), nil); err == nil || err.Error() != i18n.T("go.linuxvm.otherUser") || len(l.argvs) != 0 {
-			t.Fatalf("Undo = %v, root calls %q", err, l.argvs)
-		}
+		undoRefuses(t, l, i18n.T("go.linuxvm.otherUser"))
 	})
 	t.Run("a symlinked status.json", func(t *testing.T) {
 		l := newEngineLab(t)
@@ -528,6 +559,104 @@ func TestUndoReadsOnlyThisRunsResult(t *testing.T) {
 			t.Fatalf("result %+v, %v; want the new file's", res, err)
 		}
 	})
+	// A second remove that left the same items writes the same bytes through
+	// a rename: same size, and here the same mtime too. The new inode and
+	// change time make it this run's.
+	t.Run("a replaced remove.json with the same bytes and mtime counts", func(t *testing.T) {
+		l := newEngineLab(t)
+		l.built()
+		at := l.now.Add(-time.Hour)
+		writeRemove(l, fresh, at)
+		l.next = []run{{before: func() {
+			tmp := l.path(RemoveFile) + ".new"
+			if err := os.WriteFile(tmp, []byte(fresh), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(tmp, at, at); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(tmp, l.path(RemoveFile)); err != nil {
+				t.Fatal(err)
+			}
+		}}}
+		res, err := l.e.Undo(context.Background(), nil)
+		if err != nil || len(res.Removed) != 2 || len(res.Kept) != 1 {
+			t.Fatalf("result %+v, %v; want the new file's", res, err)
+		}
+	})
+	// The same inode rewritten in place to the same size and mtime: only its
+	// change time moved, and that is enough where Desktop can read it.
+	t.Run("a remove.json rewritten in place counts by its change time", func(t *testing.T) {
+		l := newEngineLab(t)
+		l.built()
+		at := l.now.Add(-time.Hour)
+		writeRemove(l, fresh, at)
+		other := strings.Replace(fresh, "the guest", "the Guest", 1)
+		if len(other) != len(fresh) || other == fresh {
+			t.Fatal("the two bodies must differ at the same size")
+		}
+		before := noteFile(l.path(RemoveFile))
+		if !before.stamped {
+			t.Skip("no change time on this system")
+		}
+		l.next = []run{{before: func() {
+			// The kernel's clock for ctime can be coarse: write until it
+			// moves, so the test never hangs on one tick.
+			for deadline := time.Now().Add(5 * time.Second); ; {
+				f, err := os.OpenFile(l.path(RemoveFile), os.O_WRONLY|os.O_TRUNC, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, werr := f.WriteString(other)
+				if err := errors.Join(werr, f.Close(), os.Chtimes(l.path(RemoveFile), at, at)); err != nil {
+					t.Fatal(err)
+				}
+				now := noteFile(l.path(RemoveFile))
+				if now.ino != before.ino || now.size != before.size || !now.fi.ModTime().Equal(before.fi.ModTime()) {
+					t.Fatalf("not the same inode, size and mtime: %+v vs %+v", now, before)
+				}
+				if now.ctime != before.ctime {
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("the change time never moved")
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+		}}}
+		res, err := l.e.Undo(context.Background(), nil)
+		if err != nil || !slices.Contains(res.Removed, "the Guest") {
+			t.Fatalf("result %+v, %v; want the rewritten file's", res, err)
+		}
+	})
+	// remove.json could not be noted before the run (its folder unreadable),
+	// and the old file reads fine after it: Desktop cannot prove it is new,
+	// so there is no result.
+	t.Run("a remove.json not noted before never counts", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root reads a mode 000 folder")
+		}
+		l := newEngineLab(t)
+		l.built()
+		writeRemove(l, stale, l.now.Add(-time.Minute))
+		dir := l.path(StatusDir)
+		if err := os.Chmod(dir, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+		if id := noteFile(l.path(RemoveFile)); id.state != "unread" {
+			t.Skipf("a mode 000 folder still reads here (%s)", id.state)
+		}
+		l.next = []run{{before: func() {
+			if err := os.Chmod(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}}}
+		res, err := l.e.Undo(context.Background(), nil)
+		if len(res.Removed)+len(res.Kept)+len(res.Left) != 0 || err == nil || err.Error() != i18n.T("go.linuxvm.noResult") {
+			t.Fatalf("result %+v, %v; want no result", res, err)
+		}
+	})
 	for _, exit := range []int{126, 2, 3} {
 		t.Run(fmt.Sprintf("exit %d never reads remove.json", exit), func(t *testing.T) {
 			l := newEngineLab(t)
@@ -576,6 +705,133 @@ func TestUndoReadsOnlyThisRunsResult(t *testing.T) {
 		l.next = []run{{}}
 		if _, err := l.e.Undo(context.Background(), nil); err == nil || err.Error() != i18n.T("go.linuxvm.noResult") {
 			t.Fatalf("%v", err)
+		}
+	})
+}
+
+// pkexec could not ask, so Undo showed the sudo line. The user runs it in a
+// terminal; remove writes remove.json through a rename, and the page shows
+// that result. The file noted before the line showed never counts.
+func TestTheSudoLinesRemovalShowsOnThePage(t *testing.T) {
+	stale := `{"removed": ["an older remove"], "kept": [], "left": ["something old"]}`
+	fresh := `{"removed": ["the guest", "the worker key"], "kept": [{"what": "IPv4 forwarding, which the install turned on", "undo": "sudo sysctl -w net.ipv4.ip_forward=0"}], "left": []}`
+	// sudoRemove is what the printed line does: remove deletes the old
+	// file, writes the new one through a rename, and here takes the VM
+	// away in full.
+	sudoRemove := func(l *engineLab, body string) {
+		t.Helper()
+		_ = os.Remove(l.path(RemoveFile))
+		tmp := l.path(RemoveFile) + ".new"
+		if err := os.WriteFile(tmp, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(tmp, l.path(RemoveFile)); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range []string{DesktopDir, Wrapper, InstalledScript} {
+			if err := os.RemoveAll(l.path(p)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	noAgents := []struct {
+		name  string
+		setup func(l *engineLab)
+	}{
+		{"pkexec missing", func(l *engineLab) { l.lookErr = exec.ErrNotFound }},
+		{"no polkit agent", func(l *engineLab) { l.next = []run{{exit: 127}} }},
+	}
+	undoNoAgent := func(t *testing.T, l *engineLab, setup func(*engineLab)) {
+		t.Helper()
+		setup(l)
+		_, err := l.e.Undo(context.Background(), nil)
+		if err == nil || err.Error() != i18n.T("go.linuxvm.noAgent", "command", SudoCommand(VerbRemove)) {
+			t.Fatalf("Undo = %v", err)
+		}
+		l.lookErr = nil
+		if st := l.status(); st.Removal != nil || st.AdminCommand != SudoCommand(VerbRemove) {
+			t.Fatalf("before the sudo line ran: removal %+v, admin %q", st.Removal, st.AdminCommand)
+		}
+	}
+	for _, na := range noAgents {
+		t.Run(na.name+": the new file's result shows", func(t *testing.T) {
+			l := newEngineLab(t)
+			l.built()
+			l.writeFile(RemoveFile, stale, 0o644)
+			undoNoAgent(t, l, na.setup)
+			sudoRemove(l, fresh)
+			st := l.status()
+			if st.Removal == nil || !slices.Equal(st.Removal.Removed, []string{"the guest", "the worker key"}) ||
+				!slices.Equal(st.Removal.Kept, []string{"IPv4 forwarding, which the install turned on: sudo sysctl -w net.ipv4.ip_forward=0"}) ||
+				len(st.Removal.Left) != 0 {
+				t.Fatalf("removal %+v", st.Removal)
+			}
+			// The sudo line ran: its error and the line itself go.
+			if st.LastError != "" || st.AdminCommand != "" || st.Installed || st.Leftovers {
+				t.Fatalf("status %+v", st)
+			}
+			// It stays on the page until the next action.
+			if st := l.status(); st.Removal == nil {
+				t.Fatal("the result went before the next action")
+			}
+			l.next = []run{{}}
+			if err := l.e.Stop(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if st := l.status(); st.Removal != nil {
+				t.Fatalf("the result outlived the next action: %+v", st.Removal)
+			}
+		})
+	}
+	t.Run("the older file that did not change never shows", func(t *testing.T) {
+		l := newEngineLab(t)
+		l.built()
+		l.writeFile(RemoveFile, stale, 0o644)
+		undoNoAgent(t, l, noAgents[0].setup)
+		for range 3 {
+			if st := l.status(); st.Removal != nil {
+				t.Fatalf("the older file shows as this run's: %+v", st.Removal)
+			}
+		}
+	})
+	t.Run("a result with leftovers says so", func(t *testing.T) {
+		l := newEngineLab(t)
+		l.built()
+		undoNoAgent(t, l, noAgents[0].setup)
+		left := `{"removed": [], "kept": [], "left": ["the guest (it could not be cut off, so its fence stays)"]}`
+		tmp := l.path(RemoveFile) + ".new"
+		l.writeFile(RemoveFile+".new", left, 0o644)
+		if err := os.Rename(tmp, l.path(RemoveFile)); err != nil {
+			t.Fatal(err)
+		}
+		st := l.status()
+		if st.Removal == nil || len(st.Removal.Left) != 1 || st.LastError != i18n.T("go.linuxvm.leftBehind", "n", 1) {
+			t.Fatalf("removal %+v, last error %q", st.Removal, st.LastError)
+		}
+	})
+	t.Run("a new action drops the noted file", func(t *testing.T) {
+		l := newEngineLab(t)
+		l.built()
+		undoNoAgent(t, l, noAgents[0].setup)
+		l.next = []run{{}}
+		if err := l.e.Stop(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		sudoRemove(l, fresh)
+		if st := l.status(); st.Removal != nil {
+			t.Fatalf("a result after another action shows as Undo's: %+v", st.Removal)
+		}
+	})
+	t.Run("pkexec asked: Undo returns the result itself", func(t *testing.T) {
+		l := newEngineLab(t)
+		l.built()
+		l.next = []run{{stdout: fresh}}
+		if _, err := l.e.Undo(context.Background(), nil); err != nil {
+			t.Fatal(err)
+		}
+		sudoRemove(l, fresh)
+		if st := l.status(); st.Removal != nil {
+			t.Fatalf("pkexec's Undo also shows a status removal: %+v", st.Removal)
 		}
 	})
 }

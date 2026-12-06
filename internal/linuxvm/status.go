@@ -74,6 +74,9 @@ type Readings struct {
 	Busy, Step, LastErr string
 	Fraction            float64
 	AdminCommand        string
+	// Removal is the result of the sudo line Undo showed for remove, read
+	// once the user ran it; nil until then.
+	Removal *securevm.RemoveResult
 }
 
 // Map is the design's table (secure-linux-vm.md "Status on the page"): the
@@ -84,7 +87,7 @@ func Map(r Readings) securevm.Status {
 		Platform: "linux", Available: true, NoScreen: true,
 		Network: securevm.NetAbsent, Fence: securevm.FenceUnproven,
 		Cost: linuxCost, Busy: r.Busy, Step: r.Step, Fraction: r.Fraction, LastError: r.LastErr,
-		AdminCommand: r.AdminCommand,
+		AdminCommand: r.AdminCommand, Removal: r.Removal,
 	}
 	if r.Busy == "" {
 		st.Fraction = -1
@@ -262,7 +265,8 @@ func Map(r Readings) securevm.Status {
 // WorkerFresh, its reply said Docker is ready, and the guest's internet
 // check is within GuestInternetFresh on the boot clock. Each is set on its
 // own, whatever the others say. With no call made, the worker and Docker
-// are unknown, never no.
+// are unknown, never no; with the tap not up or the guest not running, so is
+// the internet check.
 func netFacts(r Readings, s *GuardStatus) (worker, docker, internet securevm.NetCheck) {
 	worker = securevm.NetCheck{ID: "worker", State: securevm.Yes}
 	docker = securevm.NetCheck{ID: "docker", State: securevm.Unknown}
@@ -282,7 +286,12 @@ func netFacts(r Readings, s *GuardStatus) (worker, docker, internet securevm.Net
 			docker.State = securevm.Yes
 		}
 	}
-	if s.GuestInternetUp == nil || upAge(r.Uptime, *s.GuestInternetUp) < 0 || upAge(r.Uptime, *s.GuestInternetUp) > GuestInternetFresh {
+	switch {
+	case s.Tap != TapUp || s.Guest != GuestRunning:
+		// The guest cannot reach out now. guest_internet_up keeps its last
+		// good reading for up to 150 s after a cut, so it says nothing now.
+		internet.State = securevm.Unknown
+	case s.GuestInternetUp == nil || upAge(r.Uptime, *s.GuestInternetUp) < 0 || upAge(r.Uptime, *s.GuestInternetUp) > GuestInternetFresh:
 		internet.State = securevm.No
 	}
 	return worker, docker, internet

@@ -357,6 +357,9 @@ export interface SecureVMStatus {
   cuts?: { at: string; reason: string }[] | null;
   // Linux: Network's three facts, each on its own line.
   netChecks?: { id: string; state: SecureVMTri; detail: string }[] | null;
+  // What an Undo removed, kept and left when its result came after Undo
+  // returned (Linux: the user ran the printed sudo line); null when none.
+  removal?: SecureVMRemoveResult | null;
 }
 export interface SecureVMRemoveResult {
   removed: string[] | null;
