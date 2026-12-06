@@ -18,6 +18,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
+	"github.com/GeiserX/CashPilot-Desktop/internal/workerapi"
 )
 
 // fakeWorker is the guest's worker as the engine sees it.
@@ -43,6 +44,20 @@ func (f *fakeWorker) Containers(context.Context) ([]Container, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.list, f.listErr
+}
+
+// The writes are answered by placeWorker's script (place_test.go); the
+// read-only lab refuses them.
+func (f *fakeWorker) DeployState(context.Context, string) (workerapi.DeployTargetState, error) {
+	return workerapi.DeployTargetState{}, errors.New("the read-only lab has no deploy state")
+}
+
+func (f *fakeWorker) DeployChecked(context.Context, string, workerapi.DeploySpec, time.Duration) (workerapi.DeployResult, error) {
+	return workerapi.DeployResult{}, errors.New("the read-only lab deploys nothing")
+}
+
+func (f *fakeWorker) Remove(context.Context, string) (RemoveReply, error) {
+	return RemoveReply{}, errors.New("the read-only lab removes nothing")
 }
 
 // run is one root call the lab answered.
@@ -262,6 +277,17 @@ func (h *heldWorker) Status(context.Context) (WorkerStatus, error) {
 }
 
 func (h *heldWorker) Containers(context.Context) ([]Container, error) { return nil, nil }
+
+// The placement calls are never made here.
+func (h *heldWorker) DeployState(context.Context, string) (workerapi.DeployTargetState, error) {
+	return workerapi.DeployTargetState{}, errors.New("not in this test")
+}
+func (h *heldWorker) DeployChecked(context.Context, string, workerapi.DeploySpec, time.Duration) (workerapi.DeployResult, error) {
+	return workerapi.DeployResult{}, errors.New("not in this test")
+}
+func (h *heldWorker) Remove(context.Context, string) (RemoveReply, error) {
+	return RemoveReply{}, errors.New("not in this test")
+}
 
 func TestTheLaterWorkerCallKeepsTheCache(t *testing.T) {
 	failed := errors.New("worker gone")

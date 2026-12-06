@@ -17,6 +17,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
+	"github.com/GeiserX/CashPilot-Desktop/internal/workerapi"
 )
 
 // Engine is the Linux Secure VM as the app sees it. It runs as the user and
@@ -54,11 +55,18 @@ type Engine struct {
 	afterRemoveRead func()
 }
 
-// Worker is the guest's worker as the engine reads it (Client).
+// Worker is the guest's worker as the engine reads it and places earners in
+// it (Client). DeployState is a read with ReadTimeout; DeployChecked and
+// Remove are writes with the worker's own timeouts.
 type Worker interface {
 	Status(ctx context.Context) (WorkerStatus, error)
 	Containers(ctx context.Context) ([]Container, error)
+	DeployState(ctx context.Context, slug string) (workerapi.DeployTargetState, error)
+	DeployChecked(ctx context.Context, slug string, spec workerapi.DeploySpec, timeout time.Duration) (workerapi.DeployResult, error)
+	Remove(ctx context.Context, slug string) (RemoveReply, error)
 }
+
+var _ Worker = (*Client)(nil)
 
 // Deps is what the engine works with. Every side effect goes through it, and
 // every root file is read under Root, so tests use a temporary folder.
