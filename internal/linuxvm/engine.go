@@ -36,10 +36,15 @@ type Engine struct {
 	// removeBefore is remove.json's identity as Undo noted it before it
 	// showed the sudo line for remove (pkexec could not ask). Once the user
 	// has run that line, the file's identity has changed, and the next read
-	// takes its result into removal. Both go with the next action.
+	// takes its result into removal. The taken file's identity becomes the
+	// new removeBefore while the sudo line stays, so a later run of the same
+	// line replaces that result. Both go with the next action.
 	removeBefore *fileID
 	removal      *securevm.RemoveResult
 	cache        workerCache
+	// afterRemoveRead, when set (tests only), runs in readSudoRemove after
+	// it read a new remove.json and before it takes the result.
+	afterRemoveRead func()
 }
 
 // Worker is the guest's worker as the engine reads it (Client).
@@ -299,17 +304,22 @@ func (e *Engine) read(ctx context.Context) Readings {
 
 // readSudoRemove takes the result of the sudo line Undo showed for remove,
 // once remove.json is another file than the one noted before that line
-// showed. An older file never counts.
+// showed. An older file never counts. While the sudo line is still the
+// page's command, the taken file becomes the one to compare with, so a
+// second run of the same line replaces the first run's result and error.
 func (e *Engine) readSudoRemove() {
 	e.mu.Lock()
-	saved := e.removeBefore
+	saved, hook := e.removeBefore, e.afterRemoveRead
 	e.mu.Unlock()
 	if saved == nil {
 		return
 	}
-	res, ok := e.removeResult(*saved, nil)
+	res, id, ok := e.removeFile(*saved)
 	if !ok {
 		return
+	}
+	if hook != nil {
+		hook()
 	}
 	out := pageRemoval(res)
 	e.mu.Lock()
@@ -318,7 +328,11 @@ func (e *Engine) readSudoRemove() {
 	if e.removeBefore != saved {
 		return
 	}
-	e.removeBefore, e.removal, e.lastErr = nil, &out, ""
+	e.removeBefore = nil
+	if e.admin == SudoCommand(VerbRemove) {
+		e.removeBefore = &id
+	}
+	e.removal, e.lastErr = &out, ""
 	if len(res.Left) > 0 {
 		e.lastErr = i18n.T("go.linuxvm.leftBehind", "n", len(res.Left))
 	}
@@ -626,14 +640,25 @@ func (e *Engine) removeResult(before fileID, stdout []byte) (RemoveJSON, bool) {
 	if res, err := ParseRemove(bytes.TrimSpace(stdout)); err == nil {
 		return res, true
 	}
+	res, _, ok := e.removeFile(before)
+	return res, ok
+}
+
+// removeFile is remove.json's result when its identity changed since
+// before, with the identity of the file it read.
+func (e *Engine) removeFile(before fileID) (RemoveJSON, fileID, bool) {
 	b, fi, err := readRoot(e.path(RemoveFile))
-	if err != nil || !idOf(fi).changedFrom(before) {
-		return RemoveJSON{}, false
+	if err != nil {
+		return RemoveJSON{}, fileID{}, false
+	}
+	id := idOf(fi)
+	if !id.changedFrom(before) {
+		return RemoveJSON{}, fileID{}, false
 	}
 	if res, err := ParseRemove(b); err == nil {
-		return res, true
+		return res, id, true
 	}
-	return RemoveJSON{}, false
+	return RemoveJSON{}, fileID{}, false
 }
 
 // Place is step 5 of the design (the gate and the allowlist come with it).
