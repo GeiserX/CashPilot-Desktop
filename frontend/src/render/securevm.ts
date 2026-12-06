@@ -194,6 +194,15 @@ function errorLines(s: SecureVMStatus, now: number): string {
   if (s.startError) out.push(`<p class="text-warn" data-securevm-start-error>${escapeHtml(s.startError)}</p>`);
   if (s.lowDisk) out.push(`<p class="text-warn" data-securevm-low-disk>${ht("securevm.lowDisk", { free: bytesGB(s.freeDisk) })}</p>`);
   if (s.lastError && !s.busy) out.push(`<p class="text-warn" data-securevm-last-error>${ht("securevm.lastError", { error: s.lastError })}</p>`);
+  // Linux: Install found copies CashPilot made on this computer. Their
+  // settings stay when they go.
+  if (linux && s.removeHostCopies && !s.busy) {
+    out.push(`<p><button type="button" class="secondary compact-btn" data-securevm-action="remove-host-copies">${ht("securevm.linux.removeHostCopies")}</button></p>`);
+  }
+  // Linux: what the sweep of host copies did when the VM was installed.
+  if (linux && s.changes && s.changes.length) {
+    out.push(`<ul class="compact-copy" data-securevm-sweep>${s.changes.map((c) => `<li class="muted">${escapeHtml(c)}</li>`).join("")}</ul>`);
+  }
   // On Linux the guest is not cut off while the guard proves the fence.
   if (s.proving) out.push(`<p class="muted">${ht(linux ? "securevm.linux.proving" : "securevm.proving")}</p>`);
   if (s.installed) {

@@ -2619,7 +2619,6 @@
   "go.linuxvm.step.guard": "Esperando la primera revisión del guardián",
   "go.linuxvm.step.proof": "Comprobando la barrera",
   "go.linuxvm.step.ready": "Terminando",
-  "go.linuxvm.hostCopiesUnchecked": "Esta versión de CashPilot aún no puede revisar las apps de ingresos de este ordenador.",
   "go.linuxvm.hostCopiesUnread": "CashPilot no pudo revisar las apps de ingresos de este ordenador, así que aún no muestra el comando de instalación: {error}",
   "go.linuxvm.hostCopies": "Estas apps de ingresos se ejecutan en este ordenador: {names}. Primero quítalas de este ordenador. Sus ajustes se conservan.",
   "go.linuxvm.checkingHost": "Revisando las apps de ingresos de este ordenador",

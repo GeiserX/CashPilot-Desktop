@@ -2619,7 +2619,6 @@
   "go.linuxvm.step.guard": "In attesa del primo controllo del guardiano",
   "go.linuxvm.step.proof": "Dimostrazione della barriera",
   "go.linuxvm.step.ready": "Completamento",
-  "go.linuxvm.hostCopiesUnchecked": "Questa versione di CashPilot non può ancora controllare le app di guadagno di questo computer.",
   "go.linuxvm.hostCopiesUnread": "CashPilot non è riuscito a controllare le app di guadagno di questo computer, quindi non mostra ancora il comando di installazione: {error}",
   "go.linuxvm.hostCopies": "Queste app di guadagno girano su questo computer: {names}. Prima rimuovile da questo computer. Le loro impostazioni restano.",
   "go.linuxvm.checkingHost": "Controllo delle app di guadagno di questo computer",

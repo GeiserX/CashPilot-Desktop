@@ -2619,7 +2619,6 @@
   "go.linuxvm.step.guard": "ガードの最初の確認を待っています",
   "go.linuxvm.step.proof": "フェンスを証明しています",
   "go.linuxvm.step.ready": "仕上げています",
-  "go.linuxvm.hostCopiesUnchecked": "このバージョンの CashPilot では、このコンピュータの収益アプリをまだ確認できません。",
   "go.linuxvm.hostCopiesUnread": "CashPilot はこのコンピュータの収益アプリを確認できなかったため、インストールコマンドはまだ表示しません：{error}",
   "go.linuxvm.hostCopies": "次の収益アプリがこのコンピュータで動いています：{names}。先にこのコンピュータから削除してください。設定は残ります。",
   "go.linuxvm.checkingHost": "このコンピュータの収益アプリを確認しています",

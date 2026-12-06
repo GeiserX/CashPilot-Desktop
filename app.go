@@ -42,6 +42,9 @@ import (
 
 type App struct {
 	ctx context.Context
+	// secureVMSweeper removes the host copies of the earners the Linux
+	// Secure VM runs (securevm_sweep.go); nil on other systems.
+	secureVMSweeper *hostCopySweeper
 	// imageUpdateHolds are the builds an app image update undid while the app runs.
 	imageUpdateHolds imageupdates.Holds
 	// minerRead is the LAN miners this computer reads (app_miners.go).
@@ -300,6 +303,7 @@ func (a *App) startCore(ctx context.Context) error {
 	a.services = services.NewManager(a.runtime, a.catalog, a.store)
 	a.services.Register(runtime.NativeRuntimeKind, a.native)
 	a.loadCustom()
+	a.wireSecureVMSweep()
 	// Exchange rates power the earnings summary and persist USD rates on each
 	// collected reading. Kick a best-effort initial fetch and a periodic refresh;
 	// a failed fetch must never fail Startup (the summary is stale-graceful and

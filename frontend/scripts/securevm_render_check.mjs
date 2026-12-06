@@ -332,6 +332,17 @@ check("RULE 6: macOS kept items stay plain text", !clean.includes("data-copy-tex
 check("RULE 6: macOS and Windows keep the screen button", renderSecureVM(base(), { now }).includes('data-securevm-action="screen"') && winUp.includes('data-securevm-action="screen"'));
 check("RULE 6: macOS shows no command block", !green.includes("data-securevm-admin-command") && !absent.includes("data-securevm-admin-command"));
 
+// Linux, before the first install: the offer to remove CashPilot's own
+// copies, and the lines the sweep of host copies left.
+const lxCopies = renderSecureVM(linux({ installed: false, network: "absent", fence: "unproven", removeHostCopies: true, lastError: "These earners run on this computer: cashpilot-repocket." }), { now });
+check("RULE 6: Linux offers to remove CashPilot's own host copies", lxCopies.includes('data-securevm-action="remove-host-copies"') && lxCopies.includes(t("securevm.linux.removeHostCopies")), lxCopies);
+check("RULE 6: no offer without host copies", !renderSecureVM(linux({ installed: false, network: "absent", fence: "unproven" }), { now }).includes("remove-host-copies"));
+check("RULE 6: no offer while an action runs", !renderSecureVM(linux({ installed: false, removeHostCopies: true, busy: "install" }), { now }).includes("remove-host-copies"));
+check("RULE 6: macOS never offers it", !renderSecureVM(base({ installed: false, removeHostCopies: true }), { now }).includes("remove-host-copies"));
+const lxSwept = renderSecureVM(linux({ changes: ["When the Secure VM was installed, CashPilot removed <b>x</b> from this computer."] }), { now });
+check("RULE 6: Linux shows what the sweep did, escaped", lxSwept.includes("data-securevm-sweep") && lxSwept.includes("removed &lt;b&gt;x&lt;/b&gt; from"), lxSwept);
+check("RULE 6: macOS keeps its changes off the page", !renderSecureVM(base({ changes: ["a change"] }), { now }).includes("data-securevm-sweep"));
+
 if (failures) {
   console.error(`\n${failures} of ${checks} Secure VM render checks failed`);
   process.exit(1);

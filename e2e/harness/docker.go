@@ -182,6 +182,8 @@ type Docker struct {
 	// listAll makes an unfiltered container list answer every container, as
 	// Docker does (SetListAll).
 	listAll bool
+	// failList makes a container list answer a server error.
+	failList bool
 	// execs are the execs made, by ID (docker_exec.go).
 	execs map[string]*execRun
 }
@@ -364,6 +366,14 @@ func (d *Docker) SetListAll(all bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.listAll = all
+}
+
+// FailList makes a container list answer a server error, as a daemon that
+// cannot read its containers does.
+func (d *Docker) FailList(fail bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.failList = fail
 }
 
 // Close shuts the fake down.
@@ -806,6 +816,10 @@ func (d *Docker) create(w http.ResponseWriter, r *http.Request) {
 func (d *Docker) list(w http.ResponseWriter, r *http.Request) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.failList {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "fake daemon: the list failed"})
+		return
+	}
 	q := r.URL.Query()
 	every := d.listAll && q.Get("filters") == ""
 	names := make([]string, 0, len(d.containers))

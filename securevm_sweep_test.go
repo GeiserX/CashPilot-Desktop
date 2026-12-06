@@ -1,0 +1,264 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
+	"github.com/GeiserX/CashPilot-Desktop/internal/store"
+)
+
+// sweepLab is a sweeper over fake engines and a real store. copies are the
+// copies on every engine; removeSlug takes a service's copies off the
+// resolved engine ("") only, as the manager does.
+type sweepLab struct {
+	t       *testing.T
+	st      *store.Store
+	s       *hostCopySweeper
+	mu      sync.Mutex
+	copies  []allow.HostCopy
+	skipped []string
+	listErr error
+	// listErrAt is the one list that fails with listErr; 0 is every list.
+	listErrAt int
+	slugErr   error
+	idErr     error
+	lists     int
+	slugs     []string
+	ids       []string
+	now       time.Time
+}
+
+func newSweepLab(t *testing.T) *sweepLab {
+	t.Helper()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	l := &sweepLab{t: t, st: st, now: time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)}
+	l.s = newHostCopySweeper(l.list, l.removeSlug, l.removeID, st)
+	l.s.now = func() time.Time { l.mu.Lock(); defer l.mu.Unlock(); return l.now }
+	return l
+}
+
+func (l *sweepLab) list(context.Context) (allow.Scan, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.lists++
+	if l.listErr != nil && (l.listErrAt == 0 || l.listErrAt == l.lists) {
+		return allow.Scan{}, l.listErr
+	}
+	return allow.Scan{Copies: slices.Clone(l.copies), Skipped: l.skipped}, nil
+}
+
+func (l *sweepLab) removeSlug(_ context.Context, slug string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.slugs = append(l.slugs, slug)
+	if l.slugErr != nil {
+		return l.slugErr
+	}
+	l.copies = slices.DeleteFunc(l.copies, func(c allow.HostCopy) bool { return c.Engine == "" && c.Slug == slug && c.Ours })
+	return nil
+}
+
+func (l *sweepLab) removeID(_ context.Context, engine, id string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.ids = append(l.ids, engine+" "+id)
+	if l.idErr != nil {
+		return l.idErr
+	}
+	l.copies = slices.DeleteFunc(l.copies, func(c allow.HostCopy) bool { return c.Engine == engine && c.ID == id })
+	return nil
+}
+
+// sweepID is an install_id, built at run time so no literal looks like a key.
+var sweepID = strings.Repeat("0123456789abcdef", 2)
+
+var (
+	oursHere  = allow.HostCopy{ID: "a1", Name: "cashpilot-repocket", Slug: "repocket", Ours: true}
+	oursHere2 = allow.HostCopy{ID: "a2", Name: "cashpilot-repocket-2", Slug: "repocket", Ours: true}
+	// Desktop's own copy on another engine: the manager cannot reach it.
+	oursThere = allow.HostCopy{Engine: "unix:///home/u/.colima/default/docker.sock", ID: "b1", Name: "cashpilot-iproyal", Slug: "iproyal", Ours: true}
+	// A copy from an exported compose file: never removed.
+	otherHere = allow.HostCopy{ID: "c1", Name: "repocket-from-compose", Slug: "repocket"}
+)
+
+func (l *sweepLab) sweep() (bool, error) {
+	l.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return l.s.sweep(ctx, sweepID)
+}
+
+// Desktop's own copies go, on every engine, the ones on the resolved engine
+// through the manager. The others are named and stay. The record says so.
+func TestSweepRemovesOursAndNamesOthers(t *testing.T) {
+	l := newSweepLab(t)
+	l.copies = []allow.HostCopy{oursHere, oursHere2, oursThere, otherHere}
+	l.skipped = []string{"/run/podman/podman.sock"}
+	if ran, err := l.sweep(); !ran || err != nil {
+		t.Fatalf("sweep = %v, %v", ran, err)
+	}
+	if !slices.Equal(l.slugs, []string{"repocket"}) {
+		t.Fatalf("the manager removed %q, want repocket once", l.slugs)
+	}
+	if !slices.Equal(l.ids, []string{oursThere.Engine + " b1"}) {
+		t.Fatalf("removed by ID %q, want only the copy the manager cannot reach", l.ids)
+	}
+	if !slices.Equal(l.copies, []allow.HostCopy{otherHere}) {
+		t.Fatalf("left %+v", l.copies)
+	}
+	rec, ok, err := l.st.GetSecureVMSweep(sweepID)
+	if err != nil || !ok {
+		t.Fatalf("no record: %v", err)
+	}
+	if !slices.Equal(rec.Removed, []string{"cashpilot-iproyal", "cashpilot-repocket", "cashpilot-repocket-2"}) ||
+		!slices.Equal(rec.Others, []string{"repocket-from-compose"}) || !slices.Equal(rec.Skipped, l.skipped) {
+		t.Fatalf("record %+v", rec)
+	}
+	lines := sweepLines(rec)
+	want := []string{
+		i18n.T("go.linuxvm.sweptOurs", "names", "cashpilot-iproyal, cashpilot-repocket, cashpilot-repocket-2"),
+		i18n.T("go.linuxvm.sweptOthers", "names", "repocket-from-compose"),
+		i18n.T("go.linuxvm.socketsSkipped", "sockets", "/run/podman/podman.sock"),
+	}
+	if !slices.Equal(lines, want) {
+		t.Fatalf("lines %q", lines)
+	}
+}
+
+// The sweep runs once per install: a second read finds the record.
+func TestSweepRunsOncePerInstall(t *testing.T) {
+	l := newSweepLab(t)
+	l.copies = []allow.HostCopy{oursHere}
+	if ran, err := l.sweep(); !ran || err != nil {
+		t.Fatalf("first sweep = %v, %v", ran, err)
+	}
+	l.now = l.now.Add(time.Hour)
+	l.copies = []allow.HostCopy{oursHere}
+	lists := l.lists
+	if ran, err := l.sweep(); ran || err != nil || l.lists != lists {
+		t.Fatalf("second sweep = %v, %v after %d more lists", ran, err, l.lists-lists)
+	}
+	if len(l.copies) != 1 {
+		t.Fatal("a second sweep removed a copy")
+	}
+}
+
+// A sweep that fails records nothing, and runs again after a minute, not
+// before.
+func TestSweepErrorRecordsNothingAndRetries(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		set  func(l *sweepLab)
+	}{
+		{"the list fails", func(l *sweepLab) { l.listErr = errors.New("the engine went away") }},
+		{"the second list fails", func(l *sweepLab) { l.listErr, l.listErrAt = errors.New("the engine went away"), 2 }},
+		{"the manager fails", func(l *sweepLab) { l.slugErr = errors.New("still starting") }},
+		{"a remove by ID fails", func(l *sweepLab) { l.idErr = errors.New("device busy") }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := newSweepLab(t)
+			l.copies = []allow.HostCopy{oursHere, oursThere}
+			c.set(l)
+			if ran, err := l.sweep(); !ran || err == nil {
+				t.Fatalf("sweep = %v, %v, want an error", ran, err)
+			}
+			if _, ok, _ := l.st.GetSecureVMSweep(sweepID); ok {
+				t.Fatal("a failed sweep was recorded")
+			}
+			l.listErr, l.slugErr, l.idErr = nil, nil, nil
+			l.now = l.now.Add(sweepRetry - time.Second)
+			if ran, _ := l.sweep(); ran {
+				t.Fatal("ran again within a minute")
+			}
+			l.now = l.now.Add(2 * time.Second)
+			if ran, err := l.sweep(); !ran || err != nil {
+				t.Fatalf("retry = %v, %v", ran, err)
+			}
+			if _, ok, _ := l.st.GetSecureVMSweep(sweepID); !ok {
+				t.Fatal("the retry was not recorded")
+			}
+		})
+	}
+}
+
+// The manager failing does not stop the removal by ID: the copy goes now,
+// and the sweep runs again for the rest.
+func TestSweepRemovesByIDWhenTheManagerFails(t *testing.T) {
+	l := newSweepLab(t)
+	l.copies = []allow.HostCopy{oursHere}
+	l.slugErr = errors.New("still starting")
+	if _, err := l.sweep(); err == nil {
+		t.Fatal("no error")
+	}
+	if len(l.copies) != 0 || !slices.Equal(l.ids, []string{" a1"}) {
+		t.Fatalf("left %+v after %q", l.copies, l.ids)
+	}
+}
+
+// seen answers the record's lines once there is one, and starts the sweep
+// until then.
+func TestSweepSeenStartsTheSweep(t *testing.T) {
+	l := newSweepLab(t)
+	l.copies = []allow.HostCopy{oursHere}
+	if lines := l.s.seen(sweepID); lines != nil {
+		t.Fatalf("lines before any sweep: %q", lines)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, ok, _ := l.st.GetSecureVMSweep(sweepID); ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("seen never started the sweep")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	want := []string{i18n.T("go.linuxvm.sweptOurs", "names", "cashpilot-repocket")}
+	if lines := l.s.seen(sweepID); !slices.Equal(lines, want) {
+		t.Fatalf("lines %q, want %q", lines, want)
+	}
+}
+
+// Two reads at once run one sweep.
+func TestSweepOneAtATime(t *testing.T) {
+	l := newSweepLab(t)
+	if !l.s.claim(sweepID) {
+		t.Fatal("the first claim failed")
+	}
+	l.now = l.now.Add(time.Hour)
+	if l.s.claim(sweepID) {
+		t.Fatal("a second sweep ran beside the first")
+	}
+	l.s.release(sweepID)
+	if !l.s.claim(sweepID) {
+		t.Fatal("no sweep after the first ended")
+	}
+}
+
+// The binding removes only Desktop's own copies, with no install.
+func TestSecureVMRemoveHostCopiesNeedsTheSweeper(t *testing.T) {
+	a := &App{}
+	if _, err := a.SecureVMRemoveHostCopies(); err == nil {
+		t.Fatal("no error without a sweeper")
+	}
+	l := newSweepLab(t)
+	l.copies = []allow.HostCopy{oursHere, otherHere}
+	removed, left, err := l.s.removeOurs(context.Background())
+	if err != nil || !slices.Equal(removed, []string{"cashpilot-repocket"}) || len(left.Copies) != 1 || left.Copies[0] != otherHere {
+		t.Fatalf("removeOurs = %q, %+v, %v", removed, left, err)
+	}
+	if _, ok, _ := l.st.GetSecureVMSweep(sweepID); ok {
+		t.Fatal("the binding's removal recorded a sweep")
+	}
+}

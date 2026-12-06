@@ -346,6 +346,9 @@ export interface SecureVMStatus {
   // A command the user runs as administrator, shown with Copy: the first
   // install on Linux, or the sudo line when no password prompt could open.
   adminCommand: string;
+  // Linux, before the first install: Install found copies CashPilot made of
+  // the earners the VM runs, and the page offers to remove them.
+  removeHostCopies?: boolean;
   // One more line under reason, in Desktop's own words.
   hint?: string;
   // Linux: the guard's own English text behind reason, shown as written and

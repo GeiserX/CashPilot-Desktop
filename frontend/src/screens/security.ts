@@ -1,4 +1,4 @@
-import { SecureVMInstall, SecureVMOpenScreen, SecureVMPickISO, SecureVMPlace, SecureVMSetMedia, SecureVMStart, SecureVMStatus, SecureVMStop, SecureVMUndo, SecureVMVerify } from "../../wailsjs/go/main/App";
+import { SecureVMInstall, SecureVMOpenScreen, SecureVMPickISO, SecureVMPlace, SecureVMRemoveHostCopies, SecureVMSetMedia, SecureVMStart, SecureVMStatus, SecureVMStop, SecureVMUndo, SecureVMVerify } from "../../wailsjs/go/main/App";
 import { BrowserOpenURL } from "../../wailsjs/runtime/runtime";
 import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireChrome, wireShellNav, withChrome } from "../app/shell";
 import { activeView } from "../app/store";
@@ -141,6 +141,7 @@ function wireSecureVM() {
             void refreshSecureVM();
           }).catch((error) => showErrorToast({scope: "securevm", error: String(error)}));
           break;
+        case "remove-host-copies": runSecureVM(SecureVMRemoveHostCopies); break;
         case "verify": runSecureVM(SecureVMVerify); break;
         case "start": runSecureVM(SecureVMStart); break;
         case "stop": runSecureVM(SecureVMStop); break;
