@@ -17,6 +17,8 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"errors"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 )
 
 // The script, byte for byte as GeiserX/CashPilot has it at ScriptCommit.
@@ -59,8 +61,8 @@ func checkPin(b []byte) error {
 // Fixed paths the script uses in Desktop mode. Every read goes through
 // Deps.Root, so tests put them under a temporary folder.
 const (
-	DesktopDir      = "/var/lib/cashpilot-vm-desktop"
-	InstallFile     = DesktopDir + "/install.json"
+	DesktopDir      = allow.DesktopDir
+	InstallFile     = allow.InstallFile
 	KeyFile         = DesktopDir + "/worker.key"
 	Wrapper         = "/usr/local/sbin/cashpilot-vm-desktop"
 	InstalledScript = "/usr/local/sbin/cashpilot-vm" // the script's BIN
