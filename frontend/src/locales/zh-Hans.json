@@ -2617,7 +2617,6 @@
   "go.linuxvm.step.guard": "正在等待守护程序的首次检查",
   "go.linuxvm.step.proof": "正在证明隔离墙",
   "go.linuxvm.step.ready": "正在完成",
-  "go.linuxvm.hostCopiesUnchecked": "这个版本的 CashPilot 还无法检查这台电脑上的收益应用。",
   "go.linuxvm.hostCopiesUnread": "CashPilot 无法检查这台电脑上的收益应用，所以暂不显示安装命令：{error}",
   "go.linuxvm.hostCopies": "这些收益应用正在这台电脑上运行：{names}。请先从这台电脑上移除它们。它们的设置会保留。",
   "go.linuxvm.checkingHost": "正在检查这台电脑上的收益应用",

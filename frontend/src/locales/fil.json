@@ -2617,7 +2617,6 @@
   "go.linuxvm.step.guard": "Hinihintay ang unang pagsusuri ng bantay",
   "go.linuxvm.step.proof": "Pinatutunayan ang bakod",
   "go.linuxvm.step.ready": "Tinatapos",
-  "go.linuxvm.hostCopiesUnchecked": "Hindi pa kayang suriin ng bersyong ito ng CashPilot ang mga earner app ng computer na ito.",
   "go.linuxvm.hostCopiesUnread": "Hindi masuri ng CashPilot ang mga earner app ng computer na ito, kaya hindi pa nito ipinapakita ang install command: {error}",
   "go.linuxvm.hostCopies": "Tumatakbo sa computer na ito ang mga earner app na ito: {names}. Alisin muna ang mga ito sa computer na ito. Mananatili ang mga setting nila.",
   "go.linuxvm.checkingHost": "Sinusuri ang mga earner app ng computer na ito",

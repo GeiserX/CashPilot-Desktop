@@ -2617,7 +2617,6 @@
   "go.linuxvm.step.guard": "En attente de la première vérification du gardien",
   "go.linuxvm.step.proof": "Preuve de la barrière",
   "go.linuxvm.step.ready": "Finalisation",
-  "go.linuxvm.hostCopiesUnchecked": "Cette version de CashPilot ne peut pas encore vérifier les apps de gains de cet ordinateur.",
   "go.linuxvm.hostCopiesUnread": "CashPilot n'a pas pu vérifier les apps de gains de cet ordinateur, il n'affiche donc pas encore la commande d'installation : {error}",
   "go.linuxvm.hostCopies": "Ces apps de gains tournent sur cet ordinateur : {names}. Retirez-les d'abord de cet ordinateur. Leurs réglages sont conservés.",
   "go.linuxvm.checkingHost": "Vérification des apps de gains de cet ordinateur",

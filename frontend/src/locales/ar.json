@@ -2617,7 +2617,6 @@
   "go.linuxvm.step.guard": "في انتظار أول فحص من الحارس",
   "go.linuxvm.step.proof": "جارٍ إثبات الحاجز",
   "go.linuxvm.step.ready": "جارٍ الإنهاء",
-  "go.linuxvm.hostCopiesUnchecked": "لا يستطيع إصدار CashPilot هذا فحص تطبيقات الربح على هذا الكمبيوتر بعد.",
   "go.linuxvm.hostCopiesUnread": "تعذّر على CashPilot فحص تطبيقات الربح على هذا الكمبيوتر، لذا لا يعرض أمر التثبيت بعد: {error}",
   "go.linuxvm.hostCopies": "تعمل تطبيقات الربح هذه على هذا الكمبيوتر: {names}. أزلها من هذا الكمبيوتر أولًا. تبقى إعداداتها.",
   "go.linuxvm.checkingHost": "جارٍ فحص تطبيقات الربح على هذا الكمبيوتر",

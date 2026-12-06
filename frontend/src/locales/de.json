@@ -2617,7 +2617,6 @@
   "go.linuxvm.step.guard": "Warte auf die erste Prüfung des Wächters",
   "go.linuxvm.step.proof": "Die Sperre wird bewiesen",
   "go.linuxvm.step.ready": "Wird abgeschlossen",
-  "go.linuxvm.hostCopiesUnchecked": "Diese Version von CashPilot kann die Verdienst-Apps dieses Computers noch nicht prüfen.",
   "go.linuxvm.hostCopiesUnread": "CashPilot konnte die Verdienst-Apps dieses Computers nicht prüfen und zeigt deshalb den Installationsbefehl noch nicht: {error}",
   "go.linuxvm.hostCopies": "Diese Verdienst-Apps laufen auf diesem Computer: {names}. Entferne sie zuerst von diesem Computer. Ihre Einstellungen bleiben erhalten.",
   "go.linuxvm.checkingHost": "Die Verdienst-Apps dieses Computers werden geprüft",

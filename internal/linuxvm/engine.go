@@ -8,12 +8,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
 )
 
@@ -41,7 +43,12 @@ type Engine struct {
 	// line replaces that result. Both go with the next action.
 	removeBefore *fileID
 	removal      *securevm.RemoveResult
-	cache        workerCache
+	// oursPending is set when Install found host copies Desktop made, which
+	// the page offers to remove. hostNote is Install's line about the
+	// sockets it skipped. Both go with the next action.
+	oursPending bool
+	hostNote    string
+	cache       workerCache
 	// afterRemoveRead, when set (tests only), runs in readSudoRemove after
 	// it read a new remove.json and before it takes the result.
 	afterRemoveRead func()
@@ -82,8 +89,13 @@ type Deps struct {
 	CacheDir func() (string, error)
 	// HostCopies lists the host copies of the allowlisted earners on every
 	// engine Desktop can open. The install command is shown only once it
-	// returns an empty list; an error keeps it hidden, with the reason.
-	HostCopies func(ctx context.Context) ([]string, error)
+	// lists no copy; an error keeps it hidden, with the reason.
+	HostCopies func(ctx context.Context) (allow.Scan, error)
+	// InstallSeen is told the install_id of this user's install.json on
+	// every read, in any phase but removed. It starts the sweep of host
+	// copies once per install, and returns what the sweep did, as lines
+	// for Changes. nil does nothing.
+	InstallSeen func(installID string) []string
 	// Poll is how often Verify reads status.json; 0 is 3 s.
 	Poll time.Duration
 	// VerifyWait is how long Verify waits for a pending proof; 0 is 195 s:
@@ -106,7 +118,7 @@ type workerCache struct {
 
 // NewEngine is the product engine. hostCopies is the host-copy list that
 // gates the install command.
-func NewEngine(hostCopies func(ctx context.Context) ([]string, error)) *Engine {
+func NewEngine(hostCopies func(ctx context.Context) (allow.Scan, error)) *Engine {
 	return NewEngineWith(Deps{HostCopies: hostCopies})
 }
 
@@ -149,8 +161,8 @@ func NewEngineWith(d Deps) *Engine {
 		d.CacheDir = os.UserCacheDir
 	}
 	if d.HostCopies == nil {
-		d.HostCopies = func(context.Context) ([]string, error) {
-			return nil, errors.New(i18n.T("go.linuxvm.hostCopiesUnchecked"))
+		d.HostCopies = func(context.Context) (allow.Scan, error) {
+			return allow.Scan{}, errors.New("no host-copy list")
 		}
 	}
 	if d.Poll <= 0 {
@@ -208,6 +220,7 @@ func (e *Engine) begin(action string, progress securevm.Progress) (securevm.Prog
 	}
 	e.busy, e.step, e.fraction, e.lastErr, e.admin = action, "", -1, "", ""
 	e.removeBefore, e.removal = nil, nil
+	e.oursPending, e.hostNote = false, ""
 	p := func(step string, fraction float64) {
 		e.mu.Lock()
 		e.step, e.fraction = step, fraction
@@ -283,7 +296,13 @@ func (e *Engine) read(ctx context.Context) Readings {
 	e.mu.Lock()
 	r.Busy, r.Step, r.Fraction, r.LastErr, r.AdminCommand = e.busy, e.step, e.fraction, e.lastErr, e.admin
 	r.Removal = e.removal
+	r.RemoveHostCopies, r.HostNote = e.oursPending, e.hostNote
 	e.mu.Unlock()
+	// ParseInstall has checked install_id is 32 hex digits.
+	if in := r.Install; in != nil && in.Phase != PhaseRemoved && in.OwnerUID != nil && *in.OwnerUID == r.UID &&
+		e.d.InstallSeen != nil {
+		r.SweepChanges = e.d.InstallSeen(in.InstallID)
+	}
 
 	in, s := r.Install, r.Status
 	if in == nil || in.Phase != PhaseReady || in.ScriptSHA != ScriptSHA256 || s == nil ||
@@ -391,12 +410,27 @@ func (e *Engine) Install(ctx context.Context, progress securevm.Progress) error 
 		return end(errors.New(i18n.T("go.linuxvm.undoFirst")))
 	}
 	p(i18n.T("go.linuxvm.checkingHost"), -1)
-	names, err := e.d.HostCopies(ctx)
+	scan, err := e.d.HostCopies(ctx)
 	if err != nil {
 		return end(errors.New(i18n.T("go.linuxvm.hostCopiesUnread", "error", err.Error())))
 	}
-	if len(names) > 0 {
-		return end(errors.New(i18n.T("go.linuxvm.hostCopies", "names", strings.Join(names, ", "))))
+	ours, others := HostCopyNames(scan)
+	e.mu.Lock()
+	e.oursPending = len(ours) > 0
+	if len(scan.Skipped) > 0 {
+		// Not a refusal: Desktop could never have started an earner there.
+		e.hostNote = i18n.T("go.linuxvm.socketsSkipped", "sockets", strings.Join(scan.Skipped, ", "))
+	}
+	e.mu.Unlock()
+	var refusals []string
+	if len(ours) > 0 {
+		refusals = append(refusals, i18n.T("go.linuxvm.hostCopies", "names", strings.Join(ours, ", ")))
+	}
+	if len(others) > 0 {
+		refusals = append(refusals, i18n.T("go.linuxvm.hostCopiesOther", "names", strings.Join(others, ", ")))
+	}
+	if len(refusals) > 0 {
+		return end(errors.New(strings.Join(refusals, " ")))
 	}
 	path, err := e.writeScript()
 	if err != nil {
@@ -670,4 +704,19 @@ func (e *Engine) Place(context.Context, string, securevm.Placement, securevm.Pro
 // OpenScreen: the Linux guest has no screen (Status.NoScreen).
 func (e *Engine) OpenScreen(context.Context, string) error {
 	return errors.New(i18n.T("go.linuxvm.noScreen"))
+}
+
+// HostCopyNames are the names of the host copies Desktop made, and of the
+// others, each sorted and once.
+func HostCopyNames(scan allow.Scan) (ours, others []string) {
+	for _, c := range scan.Copies {
+		if c.Ours {
+			ours = append(ours, c.Name)
+		} else {
+			others = append(others, c.Name)
+		}
+	}
+	slices.Sort(ours)
+	slices.Sort(others)
+	return slices.Compact(ours), slices.Compact(others)
 }

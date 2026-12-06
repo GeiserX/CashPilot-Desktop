@@ -1,0 +1,75 @@
+package store
+
+import (
+	"database/sql"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestSecureVMSweepRoundTrip(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	id := strings.Repeat("0123456789abcdef", 2)
+	if _, ok, err := s.GetSecureVMSweep(id); ok || err != nil {
+		t.Fatalf("an empty table has a sweep: %v %v", ok, err)
+	}
+	rec := SecureVMSweep{InstallID: id, Removed: []string{"cashpilot-repocket"}, Others: []string{"repocket-mine"}}
+	if err := s.RecordSecureVMSweep(rec); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := s.GetSecureVMSweep(id)
+	if err != nil || !ok {
+		t.Fatalf("no sweep after the record: %v %v", ok, err)
+	}
+	if !slices.Equal(got.Removed, rec.Removed) || !slices.Equal(got.Others, rec.Others) || len(got.Skipped) != 0 || got.SweptAt.IsZero() {
+		t.Fatalf("read back %+v", got)
+	}
+	rec.Skipped = []string{"/run/podman/podman.sock"}
+	if err := s.RecordSecureVMSweep(rec); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := s.GetSecureVMSweep(id); !slices.Equal(got.Skipped, rec.Skipped) {
+		t.Fatalf("a second record did not replace the first: %+v", got)
+	}
+	if _, ok, _ := s.GetSecureVMSweep(strings.Repeat("f", 32)); ok {
+		t.Fatal("another install has a sweep")
+	}
+}
+
+// A database from before the Secure VM has no securevm_sweeps table. Opening
+// it adds the table and keeps what was there.
+func TestSecureVMSweepsMigrateAnOlderDatabase(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveEarnings(EarningsRecord{Platform: "honeygain", Balance: 21, Currency: "USD"}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	raw, err := sql.Open("sqlite", filepath.Join(dir, "cashpilot-desktop.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`DROP TABLE securevm_sweeps`); err != nil {
+		t.Fatalf("the table should exist after Open: %v", err)
+	}
+	_ = raw.Close()
+	s, err = Open(dir)
+	if err != nil {
+		t.Fatalf("reopening an older database: %v", err)
+	}
+	defer s.Close()
+	if _, ok, err := s.GetSecureVMSweep(strings.Repeat("0123456789abcdef", 2)); ok || err != nil {
+		t.Fatalf("the migrated table: %v %v", ok, err)
+	}
+	if got := s.ListLatestEarnings(); len(got) != 1 || got[0].Balance != 21 {
+		t.Fatalf("the old earnings are gone: %+v", got)
+	}
+}

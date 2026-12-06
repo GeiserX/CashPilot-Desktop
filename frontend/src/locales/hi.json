@@ -2617,7 +2617,6 @@
   "go.linuxvm.step.guard": "गार्ड की पहली जाँच का इंतज़ार",
   "go.linuxvm.step.proof": "घेरा साबित किया जा रहा है",
   "go.linuxvm.step.ready": "पूरा किया जा रहा है",
-  "go.linuxvm.hostCopiesUnchecked": "CashPilot का यह वर्शन अभी इस कंप्यूटर के कमाई ऐप नहीं जाँच सकता।",
   "go.linuxvm.hostCopiesUnread": "CashPilot इस कंप्यूटर के कमाई ऐप नहीं जाँच सका, इसलिए वह अभी इंस्टॉल कमांड नहीं दिखाता: {error}",
   "go.linuxvm.hostCopies": "ये कमाई ऐप इस कंप्यूटर पर चलते हैं: {names}। पहले इन्हें इस कंप्यूटर से हटाएँ। उनकी सेटिंग्स बनी रहती हैं।",
   "go.linuxvm.checkingHost": "इस कंप्यूटर के कमाई ऐप जाँचे जा रहे हैं",

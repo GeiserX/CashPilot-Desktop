@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
 )
 
@@ -68,9 +69,13 @@ type engineLab struct {
 	argvs    [][]string
 	next     []run
 	lookErr  error
-	copies   []string
+	copies   allow.Scan
 	copyErr  error
-	e        *Engine
+	// seen are the install_ids InstallSeen was told; seenLines is what it
+	// answers.
+	seen      []string
+	seenLines []string
+	e         *Engine
 }
 
 func newEngineLab(t *testing.T) *engineLab {
@@ -125,8 +130,12 @@ func newEngineLab(t *testing.T) *engineLab {
 		},
 		LookPath:   func(f string) (string, error) { return "/usr/bin/" + f, l.lookErr },
 		CacheDir:   func() (string, error) { return l.cache, nil },
-		HostCopies: func(context.Context) ([]string, error) { return l.copies, l.copyErr },
-		Poll:       time.Millisecond,
+		HostCopies: func(context.Context) (allow.Scan, error) { return l.copies, l.copyErr },
+		InstallSeen: func(id string) []string {
+			l.seen = append(l.seen, id)
+			return l.seenLines
+		},
+		Poll: time.Millisecond,
 	})
 	return l
 }
@@ -952,24 +961,70 @@ func TestInstallShowsTheCommandOnlyWithNoHostCopy(t *testing.T) {
 		}
 		l.noScriptCached()
 	})
-	t.Run("host copies exist", func(t *testing.T) {
+	ours := allow.HostCopy{Name: "cashpilot-repocket", Slug: "repocket", Ours: true}
+	ours2 := allow.HostCopy{Engine: "unix:///run/podman/podman.sock", Name: "cashpilot-iproyal", Slug: "iproyal", Ours: true}
+	other := allow.HostCopy{Name: "repocket-from-compose", Slug: "repocket"}
+	for _, c := range []struct {
+		name       string
+		copies     []allow.HostCopy
+		want       string
+		removeOurs bool
+	}{
+		{"copies Desktop made", []allow.HostCopy{ours, ours2, ours}, i18n.T("go.linuxvm.hostCopies", "names", "cashpilot-iproyal, cashpilot-repocket"), true},
+		{"copies made outside CashPilot", []allow.HostCopy{other}, i18n.T("go.linuxvm.hostCopiesOther", "names", "repocket-from-compose"), false},
+		{"both", []allow.HostCopy{other, ours}, i18n.T("go.linuxvm.hostCopies", "names", "cashpilot-repocket") + " " + i18n.T("go.linuxvm.hostCopiesOther", "names", "repocket-from-compose"), true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := newEngineLab(t)
+			l.copies = allow.Scan{Copies: c.copies}
+			err := l.e.Install(context.Background(), nil)
+			if err == nil || err.Error() != c.want {
+				t.Fatalf("Install = %v, want %q", err, c.want)
+			}
+			st := l.status()
+			if st.AdminCommand != "" {
+				t.Fatalf("the command shows beside host copies: %q", st.AdminCommand)
+			}
+			if st.RemoveHostCopies != c.removeOurs {
+				t.Fatalf("RemoveHostCopies %v, want %v", st.RemoveHostCopies, c.removeOurs)
+			}
+			l.noScriptCached()
+			// The next action starts over, even one that stops before the list.
+			l.copyErr = errors.New("the engine went away")
+			if err := l.e.Install(context.Background(), nil); err == nil {
+				t.Fatal("Install with no list")
+			}
+			if l.status().RemoveHostCopies {
+				t.Fatal("the offer outlived the next action")
+			}
+		})
+	}
+	t.Run("skipped sockets do not block", func(t *testing.T) {
+		if goruntime.GOOS == "windows" {
+			t.Skip("the command carries a Linux path; a Windows cache folder is not one")
+		}
 		l := newEngineLab(t)
-		l.copies = []string{"cashpilot-repocket", "repocket-from-compose"}
-		err := l.e.Install(context.Background(), nil)
-		if err == nil || err.Error() != i18n.T("go.linuxvm.hostCopies", "names", "cashpilot-repocket, repocket-from-compose") {
-			t.Fatalf("Install = %v", err)
+		l.copies = allow.Scan{Skipped: []string{"/run/podman/podman.sock", "/var/run/docker.sock"}}
+		if err := l.e.Install(context.Background(), nil); err != nil {
+			t.Fatal(err)
 		}
-		if st := l.status(); st.AdminCommand != "" {
-			t.Fatalf("the command shows beside host copies: %q", st.AdminCommand)
+		st := l.status()
+		want := i18n.T("go.linuxvm.socketsSkipped", "sockets", "/run/podman/podman.sock, /var/run/docker.sock")
+		if st.AdminCommand == "" || st.Hint != want || st.RemoveHostCopies {
+			t.Fatalf("status %+v, want the command and the hint %q", st, want)
 		}
-		l.noScriptCached()
+		l.copyErr = errors.New("the engine went away")
+		_ = l.e.Install(context.Background(), nil)
+		if st := l.status(); st.Hint != "" {
+			t.Fatalf("the hint outlived the next action: %q", st.Hint)
+		}
 	})
 	t.Run("no host copy", func(t *testing.T) {
 		if goruntime.GOOS == "windows" {
 			t.Skip("the command carries a Linux path; a Windows cache folder is not one")
 		}
 		l := newEngineLab(t)
-		l.copies = []string{}
+		l.copies = allow.Scan{}
 		if err := l.e.Install(context.Background(), nil); err != nil {
 			t.Fatal(err)
 		}
@@ -1181,5 +1236,46 @@ func TestOneActionAtATime(t *testing.T) {
 	close(block)
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Each read tells InstallSeen this user's install_id, in any phase but
+// removed, and its answer shows as Changes.
+func TestStatusTellsTheSweepOfThisInstall(t *testing.T) {
+	l := newEngineLab(t)
+	l.seenLines = []string{"CashPilot removed cashpilot-repocket from this computer."}
+	if st := l.status(); len(l.seen) != 0 || st.Changes != nil {
+		t.Fatalf("no install, but InstallSeen was told %q and Changes are %q", l.seen, st.Changes)
+	}
+	l.built()
+	st := l.status()
+	if !slices.Equal(l.seen, []string{fixtureInstallID}) || !slices.Equal(st.Changes, l.seenLines) {
+		t.Fatalf("told %q, Changes %q", l.seen, st.Changes)
+	}
+	in := installFixture(t)
+	in.Phase = PhaseInstalling
+	l.writeJSON(InstallFile, in)
+	l.status()
+	if len(l.seen) != 2 {
+		t.Fatalf("an install under way was not told: %q", l.seen)
+	}
+	in.Phase = PhaseRemoved
+	l.writeJSON(InstallFile, in)
+	l.status()
+	if len(l.seen) != 2 {
+		t.Fatalf("a removed install was told: %q", l.seen)
+	}
+	in.Phase = PhaseReady
+	in.OwnerUID = intp(fixtureUID + 1)
+	l.writeJSON(InstallFile, in)
+	l.status()
+	if len(l.seen) != 2 {
+		t.Fatalf("another user's install was told: %q", l.seen)
+	}
+	// An engine with no sweep reads the status all the same.
+	l.built()
+	l.e.d.InstallSeen = nil
+	if st := l.status(); st.Changes != nil {
+		t.Fatalf("Changes %q with no sweep", st.Changes)
 	}
 }

@@ -2617,7 +2617,6 @@
   "go.linuxvm.step.guard": "Bekçinin ilk denetimi bekleniyor",
   "go.linuxvm.step.proof": "Bariyer kanıtlanıyor",
   "go.linuxvm.step.ready": "Tamamlanıyor",
-  "go.linuxvm.hostCopiesUnchecked": "CashPilot'un bu sürümü bu bilgisayarın kazanç uygulamalarını henüz denetleyemiyor.",
   "go.linuxvm.hostCopiesUnread": "CashPilot bu bilgisayarın kazanç uygulamalarını denetleyemedi, bu yüzden kurulum komutunu henüz göstermiyor: {error}",
   "go.linuxvm.hostCopies": "Bu kazanç uygulamaları bu bilgisayarda çalışıyor: {names}. Önce onları bu bilgisayardan kaldırın. Ayarları kalır.",
   "go.linuxvm.checkingHost": "Bu bilgisayarın kazanç uygulamaları denetleniyor",

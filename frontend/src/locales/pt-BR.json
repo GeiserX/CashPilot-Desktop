@@ -2617,7 +2617,6 @@
   "go.linuxvm.step.guard": "Aguardando a primeira verificação do guardião",
   "go.linuxvm.step.proof": "Comprovando a barreira",
   "go.linuxvm.step.ready": "Concluindo",
-  "go.linuxvm.hostCopiesUnchecked": "Esta versão do CashPilot ainda não consegue verificar os apps de renda deste computador.",
   "go.linuxvm.hostCopiesUnread": "O CashPilot não conseguiu verificar os apps de renda deste computador, então ainda não mostra o comando de instalação: {error}",
   "go.linuxvm.hostCopies": "Estes apps de renda rodam neste computador: {names}. Remova-os deste computador primeiro. As configurações deles continuam.",
   "go.linuxvm.checkingHost": "Verificando os apps de renda deste computador",

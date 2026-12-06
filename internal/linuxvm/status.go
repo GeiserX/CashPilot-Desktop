@@ -77,6 +77,12 @@ type Readings struct {
 	// Removal is the result of the sudo line Undo showed for remove, read
 	// once the user ran it; nil until then.
 	Removal *securevm.RemoveResult
+	// RemoveHostCopies is set when Install found host copies Desktop made.
+	// HostNote is Install's line about the sockets it skipped.
+	RemoveHostCopies bool
+	HostNote         string
+	// SweepChanges is what the sweep of host copies did for this install.
+	SweepChanges []string
 }
 
 // Map is the design's table (secure-linux-vm.md "Status on the page"): the
@@ -87,7 +93,7 @@ func Map(r Readings) securevm.Status {
 		Platform: "linux", Available: true, NoScreen: true,
 		Network: securevm.NetAbsent, Fence: securevm.FenceUnproven,
 		Cost: linuxCost, Busy: r.Busy, Step: r.Step, Fraction: r.Fraction, LastError: r.LastErr,
-		AdminCommand: r.AdminCommand, Removal: r.Removal,
+		AdminCommand: r.AdminCommand, Removal: r.Removal, Changes: r.SweepChanges,
 	}
 	if r.Busy == "" {
 		st.Fraction = -1
@@ -133,6 +139,7 @@ func Map(r Readings) securevm.Status {
 		if adminOnly(r.AdminCommand) != "" {
 			st.AdminCommand = ""
 		}
+		st.RemoveHostCopies, st.Hint = r.RemoveHostCopies, r.HostNote
 		return st
 	case in == nil || in.Phase == PhaseRemoved:
 		st.Leftovers = true

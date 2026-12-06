@@ -2617,7 +2617,6 @@
   "go.linuxvm.step.guard": "Wachten op de eerste controle van de bewaker",
   "go.linuxvm.step.proof": "De afscherming bewijzen",
   "go.linuxvm.step.ready": "Afronden",
-  "go.linuxvm.hostCopiesUnchecked": "Deze versie van CashPilot kan de verdien-apps op deze computer nog niet controleren.",
   "go.linuxvm.hostCopiesUnread": "CashPilot kon de verdien-apps op deze computer niet controleren, dus toont het de installatieopdracht nog niet: {error}",
   "go.linuxvm.hostCopies": "Deze verdien-apps draaien op deze computer: {names}. Verwijder ze eerst van deze computer. Hun instellingen blijven bewaard.",
   "go.linuxvm.checkingHost": "De verdien-apps op deze computer controleren",
