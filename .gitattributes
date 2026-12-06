@@ -32,5 +32,9 @@ build/windows/installer/i18n.nsh text eol=lf
 internal/winvm/scripts/** text eol=lf
 internal/runtime/scripts/*.ps1 text eol=lf
 
+# The Linux Secure VM embeds CashPilot's scripts/cashpilot-vm and pins its SHA-256
+# (TestEmbeddedScriptMatchesPin); root checks the copy it runs against the same pin.
+internal/linuxvm/script/** text eol=lf
+
 # The BIP-39 wordlist is checked against its published sha256.
 internal/siaseed/english.txt text eol=lf

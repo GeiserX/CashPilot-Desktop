@@ -9,6 +9,9 @@
 //   3. A locked earner cannot be put in the VM, and the page says why.
 //   4. Undo shows what it removed, what it kept on purpose and what is left;
 //      "nothing is left" appears only when the check found nothing.
+//   5. Windows: the user brings Windows; earners go in by hand.
+//   6. Linux: no screen and no Sign in; administrator commands show with Copy;
+//      the guard's reasons and proof lines show as written.
 //
 //   node scripts/securevm_render_check.mjs      # against ./.harness-build
 
@@ -183,6 +186,85 @@ check("RULE 5: Windows has no Start or Stop: the guard starts the VM", !winUp.in
 check("RULE 5: Windows earners go in by hand, with no placement buttons", winUp.includes(t("go.winvm.engine.byHand").slice(0, 30)) && !winUp.includes("data-securevm-place"), winUp);
 check("RULE 5: the Windows undo question names the Windows prompt", renderSecureVM(win({ installed: true, needsMedia: false }), { now, askUndo: true }).includes(t("securevm.win.undoAsk").slice(-30)));
 check("RULE 5: macOS still has Start or Stop", renderSecureVM(base(), { now }).includes('data-securevm-action="stop"'));
+
+// 6. Linux: no screen, a command to copy instead of a prompt, the guard's own words.
+const linux = (over = {}) => base({ platform: "linux", noScreen: true, adminCommand: "", blocked: null, blockedSince: "", ...over });
+const linuxCmd = "sudo /usr/local/sbin/cashpilot-vm-desktop start";
+const lxInstall = renderSecureVM(linux({ installed: false, network: "absent", fence: "unproven",
+  adminCommand: "sudo sh -c 'echo fixture' sh '/home/user/.cache/cashpilot/cashpilot-vm-x' 'x' '1000' 'y'" }), { now });
+check("RULE 6: the Linux install block shows the command with Copy",
+  lxInstall.includes("data-securevm-admin-command") && lxInstall.includes(t("securevm.linux.commandHead")) &&
+  lxInstall.includes(`data-copy-text="sudo sh -c &#039;echo fixture&#039;`) && lxInstall.includes(`>${t("copy.copy")}</button>`), lxInstall);
+check("RULE 6: the copied command is escaped, never raw HTML", !lxInstall.includes("'echo fixture'"), lxInstall);
+check("RULE 6: the Linux install text replaces the macOS one",
+  lxInstall.includes(t("securevm.linux.installOnce").slice(0, 40)) && lxInstall.includes(t("securevm.linux.licence").slice(0, 30)) &&
+  !lxInstall.includes(t("securevm.licence").slice(0, 30)) && !lxInstall.includes(t("securevm.installOnce").slice(0, 30)) && !lxInstall.includes("macOS"), lxInstall);
+check("RULE 6: the Linux intro does not claim a proof before online", lxInstall.includes(t("securevm.linux.intro").slice(0, 40)) && !lxInstall.includes(t("securevm.intro")), lxInstall);
+check("RULE 6: with no command yet, Install is offered and no copy block shows",
+  !renderSecureVM(linux({ installed: false, network: "absent", fence: "unproven" }), { now }).includes("data-securevm-admin-command") &&
+  renderSecureVM(linux({ installed: false, network: "absent", fence: "unproven" }), { now }).includes('data-securevm-action="install"'));
+const lxEarner = app({ placement: "vm", installed: "yes", running: "yes", signedIn: "no", layers: ["secure-vm", "vm-fence"] });
+const lxUp = renderSecureVM(linux({ apps: [lxEarner] }), { now });
+check("RULE 6: Linux has no screen button", !lxUp.includes('data-securevm-action="screen"'), lxUp);
+check("RULE 6: Linux has no Sign in and no signed-in state", !lxUp.includes("data-securevm-signin") && !lxUp.includes("Signed in:") && lxUp.includes("Installed: yes · Running: yes"), lxUp);
+check("RULE 6: Linux keeps Stop while online", lxUp.includes('data-securevm-action="stop"') && !lxUp.includes('data-securevm-action="start"'), lxUp);
+check("RULE 6: Linux shows no packet count", !lxUp.includes("data-securevm-blocked") && !lxUp.includes("Blocked packets"), lxUp);
+const lxOff = renderSecureVM(linux({ network: "off", fence: "cut", reason: "the VM is stopped" }), { now });
+check("RULE 6: a stopped Linux VM offers Start, and Verify waits", lxOff.includes('data-securevm-action="start"') && lxOff.includes('data-securevm-action="verify" disabled'), lxOff);
+const lxUnknown = renderSecureVM(linux({ network: "unknown", fence: "unknown", reason: "the guard's status is 200 s old" }), { now });
+check("RULE 6: an unknown network reads unknown, warns and is not green",
+  !secureVMGreen(linux({ network: "unknown", fence: "unknown" })) && lxUnknown.includes(t("securevm.network.unknown")) &&
+  /class="text-warn" data-securevm-state="unknown\/unknown"/.test(lxUnknown) && !lxUnknown.includes(t("securevm.network.off")), lxUnknown);
+check("RULE 6: with the network unknown both Start and Stop are offered", lxUnknown.includes('data-securevm-action="start"') && lxUnknown.includes('data-securevm-action="stop"'), lxUnknown);
+const lxCut = renderSecureVM(linux({ network: "disconnected", fence: "cut", reason: "drift; <b>the fence</b> was written back",
+  changes: ["cut at 14:02: drift; the fence was written back and checked exactly"] }), { now });
+check("RULE 6: the guard's reason is shown as written and marked as its words",
+  lxCut.includes("data-securevm-guard-words") && lxCut.includes(t("securevm.linux.reasonHead")) && lxCut.includes("drift; &lt;b&gt;the fence&lt;/b&gt; was written back") && !lxCut.includes("Drift;"), lxCut);
+check("RULE 6: the guard's last cuts are listed in its own words", lxCut.includes("data-securevm-changes") && lxCut.includes("cut at 14:02: drift"), lxCut);
+check("RULE 6: macOS shows no cut list and keeps its sentence form", !cut.includes("data-securevm-changes") && !cut.includes("data-securevm-guard-words") && cut.includes("The fence changed"), cut);
+const lxSudo = renderSecureVM(linux({ network: "off", fence: "cut", adminCommand: linuxCmd, lastError: "no password prompt could open" }), { now });
+check("RULE 6: a sudo line after Start, Stop or Undo shows with Copy outside the install block",
+  lxSudo.includes("data-securevm-admin-command") && lxSudo.includes(`data-copy-text="${linuxCmd}"`) && lxSudo.includes(t("securevm.linux.sudoHead")) && !lxSudo.includes(t("securevm.linux.commandWhy")), lxSudo);
+const lxUpd = renderSecureVM(linux({ updateNeeded: true }), { now });
+check("RULE 6: a Linux update is Undo, then Install, with no update in place",
+  lxUpd.includes(t("securevm.linux.updateWhy").slice(0, 40)) && !lxUpd.includes('data-securevm-action="install"') && lxUpd.includes('data-securevm-action="undo-ask"') && !lxUpd.includes("macOS"), lxUpd);
+const lxUnf = renderSecureVM(linux({ installed: false, unfinished: true, network: "absent", fence: "unproven" }), { now });
+check("RULE 6: an unfinished Linux setup offers Undo, not Install or Finish",
+  lxUnf.includes(t("securevm.linux.unfinishedWhy").slice(0, 40)) && lxUnf.includes('data-securevm-action="undo-ask"') && !lxUnf.includes('data-securevm-action="install"'), lxUnf);
+const lxAsk = renderSecureVM(linux(), { now, askUndo: true });
+check("RULE 6: the Linux undo question names no macOS", lxAsk.includes(t("securevm.linux.undoAsk").slice(0, 40)) && !lxAsk.includes("macOS"), lxAsk);
+const lxProof = { at: "2026-11-27T11:00:00Z", green: true, why: "", steps: [
+  { id: "host", kind: "green", outcome: "stayed-green", detail: "ok    host 10.213.0.1:47801" },
+  { id: "host-veth", kind: "green", outcome: "stayed-green", detail: "" },
+  { id: "namespace-gateway", kind: "green", outcome: "stayed-green", detail: "" },
+  { id: "lan-gateway", kind: "green", outcome: "stayed-green", detail: "" },
+  { id: "lan-device", kind: "green", outcome: "stayed-green", detail: "" },
+  { id: "tailnet-dns", kind: "green", outcome: "unproven", detail: "" },
+  { id: "metadata", kind: "green", outcome: "stayed-green", detail: "" },
+  { id: "home-public-ip", kind: "green", outcome: "stayed-green", detail: "" },
+  { id: "desktop-worker", kind: "check", outcome: "held", detail: "" },
+  { id: "internet", kind: "check", outcome: "held", detail: "" },
+  { id: "gvisor", kind: "check", outcome: "held", detail: "" },
+  { id: "guest-lan-fence", kind: "check", outcome: "n/a", detail: "" },
+  { id: "red-prove-red", kind: "red", outcome: "n/a", detail: "" },
+] };
+const lxGreen = renderSecureVM(linux({ proof: lxProof }), { now });
+for (const id of ["host", "hostVeth", "namespaceGateway", "lanGateway", "lanDevice", "tailnetDns", "metadata", "homePublicIp", "desktopWorker", "internet", "gvisor", "guestLanFence"]) {
+  check(`RULE 6: the Linux proof step ${id} has a plain name`, lxGreen.includes(t(`securevm.step.${id}`).replaceAll("'", "&#039;")), lxGreen);
+}
+check("RULE 6: the guest's probe results are labelled as the guest's report",
+  /data-proof-step="host"[\s\S]*?the guest reports/.test(lxGreen) && lxGreen.includes("data-securevm-guest-reports") && !/data-proof-step="gvisor"[^\n]*the guest reports/.test(lxGreen), lxGreen);
+check("RULE 6: the red step says it runs in CI", /data-proof-step="red-prove-red" data-proof-outcome="n\/a">\s*<span>The red proof[\s\S]*?runs in CI on every change to the fence/.test(lxGreen), lxGreen);
+check("RULE 6: the script's proof line shows as written", lxGreen.includes("ok    host 10.213.0.1:47801"), lxGreen);
+const lxLeak = renderSecureVM(linux({ network: "disconnected", fence: "reprove-needed", proof: { ...lxProof, green: false, steps: [{ id: "lan-device", kind: "green", outcome: "leak", detail: "FAIL  lan-device 192.0.2.10:80 answered the guest (reached)" }] } }), { now });
+check("RULE 6: a Linux leak reads LEAKED and the VM stays cut off until Start", /data-proof-outcome="leak"[\s\S]*LEAKED/.test(lxLeak) && lxLeak.includes(t("securevm.linux.proofRed").slice(0, 40)) && !lxLeak.includes(t("securevm.proofRed")), lxLeak);
+const lxKept = renderSecureVMRemoval({ removed: ["the VM"], kept: ["packages the install added: qemu-system-x86: sudo apt-get remove qemu-system-x86", "a note with no command"], left: [] }, "linux");
+check("RULE 6: a Linux kept item shows its undo command as code with Copy",
+  lxKept.includes("packages the install added: qemu-system-x86<div") && lxKept.includes("<code>sudo apt-get remove qemu-system-x86</code>") &&
+  lxKept.includes('data-copy-text="sudo apt-get remove qemu-system-x86"') && lxKept.includes("<li>a note with no command</li>"), lxKept);
+check("RULE 6: macOS kept items stay plain text", !clean.includes("data-copy-text") && clean.includes("<li>/Library/Preferences/x.plist: it was there before</li>"), clean);
+check("RULE 6: macOS and Windows keep the screen button", renderSecureVM(base(), { now }).includes('data-securevm-action="screen"') && winUp.includes('data-securevm-action="screen"'));
+check("RULE 6: macOS shows no command block", !green.includes("data-securevm-admin-command") && !absent.includes("data-securevm-admin-command"));
 
 if (failures) {
   console.error(`\n${failures} of ${checks} Secure VM render checks failed`);

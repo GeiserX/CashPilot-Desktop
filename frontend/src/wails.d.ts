@@ -320,7 +320,7 @@ export interface SecureVMStatus {
   // Windows, before a first install: the ISO, edition and key are still to pick.
   mediaEditable?: boolean;
   needsMedia?: boolean;
-  network: "connected" | "disconnected" | "off" | "absent" | string;
+  network: "connected" | "disconnected" | "off" | "absent" | "unknown" | string;
   fence: "held" | "cut" | "reprove-needed" | "unproven" | string;
   reason: string;
   changes: string[] | null;
@@ -340,6 +340,12 @@ export interface SecureVMStatus {
   cost: { memoryGb: number; cores: number; diskGb: number; downloadGb: number };
   proof: SecureVMProof | null;
   apps: SecureVMApp[] | null;
+  // Linux: the VM has no screen, so no "Show its screen", no Sign in and no
+  // signed-in state. macOS and Windows leave it false.
+  noScreen: boolean;
+  // A command the user runs as administrator, shown with Copy: the first
+  // install on Linux, or the sudo line when no password prompt could open.
+  adminCommand: string;
 }
 export interface SecureVMRemoveResult {
   removed: string[] | null;
