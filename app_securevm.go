@@ -13,7 +13,7 @@ import (
 
 // The Secure VM bindings. The Security page renders securevm.Status and calls
 // these; the engine is per platform (securevm_darwin.go, securevm_windows.go,
-// securevm_other.go).
+// securevm_linux.go, securevm_other.go).
 
 var (
 	secureVMOnce sync.Once
@@ -33,9 +33,11 @@ func (a *App) secureVMEngine() (securevm.Engine, error) {
 }
 
 // secureVMApps is every earner the Security page lists: those with a guest
-// block, and those whose terms keep them on this computer.
+// block, and those whose terms keep them on this computer. Linux lists none
+// until its allowlist and placement land (design step 5): no row may offer
+// the VM there before Place can put an earner in it.
 func (a *App) secureVMApps() []secureVMApp {
-	if a.catalog == nil {
+	if a.catalog == nil || goos() == "linux" {
 		return nil
 	}
 	onHost := map[string]bool{}
@@ -152,6 +154,13 @@ func (a *App) SecureVMPlace(slug, where string) error {
 	}
 	a.secureVMPlaceMu.Lock()
 	defer a.secureVMPlaceMu.Unlock()
+	if goos() == "linux" {
+		// Linux never stops or starts the copy on this computer: a host copy
+		// refuses placement (step 5), and in this version the engine refuses
+		// every Place. Returning here keeps a refused Place from stopping and
+		// restarting a host earner.
+		return e.Place(a.bg(), slug, p, a.secureVMProgress)
+	}
 	here := a.store != nil && a.services != nil && a.deployedHere(slug)
 	if here && p == securevm.VM {
 		if err := a.StopService(slug); err != nil {

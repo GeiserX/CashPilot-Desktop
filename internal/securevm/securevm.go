@@ -1,7 +1,7 @@
 // Package securevm is the one shape the app sees for a Secure VM, whatever
-// engine builds it: internal/macvm (Tart, macOS) and internal/winvm
-// (Hyper-V, Windows). The Security page renders this and
-// nothing engine-specific.
+// engine builds it: internal/macvm (Tart, macOS), internal/winvm
+// (Hyper-V, Windows) and internal/linuxvm (QEMU/KVM, Linux). The Security
+// page renders this and nothing engine-specific.
 //
 // The Secure VM is an opt-in layer. It has three actions, Install, Verify and
 // Undo, and each earner is placed either on this computer or in the VM.
@@ -21,6 +21,9 @@ const (
 	NetDisconnected = "disconnected"
 	NetOff          = "off"
 	NetAbsent       = "absent"
+	// NetUnknown is a network Desktop cannot vouch for (Linux: a stale or
+	// foreign status file). Unknown is never shown as a no.
+	NetUnknown = "unknown"
 
 	FenceHeld     = "held"
 	FenceCut      = "cut"
@@ -40,8 +43,15 @@ const (
 
 // Status is one reading of the Secure VM.
 type Status struct {
-	// Platform is "macos" or "windows".
+	// Platform is "macos", "windows" or "linux".
 	Platform string `json:"platform"`
+	// NoScreen hides "Open the VM's screen", Sign in and the signed-in
+	// state: the Linux guest has no screen. macOS and Windows leave it false.
+	NoScreen bool `json:"noScreen"`
+	// AdminCommand is a command the user must run as administrator, shown
+	// with a Copy button: Linux's first install, or a sudo line when pkexec
+	// cannot ask. "" when there is none.
+	AdminCommand string `json:"adminCommand"`
 	// Available is whether this computer can have a Secure VM at all; when it
 	// cannot, Unavailable says why in one line.
 	Available   bool   `json:"available"`

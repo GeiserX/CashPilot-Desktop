@@ -24,6 +24,9 @@ function networkLabel(n: string): string {
     case "disconnected": return t("securevm.network.disconnected");
     case "off": return t("securevm.network.off");
     case "absent": return t("securevm.network.absent");
+    // Linux only: the status could not be read fresh, so the network may or
+    // may not be up. Never shown as a no.
+    case "unknown": return t("securevm.network.unknown");
   }
   return n;
 }
@@ -49,6 +52,20 @@ function stepLabel(id: string): string {
     case "bonjour": return t("securevm.step.bonjour");
     case "function": return t("securevm.step.function");
     case "devices": return t("securevm.step.devices");
+    // Linux: the proof's target ids (each one must stay blocked) and its checks.
+    case "host": return t("securevm.step.host");
+    case "host-veth": return t("securevm.step.hostVeth");
+    case "namespace-gateway": return t("securevm.step.namespaceGateway");
+    case "lan-gateway": return t("securevm.step.lanGateway");
+    case "lan-device": return t("securevm.step.lanDevice");
+    case "tailnet-dns": return t("securevm.step.tailnetDns");
+    case "metadata": return t("securevm.step.metadata");
+    case "home-public-ip": return t("securevm.step.homePublicIp");
+    case "desktop-worker": return t("securevm.step.desktopWorker");
+    case "internet": return t("securevm.step.internet");
+    case "gvisor": return t("securevm.step.gvisor");
+    case "guest-lan-fence": return t("securevm.step.guestLanFence");
+    case "proof": return t("securevm.step.proof");
   }
   return id;
 }
@@ -144,24 +161,56 @@ function progressLine(s: SecureVMStatus): string {
 
 function errorLines(s: SecureVMStatus, now: number): string {
   const out: string[] = [];
-  if (s.reason && !secureVMGreen(s)) out.push(`<p class="muted compact-copy">${escapeHtml(sentence(s.reason))}</p>`);
+  const linux = s.platform === "linux";
+  if (s.reason && !secureVMGreen(s)) {
+    // On Linux the reason is the guard script's own English text, which has
+    // no stable codes: it is shown as written and marked as the guard's words.
+    out.push(linux
+      ? `<p class="muted compact-copy" data-securevm-guard-words>${ht("securevm.linux.reasonHead")} <q lang="en">${escapeHtml(s.reason)}</q></p>`
+      : `<p class="muted compact-copy">${escapeHtml(sentence(s.reason))}</p>`);
+  }
   if (s.startError) out.push(`<p class="text-warn" data-securevm-start-error>${escapeHtml(s.startError)}</p>`);
   if (s.lowDisk) out.push(`<p class="text-warn" data-securevm-low-disk>${ht("securevm.lowDisk", { free: bytesGB(s.freeDisk) })}</p>`);
   if (s.lastError && !s.busy) out.push(`<p class="text-warn" data-securevm-last-error>${ht("securevm.lastError", { error: s.lastError })}</p>`);
-  if (s.proving) out.push(`<p class="muted">${ht("securevm.proving")}</p>`);
+  // On Linux the guest is not cut off while the guard proves the fence.
+  if (s.proving) out.push(`<p class="muted">${ht(linux ? "securevm.linux.proving" : "securevm.proving")}</p>`);
   if (s.installed) {
     if (s.provedAt && !s.provedAt.startsWith("0001")) out.push(`<p class="muted compact-copy">${ht("securevm.provedAt", { when: relativeTime(s.provedAt, now) })}</p>`);
     else if (!s.reason) out.push(`<p class="muted compact-copy">${ht("securevm.neverProved")}</p>`);
-    const since = s.blockedSince && !s.blockedSince.startsWith("0001") ? relativeTime(s.blockedSince, now) : "";
-    out.push(`<p class="muted compact-copy" data-securevm-blocked>${s.blocked == null ? ht("securevm.blockedUnknown") : since ? ht("securevm.blockedSince", { n: s.blocked, since }) : ht("securevm.blocked", { n: s.blocked })}</p>`);
+    // Linux reads no packet count, so it shows none rather than a dash forever.
+    if (!linux) {
+      const since = s.blockedSince && !s.blockedSince.startsWith("0001") ? relativeTime(s.blockedSince, now) : "";
+      out.push(`<p class="muted compact-copy" data-securevm-blocked>${s.blocked == null ? ht("securevm.blockedUnknown") : since ? ht("securevm.blockedSince", { n: s.blocked, since }) : ht("securevm.blocked", { n: s.blocked })}</p>`);
+    }
+  }
+  // The guard's last cuts, as the script wrote them.
+  if (linux && s.changes && s.changes.length) {
+    out.push(`<div data-securevm-changes><p class="muted compact-copy">${ht("securevm.linux.changesHead")}</p><ul lang="en">${s.changes.map((c) => `<li class="muted compact-copy">${escapeHtml(c)}</li>`).join("")}</ul></div>`);
   }
   return out.join("");
+}
+
+/**
+ * A command the user runs as administrator, with a Copy button: the first
+ * install on Linux, or the sudo line when no password prompt could open for
+ * Start, Stop or Undo. Desktop never runs it itself.
+ */
+function adminCommand(s: SecureVMStatus): string {
+  if (!s.adminCommand) return "";
+  const install = !s.installed && !s.leftovers && !s.unfinished;
+  return `<div class="detail-block" data-securevm-admin-command>
+    <div class="snippet-header"><strong>${ht(install ? "securevm.linux.commandHead" : "securevm.linux.sudoHead")}</strong><button type="button" class="secondary compact-btn" data-copy-text="${escapeHtml(s.adminCommand)}">${ht("copy.copy")}</button></div>
+    <code>${escapeHtml(s.adminCommand)}</code>
+    ${install ? `<p class="muted compact-copy">${ht("securevm.linux.commandWhy")}</p>` : ""}
+  </div>`;
 }
 
 function actions(s: SecureVMStatus, askUndo: boolean, media: SecureVMMedia): string {
   const busy = !!s.busy;
   const dis = busy ? " disabled" : "";
   const win = s.platform === "windows";
+  const linux = s.platform === "linux";
+  if (linux) return linuxActions(s, askUndo);
   if (askUndo) {
     return `<div data-securevm-undo-ask><p>${ht(win ? "securevm.win.undoAsk" : "securevm.undoAsk")}</p><div class="header-actions">
       <button class="btn btn-primary" data-securevm-action="undo"${dis}>${ht("securevm.undoYes")}</button>
@@ -186,14 +235,52 @@ function actions(s: SecureVMStatus, askUndo: boolean, media: SecureVMMedia): str
     ${win ? "" : running
       ? `<button class="btn btn-ghost" data-securevm-action="stop"${dis}>${ht("securevm.stop")}</button>`
       : `<button class="btn btn-ghost" data-securevm-action="start"${dis}>${ht("securevm.start")}</button>`}
-    <button class="btn btn-ghost" data-securevm-action="screen"${!running ? " disabled" : ""}>${ht("securevm.screen")}</button>
+    ${s.noScreen ? "" : `<button class="btn btn-ghost" data-securevm-action="screen"${!running ? " disabled" : ""}>${ht("securevm.screen")}</button>`}
     <button class="btn btn-ghost" data-securevm-action="undo-ask"${dis}>${ht("securevm.undo")}</button>
   </div>`;
 }
 
+/**
+ * The Linux actions. Linux keeps Start and Stop, like macOS, but has no
+ * screen and no update in place: a new pinned script means Undo, then
+ * Install, and an install or removal that stopped half way is removed the
+ * same way. While the status cannot be read fresh (network unknown), both
+ * Start and Stop stay offered and Verify can wait for the next proof.
+ */
+function linuxActions(s: SecureVMStatus, askUndo: boolean): string {
+  const dis = s.busy ? " disabled" : "";
+  const undo = `<button class="btn btn-ghost" data-securevm-action="undo-ask"${dis}>${ht("securevm.undo")}</button>`;
+  if (askUndo) {
+    return `<div data-securevm-undo-ask><p>${ht("securevm.linux.undoAsk")}</p><div class="header-actions">
+      <button class="btn btn-primary" data-securevm-action="undo"${dis}>${ht("securevm.undoYes")}</button>
+      <button class="btn btn-ghost" data-securevm-action="undo-cancel">${ht("securevm.undoNo")}</button></div></div>`;
+  }
+  const why = s.updateNeeded
+    ? `<p class="text-warn" data-securevm-update>${ht("securevm.linux.updateWhy")}</p>`
+    : s.unfinished
+      ? `<p class="text-warn" data-securevm-unfinished>${ht("securevm.linux.unfinishedWhy")}</p>`
+      : "";
+  if (!s.installed) {
+    // Install shows the command; it is pointless while leftovers or a stopped
+    // setup are still there, because the script refuses a second install.
+    const install = s.leftovers || s.unfinished ? "" : `<button class="btn btn-primary" data-securevm-action="install"${dis}>${ht("securevm.install")}</button>`;
+    return `${why}<div class="header-actions">${install}${s.leftovers || s.unfinished ? undo : ""}</div>`;
+  }
+  const off = s.network === "off" || s.network === "absent";
+  const unknown = s.network !== "connected" && s.network !== "disconnected" && !off;
+  const start = `<button class="btn btn-ghost" data-securevm-action="start"${dis}>${ht("securevm.start")}</button>`;
+  const stop = `<button class="btn btn-ghost" data-securevm-action="stop"${dis}>${ht("securevm.stop")}</button>`;
+  return `${why}<div class="header-actions">
+    <button class="btn btn-ghost" data-securevm-action="verify"${dis || (off ? " disabled" : "")}>${ht("securevm.verify")}</button>
+    ${unknown ? start + stop : off ? start : stop}
+    ${undo}
+  </div>`;
+}
+
 /** The last proof, step by step. */
-export function renderSecureVMProof(p: SecureVMProof | null | undefined): string {
+export function renderSecureVMProof(p: SecureVMProof | null | undefined, platform = ""): string {
   if (!p) return "";
+  if (platform === "linux") return linuxProof(p);
   const rows = (p.steps || []).map((st) => {
     const bad = st.outcome === "leak" || st.outcome === "broken" || st.outcome === "unproven";
     return `<div class="row" data-proof-step="${escapeHtml(st.id)}" data-proof-outcome="${escapeHtml(st.outcome)}">
@@ -204,6 +291,34 @@ export function renderSecureVMProof(p: SecureVMProof | null | undefined): string
     <div class="block-head"><span class="block-title">${ht("securevm.proofHead")}</span></div>
     <p class="${p.green ? "" : "text-warn"}">${p.green ? ht("securevm.proofGreen") : ht("securevm.proofRed")}</p>
     ${p.at && !p.at.startsWith("0001") ? `<p class="muted compact-copy">${escapeHtml(new Date(p.at).toLocaleString(intlLocale()))}</p>` : ""}
+    ${rows}</section>`;
+}
+
+/**
+ * The Linux proof. Its probes run inside the guest, so the target rows say
+ * "the guest reports": they prove the rules on a guest that is not
+ * compromised, while the guard reads the rules themselves on every pass. The
+ * red proof opens the fence on purpose, so it runs only in CI; its step is
+ * n/a here and says where it runs. Each step's detail is the script's own
+ * proof line, shown as written.
+ */
+function linuxProof(p: SecureVMProof): string {
+  const rows = (p.steps || []).map((st) => {
+    const bad = st.outcome === "leak" || st.outcome === "broken" || st.outcome === "unproven";
+    const red = st.kind === "red";
+    // The script's red test has no step id of its own: any red step is it.
+    const label = red ? t("securevm.linux.redStep") : stepLabel(st.id);
+    const kind = st.kind === "green" ? `${kindLabel(st.kind)} · ${t("securevm.linux.guestReports")}` : kindLabel(st.kind);
+    const outcome = red && st.outcome === "n/a" ? t("securevm.linux.redInCI") : outcomeLabel(st.outcome);
+    return `<div class="row" data-proof-step="${escapeHtml(st.id)}" data-proof-outcome="${escapeHtml(st.outcome)}">
+      <span>${escapeHtml(label)} <span class="muted">(${escapeHtml(kind)})</span>${st.detail ? `<br><span class="muted compact-copy" lang="en">${escapeHtml(st.detail)}</span>` : ""}</span>
+      <span class="${bad ? "text-warn" : ""}">${escapeHtml(outcome)}</span></div>`;
+  }).join("");
+  return `<section data-securevm-proof="${p.green ? "green" : "red"}">
+    <div class="block-head"><span class="block-title">${ht("securevm.proofHead")}</span></div>
+    <p class="${p.green ? "" : "text-warn"}">${p.green ? ht("securevm.proofGreen") : ht("securevm.linux.proofRed")}</p>
+    ${p.at && !p.at.startsWith("0001") ? `<p class="muted compact-copy">${escapeHtml(new Date(p.at).toLocaleString(intlLocale()))}</p>` : ""}
+    <p class="muted compact-copy" data-securevm-guest-reports>${ht("securevm.linux.guestReportsWhy")}</p>
     ${rows}</section>`;
 }
 
@@ -219,10 +334,11 @@ function appRow(a: SecureVMApp, s: SecureVMStatus): string {
   const vmTitle = vmLocked ? a.locked : !s.installed ? t("securevm.needsVM") : "";
   const choice = (where: "host" | "vm", label: string, disabled: boolean, title: string) =>
     `<button class="btn btn-sm ${a.placement === where ? "btn-primary" : "btn-ghost"}" data-securevm-place="${where}" data-slug="${escapeHtml(a.slug)}"${disabled || busy ? " disabled" : ""}${title ? ` title="${escapeHtml(title)}"` : ""}${a.placement === where ? ' aria-pressed="true"' : ""}>${escapeHtml(label)}</button>`;
-  const status = inVM
-    ? `<p class="muted compact-copy">${ht("securevm.appState", { installed: triLabel(a.installed), running: triLabel(a.running), signedIn: triLabel(a.signedIn) })}</p>`
-    : "";
-  const signIn = inVM && a.signedIn !== "yes"
+  // Without a screen there is no Sign in, so the sign-in state is not shown.
+  const status = !inVM ? "" : s.noScreen
+    ? `<p class="muted compact-copy">${ht("securevm.appStateNoSignIn", { installed: triLabel(a.installed), running: triLabel(a.running) })}</p>`
+    : `<p class="muted compact-copy">${ht("securevm.appState", { installed: triLabel(a.installed), running: triLabel(a.running), signedIn: triLabel(a.signedIn) })}</p>`;
+  const signIn = inVM && !s.noScreen && a.signedIn !== "yes"
     ? `<button class="btn btn-sm btn-ghost" data-securevm-signin="${escapeHtml(a.slug)}"${busy ? " disabled" : ""}>${ht("securevm.signIn")}</button>`
     : "";
   return `<div class="row" data-securevm-app="${escapeHtml(a.slug)}" data-placement="${escapeHtml(a.placement || "")}">
@@ -243,12 +359,24 @@ function appRow(a: SecureVMApp, s: SecureVMStatus): string {
 }
 
 /** What Undo removed, kept on purpose and left behind. */
-export function renderSecureVMRemoval(r: SecureVMRemoveResult | null | undefined): string {
+export function renderSecureVMRemoval(r: SecureVMRemoveResult | null | undefined, platform = ""): string {
   if (!r) return "";
-  const list = (head: string, items: string[] | null, tag: string) =>
-    items && items.length ? `<p><strong>${escapeHtml(head)}</strong></p><ul data-securevm-${tag}>${items.map((i) => `<li>${escapeHtml(i)}</li>`).join("")}</ul>` : "";
+  const list = (head: string, items: string[] | null, tag: string, item: (i: string) => string = escapeHtml) =>
+    items && items.length ? `<p><strong>${escapeHtml(head)}</strong></p><ul data-securevm-${tag}>${items.map((i) => `<li>${item(i)}</li>`).join("")}</ul>` : "";
   const left = r.left && r.left.length ? list(t("securevm.leftHead"), r.left, "left") : `<p data-securevm-clean>${ht("securevm.nothingLeft")}</p>`;
-  return `<section data-securevm-removal>${list(t("securevm.removedHead"), r.removed, "removed")}${list(t("securevm.keptHead"), r.kept, "kept")}${left}</section>`;
+  return `<section data-securevm-removal>${list(t("securevm.removedHead"), r.removed, "removed")}${list(t("securevm.keptHead"), r.kept, "kept", platform === "linux" ? linuxKept : escapeHtml)}${left}</section>`;
+}
+
+/**
+ * A Linux kept item is "<what>: <undo>", where undo is the sudo command that
+ * undoes it by hand. The what can hold ": " itself ("packages the install
+ * added: ..."), so the split is at the last ": sudo ". The command shows as
+ * code with Copy; an item without one shows as it is.
+ */
+function linuxKept(item: string): string {
+  const m = /^(.*): (sudo .+)$/s.exec(item);
+  if (!m) return escapeHtml(item);
+  return `${escapeHtml(m[1])}<div class="detail-block"><div class="snippet-header"><code>${escapeHtml(m[2])}</code><button type="button" class="secondary compact-btn" data-copy-text="${escapeHtml(m[2])}">${ht("copy.copy")}</button></div></div>`;
 }
 
 /** The Windows the VM installs, as the user picks it before a first install on Windows. */
@@ -303,9 +431,13 @@ function mediaForm(s: SecureVMStatus, m: SecureVMMedia): string {
 export function renderSecureVM(s: SecureVMStatus | null | undefined, view: SecureVMView = {}): string {
   const now = view.now ?? Date.now();
   if (!s) return `<section data-securevm="loading"><p class="muted">…</p></section>`;
-  const head = `<div class="block-head"><span class="block-title">${ht("securevm.title")}</span></div><p class="muted compact-copy">${ht("securevm.intro")}</p>`;
+  const linux = s.platform === "linux";
+  // On Linux the guard connects the VM after each good pass and proves the
+  // fence from inside it afterwards, so the macOS "proves before online" line
+  // does not hold there.
+  const head = `<div class="block-head"><span class="block-title">${ht("securevm.title")}</span></div><p class="muted compact-copy">${ht(linux ? "securevm.linux.intro" : "securevm.intro")}</p>`;
   if (!s.available) {
-    return `<section data-securevm="unavailable">${head}<p class="muted">${s.unavailable ? escapeHtml(s.unavailable) : ht("securevm.unavailable")}</p>${renderSecureVMRemoval(view.removal)}</section>`;
+    return `<section data-securevm="unavailable">${head}<p class="muted">${s.unavailable ? escapeHtml(s.unavailable) : ht("securevm.unavailable")}</p>${renderSecureVMRemoval(view.removal, s.platform)}</section>`;
   }
   const win = s.platform === "windows";
   const media = view.media ?? { iso: "", edition: "pro", key: "" };
@@ -317,6 +449,9 @@ export function renderSecureVM(s: SecureVMStatus | null | undefined, view: Secur
             <p class="muted compact-copy">${ht("securevm.win.network")}</p>
             <p class="muted compact-copy" data-securevm-licence>${ht("securevm.win.licence")}</p>
             <p class="muted compact-copy" data-securevm-payback>${ht("securevm.win.payback")}</p>`
+         : linux
+           ? `<p class="muted compact-copy">${ht("securevm.linux.installOnce")}</p>
+            <p class="muted compact-copy" data-securevm-licence>${ht("securevm.linux.licence")}</p>`
          : `<p class="muted compact-copy">${ht("securevm.installOnce")}</p>
             <p class="muted compact-copy" data-securevm-licence>${ht("securevm.licence")}</p>`}`
     : "";
@@ -332,10 +467,10 @@ export function renderSecureVM(s: SecureVMStatus | null | undefined, view: Secur
     ${cost}
     ${mediaForm(s, media)}
     ${progressLine(s)}
-    ${errorLines(s, now)}
+    ${errorLines(s, now)}${adminCommand(s)}
     ${actions(s, !!view.askUndo, media)}
   </section>
-  ${renderSecureVMRemoval(view.removal)}
-  ${s.installed ? renderSecureVMProof(s.proof) : ""}
+  ${renderSecureVMRemoval(view.removal, s.platform)}
+  ${s.installed ? renderSecureVMProof(s.proof, s.platform) : ""}
   ${appsHtml}`;
 }

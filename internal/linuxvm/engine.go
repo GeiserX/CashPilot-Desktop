@@ -1,0 +1,584 @@
+package linuxvm
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	goruntime "runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
+)
+
+// Engine is the Linux Secure VM as the app sees it. It runs as the user and
+// never as root. The first install is a command the user runs with sudo;
+// Start, Stop and Undo run the root-owned wrapper behind pkexec; Status and
+// Verify only read the files root writes and call the guest's worker.
+type Engine struct {
+	d Deps
+
+	mu       sync.Mutex
+	busy     string
+	step     string
+	fraction float64
+	lastErr  string
+	// admin is the command the page shows for the user to run as root: the
+	// install command, or a sudo line when pkexec cannot ask. It stays until
+	// the next action.
+	admin string
+	cache workerCache
+}
+
+// Worker is the guest's worker as the engine reads it (Client).
+type Worker interface {
+	Status(ctx context.Context) (WorkerStatus, error)
+	Containers(ctx context.Context) ([]Container, error)
+}
+
+// Deps is what the engine works with. Every side effect goes through it, and
+// every root file is read under Root, so tests use a temporary folder.
+type Deps struct {
+	// Root prefixes every path root writes ("" in the product).
+	Root string
+	Now  func() time.Time
+	// Uptime is /proc/uptime's first field; BootID is this boot's id.
+	Uptime func() (float64, error)
+	BootID func() (string, error)
+	Getuid func() int
+	// Arch is runtime.GOARCH.
+	Arch string
+	// CharDevice is whether a path is a character device (/dev/kvm).
+	CharDevice func(path string) bool
+	// LockHeld is whether a flock is held on path (the install lock).
+	LockHeld func(path string) (bool, error)
+	// HostView is this computer's main default route and IPv4 addresses,
+	// without the guest's own <netBase>.* ones.
+	HostView func(netBase string) (HostView, error)
+	// Worker is a client for the guest's worker at t, with the key at keyPath.
+	Worker func(t Target, keyPath string, uid int) Worker
+	// Run runs argv and returns its output and exit code. err is set only
+	// when it could not run at all.
+	Run      func(ctx context.Context, argv []string) (stdout, stderr []byte, exit int, err error)
+	LookPath func(file string) (string, error)
+	// CacheDir is the user's cache folder (os.UserCacheDir).
+	CacheDir func() (string, error)
+	// HostCopies lists the host copies of the allowlisted earners on every
+	// engine Desktop can open. The install command is shown only once it
+	// returns an empty list; an error keeps it hidden, with the reason.
+	HostCopies func(ctx context.Context) ([]string, error)
+	// Poll is how often Verify reads status.json; 0 is 3 s.
+	Poll time.Duration
+	// VerifyWait is how long Verify waits for a pending proof; 0 is 195 s:
+	// up to 75 s for the next guard pass to start it, and 120 s for the run.
+	VerifyWait time.Duration
+}
+
+// workerCache is Desktop's last call to the worker. It lives at most
+// WorkerFresh, and only while the boot, the install, gen, the guest and the
+// tap are what they were.
+type workerCache struct {
+	key       string
+	at        time.Time
+	status    *WorkerStatus
+	err       error
+	listingOK bool
+	listErr   error
+	managed   int
+}
+
+// NewEngine is the product engine. hostCopies is the host-copy list that
+// gates the install command.
+func NewEngine(hostCopies func(ctx context.Context) ([]string, error)) *Engine {
+	return NewEngineWith(Deps{HostCopies: hostCopies})
+}
+
+// NewEngineWith is an engine over d; what d leaves nil is the product's.
+func NewEngineWith(d Deps) *Engine {
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	if d.Uptime == nil {
+		d.Uptime = procUptime
+	}
+	if d.BootID == nil {
+		d.BootID = procBootID
+	}
+	if d.Getuid == nil {
+		d.Getuid = os.Getuid
+	}
+	if d.Arch == "" {
+		d.Arch = goruntime.GOARCH
+	}
+	if d.CharDevice == nil {
+		d.CharDevice = isCharDevice
+	}
+	if d.LockHeld == nil {
+		d.LockHeld = procLockHeld
+	}
+	if d.HostView == nil {
+		d.HostView = procHostView
+	}
+	if d.Worker == nil {
+		d.Worker = func(t Target, keyPath string, uid int) Worker { return NewDeviceClient(t, keyPath, uid) }
+	}
+	if d.Run == nil {
+		d.Run = runCommand
+	}
+	if d.LookPath == nil {
+		d.LookPath = exec.LookPath
+	}
+	if d.CacheDir == nil {
+		d.CacheDir = os.UserCacheDir
+	}
+	if d.HostCopies == nil {
+		d.HostCopies = func(context.Context) ([]string, error) {
+			return nil, errors.New(i18n.T("go.linuxvm.hostCopiesUnchecked"))
+		}
+	}
+	if d.Poll <= 0 {
+		d.Poll = 3 * time.Second
+	}
+	if d.VerifyWait <= 0 {
+		d.VerifyWait = 195 * time.Second
+	}
+	return &Engine{d: d, fraction: -1}
+}
+
+var _ securevm.Engine = (*Engine)(nil)
+
+// runCommand runs argv with no stdin. pkexec asks through the desktop's
+// polkit agent, not a terminal.
+func runCommand(ctx context.Context, argv []string) ([]byte, []byte, int, error) {
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	err := cmd.Run()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return out.Bytes(), errb.Bytes(), ee.ExitCode(), nil
+	}
+	if err != nil {
+		return out.Bytes(), errb.Bytes(), -1, err
+	}
+	return out.Bytes(), errb.Bytes(), 0, nil
+}
+
+func (e *Engine) path(p string) string { return filepath.Join(e.d.Root, filepath.FromSlash(p)) }
+
+func (e *Engine) exists(p string) bool {
+	_, err := os.Lstat(e.path(p))
+	return err == nil
+}
+
+func (e *Engine) isDir(p string) bool {
+	fi, err := os.Lstat(e.path(p))
+	return err == nil && fi.IsDir()
+}
+
+func (e *Engine) isFile(p string) bool {
+	fi, err := os.Lstat(e.path(p))
+	return err == nil && fi.Mode().IsRegular()
+}
+
+// begin marks an action as running; only one runs at a time. It clears the
+// last error and the admin command: they belong to the last action.
+func (e *Engine) begin(action string, progress securevm.Progress) (securevm.Progress, func(error) error, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.busy != "" {
+		return nil, nil, errors.New(i18n.T("go.macvm.busy", "action", e.busy))
+	}
+	e.busy, e.step, e.fraction, e.lastErr, e.admin = action, "", -1, "", ""
+	p := func(step string, fraction float64) {
+		e.mu.Lock()
+		e.step, e.fraction = step, fraction
+		e.mu.Unlock()
+		if progress != nil {
+			progress(step, fraction)
+		}
+	}
+	end := func(err error) error {
+		e.mu.Lock()
+		e.busy, e.step, e.fraction = "", "", -1
+		if err != nil {
+			e.lastErr = err.Error()
+		}
+		e.mu.Unlock()
+		return err
+	}
+	return p, end, nil
+}
+
+func (e *Engine) setAdmin(cmd string) {
+	e.mu.Lock()
+	e.admin = cmd
+	e.mu.Unlock()
+}
+
+// Status reads the files root writes and asks the guest's worker. It changes
+// nothing. The worker calls share one ReadTimeout.
+func (e *Engine) Status(ctx context.Context) securevm.Status {
+	return Map(e.read(ctx))
+}
+
+// read collects every reading, with no writes.
+func (e *Engine) read(ctx context.Context) Readings {
+	r := Readings{
+		Arch:       e.d.Arch,
+		KVM:        e.d.CharDevice(e.path(KVMDevice)),
+		Systemd:    e.isDir(SystemdDir),
+		ServerUnit: e.exists(ServerUnit),
+		DesktopDir: e.isDir(DesktopDir),
+		UID:        e.d.Getuid(),
+	}
+	if b, _, err := readRoot(e.path(InstallFile)); err == nil {
+		in, perr := ParseInstall(b)
+		if perr != nil {
+			r.InstallErr = perr
+		} else {
+			r.Install = &in
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		r.InstallErr = err
+	}
+	if b, _, err := readRoot(e.path(StatusFile)); err == nil {
+		s, perr := ParseStatus(b)
+		if perr != nil {
+			r.StatusErr = perr
+		} else {
+			r.Status = &s
+		}
+	} else {
+		r.StatusErr = err
+	}
+	if id, err := e.d.BootID(); err == nil {
+		r.BootID = id
+	}
+	if up, err := e.d.Uptime(); err == nil {
+		r.Uptime, r.UptimeOK = up, true
+	}
+	if r.Install != nil {
+		r.LockHeld, r.LockErr = e.d.LockHeld(e.path(InstallLock))
+	}
+	e.mu.Lock()
+	r.Busy, r.Step, r.Fraction, r.LastErr, r.AdminCommand = e.busy, e.step, e.fraction, e.lastErr, e.admin
+	e.mu.Unlock()
+
+	in, s := r.Install, r.Status
+	if in == nil || in.Phase != PhaseReady || in.ScriptSHA != ScriptSHA256 || s == nil ||
+		r.BootID == "" || s.BootID != r.BootID || s.InstallID != in.InstallID {
+		return r
+	}
+	if hv, err := e.d.HostView(in.NetBase); err == nil {
+		r.Host = &hv
+	} else {
+		r.HostErr = err
+	}
+	if s.Stopped || s.Tap != TapUp || s.Guest != GuestRunning {
+		return r
+	}
+	e.askWorker(ctx, &r)
+	return r
+}
+
+// askWorker fills the worker facts, from the cache when it is still good.
+func (e *Engine) askWorker(ctx context.Context, r *Readings) {
+	in, s := r.Install, r.Status
+	key := strings.Join([]string{r.BootID, in.InstallID, strconv.FormatInt(s.Gen, 10), s.Guest, s.Tap}, "|")
+	now := e.d.Now()
+	e.mu.Lock()
+	c := e.cache
+	e.mu.Unlock()
+	if c.key != key || now.Sub(c.at) < 0 || now.Sub(c.at) > WorkerFresh {
+		c = workerCache{key: key, at: now}
+		t, err := TargetOf(*in)
+		if err != nil {
+			c.err, c.listErr = err, err
+		} else {
+			w := e.d.Worker(t, e.path(KeyFile), r.UID)
+			wctx, cancel := context.WithTimeout(ctx, ReadTimeout)
+			ws, err := w.Status(wctx)
+			if err != nil {
+				c.err, c.listErr = err, err
+			} else {
+				c.status = &ws
+				list, err := w.Containers(wctx)
+				c.listingOK, c.listErr, c.managed = err == nil, err, len(list)
+			}
+			cancel()
+		}
+		e.mu.Lock()
+		e.cache = c
+		e.mu.Unlock()
+	}
+	r.Worker, r.WorkerErr, r.WorkerAge = c.status, c.err, now.Sub(c.at)
+	r.ListingOK, r.ListingErr, r.Managed = c.listingOK, c.listErr, c.managed
+}
+
+// Install shows the one command that installs the VM as root, once no host
+// copy of an allowlisted earner exists. It never waits for the user to run
+// it: from then on Status alone drives the page (busy while the install
+// lock is held, Unfinished once it is free, then the status rows).
+func (e *Engine) Install(ctx context.Context, progress securevm.Progress) error {
+	p, end, err := e.begin("install", progress)
+	if err != nil {
+		return err
+	}
+	r := e.read(ctx)
+	st := Map(r)
+	if !st.Available {
+		return end(errors.New(st.Unavailable))
+	}
+	if r.Install != nil || r.InstallErr != nil || r.DesktopDir {
+		// The script stops while its folder is there (install_absent).
+		return end(errors.New(i18n.T("go.linuxvm.undoFirst")))
+	}
+	p(i18n.T("go.linuxvm.checkingHost"), -1)
+	names, err := e.d.HostCopies(ctx)
+	if err != nil {
+		return end(errors.New(i18n.T("go.linuxvm.hostCopiesUnread", "error", err.Error())))
+	}
+	if len(names) > 0 {
+		return end(errors.New(i18n.T("go.linuxvm.hostCopies", "names", strings.Join(names, ", "))))
+	}
+	path, err := e.writeScript()
+	if err != nil {
+		return end(errors.New(i18n.T("go.linuxvm.cacheFailed", "error", err.Error())))
+	}
+	cmd, err := InstallCommand(path, r.UID, ScriptSHA256, ScriptCommit)
+	if err != nil {
+		return end(err)
+	}
+	e.setAdmin(cmd)
+	return end(nil)
+}
+
+// writeScript writes the embedded script to <cache>/cashpilot/cashpilot-vm-<sha>
+// through a temporary file and a rename, mode 0644. Root reads it through
+// sudo, so the owner-only parent folder is no obstacle; root checks the copy
+// it runs against the pin anyway.
+func (e *Engine) writeScript() (string, error) {
+	if err := checkPin(script); err != nil {
+		return "", err
+	}
+	base, err := e.d.CacheDir()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(base, "cashpilot")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, "cashpilot-vm-"+ScriptSHA256)
+	f, err := os.CreateTemp(dir, ".cashpilot-vm-*")
+	if err != nil {
+		return "", err
+	}
+	tmp := f.Name()
+	_, werr := f.Write(script)
+	serr := f.Sync()
+	cerr := f.Close()
+	if err := errors.Join(werr, serr, cerr, os.Chmod(tmp, 0o644)); err != nil {
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	return path, nil
+}
+
+// Verify reads the guard's last proof. There is no request channel to root:
+// a proof that is pending (of another gen) or running is waited for, up to
+// VerifyWait, and only a proof of the gen in force counts.
+func (e *Engine) Verify(ctx context.Context, progress securevm.Progress) (securevm.Proof, error) {
+	p, end, err := e.begin("verify", progress)
+	if err != nil {
+		return securevm.Proof{}, err
+	}
+	deadline := e.d.Now().Add(e.d.VerifyWait)
+	for {
+		r := e.read(ctx)
+		st := Map(r)
+		in, s := r.Install, r.Status
+		if in == nil || in.Phase != PhaseReady || !st.Installed {
+			return securevm.Proof{}, end(errors.New(i18n.T("go.linuxvm.notInstalled")))
+		}
+		if st.UpdateNeeded {
+			return securevm.Proof{}, end(errors.New(st.Reason))
+		}
+		_, why := Freshness(r)
+		fresh := why == ""
+		if fresh && s.Stopped {
+			return securevm.Proof{}, end(errors.New(i18n.T("go.linuxvm.stopped")))
+		}
+		if fresh && s.Proof != nil && !s.ProofRunning &&
+			(s.Proof.Gen == s.Gen || (s.Proof.Leak && s.Tap == TapDown)) {
+			return *MapProof(s.Proof), end(nil)
+		}
+		if !e.d.Now().Before(deadline) {
+			// A status that is not fresh keeps its own reason in why.
+			switch {
+			case fresh && r.Worker != nil && !r.Worker.DockerAvailable:
+				// The guard starts a proof only once the worker says Docker
+				// is ready (proof_if_due, :1923-1930).
+				why = i18n.T("go.linuxvm.proofWaitsDocker")
+			case fresh:
+				why = i18n.T("go.linuxvm.proofTimeout")
+			}
+			return securevm.Proof{}, end(errors.New(why))
+		}
+		p(i18n.T("go.linuxvm.waitingProof"), -1)
+		select {
+		case <-ctx.Done():
+			return securevm.Proof{}, end(ctx.Err())
+		case <-time.After(e.d.Poll):
+		}
+	}
+}
+
+// wrapper runs `pkexec wrapper verb`. It returns the exit code when the
+// script itself ran (or could have), and an error for every exit that means
+// it did not: pkexec cancelled, no agent, or the wrapper refusing.
+func (e *Engine) wrapper(ctx context.Context, verb string) (stdout, stderr []byte, code int, err error) {
+	argv, err := WrapperArgv(verb)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	noAgent := func() error {
+		cmd := SudoCommand(verb)
+		e.setAdmin(cmd)
+		return errors.New(i18n.T("go.linuxvm.noAgent", "command", cmd))
+	}
+	if _, lerr := e.d.LookPath(argv[0]); lerr != nil {
+		return nil, nil, 0, noAgent()
+	}
+	stdout, stderr, code, rerr := e.d.Run(ctx, argv)
+	if rerr != nil {
+		if errors.Is(rerr, exec.ErrNotFound) || errors.Is(rerr, os.ErrNotExist) {
+			return nil, nil, 0, noAgent()
+		}
+		return nil, nil, 0, errors.New(i18n.T("go.linuxvm.runFailed", "error", rerr.Error()))
+	}
+	switch code {
+	case exitCancelled:
+		return nil, nil, code, errors.New(i18n.T("go.linuxvm.adminCancelled"))
+	case exitNoAgent:
+		// The wrapper's sh also exits 127 when the script it execs is gone,
+		// which a sudo line would not fix.
+		if !e.isFile(InstalledScript) || !e.isFile(Wrapper) {
+			return nil, nil, code, errors.New(i18n.T("go.linuxvm.brokenInstall"))
+		}
+		return nil, nil, code, noAgent()
+	case exitWrapperUsage, exitWrapperFolder:
+		return nil, nil, code, errors.New(i18n.T("go.linuxvm.badWrapper", "code", code))
+	}
+	return stdout, stderr, code, nil
+}
+
+// failed is a script exit other than 0, with its last stderr line.
+func failed(code int, stderr []byte) error {
+	if line := lastLine(stderr); line != "" {
+		return errors.New(i18n.T("go.linuxvm.failed", "code", code, "detail", line))
+	}
+	return errors.New(i18n.T("go.linuxvm.failedSilent", "code", code))
+}
+
+// Start starts the VM through the wrapper; the guard raises its link once
+// the fence checks out.
+func (e *Engine) Start(ctx context.Context) error { return e.simple(ctx, "start", VerbStart) }
+
+// Stop stops the VM through the wrapper. Its link goes down first.
+func (e *Engine) Stop(ctx context.Context) error { return e.simple(ctx, "stop", VerbStop) }
+
+func (e *Engine) simple(ctx context.Context, action, verb string) error {
+	_, end, err := e.begin(action, nil)
+	if err != nil {
+		return err
+	}
+	_, stderr, code, err := e.wrapper(ctx, verb)
+	if err != nil {
+		return end(err)
+	}
+	if code != 0 {
+		return end(failed(code, stderr))
+	}
+	return end(nil)
+}
+
+// Undo runs the wrapper's remove and reports what it removed, kept and left.
+// remove.json counts only after an exit of 0 or 1, and only when it was
+// written after this Undo started: an older one stays until the next boot.
+// Then remove's own stdout; then the last stderr line.
+func (e *Engine) Undo(ctx context.Context, progress securevm.Progress) (securevm.RemoveResult, error) {
+	p, end, err := e.begin("undo", progress)
+	if err != nil {
+		return securevm.RemoveResult{}, err
+	}
+	p(i18n.T("go.linuxvm.removing"), -1)
+	start := e.d.Now()
+	stdout, stderr, code, err := e.wrapper(ctx, VerbRemove)
+	if err != nil {
+		return securevm.RemoveResult{}, end(err)
+	}
+	if code == 0 || code == 1 {
+		if res, ok := e.removeResult(start, stdout); ok {
+			out := securevm.RemoveResult{Removed: res.Removed, Left: res.Left, Kept: []string{}}
+			for _, k := range res.Kept {
+				out.Kept = append(out.Kept, k.What+": "+k.Undo)
+			}
+			if len(res.Left) > 0 {
+				return out, end(errors.New(i18n.T("go.linuxvm.leftBehind", "n", len(res.Left))))
+			}
+			if code != 0 {
+				return out, end(failed(code, stderr))
+			}
+			return out, end(nil)
+		}
+	}
+	if code == 0 {
+		return securevm.RemoveResult{}, end(errors.New(i18n.T("go.linuxvm.noResult")))
+	}
+	if code == 1 {
+		// No result: remove died before it wrote one. While the install lock
+		// is held, another install or remove still runs, whatever the
+		// script's message says (:4152).
+		if held, lerr := e.d.LockHeld(e.path(InstallLock)); lerr == nil && held {
+			return securevm.RemoveResult{}, end(errors.New(i18n.T("go.linuxvm.otherRunning")))
+		}
+	}
+	return securevm.RemoveResult{}, end(failed(code, stderr))
+}
+
+// removeResult is this run's result: remove.json written since start, or
+// remove --json's stdout.
+func (e *Engine) removeResult(start time.Time, stdout []byte) (RemoveJSON, bool) {
+	if b, fi, err := readRoot(e.path(RemoveFile)); err == nil && !fi.ModTime().Before(start) {
+		if res, err := ParseRemove(b); err == nil {
+			return res, true
+		}
+	}
+	if res, err := ParseRemove(bytes.TrimSpace(stdout)); err == nil {
+		return res, true
+	}
+	return RemoveJSON{}, false
+}
+
+// Place is step 5 of the design (the gate and the allowlist come with it).
+// Until then nothing is placed, and nothing on this computer is touched.
+func (e *Engine) Place(context.Context, string, securevm.Placement, securevm.Progress) error {
+	return errors.New(i18n.T("go.linuxvm.placeLater"))
+}
+
+// OpenScreen: the Linux guest has no screen (Status.NoScreen).
+func (e *Engine) OpenScreen(context.Context, string) error {
+	return errors.New(i18n.T("go.linuxvm.noScreen"))
+}
