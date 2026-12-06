@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strconv"
 	"testing"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 )
 
 // The embedded script is the pinned one byte for byte, and the constants the
@@ -49,5 +51,19 @@ func TestEmbeddedScriptMatchesPin(t *testing.T) {
 	}
 	if !commitRe.MatchString(ScriptCommit) {
 		t.Fatalf("ScriptCommit %q is not a full commit", ScriptCommit)
+	}
+}
+
+// The gate in internal/runtime reads install.json through the allow package.
+// The engine must read the same file, in the folder the script writes.
+func TestPinsUseAllowPaths(t *testing.T) {
+	if InstallFile != allow.InstallFile || DesktopDir != allow.DesktopDir {
+		t.Fatalf("the engine reads %s in %s, the gate reads %s in %s", InstallFile, DesktopDir, allow.InstallFile, allow.DesktopDir)
+	}
+	if allow.InstallFile != allow.DesktopDir+"/install.json" {
+		t.Fatalf("the gate reads %s, outside %s", allow.InstallFile, allow.DesktopDir)
+	}
+	if !regexp.MustCompile(`(?m)^DESKTOP_DIR=` + regexp.QuoteMeta(allow.DesktopDir) + `$`).Match(script) {
+		t.Fatalf("the script's DESKTOP_DIR is not %s", allow.DesktopDir)
 	}
 }
