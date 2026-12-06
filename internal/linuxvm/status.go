@@ -39,6 +39,9 @@ type Readings struct {
 	// Install is install.json; nil with InstallErr nil is no file.
 	Install    *Install
 	InstallErr error
+	// InstallOwner is owner_uid read leniently from an install.json that
+	// Install could not parse; nil when it cannot be read or is null.
+	InstallOwner *int
 	// Status is status.json; nil with StatusErr nil is no file.
 	Status    *GuardStatus
 	StatusErr error
@@ -99,6 +102,14 @@ func Map(r Readings) securevm.Status {
 	case r.Install != nil && (r.Install.OwnerUID == nil || *r.Install.OwnerUID != r.UID):
 		// A null owner is no owner Desktop can match: fail closed.
 		st.Available, st.Unavailable = false, i18n.T("go.linuxvm.otherUser")
+	case r.Install == nil && r.InstallErr != nil && r.InstallOwner != nil && *r.InstallOwner != r.UID:
+		// A newer script's file that this Desktop cannot parse still names
+		// its owner. It is another user's, so no Undo.
+		st.Available, st.Unavailable = false, i18n.T("go.linuxvm.otherUser")
+	case r.Install == nil && r.InstallErr != nil && r.InstallOwner == nil:
+		// No owner can be read: the VM may be another user's. Undo is not
+		// offered; the user who owns it can run the sudo line.
+		st.Available, st.Unavailable = false, i18n.T("go.linuxvm.installOwnerUnread", "error", r.InstallErr.Error(), "command", SudoCommand(VerbRemove))
 	}
 	if !st.Available {
 		return st
@@ -106,7 +117,7 @@ func Map(r Readings) securevm.Status {
 	in := r.Install
 	switch {
 	case r.InstallErr != nil:
-		// A file that is there but cannot be read may come from an install
+		// A file of this user that cannot be parsed may come from an install
 		// that went far: remove reads it as such and runs in full.
 		st.Unfinished, st.Network, st.Fence = true, securevm.NetUnknown, securevm.FenceUnknown
 		st.Reason = i18n.T("go.linuxvm.installUnread", "error", r.InstallErr.Error())
@@ -114,7 +125,11 @@ func Map(r Readings) securevm.Status {
 		return st
 	case in == nil && !r.DesktopDir:
 		// Nothing installed. The install command, once Install has shown
-		// it, stays until the next action.
+		// it, stays until the next action. A sudo line for the wrapper has
+		// nothing left to act on, so it goes.
+		if adminOnly(r.AdminCommand) != "" {
+			st.AdminCommand = ""
+		}
 		return st
 	case in == nil || in.Phase == PhaseRemoved:
 		st.Leftovers = true
@@ -156,7 +171,8 @@ func Map(r Readings) securevm.Status {
 	}
 
 	// Fresh, from this boot and this install.
-	st.Changes = changes(s, age)
+	st.Checked = i18n.T("go.linuxvm.checkedAgo", "seconds", fmt.Sprintf("%.0f", age.Seconds()))
+	st.Cuts = cuts(s)
 	st.Proving = s.ProofRunning
 	if s.Proof != nil {
 		st.ProvedAt = time.Unix(s.Proof.CheckedAt, 0)
@@ -176,7 +192,7 @@ func Map(r Readings) securevm.Status {
 	earnersSeen := r.Managed == 0 || (s.Proof != nil && s.Proof.Earners != nil && *s.Proof.Earners > 0)
 	proven := s.Proof != nil && s.Proof.OK && !s.Proof.Leak && s.Proof.Gen == s.Gen && r.ListingOK && earnersSeen
 	switch {
-	case s.Proof != nil && s.Proof.Leak && (s.Proof.Gen == s.Gen || s.Tap == TapDown):
+	case s.Proof != nil && s.Proof.Leak && s.Proof.Gen == s.Gen:
 		st.Fence = securevm.FenceReprove
 		st.Reason = i18n.T("go.linuxvm.leak", "lines", strings.Join(failLines(s.Proof.Lines), "; "))
 	case base && proven:
@@ -189,10 +205,13 @@ func Map(r Readings) securevm.Status {
 		}
 	case s.Tap == TapDown:
 		st.Fence = securevm.FenceCut
-		st.Reason = i18n.T("go.linuxvm.guardSays", "reason", cutReason(s))
+		st.Reason, st.GuardWords = i18n.T("go.linuxvm.cut"), cutReason(s)
 	case s.Tap == TapUnreadable || (s.Guard.State == GuardFailed && s.Tap == TapUp):
 		st.Fence = securevm.FenceUnknown
 		st.Reason = i18n.T("go.linuxvm.cannotCut", "command", "sudo cashpilot-vm stop")
+	case !pathOK && r.HostErr != nil:
+		st.Fence = securevm.FenceUnknown
+		st.Reason = i18n.T("go.linuxvm.hostUnread", "error", r.HostErr.Error())
 	case !pathOK:
 		st.Fence = securevm.FenceUnknown
 		st.Reason = i18n.T("go.linuxvm.networkChanged")
@@ -200,10 +219,18 @@ func Map(r Readings) securevm.Status {
 		// Guard ok and the tap up, but the host rules failed: not held, and
 		// the guard's words say why.
 		st.Fence = securevm.FenceUnknown
-		st.Reason = i18n.T("go.linuxvm.guardSays", "reason", s.Guard.Reason)
+		st.Reason, st.GuardWords = i18n.T("go.linuxvm.hostRules"), s.Guard.Reason
+	}
+	if s.Proof != nil && s.Proof.Leak && s.Proof.Gen != s.Gen {
+		// gen moved after a leak: Start lifted the hold, or a network change
+		// moved gen and kept it. status.json cannot tell which, so the other
+		// rows decide, and the page says what Start does.
+		st.Hint = i18n.T("go.linuxvm.lastLeak")
 	}
 
-	// Network: three facts, and the fence's own state.
+	// Network: three facts, each on its own line, and the fence's own state.
+	worker, docker, internet := netFacts(r, s)
+	st.NetChecks = []securevm.NetCheck{worker, docker, internet}
 	var netWhy string
 	switch {
 	case s.Tap == TapUnreadable || !pathOK:
@@ -213,14 +240,14 @@ func Map(r Readings) securevm.Status {
 		if s.Guest != GuestRunning {
 			netWhy = i18n.T("go.linuxvm.guestStopped")
 		}
-	case r.Worker == nil || r.WorkerErr != nil || r.WorkerAge < 0 || r.WorkerAge > WorkerFresh:
+	case worker.State != securevm.Yes:
 		st.Network, netWhy = securevm.NetDisconnected, i18n.T("go.linuxvm.workerSilent")
-		if errors.Is(r.WorkerErr, errBadKey) {
-			netWhy = i18n.T("go.linuxvm.badKey")
+		if worker.Detail != "" {
+			netWhy = worker.Detail
 		}
-	case !r.Worker.DockerAvailable:
+	case docker.State != securevm.Yes:
 		st.Network, netWhy = securevm.NetDisconnected, i18n.T("go.linuxvm.noDocker")
-	case s.GuestInternetUp == nil || upAge(r.Uptime, *s.GuestInternetUp) < 0 || upAge(r.Uptime, *s.GuestInternetUp) > GuestInternetFresh:
+	case internet.State != securevm.Yes:
 		st.Network, netWhy = securevm.NetDisconnected, i18n.T("go.linuxvm.noInternet")
 	default:
 		st.Network = securevm.NetConnected
@@ -229,6 +256,36 @@ func Map(r Readings) securevm.Status {
 		st.Reason = netWhy
 	}
 	return st
+}
+
+// netFacts are Network's three facts: the worker answered Desktop within
+// WorkerFresh, its reply said Docker is ready, and the guest's internet
+// check is within GuestInternetFresh on the boot clock. Each is set on its
+// own, whatever the others say. With no call made, the worker and Docker
+// are unknown, never no.
+func netFacts(r Readings, s *GuardStatus) (worker, docker, internet securevm.NetCheck) {
+	worker = securevm.NetCheck{ID: "worker", State: securevm.Yes}
+	docker = securevm.NetCheck{ID: "docker", State: securevm.Unknown}
+	internet = securevm.NetCheck{ID: "internet", State: securevm.Yes}
+	switch {
+	case r.Worker == nil && r.WorkerErr == nil:
+		worker.State = securevm.Unknown
+	case r.Worker == nil || r.WorkerErr != nil || r.WorkerAge < 0 || r.WorkerAge > WorkerFresh:
+		worker.State = securevm.No
+		if errors.Is(r.WorkerErr, errBadKey) {
+			worker.Detail = i18n.T("go.linuxvm.badKey")
+		}
+	}
+	if worker.State == securevm.Yes {
+		docker.State = securevm.No
+		if r.Worker.DockerAvailable {
+			docker.State = securevm.Yes
+		}
+	}
+	if s.GuestInternetUp == nil || upAge(r.Uptime, *s.GuestInternetUp) < 0 || upAge(r.Uptime, *s.GuestInternetUp) > GuestInternetFresh {
+		internet.State = securevm.No
+	}
+	return worker, docker, internet
 }
 
 // Freshness is the age of the guard's last result on the boot clock, and
@@ -286,13 +343,12 @@ func cutReason(s *GuardStatus) string {
 	return s.LastCut.Reason
 }
 
-// changes is "checked N s ago" and the last cuts, newest first, each in the
-// guard's own words.
-func changes(s *GuardStatus, age time.Duration) []string {
-	out := []string{i18n.T("go.linuxvm.checkedAgo", "seconds", fmt.Sprintf("%.0f", age.Seconds()))}
+// cuts are the guard's last cuts, newest first. Each reason stays the
+// guard's own words; the page adds the time in the user's language.
+func cuts(s *GuardStatus) []securevm.Cut {
+	out := []securevm.Cut{}
 	for i := len(s.Cuts) - 1; i >= 0; i-- {
-		c := s.Cuts[i]
-		out = append(out, i18n.T("go.linuxvm.cutAt", "time", time.Unix(c.At, 0).Format("15:04"), "reason", c.Reason))
+		out = append(out, securevm.Cut{At: time.Unix(s.Cuts[i].At, 0), Reason: s.Cuts[i].Reason})
 	}
 	return out
 }

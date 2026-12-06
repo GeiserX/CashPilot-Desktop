@@ -273,8 +273,43 @@ func TestStatusFromRootsFilesRowByRow(t *testing.T) {
 		l := newEngineLab(t)
 		l.built()
 		l.writeFile(InstallFile, "{", 0o644)
-		if st := l.status(); !st.Unfinished || st.Installed || st.Fence == securevm.FenceHeld {
+		// No owner can be read: it may be another user's, so no Undo.
+		if st := l.status(); st.Available || st.Unfinished || st.Installed || st.Fence == securevm.FenceHeld {
 			t.Fatalf("%+v", st)
+		}
+	})
+	// A newer script's install.json: schema 2 and a field more. Its owner
+	// still decides.
+	newer := func(l *engineLab, owner int) {
+		b, err := json.Marshal(installFixture(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Fatal(err)
+		}
+		m["schema"], m["owner_uid"], m["a_newer_field"] = 2, owner, true
+		l.writeJSON(InstallFile, m)
+	}
+	t.Run("a newer install.json of this user", func(t *testing.T) {
+		l := newEngineLab(t)
+		l.built()
+		newer(l, fixtureUID)
+		if st := l.status(); !st.Available || !st.Unfinished || st.Installed {
+			t.Fatalf("%+v", st)
+		}
+	})
+	t.Run("a newer install.json of another user", func(t *testing.T) {
+		l := newEngineLab(t)
+		l.built()
+		newer(l, fixtureUID+1)
+		if st := l.status(); st.Available || st.Unavailable != i18n.T("go.linuxvm.otherUser") || st.Unfinished {
+			t.Fatalf("%+v", st)
+		}
+		// Undo refuses before any root call (the lab fails on one).
+		if _, err := l.e.Undo(context.Background(), nil); err == nil || err.Error() != i18n.T("go.linuxvm.otherUser") || len(l.argvs) != 0 {
+			t.Fatalf("Undo = %v, root calls %q", err, l.argvs)
 		}
 	})
 	t.Run("a symlinked status.json", func(t *testing.T) {
@@ -443,6 +478,54 @@ func TestUndoReadsOnlyThisRunsResult(t *testing.T) {
 		res, err := l.e.Undo(context.Background(), nil)
 		if err != nil || slices.Contains(res.Removed, "an older remove") || len(res.Removed) != 2 {
 			t.Fatalf("result %+v, %v; want stdout's", res, err)
+		}
+	})
+	// The wall clock stepped back after an earlier Undo: the old file's mtime
+	// is now ahead. Its identity has not changed, so it is not this run's.
+	t.Run("an older remove.json with an mtime ahead of the clock", func(t *testing.T) {
+		l := newEngineLab(t)
+		l.built()
+		writeRemove(l, stale, time.Now().Add(time.Hour))
+		l.next = []run{{exit: 1, stderr: "cashpilot-vm: the guard lock is busy\n"}}
+		res, err := l.e.Undo(context.Background(), nil)
+		if len(res.Removed)+len(res.Kept)+len(res.Left) != 0 ||
+			err == nil || err.Error() != i18n.T("go.linuxvm.failed", "code", 1, "detail", "cashpilot-vm: the guard lock is busy") {
+			t.Fatalf("result %+v, %v; want no result and the stderr line", res, err)
+		}
+	})
+	// Another remove rewrote remove.json after this one printed its result:
+	// remove's own stdout is this run's.
+	t.Run("stdout wins over a remove.json another run wrote", func(t *testing.T) {
+		l := newEngineLab(t)
+		l.built()
+		l.next = []run{{stdout: fresh, before: func() { writeRemove(l, stale, time.Now()) }}}
+		res, err := l.e.Undo(context.Background(), nil)
+		if err != nil || slices.Contains(res.Removed, "an older remove") || len(res.Removed) != 2 {
+			t.Fatalf("result %+v, %v; want stdout's", res, err)
+		}
+	})
+	// No stdout (the sudo line ran in a terminal before): a remove.json that
+	// replaced the one noted before counts, whatever its mtime says.
+	t.Run("a replaced remove.json counts with an mtime in the past", func(t *testing.T) {
+		l := newEngineLab(t)
+		l.built()
+		writeRemove(l, stale, l.now.Add(-time.Hour))
+		l.next = []run{{before: func() {
+			tmp := l.path(RemoveFile) + ".new"
+			if err := os.WriteFile(tmp, []byte(fresh), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			old := l.now.Add(-2 * time.Hour)
+			if err := os.Chtimes(tmp, old, old); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(tmp, l.path(RemoveFile)); err != nil {
+				t.Fatal(err)
+			}
+		}}}
+		res, err := l.e.Undo(context.Background(), nil)
+		if err != nil || len(res.Removed) != 2 {
+			t.Fatalf("result %+v, %v; want the new file's", res, err)
 		}
 	})
 	for _, exit := range []int{126, 2, 3} {
@@ -640,12 +723,30 @@ func TestVerifyWaitsForAProofOfTheGenInForce(t *testing.T) {
 		l.built()
 		s := statusFixture(t)
 		s.Tap, s.Proof.OK, s.Proof.Leak = TapDown, false, true
-		s.Proof.Gen = fixtureGen - 1
 		s.Proof.Lines = []string{"FAIL  lan-device 192.0.2.20:22 answered the guest (reached)"}
 		l.writeJSON(StatusFile, s)
 		p, err := l.e.Verify(context.Background(), nil)
 		if err != nil || p.Green || p.Why != i18n.T("go.linuxvm.leak", "lines", "lan-device 192.0.2.20:22 answered the guest (reached)") {
 			t.Fatalf("Verify = %+v, %v", p, err)
+		}
+	})
+	// A leak of an older gen is not this gen's result, even with the tap
+	// down: Start may have lifted its hold already. Verify waits, then says
+	// why the guest is cut off.
+	t.Run("a leak of an older gen", func(t *testing.T) {
+		l := newEngineLab(t)
+		l.built()
+		s := statusFixture(t)
+		s.Tap, s.Proof.OK, s.Proof.Leak = TapDown, false, true
+		s.Proof.Gen = fixtureGen - 1
+		s.Guard.State, s.Guard.Reason = GuardFailed, "the path check failed"
+		s.Proof.Lines = []string{"FAIL  lan-device 192.0.2.20:22 answered the guest (reached)"}
+		l.writeJSON(StatusFile, s)
+		l.e.d.Now, l.e.d.VerifyWait = time.Now, 20*time.Millisecond
+		p, err := l.e.Verify(context.Background(), nil)
+		want := i18n.T("go.linuxvm.cut") + " " + i18n.T("go.linuxvm.lastLeak")
+		if err == nil || err.Error() != want || len(p.Steps) != 0 {
+			t.Fatalf("Verify = %+v, %v; want no proof and %q", p, err, want)
 		}
 	})
 	t.Run("stopped", func(t *testing.T) {

@@ -242,3 +242,16 @@ func TestProofLinesBecomeSteps(t *testing.T) {
 		}
 	}
 }
+
+// ProbeOwner reads owner_uid from any install.json, a newer schema too, and
+// gives nil for an owner Desktop cannot match.
+func TestProbeOwnerReadsOnlyTheOwner(t *testing.T) {
+	if got := ProbeOwner([]byte(`{"schema": 2, "owner_uid": 1001, "a_newer_field": {"x": 1}}`)); got == nil || *got != 1001 {
+		t.Fatalf("ProbeOwner = %v, want 1001", got)
+	}
+	for _, b := range []string{`{`, `{"owner_uid": null}`, `{"owner_uid": "1001"}`, `{"owner_uid": 1001.5}`, `{"schema": 2}`, `[]`} {
+		if got := ProbeOwner([]byte(b)); got != nil {
+			t.Errorf("%s: owner %d, want none", b, *got)
+		}
+	}
+}

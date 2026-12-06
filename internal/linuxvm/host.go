@@ -19,59 +19,43 @@ type HostView struct {
 	Addrs       []string
 }
 
-// rtfGateway is RTF_GATEWAY in /proc/net/route's flags.
-const rtfGateway = 0x2
+// MainDefaultArgv is the command status_json reads the main default route
+// with (:1291-1296). Desktop runs the same command as the user, so both read
+// the same routes in the same order.
+var MainDefaultArgv = []string{"ip", "-4", "route", "show", "default", "table", "main"}
 
-// MainDefault reads the first default route of table main from
-// /proc/net/route, as status_json reads the first line of `ip -4 route show
-// default table main` (:1291-1296). /proc/net/route lists table main only.
-// Its gateway is little-endian hex. A route with no gateway (dev wg0) has
-// gateway "". A reject route has the device "*", which the script reads as no
-// device. nil means there is no default route.
-func MainDefault(procNetRoute []byte) (*Route, error) {
-	sc := bufio.NewScanner(bytes.NewReader(procNetRoute))
-	first := true
-	for sc.Scan() {
-		f := strings.Fields(sc.Text())
-		if first {
-			first = false
-			if len(f) == 0 || f[0] != "Iface" {
-				return nil, errors.New("/proc/net/route has no header")
-			}
-			continue
-		}
-		if len(f) < 8 {
-			if len(f) == 0 {
-				continue
-			}
-			return nil, fmt.Errorf("/proc/net/route line %q is short", sc.Text())
-		}
-		dst, err1 := strconv.ParseUint(f[1], 16, 32)
-		gw, err2 := strconv.ParseUint(f[2], 16, 32)
-		flags, err3 := strconv.ParseUint(f[3], 16, 32)
-		mask, err4 := strconv.ParseUint(f[7], 16, 32)
-		if err := errors.Join(err1, err2, err3, err4); err != nil {
-			return nil, fmt.Errorf("/proc/net/route line %q: %w", sc.Text(), err)
-		}
-		if dst != 0 || mask != 0 {
-			continue
-		}
-		r := &Route{Dev: f[0]}
-		if r.Dev == "*" {
-			r.Dev = ""
-		}
-		if flags&rtfGateway != 0 && gw != 0 {
-			r.Gateway = netip.AddrFrom4([4]byte{byte(gw), byte(gw >> 8), byte(gw >> 16), byte(gw >> 24)}).String()
-		}
-		return r, nil
+// MainDefault reads the output of MainDefaultArgv exactly as status_json's
+// awk and read do. Only the first line counts. Its dev and gateway are the
+// words after "dev" and "via", from the second word to the one before the
+// last. So a multipath route ("default proto static metric 100", with its
+// nexthops on the lines after) or a reject route has dev "" and gateway "".
+// The shell's read then drops a leading blank: a line with a via but no dev
+// gives the gateway as the device. nil means there is no default route.
+func MainDefault(ipRouteShow []byte) *Route {
+	if len(ipRouteShow) == 0 {
+		return nil
 	}
-	if err := sc.Err(); err != nil {
-		return nil, err
+	line, _, _ := strings.Cut(string(ipRouteShow), "\n")
+	f := strings.Fields(line)
+	var dev, via string
+	for i := 1; i < len(f)-1; i++ {
+		switch f[i] {
+		case "dev":
+			dev = f[i+1]
+		case "via":
+			via = f[i+1]
+		}
 	}
-	if first {
-		return nil, errors.New("/proc/net/route is empty")
+	// awk prints "dev via"; read -r a v splits it again on blanks.
+	w := strings.Fields(dev + " " + via)
+	r := &Route{}
+	if len(w) > 0 {
+		r.Dev = w[0]
 	}
-	return nil, nil
+	if len(w) > 1 {
+		r.Gateway = w[1]
+	}
+	return r
 }
 
 // HostAddrs is host_addrs (:264-267): every IPv4 address on every interface,

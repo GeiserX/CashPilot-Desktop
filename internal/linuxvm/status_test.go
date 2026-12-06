@@ -11,10 +11,12 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
 )
 
-// flip is one field set to its failing value.
+// flip is one field set to its failing value. fence, when set, is the only
+// fence the flip may read.
 type flip struct {
-	name string
-	set  func(r *Readings)
+	name  string
+	set   func(r *Readings)
+	fence string
 }
 
 // neverHeldFlips is every fact the held row depends on, one at a time
@@ -26,43 +28,53 @@ func neverHeldFlips() []flip {
 		return err
 	}
 	return []flip{
-		{"stale", func(r *Readings) { r.Status.CheckedUp = floatp(r.Uptime - 151) }},
-		{"checked_up null, no guard result yet", func(r *Readings) { r.Status.CheckedUp = nil }},
-		{"checked_up ahead of the boot clock", func(r *Readings) { r.Status.CheckedUp = floatp(r.Uptime + 5) }},
-		{"uptime unread", func(r *Readings) { r.UptimeOK = false }},
-		{"another boot_id", func(r *Readings) { r.Status.BootID = "00000000-0000-4000-8000-000000000002" }},
-		{"this boot unread", func(r *Readings) { r.BootID = "" }},
-		{"another install_id", func(r *Readings) { r.Status.InstallID = strings.Repeat("cd", 16) }},
-		{"another owner_uid", func(r *Readings) { r.Install.OwnerUID = intp(fixtureUID + 1) }},
-		{"owner_uid null", func(r *Readings) { r.Install.OwnerUID = nil }},
-		{"stopped", func(r *Readings) { r.Status.Stopped = true }},
-		{"guard failed", func(r *Readings) { r.Status.Guard.State = GuardFailed }},
-		{"guard unknown", func(r *Readings) { r.Status.Guard.State = GuardUnknown }},
-		{"tap down", func(r *Readings) { r.Status.Tap = TapDown }},
-		{"tap unreadable", func(r *Readings) { r.Status.Tap = TapUnreadable }},
-		{"host rules failed", func(r *Readings) { r.Status.HostRules = RulesFailed }},
-		{"no proof", func(r *Readings) { r.Status.Proof = nil }},
-		{"a proof of another gen", func(r *Readings) { r.Status.Proof.Gen = fixtureGen - 1 }},
-		{"a red proof", func(r *Readings) { r.Status.Proof.OK = false }},
-		{"a leak with ok still set", func(r *Readings) { r.Status.Proof.Leak = true }},
-		{"earners 0 while the listing shows one", func(r *Readings) { r.Status.Proof.Earners = intp(0) }},
-		{"earners null while the listing shows one", func(r *Readings) { r.Status.Proof.Earners = nil }},
-		{"a listing that cannot be read", func(r *Readings) { r.ListingOK = false }},
-		{"another main default route", func(r *Readings) { r.Host.MainDefault = routep("wg0", "") }},
-		{"no main default route", func(r *Readings) { r.Host.MainDefault = nil }},
-		{"another address set", func(r *Readings) { r.Host.Addrs = append(r.Host.Addrs, "203.0.113.5") }},
-		{"own view unread", func(r *Readings) { r.Host, r.HostErr = nil, errors.New("no netlink") }},
-		{"unknown schema", func(r *Readings) { r.Status, r.StatusErr = nil, unknownSchema() }},
-		{"no status file", func(r *Readings) { r.Status, r.StatusErr = nil, os.ErrNotExist }},
-		{"another script", func(r *Readings) { r.Install.ScriptSHA = strings.Repeat("0", 64) }},
-		{"install still running", func(r *Readings) { r.Install.Phase, r.LockHeld = PhaseInstalling, true }},
-		{"install stopped half way", func(r *Readings) { r.Install.Phase = PhaseInstalling }},
-		{"remove under way", func(r *Readings) { r.Install.Phase = PhaseRemoving }},
-		{"removed", func(r *Readings) { r.Install.Phase = PhaseRemoved }},
-		{"install.json unreadable", func(r *Readings) { r.Install, r.InstallErr = nil, errors.New("bad json") }},
-		{"not x86_64", func(r *Readings) { r.Arch = "arm64" }},
-		{"no /dev/kvm", func(r *Readings) { r.KVM = false }},
-		{"no systemd", func(r *Readings) { r.Systemd = false }},
+		{"stale", func(r *Readings) { r.Status.CheckedUp = floatp(r.Uptime - 151) }, ""},
+		{"checked_up null, no guard result yet", func(r *Readings) { r.Status.CheckedUp = nil }, ""},
+		{"checked_up ahead of the boot clock", func(r *Readings) { r.Status.CheckedUp = floatp(r.Uptime + 5) }, ""},
+		{"uptime unread", func(r *Readings) { r.UptimeOK = false }, ""},
+		{"another boot_id", func(r *Readings) { r.Status.BootID = "00000000-0000-4000-8000-000000000002" }, ""},
+		// The script writes "" when it cannot read boot_id either: only the
+		// check on this boot's own id stops held then.
+		{"this boot unread", func(r *Readings) { r.BootID, r.Status.BootID = "", "" }, ""},
+		{"another install_id", func(r *Readings) { r.Status.InstallID = strings.Repeat("cd", 16) }, ""},
+		{"another owner_uid", func(r *Readings) { r.Install.OwnerUID = intp(fixtureUID + 1) }, ""},
+		{"owner_uid null", func(r *Readings) { r.Install.OwnerUID = nil }, ""},
+		{"stopped", func(r *Readings) { r.Status.Stopped = true }, ""},
+		{"guard failed", func(r *Readings) { r.Status.Guard.State = GuardFailed }, ""},
+		{"guard unknown", func(r *Readings) { r.Status.Guard.State = GuardUnknown }, ""},
+		{"tap down", func(r *Readings) { r.Status.Tap = TapDown }, ""},
+		{"tap unreadable", func(r *Readings) { r.Status.Tap = TapUnreadable }, ""},
+		{"host rules failed", func(r *Readings) { r.Status.HostRules = RulesFailed }, ""},
+		{"no proof", func(r *Readings) { r.Status.Proof = nil }, ""},
+		{"a proof of another gen", func(r *Readings) { r.Status.Proof.Gen = fixtureGen - 1 }, ""},
+		{"a red proof", func(r *Readings) { r.Status.Proof.OK = false }, ""},
+		{"a leak with ok still set", func(r *Readings) { r.Status.Proof.Leak = true }, securevm.FenceReprove},
+		// gen moved after the leak, so the leak row does not match: the tap
+		// is down, so the page reads cut, not reprove-needed.
+		{"a leak proof of an older gen with the tap down", func(r *Readings) {
+			r.Status.Proof.OK, r.Status.Proof.Leak, r.Status.Proof.Gen, r.Status.Tap = false, true, fixtureGen-1, TapDown
+		}, securevm.FenceCut},
+		{"earners 0 while the listing shows one", func(r *Readings) { r.Status.Proof.Earners = intp(0) }, ""},
+		{"earners null while the listing shows one", func(r *Readings) { r.Status.Proof.Earners = nil }, ""},
+		{"a listing that cannot be read", func(r *Readings) { r.ListingOK = false }, ""},
+		{"another main default route", func(r *Readings) { r.Host.MainDefault = routep("wg0", "") }, ""},
+		{"no main default route", func(r *Readings) { r.Host.MainDefault = nil }, ""},
+		{"another address set", func(r *Readings) { r.Host.Addrs = append(r.Host.Addrs, "203.0.113.5") }, ""},
+		{"own view unread", func(r *Readings) { r.Host, r.HostErr = nil, errors.New("no netlink") }, ""},
+		{"unknown schema", func(r *Readings) { r.Status, r.StatusErr = nil, unknownSchema() }, ""},
+		{"no status file", func(r *Readings) { r.Status, r.StatusErr = nil, os.ErrNotExist }, ""},
+		{"another script", func(r *Readings) { r.Install.ScriptSHA = strings.Repeat("0", 64) }, ""},
+		{"install still running", func(r *Readings) { r.Install.Phase, r.LockHeld = PhaseInstalling, true }, ""},
+		{"install stopped half way", func(r *Readings) { r.Install.Phase = PhaseInstalling }, ""},
+		{"remove under way", func(r *Readings) { r.Install.Phase = PhaseRemoving }, ""},
+		{"removed", func(r *Readings) { r.Install.Phase = PhaseRemoved }, ""},
+		{"install.json unreadable", func(r *Readings) { r.Install, r.InstallErr = nil, errors.New("bad json") }, ""},
+		{"install.json unparsable, this owner", func(r *Readings) {
+			r.Install, r.InstallErr, r.InstallOwner = nil, errors.New("schema 2"), intp(fixtureUID)
+		}, ""},
+		{"not x86_64", func(r *Readings) { r.Arch = "arm64" }, ""},
+		{"no /dev/kvm", func(r *Readings) { r.KVM = false }, ""},
+		{"no systemd", func(r *Readings) { r.Systemd = false }, ""},
 	}
 }
 
@@ -80,6 +92,9 @@ func TestStatusNeverHeld(t *testing.T) {
 			if st.Fence == securevm.FenceHeld {
 				t.Fatalf("reads held (reason %q)", st.Reason)
 			}
+			if f.fence != "" && st.Fence != f.fence {
+				t.Fatalf("reads %q (reason %q), want %q", st.Fence, st.Reason, f.fence)
+			}
 			// Cut is a claim that the guest is off the network: only with
 			// the tap down and a fresh status.
 			if st.Fence == securevm.FenceCut {
@@ -95,20 +110,110 @@ func TestStatusNeverHeld(t *testing.T) {
 	}
 }
 
+// A status that is not fresh, from another boot or install, or with no guard
+// result reads unknown on both Fence and Network, with its own reason. Each
+// row breaks one check of Freshness, so deleting that check turns it red.
+func TestAStatusThatIsNotFreshReadsUnknown(t *testing.T) {
+	unknownSchema := func() error {
+		_, err := ParseStatus([]byte(`{"schema": 2}`))
+		return err
+	}
+	cases := []struct {
+		name string
+		set  func(r *Readings)
+		why  string
+	}{
+		{"stale", func(r *Readings) { r.Status.CheckedUp = floatp(r.Uptime - 200) }, i18n.T("go.linuxvm.stale", "age", "3m20s")},
+		{"checked_up null", func(r *Readings) { r.Status.CheckedUp = nil }, i18n.T("go.linuxvm.guardSilent")},
+		{"checked_up ahead", func(r *Readings) { r.Status.CheckedUp = floatp(r.Uptime + 5) }, i18n.T("go.linuxvm.clockAhead")},
+		{"uptime unread", func(r *Readings) { r.UptimeOK = false }, i18n.T("go.linuxvm.uptimeUnread")},
+		{"another boot_id", func(r *Readings) { r.Status.BootID = "00000000-0000-4000-8000-000000000002" }, i18n.T("go.linuxvm.otherBoot")},
+		{"this boot unread", func(r *Readings) { r.BootID, r.Status.BootID = "", "" }, i18n.T("go.linuxvm.otherBoot")},
+		{"another install_id", func(r *Readings) { r.Status.InstallID = strings.Repeat("cd", 16) }, i18n.T("go.linuxvm.otherInstall")},
+		// guard.state unknown with a fresh checked_up and the tap up: only
+		// the guard-unknown check keeps this from reading connected.
+		{"guard unknown", func(r *Readings) { r.Status.Guard.State = GuardUnknown }, i18n.T("go.linuxvm.guardSilent")},
+		{"unknown schema", func(r *Readings) { r.Status, r.StatusErr = nil, unknownSchema() }, ""},
+		{"no status file", func(r *Readings) { r.Status, r.StatusErr = nil, os.ErrNotExist }, i18n.T("go.linuxvm.noReport")},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := clone(heldReadingsFixture(t))
+			c.set(&r)
+			_, why := Freshness(r)
+			if why == "" {
+				t.Fatal("Freshness trusts this status")
+			}
+			st := Map(r)
+			if st.Fence != securevm.FenceUnknown || st.Network != securevm.NetUnknown || st.Reason != why {
+				t.Fatalf("fence %q network %q reason %q; want unknown, unknown and %q", st.Fence, st.Network, st.Reason, why)
+			}
+			if c.why != "" && why != c.why {
+				t.Fatalf("reason %q, want %q", why, c.why)
+			}
+			if st.Checked != "" || len(st.Cuts) != 0 || st.NetChecks != nil || st.GuardWords != "" {
+				t.Fatalf("a status that is not fresh shows its facts: %+v", st)
+			}
+		})
+	}
+	// The guard cannot cut the guest: unknown, with the command to run.
+	for name, set := range map[string]func(r *Readings){
+		"tap unreadable":             func(r *Readings) { r.Status.Tap = TapUnreadable },
+		"guard failed with tap up":   func(r *Readings) { r.Status.Guard.State = GuardFailed },
+		"guard failed, rules failed": func(r *Readings) { r.Status.Guard.State, r.Status.HostRules = GuardFailed, RulesFailed },
+	} {
+		r := clone(heldReadingsFixture(t))
+		set(&r)
+		if st := Map(r); st.Fence != securevm.FenceUnknown || st.Reason != i18n.T("go.linuxvm.cannotCut", "command", "sudo cashpilot-vm stop") {
+			t.Errorf("%s: fence %q reason %q", name, st.Fence, st.Reason)
+		}
+	}
+}
+
 // Cut appears with the tap down and a fresh status, with the guard's words.
 func TestATapDownReadsCutWithTheGuardsReason(t *testing.T) {
 	r := clone(heldReadingsFixture(t))
 	r.Status.Tap, r.Status.Guard.State, r.Status.Guard.Reason = TapDown, GuardFailed, "drift; the fence was written back"
 	st := Map(r)
-	if st.Fence != securevm.FenceCut || st.Reason != i18n.T("go.linuxvm.guardSays", "reason", "drift; the fence was written back") {
-		t.Fatalf("fence %q reason %q, want cut with the guard's reason", st.Fence, st.Reason)
+	if st.Fence != securevm.FenceCut || st.Reason != i18n.T("go.linuxvm.cut") || st.GuardWords != "drift; the fence was written back" {
+		t.Fatalf("fence %q reason %q words %q, want cut with the guard's words", st.Fence, st.Reason, st.GuardWords)
 	}
 	// A cut that lowered the tap without the lock leaves guard ok: the last
-	// cut's words are the reason.
+	// cut's words are the guard's.
 	r.Status.Guard.State, r.Status.Guard.Reason = GuardOK, "match"
 	r.Status.LastCut = &Cut{At: 1, Reason: "the network watcher stopped"}
-	if st := Map(r); st.Fence != securevm.FenceCut || st.Reason != i18n.T("go.linuxvm.guardSays", "reason", "the network watcher stopped") {
-		t.Fatalf("fence %q reason %q, want the last cut's reason", st.Fence, st.Reason)
+	if st := Map(r); st.Fence != securevm.FenceCut || st.GuardWords != "the network watcher stopped" {
+		t.Fatalf("fence %q words %q, want the last cut's words", st.Fence, st.GuardWords)
+	}
+	// The host rules failed with the guard ok and the tap up: Desktop's
+	// reason, and the guard's words beside it.
+	r = clone(heldReadingsFixture(t))
+	r.Status.HostRules, r.Status.Guard.Reason = RulesFailed, "the host rules could not be written"
+	if st := Map(r); st.Reason != i18n.T("go.linuxvm.hostRules") || st.GuardWords != "the host rules could not be written" {
+		t.Fatalf("reason %q words %q", st.Reason, st.GuardWords)
+	}
+}
+
+// Only the script's own text is the guard's words. Every reason Desktop
+// writes itself leaves GuardWords empty, so the page never marks Desktop's
+// translated words as the guard's.
+func TestOnlyTheGuardsTextIsMarkedAsItsWords(t *testing.T) {
+	for name, set := range map[string]func(r *Readings){
+		"stopped":         func(r *Readings) { r.Status.Stopped, r.Status.Tap = true, TapDown },
+		"stale":           func(r *Readings) { r.Status.CheckedUp = floatp(r.Uptime - 200) },
+		"checking":        func(r *Readings) { r.Status.Proof = nil },
+		"network changed": func(r *Readings) { r.Host.Addrs = append(r.Host.Addrs, "203.0.113.5") },
+		"tap unreadable":  func(r *Readings) { r.Status.Tap = TapUnreadable },
+		"a leak":          func(r *Readings) { r.Status.Proof.Leak = true },
+		"worker silent":   func(r *Readings) { r.Worker, r.WorkerErr = nil, errors.New("dial") },
+		"update":          func(r *Readings) { r.Install.ScriptSHA = strings.Repeat("1", 64) },
+		"held":            func(r *Readings) {},
+	} {
+		r := clone(heldReadingsFixture(t))
+		set(&r)
+		if st := Map(r); st.GuardWords != "" {
+			t.Errorf("%s: Desktop's reason %q comes with guard words %q", name, st.Reason, st.GuardWords)
+		}
 	}
 }
 
@@ -132,6 +237,17 @@ func TestStatusRowsInOrder(t *testing.T) {
 		{"a server unit beside a Desktop folder is Desktop's", func(r *Readings) { r.ServerUnit = true },
 			want{available: true, installed: true}},
 		{"another user", func(r *Readings) { r.Install.OwnerUID = intp(1001) }, want{reason: i18n.T("go.linuxvm.otherUser")}},
+		// A newer script's install.json this Desktop cannot parse still
+		// names its owner: another user's is never offered Undo.
+		{"another user's install.json Desktop cannot parse", func(r *Readings) {
+			r.Install, r.Status, r.InstallErr, r.InstallOwner = nil, nil, errors.New("install.json: schema 2"), intp(1001)
+		}, want{reason: i18n.T("go.linuxvm.otherUser")}},
+		{"an install.json with no owner Desktop can read", func(r *Readings) {
+			r.Install, r.Status, r.InstallErr = nil, nil, errors.New("install.json: unexpected end of JSON input")
+		}, want{reason: i18n.T("go.linuxvm.installOwnerUnread", "error", "install.json: unexpected end of JSON input", "command", SudoCommand(VerbRemove))}},
+		{"this user's install.json Desktop cannot parse", func(r *Readings) {
+			r.Install, r.Status, r.InstallErr, r.InstallOwner = nil, nil, errors.New("install.json: schema 2"), intp(fixtureUID)
+		}, want{available: true, unfinished: true, reason: i18n.T("go.linuxvm.installUnread", "error", "install.json: schema 2")}},
 		{"nothing installed", func(r *Readings) { r.DesktopDir, r.Install, r.Status = false, nil, nil }, want{available: true}},
 		{"folder without install.json", func(r *Readings) { r.Install, r.Status = nil, nil }, want{available: true, leftovers: true}},
 		{"removed", func(r *Readings) { r.Install.Phase = PhaseRemoved }, want{available: true, leftovers: true}},
@@ -217,6 +333,55 @@ func TestNetworkNeedsAllThreeFacts(t *testing.T) {
 	}
 }
 
+// Network's three facts each show on their own line, each set whatever the
+// others say, so a network reason still shows when Reason holds the fence's.
+func TestNetworkShowsEachFactOnItsOwnLine(t *testing.T) {
+	facts := func(st securevm.Status) string {
+		var out []string
+		for _, c := range st.NetChecks {
+			out = append(out, c.ID+"="+string(c.State))
+		}
+		return strings.Join(out, " ")
+	}
+	cases := []struct {
+		name string
+		set  func(r *Readings)
+		want string
+	}{
+		{"all good", func(r *Readings) {}, "worker=yes docker=yes internet=yes"},
+		// The fence is unproven (no proof yet), so Reason is the fence's.
+		{"no proof, worker silent, internet fresh", func(r *Readings) {
+			r.Status.Proof, r.Worker, r.WorkerErr = nil, nil, errors.New("dial")
+		}, "worker=no docker=unknown internet=yes"},
+		{"no call made", func(r *Readings) { r.Worker, r.WorkerErr = nil, nil }, "worker=unknown docker=unknown internet=yes"},
+		{"worker answers, no Docker, old internet check", func(r *Readings) {
+			r.Worker.DockerAvailable, r.Status.GuestInternetUp = false, floatp(r.Uptime-200)
+		}, "worker=yes docker=no internet=no"},
+		{"an old reply", func(r *Readings) { r.WorkerAge = WorkerFresh + time.Second }, "worker=no docker=unknown internet=yes"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := clone(heldReadingsFixture(t))
+			c.set(&r)
+			if got := facts(Map(r)); got != c.want {
+				t.Fatalf("facts %q, want %q", got, c.want)
+			}
+		})
+	}
+	r := clone(heldReadingsFixture(t))
+	r.Status.Proof, r.Worker, r.WorkerErr = nil, nil, errBadKey
+	st := Map(r)
+	if st.Reason != i18n.T("go.linuxvm.checking") || len(st.NetChecks) != 3 || st.NetChecks[0].Detail != i18n.T("go.linuxvm.badKey") {
+		t.Fatalf("reason %q checks %+v", st.Reason, st.NetChecks)
+	}
+	// A stopped VM is off: no facts to show.
+	r = clone(heldReadingsFixture(t))
+	r.Status.Stopped, r.Status.Tap = true, TapDown
+	if st := Map(r); st.NetChecks != nil {
+		t.Fatalf("a stopped VM shows facts %+v", st.NetChecks)
+	}
+}
+
 func TestALeakReadsReproveWithTheFailLines(t *testing.T) {
 	r := clone(heldReadingsFixture(t))
 	r.Status.Proof.OK, r.Status.Proof.Leak = false, true
@@ -231,28 +396,51 @@ func TestALeakReadsReproveWithTheFailLines(t *testing.T) {
 	if st := Map(r); st.Fence != securevm.FenceUnproven {
 		t.Fatalf("after Start the old leak reads %q, want unproven", st.Fence)
 	}
-	// If Start's pass could not raise the tap, the leak row still matches.
-	r.Status.Tap = TapDown
-	if st := Map(r); st.Fence != securevm.FenceReprove {
-		t.Fatalf("a held leak with the tap down reads %q, want reprove-needed", st.Fence)
+	if st := Map(r); st.Hint != i18n.T("go.linuxvm.lastLeak") {
+		t.Fatalf("after Start the old leak gives the hint %q", st.Hint)
+	}
+	// If Start's pass could not raise the tap, gen has still moved, so the
+	// leak row does not match: cut, with the guard's words and the hint.
+	r.Status.Tap, r.Status.Guard.State, r.Status.Guard.Reason = TapDown, GuardFailed, "the path check failed"
+	st = Map(r)
+	if st.Fence != securevm.FenceCut || st.GuardWords != "the path check failed" || st.Hint != i18n.T("go.linuxvm.lastLeak") {
+		t.Fatalf("an older leak with the tap down reads %q (words %q, hint %q), want cut with the hint", st.Fence, st.GuardWords, st.Hint)
+	}
+	// The tap cannot be read: unknown, with the hint.
+	r.Status.Tap = TapUnreadable
+	if st := Map(r); st.Fence != securevm.FenceUnknown || st.Hint != i18n.T("go.linuxvm.lastLeak") {
+		t.Fatalf("an older leak with the tap unreadable reads %q (hint %q)", st.Fence, st.Hint)
+	}
+	// A leak of the gen in force has no hint: its own reason says it all.
+	r = clone(heldReadingsFixture(t))
+	r.Status.Proof.Leak = true
+	if st := Map(r); st.Hint != "" {
+		t.Fatalf("a current leak gives the hint %q", st.Hint)
 	}
 }
 
-func TestChangesListTheCutsNewestFirst(t *testing.T) {
+// The checked line is Desktop's own, apart from the cuts. Each cut keeps the
+// guard's words, newest first, and with no cut the list is empty.
+func TestCutsAreTheGuardsWordsNewestFirst(t *testing.T) {
 	r := clone(heldReadingsFixture(t))
 	r.Status.Cuts = []Cut{{At: 100, Reason: "first"}, {At: 200, Reason: "second"}}
 	st := Map(r)
-	if len(st.Changes) != 3 || st.Changes[0] != i18n.T("go.linuxvm.checkedAgo", "seconds", "30") {
-		t.Fatalf("changes %q", st.Changes)
+	if st.Checked != i18n.T("go.linuxvm.checkedAgo", "seconds", "30") {
+		t.Fatalf("checked %q", st.Checked)
 	}
-	cut := func(at int64, reason string) string {
-		return i18n.T("go.linuxvm.cutAt", "time", time.Unix(at, 0).Format("15:04"), "reason", reason)
+	want := []securevm.Cut{{At: time.Unix(200, 0), Reason: "second"}, {At: time.Unix(100, 0), Reason: "first"}}
+	if len(st.Cuts) != 2 || st.Cuts[0] != want[0] || st.Cuts[1] != want[1] {
+		t.Fatalf("cuts %+v, want %+v", st.Cuts, want)
 	}
-	if st.Changes[1] != cut(200, "second") || st.Changes[2] != cut(100, "first") {
-		t.Fatalf("cuts not newest first: %q", st.Changes)
+	if st.Changes != nil {
+		t.Fatalf("Linux fills Changes: %q", st.Changes)
 	}
 	if !st.ProvedAt.Equal(time.Unix(r.Status.Proof.CheckedAt, 0)) {
 		t.Fatalf("ProvedAt %v", st.ProvedAt)
+	}
+	r.Status.Cuts = nil
+	if st := Map(r); len(st.Cuts) != 0 || st.Checked == "" {
+		t.Fatalf("with no cut: cuts %+v checked %q", st.Cuts, st.Checked)
 	}
 }
 
@@ -285,5 +473,25 @@ func TestTheInstallCommandLeavesOnceInstallJSONIsThere(t *testing.T) {
 	r.DesktopDir, r.Install, r.Status, r.AdminCommand = false, nil, nil, "sudo sh -c 'x'"
 	if st := Map(r); st.AdminCommand != "sudo sh -c 'x'" || st.Installed {
 		t.Fatalf("nothing installed: command %q", st.AdminCommand)
+	}
+	// The user ran the sudo remove line and the VM is gone: the line is not
+	// shown as if it were the install command.
+	for _, verb := range []string{VerbRemove, VerbStop, VerbStart} {
+		r.AdminCommand = SudoCommand(verb)
+		if st := Map(r); st.AdminCommand != "" {
+			t.Fatalf("nothing installed still shows %q", st.AdminCommand)
+		}
+	}
+}
+
+// When Desktop cannot read its own view of the network, the page says so,
+// not that the network changed: that would never clear.
+func TestAnUnreadOwnViewSaysWhy(t *testing.T) {
+	r := clone(heldReadingsFixture(t))
+	r.Host, r.HostErr = nil, errors.New("ip (iproute2) is not installed")
+	st := Map(r)
+	if st.Fence != securevm.FenceUnknown || st.Network != securevm.NetUnknown ||
+		st.Reason != i18n.T("go.linuxvm.hostUnread", "error", "ip (iproute2) is not installed") {
+		t.Fatalf("fence %q network %q reason %q", st.Fence, st.Network, st.Reason)
 	}
 }

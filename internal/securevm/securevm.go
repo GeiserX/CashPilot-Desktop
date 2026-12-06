@@ -74,8 +74,26 @@ type Status struct {
 	Network       string `json:"network"`
 	Fence         string `json:"fence"`
 	// Reason is one line for the user about Network and Fence.
-	Reason   string    `json:"reason"`
-	Changes  []string  `json:"changes"`
+	Reason string `json:"reason"`
+	// Hint is one more line under Reason, in Desktop's own words; "" when
+	// there is none.
+	Hint string `json:"hint"`
+	// GuardWords is the guard's own text behind Reason (Linux: guard.reason
+	// or the last cut's). It is English from the script, so the page shows
+	// it as written, untranslated and marked as the guard's words. "" when
+	// Reason is Desktop's own.
+	GuardWords string `json:"guardWords"`
+	// Checked is when the guard last checked, in words (Linux). "" when the
+	// status is not fresh.
+	Checked string `json:"checked"`
+	// Cuts are the guard's last cuts, newest first (Linux). Each Reason is
+	// the guard's own words.
+	Cuts []Cut `json:"cuts"`
+	// NetChecks are the facts Network rests on, each shown on its own line
+	// (Linux). nil when they do not apply.
+	NetChecks []NetCheck `json:"netChecks"`
+	Changes   []string   `json:"changes"`
+	// ProvedAt is when the last proof ran.
 	ProvedAt time.Time `json:"provedAt"`
 	Proving  bool      `json:"proving"`
 	// Blocked is how many packets the fence dropped since BlockedSince; nil
@@ -109,8 +127,23 @@ type Cost struct {
 	MemoryGB float64 `json:"memoryGb"`
 	Cores    float64 `json:"cores"`
 	DiskGB   float64 `json:"diskGb"`
-	// DownloadGB is what Install downloads first.
+	// DownloadGB is what Install downloads first; 0 is not measured, which
+	// the page shows as a download of unknown size.
 	DownloadGB float64 `json:"downloadGb"`
+}
+
+// Cut is one cut of the guest by the guard: when, and the guard's own words.
+type Cut struct {
+	At     time.Time `json:"at"`
+	Reason string    `json:"reason"`
+}
+
+// NetCheck is one fact Network rests on, by id ("worker", "docker",
+// "internet"), with its state. Detail is Desktop's own words on it, or "".
+type NetCheck struct {
+	ID     string `json:"id"`
+	State  Tri    `json:"state"`
+	Detail string `json:"detail"`
 }
 
 // Proof step kinds and outcomes, winvm's words.

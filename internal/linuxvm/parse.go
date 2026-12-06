@@ -181,6 +181,20 @@ func ParseInstall(b []byte) (Install, error) {
 	return in, nil
 }
 
+// ProbeOwner reads only owner_uid from an install.json that ParseInstall
+// refused, for example one a newer script wrote with a field more. Any
+// schema and any other field pass. It returns nil when the owner cannot be
+// read as a whole number, or is null: an owner Desktop cannot match.
+func ProbeOwner(b []byte) *int {
+	var probe struct {
+		OwnerUID *int `json:"owner_uid"`
+	}
+	if err := json.Unmarshal(b, &probe); err != nil {
+		return nil
+	}
+	return probe.OwnerUID
+}
+
 // ParseStatus decodes status.json strictly: schema 1 first, then no unknown
 // field, nothing after the document, and only the values the script writes.
 func ParseStatus(b []byte) (GuardStatus, error) {
