@@ -5,10 +5,13 @@ package main
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"testing/fstest"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm"
+	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
 	"github.com/GeiserX/CashPilot-Desktop/internal/services"
@@ -60,24 +63,32 @@ func TestLinuxPlaceNeverTouchesAHostCopy(t *testing.T) {
 	}
 }
 
-// Linux lists no earner on the Security page until its allowlist lands, so
-// no row offers the VM.
-func TestLinuxListsNoSecureVMApps(t *testing.T) {
-	cat, err := catalog.LoadEmbedded(fstest.MapFS{
-		"services/bandwidth/term.yml": {Data: []byte("name: Term\nslug: term\ncategory: bandwidth\nstatus: active\n" +
-			"docker:\n  image: term/image:1.0.0\nguest:\n  refused: terms\n")},
-	})
+// On Linux the Security page lists the allowlisted earners, and no other:
+// the guest block and terms filter of macOS and Windows does not apply.
+func TestLinuxListsTheAllowlistOnLinux(t *testing.T) {
+	if goos() != "linux" {
+		t.Fatalf("goos() = %q", goos())
+	}
+	a := linuxDepsApp(t)
+	var slugs []string
+	for _, s := range a.secureVMApps() {
+		slugs = append(slugs, s.Slug)
+	}
+	if !slices.Equal(slugs, allow.Slugs) {
+		t.Fatalf("Linux lists %q, want %q", slugs, allow.Slugs)
+	}
+}
+
+// The product engine on Linux is the linuxvm engine over the App.
+func TestLinuxEngineIsTheVMEngine(t *testing.T) {
+	e, err := newSecureVMEngine(linuxDepsApp(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cat.List()) != 1 {
-		t.Fatalf("the catalog fixture has %d services", len(cat.List()))
+	if _, ok := e.(*linuxvm.Engine); !ok {
+		t.Fatalf("engine %T", e)
 	}
-	a := &App{catalog: cat}
-	if apps := a.secureVMApps(); len(apps) != 0 {
-		t.Fatalf("Linux lists %+v", apps)
-	}
-	if goos() != "linux" {
-		t.Fatalf("goos() = %q", goos())
+	if _, ok := e.(securevm.UndoPlanner); !ok {
+		t.Fatal("the Linux engine has no Undo preview")
 	}
 }
