@@ -33,7 +33,13 @@ type Engine struct {
 	// install command, or a sudo line when pkexec cannot ask. It stays until
 	// the next action.
 	admin string
-	cache workerCache
+	// removeBefore is remove.json's identity as Undo noted it before it
+	// showed the sudo line for remove (pkexec could not ask). Once the user
+	// has run that line, the file's identity has changed, and the next read
+	// takes its result into removal. Both go with the next action.
+	removeBefore *fileID
+	removal      *securevm.RemoveResult
+	cache        workerCache
 }
 
 // Worker is the guest's worker as the engine reads it (Client).
@@ -196,6 +202,7 @@ func (e *Engine) begin(action string, progress securevm.Progress) (securevm.Prog
 		return nil, nil, errors.New(i18n.T("go.macvm.busy", "action", e.busy))
 	}
 	e.busy, e.step, e.fraction, e.lastErr, e.admin = action, "", -1, "", ""
+	e.removeBefore, e.removal = nil, nil
 	p := func(step string, fraction float64) {
 		e.mu.Lock()
 		e.step, e.fraction = step, fraction
@@ -267,8 +274,10 @@ func (e *Engine) read(ctx context.Context) Readings {
 	if r.Install != nil {
 		r.LockHeld, r.LockErr = e.d.LockHeld(e.path(InstallLock))
 	}
+	e.readSudoRemove()
 	e.mu.Lock()
 	r.Busy, r.Step, r.Fraction, r.LastErr, r.AdminCommand = e.busy, e.step, e.fraction, e.lastErr, e.admin
+	r.Removal = e.removal
 	e.mu.Unlock()
 
 	in, s := r.Install, r.Status
@@ -286,6 +295,33 @@ func (e *Engine) read(ctx context.Context) Readings {
 	}
 	e.askWorker(ctx, &r)
 	return r
+}
+
+// readSudoRemove takes the result of the sudo line Undo showed for remove,
+// once remove.json is another file than the one noted before that line
+// showed. An older file never counts.
+func (e *Engine) readSudoRemove() {
+	e.mu.Lock()
+	saved := e.removeBefore
+	e.mu.Unlock()
+	if saved == nil {
+		return
+	}
+	res, ok := e.removeResult(*saved, nil)
+	if !ok {
+		return
+	}
+	out := pageRemoval(res)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	// A new action since cleared it: this result is not the page's now.
+	if e.removeBefore != saved {
+		return
+	}
+	e.removeBefore, e.removal, e.lastErr = nil, &out, ""
+	if len(res.Left) > 0 {
+		e.lastErr = i18n.T("go.linuxvm.leftBehind", "n", len(res.Left))
+	}
 }
 
 // askWorker fills the worker facts, from the cache when it is still good.
@@ -539,14 +575,18 @@ func (e *Engine) Undo(ctx context.Context, progress securevm.Progress) (securevm
 	before := noteFile(e.path(RemoveFile))
 	stdout, stderr, code, err := e.wrapper(ctx, VerbRemove)
 	if err != nil {
+		// The page shows the sudo line when pkexec could not ask: keep what
+		// was noted, so the result of that line shows once the user runs it.
+		e.mu.Lock()
+		if e.admin == SudoCommand(VerbRemove) {
+			e.removeBefore = &before
+		}
+		e.mu.Unlock()
 		return securevm.RemoveResult{}, end(err)
 	}
 	if code == 0 || code == 1 {
 		if res, ok := e.removeResult(before, stdout); ok {
-			out := securevm.RemoveResult{Removed: res.Removed, Left: res.Left, Kept: []string{}}
-			for _, k := range res.Kept {
-				out.Kept = append(out.Kept, k.What+": "+k.Undo)
-			}
+			out := pageRemoval(res)
 			if len(res.Left) > 0 {
 				return out, end(errors.New(i18n.T("go.linuxvm.leftBehind", "n", len(res.Left))))
 			}
@@ -568,6 +608,16 @@ func (e *Engine) Undo(ctx context.Context, progress securevm.Progress) (securevm
 		}
 	}
 	return securevm.RemoveResult{}, end(failed(code, stderr))
+}
+
+// pageRemoval is remove's result as the page shows it: each kept item is
+// "<what>: <undo>".
+func pageRemoval(res RemoveJSON) securevm.RemoveResult {
+	out := securevm.RemoveResult{Removed: res.Removed, Left: res.Left, Kept: []string{}}
+	for _, k := range res.Kept {
+		out.Kept = append(out.Kept, k.What+": "+k.Undo)
+	}
+	return out
 }
 
 // removeResult is this run's result: remove --json's stdout, which only this

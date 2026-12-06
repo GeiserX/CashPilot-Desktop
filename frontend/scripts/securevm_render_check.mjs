@@ -249,7 +249,11 @@ check("RULE 6: Network's three facts show on their own lines",
   lxNet.includes(`data-securevm-net-check="docker" data-state="unknown">${t("securevm.linux.net.docker")}: ${t("securevm.tri.unknown")}</li>`) &&
   lxNet.includes(`data-securevm-net-check="internet" data-state="yes">${t("securevm.linux.net.internet")}: ${t("securevm.tri.yes")}</li>`) &&
   lxNet.includes("The guard is checking the new fence."), lxNet);
-check("RULE 6: macOS shows no net facts", !green.includes("data-securevm-net-checks"));
+for (const platform of ["macos", "windows"]) {
+  // A status that does carry net facts: only Linux shows them.
+  const html = renderSecureVM(base({ platform, netChecks: [{ id: "worker", state: "no", detail: "" }] }), { now });
+  check(`RULE 6: ${platform} shows no net facts`, !html.includes("data-securevm-net-checks"), html);
+}
 const lxNoDl = renderSecureVM(linux({ installed: false, network: "absent", fence: "unproven", cost: { memoryGb: 2, cores: 2, diskGb: 20, downloadGb: 0 } }), { now });
 check("RULE 6: a download not measured reads unknown, never 0 GB",
   !lxNoDl.includes("0 GB download") && lxNoDl.includes(t("securevm.installCostNoDownload", { memory: "2 GB", cores: 2, disk: "20 GB" })), lxNoDl);
@@ -296,6 +300,15 @@ const lxKept = renderSecureVMRemoval({ removed: ["the VM"], kept: ["packages the
 check("RULE 6: a Linux kept item shows its undo command as code with Copy",
   lxKept.includes("packages the install added: qemu-system-x86<div") && lxKept.includes("<code>sudo apt-get remove qemu-system-x86</code>") &&
   lxKept.includes('data-copy-text="sudo apt-get remove qemu-system-x86"') && lxKept.includes("<li>a note with no command</li>"), lxKept);
+// The user ran the printed sudo line: the status carries remove's result,
+// and the page shows it with each kept item's command, as after pkexec.
+const sudoRemoval = { removed: ["the guest"], kept: ["IPv4 forwarding, which the install turned on: sudo sysctl -w net.ipv4.ip_forward=0"], left: [] };
+const lxSudoDone = renderSecureVM(linux({ installed: false, network: "absent", fence: "unproven", removal: sudoRemoval }), { now });
+check("RULE 4: a removal the status carries shows, kept commands with Copy",
+  lxSudoDone.includes("data-securevm-removal") && lxSudoDone.includes("<li>the guest</li>") &&
+  lxSudoDone.includes('data-copy-text="sudo sysctl -w net.ipv4.ip_forward=0"') && lxSudoDone.includes("data-securevm-clean"), lxSudoDone);
+const lxBoth = renderSecureVM(linux({ installed: false, network: "absent", fence: "unproven", removal: sudoRemoval }), { now, removal: { removed: ["Undo's own"], kept: [], left: [] } });
+check("RULE 4: Undo's own result wins over the status's", lxBoth.includes("<li>Undo&#039;s own</li>") && !lxBoth.includes("<li>the guest</li>"), lxBoth);
 check("RULE 6: macOS kept items stay plain text", !clean.includes("data-copy-text") && clean.includes("<li>/Library/Preferences/x.plist: it was there before</li>"), clean);
 check("RULE 6: macOS and Windows keep the screen button", renderSecureVM(base(), { now }).includes('data-securevm-action="screen"') && winUp.includes('data-securevm-action="screen"'));
 check("RULE 6: macOS shows no command block", !green.includes("data-securevm-admin-command") && !absent.includes("data-securevm-admin-command"));

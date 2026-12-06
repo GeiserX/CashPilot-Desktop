@@ -358,13 +358,33 @@ func TestNetworkShowsEachFactOnItsOwnLine(t *testing.T) {
 			r.Worker.DockerAvailable, r.Status.GuestInternetUp = false, floatp(r.Uptime-200)
 		}, "worker=yes docker=no internet=no"},
 		{"an old reply", func(r *Readings) { r.WorkerAge = WorkerFresh + time.Second }, "worker=no docker=unknown internet=yes"},
+		// The guard cut the guest off: read() makes no worker call, and the
+		// guest's last internet check, 10 s old, is no news about now.
+		{"a leak of the gen in force, tap down", func(r *Readings) {
+			r.Status.Proof.OK, r.Status.Proof.Leak, r.Status.Tap = false, true, TapDown
+			r.Worker, r.WorkerErr, r.Status.GuestInternetUp = nil, nil, floatp(r.Uptime-10)
+		}, "worker=unknown docker=unknown internet=unknown"},
+		{"a guard cut", func(r *Readings) {
+			r.Status.Tap, r.Status.Guard.State, r.Status.Guard.Reason = TapDown, GuardFailed, "the path check failed"
+			r.Worker, r.WorkerErr, r.Status.GuestInternetUp = nil, nil, floatp(r.Uptime-10)
+		}, "worker=unknown docker=unknown internet=unknown"},
+		{"the tap unreadable", func(r *Readings) {
+			r.Status.Tap, r.Worker, r.WorkerErr, r.Status.GuestInternetUp = TapUnreadable, nil, nil, floatp(r.Uptime-10)
+		}, "worker=unknown docker=unknown internet=unknown"},
+		{"the guest stopped", func(r *Readings) {
+			r.Status.Guest, r.Worker, r.WorkerErr, r.Status.GuestInternetUp = GuestStopped, nil, nil, floatp(r.Uptime-10)
+		}, "worker=unknown docker=unknown internet=unknown"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			r := clone(heldReadingsFixture(t))
 			c.set(&r)
-			if got := facts(Map(r)); got != c.want {
+			st := Map(r)
+			if got := facts(st); got != c.want {
 				t.Fatalf("facts %q, want %q", got, c.want)
+			}
+			if strings.HasSuffix(c.want, "internet=unknown") && st.Network == securevm.NetConnected {
+				t.Fatalf("network %q with the guest cut off", st.Network)
 			}
 		})
 	}

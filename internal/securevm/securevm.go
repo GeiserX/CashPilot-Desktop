@@ -120,6 +120,10 @@ type Status struct {
 	Proof *Proof `json:"proof"`
 	// Apps is every earner the VM can hold, with where it runs and what it got.
 	Apps []App `json:"apps"`
+	// Removal is what an Undo removed, kept and left when its result came
+	// after Undo returned (Linux: the user ran the printed sudo line). nil
+	// when there is none; it goes with the next action.
+	Removal *RemoveResult `json:"removal"`
 }
 
 // Cost is the measured cost of the VM.
