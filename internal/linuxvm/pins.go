@@ -61,14 +61,17 @@ func checkPin(b []byte) error {
 // Fixed paths the script uses in Desktop mode. Every read goes through
 // Deps.Root, so tests put them under a temporary folder.
 const (
-	DesktopDir      = allow.DesktopDir
-	InstallFile     = allow.InstallFile
-	KeyFile         = DesktopDir + "/worker.key"
-	Wrapper         = "/usr/local/sbin/cashpilot-vm-desktop"
-	InstalledScript = "/usr/local/sbin/cashpilot-vm" // the script's BIN
-	StatusDir       = "/run/cashpilot-vm-status"
-	StatusFile      = StatusDir + "/status.json"
-	RemoveFile      = StatusDir + "/remove.json"
+	DesktopDir  = allow.DesktopDir
+	InstallFile = allow.InstallFile
+	KeyFile     = DesktopDir + "/worker.key"
+	// ForwardPolicyMarker beside install.json also says the install closed
+	// the FORWARD policy (ledger forward_policy_set, :2437).
+	ForwardPolicyMarker = DesktopDir + "/forward_policy_set"
+	Wrapper             = "/usr/local/sbin/cashpilot-vm-desktop"
+	InstalledScript     = "/usr/local/sbin/cashpilot-vm" // the script's BIN
+	StatusDir           = "/run/cashpilot-vm-status"
+	StatusFile          = StatusDir + "/status.json"
+	RemoveFile          = StatusDir + "/remove.json"
 	// ServerUnit is the guest unit; with no DesktopDir it is a server-mode
 	// install, which Desktop leaves alone.
 	ServerUnit = "/etc/systemd/system/cashpilot-vm.service"
