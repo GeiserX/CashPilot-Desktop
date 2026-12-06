@@ -1414,16 +1414,19 @@ func memoryMB(mem container.MemoryStats) float64 {
 func NewDockerClient() (*client.Client, error) { return dockerClient() }
 
 func dockerClient(host ...string) (*client.Client, error) {
-	opts := []client.Opt{client.FromEnv}
+	// Every branch builds its client with the Secure VM gate (securevm_gate.go)
+	// and binds the gate to it before the client is handed out.
+	g := &gate{}
+	opts := []client.Opt{client.FromEnv, client.WithHTTPRequestHook(g.check)}
 	if len(host) > 0 && host[0] != "" {
-		return client.NewClientWithOpts(append(opts, client.WithHost(host[0]))...)
+		return g.bind(client.NewClientWithOpts(append(opts, client.WithHost(host[0]))...))
 	}
 	ep := dockerhost.Resolve()
 	if ep.SSH != "" {
 		return nil, &SSHContextError{Context: ep.Context}
 	}
 	if ep.Host == "" {
-		return client.NewClientWithOpts(opts...)
+		return g.bind(client.NewClientWithOpts(opts...))
 	}
 	if ep.TLS != nil {
 		cfg, err := ep.TLS.Config()
@@ -1436,7 +1439,7 @@ func dockerClient(host ...string) (*client.Client, error) {
 			CheckRedirect: client.CheckRedirect,
 		}))
 	}
-	return client.NewClientWithOpts(append(opts, client.WithHost(ep.Host))...)
+	return g.bind(client.NewClientWithOpts(append(opts, client.WithHost(ep.Host))...))
 }
 
 // SSHContextError is the refusal of a current Docker context that connects over

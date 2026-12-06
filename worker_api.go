@@ -797,7 +797,7 @@ func (a *App) handleWorkerAction(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		status, body := a.actionRefusal(ctx, slug, n, err)
-		a.recordServerCommand(action, slug, false, oneLine(err.Error()))
+		a.recordServerCommand(action, slug, false, oneLine(gateText(err).Error()))
 		detail(w, status, body)
 		return
 	}
@@ -813,6 +813,11 @@ func (a *App) actionRefusal(ctx context.Context, slug string, n int, err error) 
 	var route *services.RouteError
 	if errors.As(err, &route) {
 		return http.StatusForbidden, map[string]string{"error": route.Code, "message": route.Message}
+	}
+	// The Secure VM gate refused it: Docker is fine, and the earner runs in
+	// the VM.
+	if refusal, ok := runtime.SecureVMRefusal(err); ok {
+		return http.StatusConflict, refusal.Error()
 	}
 	if !a.runtime.Status(ctx).Available {
 		return http.StatusServiceUnavailable, "Docker is not reachable on this computer: " + oneLine(err.Error())
