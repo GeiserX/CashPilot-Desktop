@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	goruntime "runtime"
@@ -60,6 +61,10 @@ type Container struct {
 	RestartPolicy string
 	// ExtraNetworks are networks a test attached it to beside its network mode.
 	ExtraNetworks []string
+	// NetworkIDs are the network IDs its endpoints are bound to, by network
+	// name (SetNetworkID, or a network connect). A network with none reports
+	// no NetworkID, as before.
+	NetworkIDs map[string]string
 	// StateError is inspect's State.Error: why Docker's last start of it failed.
 	// A start that works clears it.
 	StateError string
@@ -172,6 +177,13 @@ type Docker struct {
 	onImageInspect func(ref string)
 	// failLogs makes every log read answer a server error (FailLogs).
 	failLogs bool
+	// unixPath is the socket the fake serves on (NewDockerUnix), "" for TCP.
+	unixPath string
+	// listAll makes an unfiltered container list answer every container, as
+	// Docker does (SetListAll).
+	listAll bool
+	// execs are the execs made, by ID (docker_exec.go).
+	execs map[string]*execRun
 }
 
 // Build is the image a reference points at: its ID and its registry digest.
@@ -263,6 +275,35 @@ func (d *Docker) build(ref string) Build {
 
 // NewDocker starts the fake daemon on a loopback TCP port.
 func NewDocker() *Docker {
+	d := newDocker()
+	d.srv.Start()
+	return d
+}
+
+// NewDockerUnix starts the same fake daemon on a unix socket at path, the way
+// Docker, colima and Podman serve their API. A test that runs on Windows has
+// no use for it.
+func NewDockerUnix(path string) (*Docker, error) {
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, err
+	}
+	d := newDocker()
+	d.unixPath = path
+	d.srv.Listener = l
+	d.srv.Start()
+	return d, nil
+}
+
+// NewDockerTLS starts the fake daemon on a loopback TCP port behind TLS, with
+// httptest's own certificate, which no client trusts unless it skips the check.
+func NewDockerTLS() *Docker {
+	d := newDocker()
+	d.srv.StartTLS()
+	return d
+}
+
+func newDocker() *Docker {
 	d := &Docker{
 		containers: map[string]*Container{},
 		volumes:    map[string]bool{},
@@ -273,14 +314,56 @@ func NewDocker() *Docker {
 	// A dead daemon is simulated by dropping the connection, which the HTTP server
 	// would otherwise report on stderr for every such request.
 	d.srv.Config.ErrorLog = log.New(io.Discard, "", 0)
-	d.srv.Start()
 	return d
 }
 
 // Host is the value to put in DOCKER_HOST so the app's own client finds this fake
 // with no seam added to production code.
 func (d *Docker) Host() string {
-	return "tcp://" + strings.TrimPrefix(d.srv.URL, "http://")
+	if d.unixPath != "" {
+		return "unix://" + d.unixPath
+	}
+	return "tcp://" + strings.TrimPrefix(strings.TrimPrefix(d.srv.URL, "http://"), "https://")
+}
+
+// Seed adds a container as something outside the app made it: a compose file,
+// the docker CLI or an older version. It gets a new ID, and the state
+// "created" unless c names one. Its named volumes are made too. It returns the
+// ID. Nothing is recorded as a call.
+func (d *Docker) Seed(c Container) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.nextID++
+	c.ID = fmt.Sprintf("ctr%09d", d.nextID)
+	if c.State == "" {
+		c.State = "created"
+	}
+	if c.ImageID == "" {
+		c.ImageID = d.build(c.Image).ID
+	}
+	labels := map[string]string{}
+	for k, v := range c.Labels {
+		labels[k] = v
+	}
+	c.Labels = labels
+	for _, m := range c.Mounts {
+		d.volumes[m.Source] = true
+	}
+	if c.Name == "" {
+		c.Name = c.ID
+	}
+	d.containers[c.Name] = &c
+	return c.ID
+}
+
+// SetListAll makes a container list with no filters answer every container,
+// labelled or not, and honour all=1, as Docker does. Without it the fake
+// answers only containers labelled cashpilot.managed=true, whatever the
+// request asks.
+func (d *Docker) SetListAll(all bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.listAll = all
 }
 
 // Close shuts the fake down.
@@ -490,13 +573,15 @@ func (d *Docker) handle(w http.ResponseWriter, r *http.Request) {
 	case path == "/containers/create":
 		d.create(w, r)
 	case path == "/containers/json":
-		d.list(w)
+		d.list(w, r)
 	case path == "/containers/prune":
 		writeJSON(w, http.StatusOK, map[string]any{})
 	case strings.HasPrefix(path, "/volumes/") && r.Method == http.MethodDelete:
 		d.removeVolume(w, strings.TrimPrefix(path, "/volumes/"))
 	case strings.HasPrefix(path, "/containers/"):
 		d.container(w, r, strings.TrimPrefix(path, "/containers/"))
+	case strings.HasPrefix(path, "/exec/"):
+		d.exec(w, r, strings.TrimPrefix(path, "/exec/"))
 	case path == "/networks" || strings.HasPrefix(path, "/networks/"):
 		d.network(w, r, strings.TrimPrefix(strings.TrimPrefix(path, "/networks"), "/"))
 	default:
@@ -700,6 +785,10 @@ func (d *Docker) create(w http.ResponseWriter, r *http.Request) {
 			d.volumes[anon] = true
 		}
 	}
+	if c.Labels == nil {
+		// A create with no labels: SetLabel can still add one.
+		c.Labels = map[string]string{}
+	}
 	if name == "" {
 		name = c.ID
 		c.Name = c.ID
@@ -714,9 +803,11 @@ func (d *Docker) create(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"Id": c.ID, "Warnings": []string{}})
 }
 
-func (d *Docker) list(w http.ResponseWriter) {
+func (d *Docker) list(w http.ResponseWriter, r *http.Request) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	q := r.URL.Query()
+	every := d.listAll && q.Get("filters") == ""
 	names := make([]string, 0, len(d.containers))
 	for name := range d.containers {
 		names = append(names, name)
@@ -726,7 +817,10 @@ func (d *Docker) list(w http.ResponseWriter) {
 	out := make([]map[string]any, 0, len(names))
 	for _, name := range names {
 		c := d.containers[name]
-		if c.Labels["cashpilot.managed"] != "true" {
+		switch {
+		case every && q.Get("all") != "1" && c.State != "running":
+			continue
+		case !every && c.Labels["cashpilot.managed"] != "true":
 			continue
 		}
 		out = append(out, map[string]any{
@@ -813,6 +907,8 @@ func (d *Docker) container(w http.ResponseWriter, r *http.Request, rest string) 
 		d.setState(w, id, "running")
 	case action == "kill":
 		d.setState(w, id, "exited")
+	case action == "exec" && r.Method == http.MethodPost:
+		d.execCreate(w, r, id)
 	case action == "update" && r.Method == http.MethodPost:
 		d.update(w, r, id)
 	case action == "rename" && r.Method == http.MethodPost:
@@ -860,13 +956,32 @@ func (d *Docker) inspect(w http.ResponseWriter, id string) {
 // network, plus any a test attached it to.
 func (c *Container) networks() map[string]any {
 	out := map[string]any{}
+	endpoint := func(name string) map[string]any {
+		if id := c.NetworkIDs[name]; id != "" {
+			return map[string]any{"NetworkID": id}
+		}
+		return map[string]any{}
+	}
 	if c.NetworkMode != "" {
-		out[c.NetworkMode] = map[string]any{}
+		out[c.NetworkMode] = endpoint(c.NetworkMode)
 	}
 	for _, n := range c.ExtraNetworks {
-		out[n] = map[string]any{}
+		out[n] = endpoint(n)
 	}
 	return out
+}
+
+// SetNetworkID binds a container's endpoint on network to a network ID, the
+// way Docker keeps it after the network itself is removed.
+func (d *Docker) SetNetworkID(name, network, id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c := d.find(name); c != nil {
+		if c.NetworkIDs == nil {
+			c.NetworkIDs = map[string]string{}
+		}
+		c.NetworkIDs[network] = id
+	}
 }
 
 // SetState sets a container's state as Docker would report it ("restarting").
@@ -1252,6 +1367,24 @@ func (d *Docker) network(w http.ResponseWriter, r *http.Request, ref string) {
 			"Containers": map[string]any{},
 		}
 		writeJSON(w, http.StatusCreated, map[string]any{"Id": id})
+	case r.Method == http.MethodPost && (strings.HasSuffix(ref, "/connect") || strings.HasSuffix(ref, "/disconnect")):
+		ref, action, _ := strings.Cut(ref, "/")
+		n := find(ref)
+		var body struct{ Container string }
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		c := d.find(body.Container)
+		if n == nil || c == nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"message": "network " + ref + " or container " + body.Container + " not found"})
+			return
+		}
+		if action == "connect" {
+			// The endpoint is bound to the network as it is now.
+			if c.NetworkIDs == nil {
+				c.NetworkIDs = map[string]string{}
+			}
+			c.NetworkIDs[n["Name"].(string)] = n["Id"].(string)
+		}
+		w.WriteHeader(http.StatusOK)
 	case r.Method == http.MethodGet:
 		if n := find(ref); n != nil {
 			writeJSON(w, http.StatusOK, n)

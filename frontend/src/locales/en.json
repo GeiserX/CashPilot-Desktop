@@ -1190,6 +1190,7 @@
   "go.runtime.firewall.windowsOnly": "{slug} was not started: firewall_block {networks} is only implemented on Windows",
   "go.runtime.firewall.off": "Windows Firewall is off for the network this computer is on",
   "go.runtime.firewall.policyIgnores": "group policy makes Windows Firewall ignore rules created on this computer",
+  "go.runtime.inSecureVM": "{name} runs in this computer's Secure VM. CashPilot does not start it here.",
   "go.runtime.other.compose.who": "{name} was started from a CashPilot compose file, not by CashPilot Desktop",
   "go.runtime.other.compose.manage": "Manage it with {command}",
   "go.runtime.other.compose.clear": "Stop it with {command} first",
