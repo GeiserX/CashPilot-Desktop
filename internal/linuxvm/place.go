@@ -195,8 +195,8 @@ func (e *Engine) placeVM(ctx context.Context, slug string, p securevm.Progress) 
 	// A 500, a bare 403, an unknown outcome, a transport failure or
 	// deploy_target_changed: the container may exist. A retry's refusal
 	// answers the retry, not the earlier deploy, which can still create the
-	// container. The record stays deploying until a checked state read shows
-	// the container, or the VM is gone.
+	// container. The record stays deploying until a later deploy succeeds, a
+	// checked state read shows the container, or the VM is gone.
 	return securevm.MayStillRun{Err: derr}
 }
 
@@ -573,7 +573,7 @@ func appRows(r Readings) []securevm.App {
 			row.Record = rec.State
 			switch rec.State {
 			case store.PlacementDeploying:
-				row.Detail = i18n.T("go.linuxvm.app.placing")
+				row.Detail = i18n.T("go.linuxvm.app.placingStuck")
 			case store.PlacementRemoving:
 				row.Detail = i18n.T("go.linuxvm.app.removing")
 			}
