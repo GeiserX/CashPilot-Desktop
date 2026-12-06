@@ -90,8 +90,8 @@ func TestResolveTakesDOCKER_CONTEXTFirst(t *testing.T) {
 	}
 	t.Setenv("DOCKER_CONTEXT", " colima ")
 	ep := Resolve()
-	if ep.Host != "unix:///tmp/colima.sock" || ep.Context != "colima" || ep.Remote() || ep.TLS != nil {
-		t.Fatalf("Resolve = %+v, want the DOCKER_CONTEXT context", ep)
+	if ep.Host != "unix:///tmp/colima.sock" || ep.Context != "colima" || ep.Remote() || ep.TLS != nil || !ep.Named {
+		t.Fatalf("Resolve = %+v, want the DOCKER_CONTEXT context, named", ep)
 	}
 }
 
@@ -126,8 +126,9 @@ func TestAContextWithNoUsableAddressFallsBackToTheSockets(t *testing.T) {
 			sock := filepath.Join(home, ".colima", "default", "docker.sock")
 			listen(t, sock)
 			ep := Resolve()
-			if ep.Host != "unix://"+sock || ep.Context != tc.wantContext || ep.SSH != "" {
-				t.Fatalf("Resolve = %+v, want colima's socket and context %q", ep, tc.wantContext)
+			// A socket found in the home folder is a guess, never named.
+			if ep.Host != "unix://"+sock || ep.Context != tc.wantContext || ep.SSH != "" || ep.Named {
+				t.Fatalf("Resolve = %+v, want colima's socket, not named, and context %q", ep, tc.wantContext)
 			}
 		})
 	}

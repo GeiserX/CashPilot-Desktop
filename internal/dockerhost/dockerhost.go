@@ -31,6 +31,9 @@ type Endpoint struct {
 	SSH string
 	// TLS is the context's TLS for a tcp endpoint; nil means plain HTTP.
 	TLS *TLS
+	// Named is true when a context names Host. A Host found in the home
+	// folder is only a guess, and Named stays false.
+	Named bool
 }
 
 // TLS is a context's TLS settings, as the docker CLI keeps them.
@@ -149,7 +152,7 @@ func contextEndpoint(configDir, name string) (Endpoint, bool) {
 	case strings.HasPrefix(host, "ssh://"):
 		return Endpoint{Context: name, SSH: host}, true
 	}
-	ep := Endpoint{Host: host, Context: name}
+	ep := Endpoint{Host: host, Context: name, Named: true}
 	if strings.HasPrefix(host, "tcp://") {
 		dir := filepath.Join(configDir, "contexts", "tls", id, "docker")
 		file := func(base string) string {
