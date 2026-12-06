@@ -2619,7 +2619,6 @@
   "go.linuxvm.step.guard": "Czekanie na pierwszą kontrolę strażnika",
   "go.linuxvm.step.proof": "Sprawdzanie bariery",
   "go.linuxvm.step.ready": "Kończenie",
-  "go.linuxvm.hostCopiesUnchecked": "Ta wersja CashPilot nie potrafi jeszcze sprawdzić aplikacji zarobkowych na tym komputerze.",
   "go.linuxvm.hostCopiesUnread": "CashPilot nie mógł sprawdzić aplikacji zarobkowych na tym komputerze, więc jeszcze nie pokazuje polecenia instalacji: {error}",
   "go.linuxvm.hostCopies": "Na tym komputerze działają te aplikacje zarobkowe: {names}. Najpierw usuń je z tego komputera. Ich ustawienia zostaną zachowane.",
   "go.linuxvm.checkingHost": "Sprawdzanie aplikacji zarobkowych na tym komputerze",

@@ -52,6 +52,9 @@ type Status struct {
 	// with a Copy button: Linux's first install, or a sudo line when pkexec
 	// cannot ask. "" when there is none.
 	AdminCommand string `json:"adminCommand"`
+	// RemoveHostCopies offers to remove the host copies Desktop made of the
+	// earners the VM runs, before Linux's first install. Their settings stay.
+	RemoveHostCopies bool `json:"removeHostCopies"`
 	// Available is whether this computer can have a Secure VM at all; when it
 	// cannot, Unavailable says why in one line.
 	Available   bool   `json:"available"`

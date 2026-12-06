@@ -2619,7 +2619,6 @@
   "go.linuxvm.step.guard": "Menunggu pemeriksaan pertama penjaga",
   "go.linuxvm.step.proof": "Membuktikan pagar",
   "go.linuxvm.step.ready": "Menyelesaikan",
-  "go.linuxvm.hostCopiesUnchecked": "Versi CashPilot ini belum dapat memeriksa aplikasi penghasil di komputer ini.",
   "go.linuxvm.hostCopiesUnread": "CashPilot tidak dapat memeriksa aplikasi penghasil di komputer ini, jadi belum menampilkan perintah pemasangan: {error}",
   "go.linuxvm.hostCopies": "Aplikasi penghasil ini berjalan di komputer ini: {names}. Hapus dulu dari komputer ini. Pengaturannya tetap tersimpan.",
   "go.linuxvm.checkingHost": "Memeriksa aplikasi penghasil di komputer ini",
