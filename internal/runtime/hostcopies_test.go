@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/moby/moby/client"
+
 	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
 	"github.com/GeiserX/CashPilot-Desktop/internal/dockerhost"
 	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
@@ -361,6 +363,53 @@ func TestHostCopiesImageIDAfterTagMoved(t *testing.T) {
 	if _, err := listHostCopies(t); err == nil {
 		t.Fatal("a list whose inspect failed read as clean")
 	}
+	// A container removed between the list and its inspect is no copy, and
+	// the rest of the list still counts.
+	d = setup(t)
+	sock := filepath.Join(os.Getenv("HOME"), ".colima", "default", "docker.sock")
+	d.BeforeCall("GET /containers/rp/json", func() {
+		cli, err := dockerClient("unix://" + sock)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer cli.Close()
+		if _, err := cli.ContainerRemove(context.Background(), "rp", client.ContainerRemoveOptions{Force: true}); err != nil {
+			t.Error(err)
+		}
+	})
+	scan, err = listHostCopies(t)
+	if err != nil || len(scan.Copies) != 0 {
+		t.Fatalf("a container gone after the list: %v, %q", err, copyKeys(scan))
+	}
+	if _, ok := d.Container("rp"); ok {
+		t.Fatal("control: rp was never removed")
+	}
+}
+
+// listedByID tells an image ID from a name, in every form Docker lists.
+func TestListedByID(t *testing.T) {
+	hex64 := strings.Repeat("0123456789abcdef", 4)
+	for _, tc := range []struct {
+		image, imageID string
+		want           bool
+	}{
+		{"", "sha256:" + hex64, true},
+		{"sha256:" + hex64, "sha256:" + hex64, true},
+		{"sha256:" + strings.Repeat("9", 64), "sha256:" + hex64, true},
+		{hex64[:12], "sha256:" + strings.Repeat("9", 64), true},
+		{hex64, "sha256:" + strings.Repeat("9", 64), true},
+		{hex64[:11], "sha256:" + hex64, false},
+		{hex64 + "0", "sha256:" + hex64, false},
+		{"repocket/repocket", "sha256:" + hex64, false},
+		{"nginx:1", "sha256:" + hex64, false},
+		{strings.ToUpper(hex64[:12]), "sha256:" + hex64, false},
+		{"0123456789ag", "sha256:" + hex64, false},
+	} {
+		if got := listedByID(tc.image, tc.imageID); got != tc.want {
+			t.Errorf("listedByID(%q, %q) = %v, want %v", tc.image, tc.imageID, got, tc.want)
+		}
+	}
 }
 
 // DOCKER_HOST or a context that names a socket with nothing there is an
@@ -390,6 +439,48 @@ func TestHostCopiesNamedSocketMissingFailsClosed(t *testing.T) {
 			t.Fatalf("no engine at all: %v, %q", err, copyKeys(scan))
 		}
 	})
+	// A socket file a crashed runtime left in the home folder is only a
+	// guess, so it is not named. Nobody listens on it, but the engine that
+	// made it starts its copies again when it starts, so the list fails
+	// and names it, as for a named one.
+	t.Run("stale guessed socket", func(t *testing.T) {
+		home := hostCopyEnv(t)
+		sock := filepath.Join(home, ".colima", "default", "docker.sock")
+		staleSocket(t, sock)
+		if ep := dockerhost.Resolve(); ep.Host != "unix://"+sock || ep.Named {
+			t.Fatalf("control: Resolve = %+v, want the guessed %s", ep, sock)
+		}
+		if _, err := listHostCopies(t); err == nil || !strings.Contains(err.Error(), sock) {
+			t.Fatalf("error %v, want one that names %s", err, sock)
+		}
+	})
+	// The same stale socket named by a context is an engine that stopped.
+	t.Run("stale named socket", func(t *testing.T) {
+		home := hostCopyEnv(t)
+		sock := filepath.Join(home, "rootless", "docker.sock")
+		staleSocket(t, sock)
+		writeContext(t, home, "rootless", "unix://"+sock, true)
+		if _, err := listHostCopies(t); err == nil || !strings.Contains(err.Error(), sock) {
+			t.Fatalf("error %v, want one that names %s", err, sock)
+		}
+	})
+}
+
+// staleSocket leaves a socket file at path that nobody listens on, as a
+// runtime that crashed does.
+func staleSocket(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.(*net.UnixListener).SetUnlinkOnClose(false)
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // writeDockerCerts writes a self-signed CA, a client certificate and its

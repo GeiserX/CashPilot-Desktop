@@ -18,7 +18,7 @@ import (
 
 // The gate is on every branch of dockerClient: DOCKER_HOST (tcp), a socket
 // found in the home folder (unix), a context with TLS, and the host
-// argument. On each, a ping and a list reach the fake daemon, a start of
+// argument, tcp or unix. On each, a ping and a list reach the fake daemon, a start of
 // another container reaches it, and a start of a repocket-labelled one is
 // refused.
 func TestGateHookOnEveryBranch(t *testing.T) {
@@ -49,6 +49,28 @@ func TestGateHookOnEveryBranch(t *testing.T) {
 			t.Cleanup(docker.Close)
 			writeContextTLS(t, home, "box", docker.Host(), true, true)
 			return docker, func() (*client.Client, error) { return dockerClient() }
+		},
+		// An explicit unix:// host builds its own options, without FromEnv.
+		// The env TLS is set, so the row also shows it stays off the socket.
+		"unix host argument": func(t *testing.T) (*harness.Docker, func() (*client.Client, error)) {
+			home := dockerHostEnv(t)
+			sock := filepath.Join(home, "engine", "docker.sock")
+			if err := os.MkdirAll(filepath.Dir(sock), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			docker, err := harness.NewDockerUnix(sock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(docker.Close)
+			certs := filepath.Join(home, "certs")
+			if err := os.MkdirAll(certs, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			writeDockerCerts(t, certs)
+			t.Setenv("DOCKER_CERT_PATH", certs)
+			t.Setenv("DOCKER_TLS_VERIFY", "1")
+			return docker, func() (*client.Client, error) { return dockerClient("unix://" + sock) }
 		},
 		"host argument": func(t *testing.T) (*harness.Docker, func() (*client.Client, error)) {
 			dockerHostEnv(t)

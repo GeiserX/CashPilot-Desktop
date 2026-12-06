@@ -189,13 +189,15 @@ func mustService(t *testing.T, cat *catalog.Catalog, slug string) catalog.Servic
 
 // A 500, a bare 403, an unknown outcome or a transport failure may come
 // after the worker made the container: the record stays deploying and Place
-// says the earner may still run.
+// says the earner may still run. deploy_target_changed means a container
+// for the slug exists now, so it keeps deploying too, for Try again to adopt.
 func TestPlaceMayStillRun(t *testing.T) {
 	for name, err := range map[string]error{
-		"500":       &workerapi.Error{Status: 500, Message: "boom"},
-		"bare 403":  &workerapi.Error{Status: 403, Message: "the socket proxy refused the start"},
-		"unknown":   &workerapi.Error{Status: 504, Unknown: true, Message: "timed out"},
-		"transport": errors.New("connection reset"),
+		"deploy_target_changed": &workerapi.Error{Status: 409, Code: "deploy_target_changed", Message: "the target changed"},
+		"500":                   &workerapi.Error{Status: 500, Message: "boom"},
+		"bare 403":              &workerapi.Error{Status: 403, Message: "the socket proxy refused the start"},
+		"unknown":               &workerapi.Error{Status: 504, Unknown: true, Message: "timed out"},
+		"transport":             errors.New("connection reset"),
 		// A known code with an unknown outcome is still unknown.
 		"unknown code": &workerapi.Error{Status: 409, Code: "deploy_target_changed", Unknown: true},
 	} {
@@ -214,13 +216,12 @@ func TestPlaceMayStillRun(t *testing.T) {
 	}
 }
 
-// A structured refusal before the worker created anything, or a 422 that
-// comes before the handler runs, deletes the record.
+// A structured refusal of the first deploy, before the worker created
+// anything, or a 422 that comes before the handler runs, deletes the record.
 func TestPlaceKnownRefusalDeletes(t *testing.T) {
 	for name, err := range map[string]error{
 		"critical_volume_mount": &workerapi.Error{Status: 409, Code: "critical_volume_mount"},
 		"step_up_rejected":      &workerapi.Error{Status: 403, Code: "step_up_rejected"},
-		"deploy_target_changed": &workerapi.Error{Status: 409, Code: "deploy_target_changed"},
 		"422":                   &workerapi.Error{Status: 422},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -235,6 +236,79 @@ func TestPlaceKnownRefusalDeletes(t *testing.T) {
 				t.Fatalf("the record stayed: %+v", rec)
 			}
 		})
+	}
+}
+
+// Once a deploy returned MayStillRun, a retry's refusal answers the retry,
+// not the earlier deploy, which can still create the container. The record
+// stays deploying. Only a checked state read that shows the container moves
+// it to placed, and that Try again sends nothing.
+func TestPlaceRetryRefusalKeepsDeploying(t *testing.T) {
+	for name, refusal := range map[string]error{
+		"critical_volume_mount": &workerapi.Error{Status: 409, Code: "critical_volume_mount", Message: "a critical volume"},
+		"step_up_rejected":      &workerapi.Error{Status: 403, Code: "step_up_rejected", Message: "step up"},
+		"422":                   &workerapi.Error{Status: 422, Message: "bad request"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newPlaceLab(t)
+			l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
+				return workerapi.DeployResult{}, &workerapi.Error{Status: 500, Message: "boom"}
+			}
+			var may securevm.MayStillRun
+			if err := l.place("iproyal", securevm.VM); !errors.As(err, &may) {
+				t.Fatalf("first deploy: %v, want MayStillRun", err)
+			}
+			l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
+				return workerapi.DeployResult{}, refusal
+			}
+			err := l.place("iproyal", securevm.VM)
+			if !errors.As(err, &may) || !errors.Is(err, refusal) {
+				t.Fatalf("Try again = %v, want MayStillRun with the refusal", err)
+			}
+			if rec, ok := l.record("iproyal"); !ok || rec.State != store.PlacementDeploying {
+				t.Fatalf("a retry's refusal deleted the record: %+v, %v", rec, ok)
+			}
+			if len(l.worker.deploys) != 2 {
+				t.Fatalf("%d deploys, want 2", len(l.worker.deploys))
+			}
+			// The earlier deploy finished after all.
+			id := guestID(11)
+			l.worker.state = present(id)
+			if err := l.place("iproyal", securevm.VM); err != nil {
+				t.Fatalf("Try again: %v", err)
+			}
+			if rec, _ := l.record("iproyal"); rec.State != store.PlacementPlaced || rec.ContainerID != id || len(l.worker.deploys) != 2 {
+				t.Fatalf("record %+v after %d deploys", rec, len(l.worker.deploys))
+			}
+		})
+	}
+}
+
+// Try again first reads the guest. When it shows the container, the record
+// becomes placed and nothing is sent, even while the host-copy list cannot
+// be read, the settings are not saved and the fence is not held: none of
+// them matter to a record that only settles.
+func TestTryAgainReadsTheGuestFirst(t *testing.T) {
+	l := newPlaceLab(t)
+	l.put("iproyal", store.PlacementDeploying)
+	l.copyErr = errors.New("podman.sock answered 500")
+	l.configured = false
+	s := statusFixture(t)
+	s.Proof = nil
+	l.writeJSON(StatusFile, s)
+	if st := l.status(); st.Fence == securevm.FenceHeld {
+		t.Fatal("control: the fence reads held with no proof")
+	}
+	id := guestID(12)
+	l.worker.state = present(id)
+	if err := l.place("iproyal", securevm.VM); err != nil {
+		t.Fatalf("Try again: %v", err)
+	}
+	if rec, _ := l.record("iproyal"); rec.State != store.PlacementPlaced || rec.ContainerID != id {
+		t.Fatalf("record %+v", rec)
+	}
+	if len(l.worker.deploys) != 0 || !slices.Equal(l.worker.stateCalls, []string{"iproyal"}) {
+		t.Fatalf("%d deploys, state reads %q", len(l.worker.deploys), l.worker.stateCalls)
 	}
 }
 
@@ -653,6 +727,72 @@ func TestTryAgainWhenTheProofSawNoEarner(t *testing.T) {
 			t.Fatalf("record %+v after %d deploys", rec, len(l.worker.deploys))
 		}
 	})
+	// Two deploys failed in the guest, and the proof then saw no earner.
+	// Try again on one also reads the other: the guest says absent for
+	// both, so neither counts, and the resend goes out.
+	t.Run("two deploying records", func(t *testing.T) {
+		l := setup(t)
+		l.put("repocket", store.PlacementDeploying)
+		id := guestID(13)
+		l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
+			return workerapi.DeployResult{Status: "deployed", ContainerID: id}, nil
+		}
+		if err := l.place("iproyal", securevm.VM); err != nil {
+			t.Fatalf("Try again: %v", err)
+		}
+		if len(l.worker.deploys) != 2 || l.worker.deploys[1].ExpectedContainer != workerapi.NoContainer {
+			t.Fatalf("%d deploys", len(l.worker.deploys))
+		}
+		if rec, _ := l.record("repocket"); rec.State != store.PlacementDeploying {
+			t.Fatalf("the other record changed: %+v", rec)
+		}
+	})
+	// The guest shows the other record's container: it becomes placed and
+	// still counts, so the proof that saw no earner refuses the resend.
+	t.Run("another deploying record the guest shows", func(t *testing.T) {
+		l := setup(t)
+		l.put("repocket", store.PlacementDeploying)
+		other := guestID(14)
+		l.worker.state = func(slug string) (workerapi.DeployTargetState, error) {
+			if slug == "repocket" {
+				return present(other)(slug)
+			}
+			return absent(slug)
+		}
+		err := l.place("iproyal", securevm.VM)
+		if err == nil || !strings.HasPrefix(err.Error(), i18n.T("go.linuxvm.placeNeedsHeld")) || len(l.worker.deploys) != 1 {
+			t.Fatalf("Try again = %v after %d deploys", err, len(l.worker.deploys))
+		}
+		if rec, _ := l.record("repocket"); rec.State != store.PlacementPlaced || rec.ContainerID != other {
+			t.Fatalf("repocket %+v", rec)
+		}
+	})
+	// A read of the other record that fails or is not checked says
+	// nothing: that record still counts, and the resend is refused.
+	for name, read := range map[string]func(string) (workerapi.DeployTargetState, error){
+		"unchecked": func(string) (workerapi.DeployTargetState, error) { return workerapi.DeployTargetState{}, nil },
+		"failed": func(string) (workerapi.DeployTargetState, error) {
+			return workerapi.DeployTargetState{}, errors.New("timed out")
+		},
+	} {
+		t.Run("another deploying record, "+name+" read", func(t *testing.T) {
+			l := setup(t)
+			l.put("repocket", store.PlacementDeploying)
+			l.worker.state = func(slug string) (workerapi.DeployTargetState, error) {
+				if slug == "repocket" {
+					return read(slug)
+				}
+				return absent(slug)
+			}
+			err := l.place("iproyal", securevm.VM)
+			if err == nil || !strings.HasPrefix(err.Error(), i18n.T("go.linuxvm.placeNeedsHeld")) || len(l.worker.deploys) != 1 {
+				t.Fatalf("Try again = %v after %d deploys", err, len(l.worker.deploys))
+			}
+			if rec, _ := l.record("repocket"); rec.State != store.PlacementDeploying {
+				t.Fatalf("repocket %+v", rec)
+			}
+		})
+	}
 	// Another earner's record still needs a proof that saw an earner.
 	t.Run("another record", func(t *testing.T) {
 		l := setup(t)

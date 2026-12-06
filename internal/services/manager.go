@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
+
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/noderead"
@@ -805,16 +807,30 @@ func (m *Manager) Remove(ctx context.Context, slug string, deleteData, allowCrit
 			}
 		}
 	}
+	// The engine Desktop uses answered that it holds no container of the
+	// service and nothing set aside: the container is gone already, for
+	// example removed with the docker CLI. Remove is how the user says it is
+	// gone for good, so the row goes too. Without this the row stays for
+	// ever, and on Linux it keeps the Secure VM's install refused
+	// (securevm_linuxdeps.go). An engine that cannot be reached is no answer:
+	// that error still stops here and keeps the row.
+	gone := false
 	if err := provider.Remove(ctx, slug, opts); err != nil {
-		m.store.RecordEvent(slug, "remove_error", err.Error())
-		return err
+		if !cerrdefs.IsNotFound(err) {
+			m.store.RecordEvent(slug, "remove_error", err.Error())
+			return err
+		}
+		gone = true
 	}
 	m.setCopies(slug, nil)
 	if err := m.store.DeleteDeployment(slug); err != nil {
 		return err
 	}
 	detail := "container removed, stored data kept"
-	if deleteData {
+	switch {
+	case gone:
+		detail = "the container was already gone; the row is cleared, stored data kept"
+	case deleteData:
 		detail = "container and stored data removed"
 	}
 	m.store.RecordEvent(slug, "removed", detail)

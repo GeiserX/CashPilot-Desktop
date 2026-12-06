@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
@@ -39,12 +38,13 @@ type AppSpec struct {
 // guestArch is the guest's machine. The VM runs only on x86_64.
 const guestArch = "amd64"
 
-// knownRefusals are the worker's structured refusals that come before it
+// refusalDeletes are the worker's structured refusals that come before it
 // creates anything (client.go:378-382 in workerapi, app/worker_api.py).
-var knownRefusals = map[string]bool{
+// deploy_target_changed is not one: it means a container for the slug
+// exists now, so the record stays deploying and Try again adopts it.
+var refusalDeletes = map[string]bool{
 	"critical_volume_mount": true,
 	"step_up_rejected":      true,
-	"deploy_target_changed": true,
 }
 
 // Place puts an allowlisted earner in the VM (VM) or takes it out (Host).
@@ -92,13 +92,41 @@ func (e *Engine) placeVM(ctx context.Context, slug string, p securevm.Progress) 
 			return errors.New(i18n.T("go.linuxvm.beingRemoved"))
 		}
 	}
-	// A deploying record is Try again. It first settles from a checked state
-	// read, which needs no held fence: it sends nothing.
+	// A deploying record is Try again: an earlier deploy may still finish.
 	retry := has
-	if retry {
-		r.Records -= recordCounted(r, rec)
-	} else if err := needsHeld(st); err != nil {
+	if !retry {
+		if err := needsHeld(st); err != nil {
+			return err
+		}
+	}
+	t, err := TargetOf(*in)
+	if err != nil {
 		return err
+	}
+	w := e.d.Worker(t, e.path(KeyFile), r.UID)
+	if retry {
+		// Try again first reads the guest. A container there settles the
+		// record as placed, and nothing is sent. That read needs no held
+		// fence, no host-copy list and no saved settings.
+		state, err := w.DeployState(ctx, slug)
+		if err != nil {
+			return err
+		}
+		if !state.Checked || state.Container == "" {
+			return errors.New(i18n.T("go.linuxvm.workerTooOld"))
+		}
+		if state.Exists {
+			return e.d.Placements.UpsertSecureVMPlacement(store.SecureVMPlacement{
+				Slug: slug, State: store.PlacementPlaced, InstallID: in.InstallID, SentAt: rec.SentAt, ContainerID: state.Container})
+		}
+		// The resend needs the fence as a first deploy does. The guest has
+		// no container of this record, nor of any other deploying record it
+		// says absent, so the proof need not have seen them.
+		r.Records -= recordCounted(r, rec)
+		r.Records -= e.settleOthers(ctx, w, slug, in.InstallID, r.Placements)
+		if err := needsHeld(Map(r)); err != nil {
+			return err
+		}
 	}
 	p(i18n.T("go.linuxvm.checkingHost"), -1)
 	scan, err := e.d.HostCopies(ctx)
@@ -110,61 +138,31 @@ func (e *Engine) placeVM(ctx context.Context, slug string, p securevm.Progress) 
 			return errors.New(i18n.T("go.linuxvm.runsHere"))
 		}
 	}
-	var (
-		stored map[string]string
-		svc    catalog.Service
-	)
-	saved := func() error {
-		var configured, ok bool
-		var err error
-		if stored, configured, err = e.d.Settings(slug); err != nil {
-			return err
-		}
-		if !configured {
-			return errors.New(i18n.T("go.linuxvm.saveSettings"))
-		}
-		if svc, ok = e.d.Service(slug); !ok {
-			return errors.New(i18n.T("go.linuxvm.notAllowed"))
-		}
-		return nil
-	}
-	if !retry {
-		if err := saved(); err != nil {
-			return err
-		}
-	}
-	t, err := TargetOf(*in)
+	stored, configured, err := e.d.Settings(slug)
 	if err != nil {
 		return err
 	}
-	w := e.d.Worker(t, e.path(KeyFile), r.UID)
+	if !configured {
+		return errors.New(i18n.T("go.linuxvm.saveSettings"))
+	}
+	svc, ok := e.d.Service(slug)
+	if !ok {
+		return errors.New(i18n.T("go.linuxvm.notAllowed"))
+	}
 	ws, err := w.Status(ctx)
 	if err != nil {
 		return err
 	}
-	state, err := w.DeployState(ctx, slug)
-	if err != nil {
-		return err
-	}
-	if !state.Checked || state.Container == "" {
-		return errors.New(i18n.T("go.linuxvm.workerTooOld"))
-	}
-	if state.Exists {
-		if retry {
-			// Try again: the deploy that may still run did finish.
-			return e.d.Placements.UpsertSecureVMPlacement(store.SecureVMPlacement{
-				Slug: slug, State: store.PlacementPlaced, InstallID: in.InstallID, SentAt: rec.SentAt, ContainerID: state.Container})
-		}
-		return errors.New(i18n.T("go.linuxvm.otherInVM", "id", shortID(state.Container)))
-	}
-	if retry {
-		// The resend needs the fence as a first deploy does. The guest has no
-		// container of this record, so the proof need not have seen one.
-		if err := needsHeld(Map(r)); err != nil {
+	if !retry {
+		state, err := w.DeployState(ctx, slug)
+		if err != nil {
 			return err
 		}
-		if err := saved(); err != nil {
-			return err
+		if !state.Checked || state.Container == "" {
+			return errors.New(i18n.T("go.linuxvm.workerTooOld"))
+		}
+		if state.Exists {
+			return errors.New(i18n.T("go.linuxvm.otherInVM", "id", shortID(state.Container)))
 		}
 	}
 	spec, err := workerapi.BuildDeploySpec(svc, workerapi.SpecInput{
@@ -189,14 +187,45 @@ func (e *Engine) placeVM(ctx context.Context, slug string, p securevm.Progress) 
 			Slug: slug, State: store.PlacementPlaced, InstallID: in.InstallID, SentAt: sent, ContainerID: res.ContainerID})
 	}
 	var werr *workerapi.Error
-	if errors.As(derr, &werr) && !werr.Unknown && (knownRefusals[werr.Code] || werr.Status == 422) {
-		// Refused before the worker created anything.
+	if !retry && errors.As(derr, &werr) && !werr.Unknown && (refusalDeletes[werr.Code] || werr.Status == 422) {
+		// The deploy that made the record was refused before the worker
+		// created anything, and no earlier deploy of the slug is unsettled.
 		return errors.Join(derr, e.d.Placements.DeleteSecureVMPlacement(slug))
 	}
-	// A 500, a bare 403, an unknown outcome or a transport failure: the
-	// container may exist. The record stays deploying until the guest shows
-	// it, a known refusal comes, or the VM is gone.
+	// A 500, a bare 403, an unknown outcome, a transport failure or
+	// deploy_target_changed: the container may exist. A retry's refusal
+	// answers the retry, not the earlier deploy, which can still create the
+	// container. The record stays deploying until a checked state read shows
+	// the container, or the VM is gone.
 	return securevm.MayStillRun{Err: derr}
+}
+
+// settleOthers reads the guest for each other deploying record of this
+// install, under placeMu, which every Place holds. A record whose container
+// the guest shows becomes placed and still counts. It returns how many say
+// absent: those leave the proof's earner count for this check only, and
+// their records stay. A read that fails or is not checked keeps the record
+// counted.
+func (e *Engine) settleOthers(ctx context.Context, w Worker, slug, installID string, recs []store.SecureVMPlacement) int {
+	n := 0
+	for _, o := range recs {
+		if o.Slug == slug || o.State != store.PlacementDeploying || o.InstallID != installID {
+			continue
+		}
+		state, err := w.DeployState(ctx, o.Slug)
+		if err != nil || !state.Checked || state.Container == "" {
+			continue
+		}
+		if !state.Exists {
+			n++
+			continue
+		}
+		if workerapi.ContainerRef(state.Container) {
+			o.State, o.ContainerID = store.PlacementPlaced, state.Container
+			_ = e.d.Placements.UpsertSecureVMPlacement(o)
+		}
+	}
+	return n
 }
 
 // placeHost removes the earner from the VM. It does not start it here: it
