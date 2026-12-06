@@ -361,13 +361,13 @@ The guarantee covers every Desktop process of this version for this owner uid, i
 
 1. The record becomes `removing`.
 2. Desktop sends `DELETE /api/containers/{slug}` with a new typed call that returns the status and the body. The existing `Command` discards the body (`client.go:255-259`). Only a 200 with no `proxied_error` counts as done.
-3. The record is deleted only when the DELETE is done and a checked `DeployState(slug)` says absent. A 404 is not enough, because the worker returns 404 for any `ValueError` (`app/worker_api.py:3549-3550`).
+3. The record is deleted only when a checked `DeployState(slug)` says absent after the DELETE: a DELETE that is done, or a 404. A 404 alone is not enough, because the worker returns 404 for any `ValueError` (`app/worker_api.py:3549-3550`). So a `placed` record whose container is already gone is cleared by Out of the VM too.
 4. The page shows the earner as running nowhere. It can return to this computer only after Undo.
 
 **Reconcile.** On each listing from the worker, Desktop updates the records. The listing can be up to 600 s old, so a record is only ever added or confirmed from it, never dropped:
 
 - A `deploying` record whose slug the guest shows becomes `placed`.
-- An allowlisted `cashpilot-<slug>` container in the guest with no record gets a `placed` record only after a live `DeployState(slug)` is `Checked` and shows it. The listing alone can still show a container that a removal just deleted. A deploy that finishes late, after a removal, therefore shows up again, and a deleted one does not come back.
+- An allowlisted `cashpilot-<slug>` container in the guest with no record gets a `placed` record only after a live `DeployState(slug)` is `Checked` and shows it. Reconcile does that read and the write under `secureVMPlaceMu` and the slug's deploy lock, the locks Place takes in both directions, and writes only when the slug still has no record. The listing alone can still show a container that a removal just deleted. A deploy that finishes late, after a removal, therefore shows up again, and a deleted one does not come back.
 - A `deploying` record stays until the guest shows the container, a known refusal arrives, or the VM is gone. No timer releases it. The worker's deadline counts from when it received the request, and Docker work can run past it (`app/constants.py:87-94`). "Try again" sends one more checked deploy with `expected_container: "none"`. Docker allows one container per name, so the guest never holds two.
 
 The records are bookkeeping for the page. Releasing one can no longer let an earner run twice.
