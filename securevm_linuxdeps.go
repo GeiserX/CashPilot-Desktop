@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"strings"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
@@ -23,6 +25,7 @@ func (a *App) linuxVMDeps() linuxvm.Deps {
 	if a == nil {
 		return d
 	}
+	d.HostCopies = a.linuxHostCopies
 	d.InstallSeen = func(installID string) []string {
 		if a.secureVMSweeper == nil {
 			return nil
@@ -60,6 +63,47 @@ func (a *App) linuxVMDeps() linuxvm.Deps {
 		return out
 	}
 	return d
+}
+
+// linuxHostCopies is the host-copy list Install and Place read. Desktop's
+// own deployments count too. A deployment of an allowlisted earner that no
+// engine lists sits on an engine that is not running now, for example
+// rootless Docker that the user stopped. That engine starts it again by its
+// restart policy, without Desktop. So the list fails and names it, as a list
+// that cannot be read does.
+func (a *App) linuxHostCopies(ctx context.Context) (allow.Scan, error) {
+	if a.store == nil {
+		return allow.Scan{}, errors.New(i18n.T("go.securevm.unavailable"))
+	}
+	scan, err := runtime.ListHostCopies(ctx)
+	if err != nil {
+		return scan, err
+	}
+	deployed, err := a.store.Deployments()
+	if err != nil {
+		return allow.Scan{}, err
+	}
+	listed := map[string]bool{}
+	for _, c := range scan.Copies {
+		listed[c.Slug] = true
+	}
+	var names []string
+	for _, dep := range deployed {
+		if !allow.Allowed(dep.Slug) || listed[dep.Slug] {
+			continue
+		}
+		name := dep.Slug
+		if a.catalog != nil {
+			if svc, ok := a.catalog.Get(dep.Slug); ok && svc.Name != "" {
+				name = svc.Name
+			}
+		}
+		names = append(names, name)
+	}
+	if len(names) > 0 {
+		return allow.Scan{}, errors.New(i18n.T("go.linuxvm.deployedEngineDown", "names", strings.Join(names, ", ")))
+	}
+	return scan, nil
 }
 
 // appPlacements is the store's placement table, read through the App so a

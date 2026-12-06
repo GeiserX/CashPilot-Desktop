@@ -146,6 +146,12 @@ func (a *App) SecureVMUndo() (securevm.RemoveResult, error) {
 // before the guest copy goes in, and starts again when the guest copy is out
 // or surely did not start. The deployment and its data stay either way.
 func (a *App) SecureVMPlace(slug, where string) error {
+	return a.secureVMPlace(goos(), slug, where)
+}
+
+// secureVMPlace is SecureVMPlace on system, so the tests of each
+// system's branch run on every OS.
+func (a *App) secureVMPlace(system, slug, where string) error {
 	e, err := a.secureVMEngine()
 	if err != nil {
 		return err
@@ -156,7 +162,7 @@ func (a *App) SecureVMPlace(slug, where string) error {
 	}
 	a.secureVMPlaceMu.Lock()
 	defer a.secureVMPlaceMu.Unlock()
-	if goos() == "linux" {
+	if system == "linux" {
 		// Linux never stops or starts the copy on this computer: a host copy
 		// refuses placement, and Host only takes the guest's copy out.
 		return a.placeInLinuxVM(e, slug, p)
