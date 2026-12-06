@@ -76,10 +76,12 @@ func (l *hostCopyLister) resolved(ctx context.Context) error {
 	if path, ok := strings.CutPrefix(host, "unix://"); ok {
 		// DOCKER_HOST or a context names the engine Desktop works with. Its
 		// socket goes away when the engine stops, and its copies come back
-		// when it starts. A missing socket there is an engine that cannot be
-		// read, not an empty one. The client's default socket and the
-		// sockets found in the home folder are only guesses.
-		named := os.Getenv("DOCKER_HOST") != "" || ep.Host != ""
+		// when it starts. A missing socket there is an engine that cannot
+		// be read, not an empty one. The client's default socket and the
+		// sockets found in the home folder are only guesses: a missing one
+		// is no engine. A socket file that nobody listens on fails the list
+		// wherever it is (socketAt).
+		named := os.Getenv("DOCKER_HOST") != "" || ep.Named
 		return l.socketAt(ctx, path, "", named)
 	}
 	return l.list(ctx, "", host)
@@ -93,6 +95,8 @@ func (l *hostCopyLister) socket(ctx context.Context, path, engine string) error 
 }
 
 // socketAt is socket. With named, a path with nothing there fails the list.
+// A socket file that nobody listens on fails it, named or not: its engine
+// stopped, and it starts its copies again when it starts.
 func (l *hostCopyLister) socketAt(ctx context.Context, path, engine string, named bool) error {
 	info, err := os.Stat(path)
 	switch {

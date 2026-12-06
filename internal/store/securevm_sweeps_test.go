@@ -18,7 +18,7 @@ func TestSecureVMSweepRoundTrip(t *testing.T) {
 	if _, ok, err := s.GetSecureVMSweep(id); ok || err != nil {
 		t.Fatalf("an empty table has a sweep: %v %v", ok, err)
 	}
-	rec := SecureVMSweep{InstallID: id, Removed: []string{"cashpilot-repocket"}, Others: []string{"repocket-mine"}}
+	rec := SecureVMSweep{InstallID: id, Removed: []string{"cashpilot-repocket"}, Others: []string{"repocket-mine"}, Skipped: []string{"/run/user/1000/docker.sock"}}
 	if err := s.RecordSecureVMSweep(rec); err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func TestSecureVMSweepRoundTrip(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("no sweep after the record: %v %v", ok, err)
 	}
-	if !slices.Equal(got.Removed, rec.Removed) || !slices.Equal(got.Others, rec.Others) || len(got.Skipped) != 0 || got.SweptAt.IsZero() {
+	if !slices.Equal(got.Removed, rec.Removed) || !slices.Equal(got.Others, rec.Others) || !slices.Equal(got.Skipped, rec.Skipped) || got.SweptAt.IsZero() {
 		t.Fatalf("read back %+v", got)
 	}
 	// A second sweep of the same install, in another Desktop process, ran
@@ -40,7 +40,7 @@ func TestSecureVMSweepRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.Equal(got.Removed, []string{"cashpilot-repocket"}) || !slices.Equal(got.Others, []string{"another-copy", "repocket-mine"}) ||
-		!slices.Equal(got.Skipped, []string{"/run/podman/podman.sock"}) {
+		!slices.Equal(got.Skipped, []string{"/run/podman/podman.sock", "/run/user/1000/docker.sock"}) {
 		t.Fatalf("a second record did not add to the first: %+v", got)
 	}
 	// An older record wrote an empty list as null. Adding to it keeps the

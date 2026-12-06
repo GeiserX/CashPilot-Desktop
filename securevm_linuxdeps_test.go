@@ -243,6 +243,42 @@ func TestLinuxHostCopiesCountAStoppedEngine(t *testing.T) {
 	}
 }
 
+// A deployment row whose container is gone for good, for example removed
+// with the docker CLI, keeps Install and Place refused until the user
+// presses Remove on the dashboard. Remove clears the row once the engine
+// Desktop uses answers that it holds no such container. While that engine
+// cannot be reached, Remove fails and the row and the refusal stay.
+func TestLinuxStaleDeploymentRowHasAWayOut(t *testing.T) {
+	docker := linuxDepsDocker(t)
+	a := linuxDepsApp(t)
+	if err := a.store.UpsertDeployment(store.Deployment{Slug: "repocket", Name: "cashpilot-repocket"}); err != nil {
+		t.Fatal(err)
+	}
+	d := a.linuxVMDeps()
+	svc, _ := a.catalog.Get("repocket")
+	want := i18n.T("go.linuxvm.deployedEngineDown", "names", svc.Name)
+	if _, err := d.HostCopies(context.Background()); err == nil || err.Error() != want {
+		t.Fatalf("a row with no container: %v, want %q", err, want)
+	}
+	docker.SetDown(true)
+	if err := a.services.Remove(context.Background(), "repocket", false, false); err == nil {
+		t.Fatal("Remove cleared the row while the engine could not be reached")
+	}
+	if deps, _ := a.store.Deployments(); len(deps) != 1 {
+		t.Fatalf("rows %+v", deps)
+	}
+	docker.SetDown(false)
+	if err := a.services.Remove(context.Background(), "repocket", false, false); err != nil {
+		t.Fatalf("Remove of a container already gone: %v", err)
+	}
+	if deps, _ := a.store.Deployments(); len(deps) != 0 {
+		t.Fatalf("the row stayed: %+v", deps)
+	}
+	if scan, err := d.HostCopies(context.Background()); err != nil || len(scan.Copies) != 0 {
+		t.Fatalf("after Remove: %+v, %v", scan, err)
+	}
+}
+
 // The engine's host-copy list is the real lister: a copy from Desktop's
 // exported compose file, with no runtime label, counts as a host copy of
 // its earner, which Place refuses (TestPlaceRefusesHostCopy).

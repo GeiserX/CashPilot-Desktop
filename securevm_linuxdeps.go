@@ -70,7 +70,10 @@ func (a *App) linuxVMDeps() linuxvm.Deps {
 // engine lists sits on an engine that is not running now, for example
 // rootless Docker that the user stopped. That engine starts it again by its
 // restart policy, without Desktop. So the list fails and names it, as a list
-// that cannot be read does.
+// that cannot be read does. The way out is the dashboard's Remove: once the
+// engine Desktop uses answers that it holds no such container, Remove clears
+// the row (services.Manager.Remove). While the engine cannot be reached, the
+// row and the refusal stay.
 func (a *App) linuxHostCopies(ctx context.Context) (allow.Scan, error) {
 	if a.store == nil {
 		return allow.Scan{}, errors.New(i18n.T("go.securevm.unavailable"))
