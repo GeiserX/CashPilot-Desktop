@@ -2636,7 +2636,6 @@
   "go.linuxvm.leftBehind": "CashPilot tidak dapat menghapus semuanya. Yang tersisa tercantum di bawah. Tekan Hapus Secure VM untuk mencoba lagi.",
   "go.linuxvm.noResult": "Penghapusan selesai, tetapi tidak menyebutkan apa yang dihapusnya.",
   "go.linuxvm.otherRunning": "Pemasangan atau penghapusan Secure VM yang lain masih berjalan. Coba lagi setelah selesai.",
-  "go.linuxvm.placeLater": "Versi CashPilot ini belum dapat menempatkan aplikasi penghasil di Secure VM di Linux.",
   "go.linuxvm.noScreen": "Secure VM tidak memiliki layar di Linux.",
   "securevm.unread": "Status tidak diketahui: CashPilot tidak dapat membacanya. CashPilot akan mencoba lagi dalam beberapa detik.",
   "incomeExport.title": "Penghasilan untuk pajak",

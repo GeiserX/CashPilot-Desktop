@@ -2636,7 +2636,6 @@
   "go.linuxvm.leftBehind": "CashPilot はすべてを削除できませんでした。残っているものは下に表示されています。「Secure VM を削除」を押して、もう一度お試しください。",
   "go.linuxvm.noResult": "削除は終わりましたが、何を削除したかは報告されませんでした。",
   "go.linuxvm.otherRunning": "Secure VM のインストールまたは別の削除がまだ実行中です。終わってからもう一度お試しください。",
-  "go.linuxvm.placeLater": "このバージョンの CashPilot では、Linux の Secure VM にまだ収益アプリを置けません。",
   "go.linuxvm.noScreen": "Linux の Secure VM には画面がありません。",
   "securevm.unread": "ステータス不明：CashPilot が読み取れませんでした。数秒後にもう一度試します。",
   "incomeExport.title": "税務用の所得",

@@ -2636,7 +2636,6 @@
   "go.linuxvm.leftBehind": "CashPilot सब कुछ नहीं हटा सका। जो बचा है, वह नीचे दिया गया है। दोबारा कोशिश करने के लिए 'Secure VM हटाएँ' दबाएँ।",
   "go.linuxvm.noResult": "हटाने का काम पूरा हुआ, लेकिन उसने नहीं बताया कि उसने क्या हटाया।",
   "go.linuxvm.otherRunning": "Secure VM का कोई इंस्टॉल या उसे हटाने का कोई दूसरा काम अब भी चल रहा है। उसके पूरा होने पर दोबारा कोशिश करें।",
-  "go.linuxvm.placeLater": "CashPilot का यह वर्शन अभी Linux पर कमाई ऐप को Secure VM में नहीं रख सकता।",
   "go.linuxvm.noScreen": "Linux पर Secure VM की कोई स्क्रीन नहीं होती।",
   "securevm.unread": "स्थिति अज्ञात: CashPilot इसे पढ़ नहीं सका। वह कुछ सेकंड में फिर कोशिश करेगा।",
   "incomeExport.title": "टैक्स के लिए आय",

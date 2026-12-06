@@ -2636,7 +2636,6 @@
   "go.linuxvm.leftBehind": "CashPilot non è riuscito a rimuovere tutto. Ciò che resta è elencato qui sotto. Premi Rimuovi la Secure VM per riprovare.",
   "go.linuxvm.noResult": "La rimozione è finita, ma non ha detto cosa ha rimosso.",
   "go.linuxvm.otherRunning": "Un'installazione o un'altra rimozione della Secure VM è ancora in corso. Riprova quando finisce.",
-  "go.linuxvm.placeLater": "Questa versione di CashPilot non può ancora mettere app di guadagno nella Secure VM su Linux.",
   "go.linuxvm.noScreen": "La Secure VM non ha uno schermo su Linux.",
   "securevm.unread": "Stato sconosciuto: CashPilot non è riuscito a leggerlo. Riprova tra pochi secondi.",
   "incomeExport.title": "Reddito per le tasse",

@@ -10,6 +10,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
+	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
 // Freshness, all on the boot clock (/proc/uptime), never the wall clock.
@@ -69,6 +70,17 @@ type Readings struct {
 	ListingOK  bool
 	ListingErr error
 	Managed    int
+	// Listing is that listing; nil when it was not read.
+	Listing []Container
+
+	// Placements are Desktop's records for this install, and Records how
+	// many of them are deploying or placed. RecordsErr is set when they
+	// could not be read: then an earner may be expected.
+	Placements []store.SecureVMPlacement
+	Records    int
+	RecordsErr error
+	// Apps are the allowlisted earners the page lists.
+	Apps []AppSpec
 
 	// The engine's own state.
 	Busy, Step, LastErr string
@@ -89,6 +101,12 @@ type Readings struct {
 // first row that matches wins. It never reads held unless every fact that
 // held needs is fresh and from this boot and this install.
 func Map(r Readings) securevm.Status {
+	st := mapStatus(r)
+	st.Apps = appRows(r)
+	return st
+}
+
+func mapStatus(r Readings) securevm.Status {
 	st := securevm.Status{
 		Platform: "linux", Available: true, NoScreen: true,
 		Network: securevm.NetAbsent, Fence: securevm.FenceUnproven,
@@ -199,7 +217,11 @@ func Map(r Readings) securevm.Status {
 	}
 	pathOK := r.Host != nil && r.HostErr == nil && PathMatches(s.Path, *r.Host)
 	base := s.Guard.State == GuardOK && s.HostRules == RulesOK && s.Tap == TapUp && pathOK
-	earnersSeen := r.Managed == 0 || (s.Proof != nil && s.Proof.Earners != nil && *s.Proof.Earners > 0)
+	// An earner is expected when the listing shows one or Desktop holds a
+	// deploying or placed record (or cannot read its records): then only a
+	// proof that saw earners counts.
+	noEarner := r.Managed == 0 && r.Records == 0 && r.RecordsErr == nil
+	earnersSeen := noEarner || (s.Proof != nil && s.Proof.Earners != nil && *s.Proof.Earners > 0)
 	proven := s.Proof != nil && s.Proof.OK && !s.Proof.Leak && s.Proof.Gen == s.Gen && r.ListingOK && earnersSeen
 	switch {
 	case s.Proof != nil && s.Proof.Leak && s.Proof.Gen == s.Gen:

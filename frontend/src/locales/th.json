@@ -2636,7 +2636,6 @@
   "go.linuxvm.leftBehind": "CashPilot นำทุกอย่างออกไม่ได้ สิ่งที่เหลืออยู่แสดงไว้ด้านล่าง กด นำ Secure VM ออก เพื่อลองอีกครั้ง",
   "go.linuxvm.noResult": "การนำออกจบแล้ว แต่ไม่ได้บอกว่านำอะไรออกไป",
   "go.linuxvm.otherRunning": "การติดตั้งหรือการนำออกอีกรายการหนึ่งของ Secure VM ยังทำงานอยู่ ลองอีกครั้งเมื่อเสร็จแล้ว",
-  "go.linuxvm.placeLater": "CashPilot เวอร์ชันนี้ยังวางแอปหารายได้ใน Secure VM บน Linux ไม่ได้",
   "go.linuxvm.noScreen": "Secure VM ไม่มีหน้าจอบน Linux",
   "securevm.unread": "ไม่ทราบสถานะ: CashPilot อ่านไม่ได้ จะลองอีกครั้งในอีกไม่กี่วินาที",
   "incomeExport.title": "รายได้สำหรับภาษี",

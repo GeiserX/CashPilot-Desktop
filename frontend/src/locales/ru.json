@@ -2636,7 +2636,6 @@
   "go.linuxvm.leftBehind": "CashPilot не смог удалить всё. То, что осталось, указано ниже. Нажмите «Удалить Secure VM», чтобы попробовать снова.",
   "go.linuxvm.noResult": "Удаление завершилось, но не сообщило, что удалено.",
   "go.linuxvm.otherRunning": "Ещё идёт установка или другое удаление Secure VM. Попробуйте снова, когда оно закончится.",
-  "go.linuxvm.placeLater": "Эта версия CashPilot пока не умеет размещать приложения для заработка в Secure VM на Linux.",
   "go.linuxvm.noScreen": "У Secure VM на Linux нет экрана.",
   "securevm.unread": "Статус неизвестен: CashPilot не смог его прочитать. Он попробует снова через несколько секунд.",
   "incomeExport.title": "Доход для налогов",

@@ -1,0 +1,502 @@
+package linuxvm
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
+	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
+	"github.com/GeiserX/CashPilot-Desktop/internal/store"
+	"github.com/GeiserX/CashPilot-Desktop/internal/workerapi"
+)
+
+// Placing an earner (docs/design/secure-linux-vm.md, "Placing an earner").
+// The records in securevm_placements are Desktop's own bookkeeping for the
+// page. The gate keys on root's install.json, so no record can let an
+// earner run in both places.
+
+// PlacementStore is the store's securevm_placements table.
+type PlacementStore interface {
+	UpsertSecureVMPlacement(store.SecureVMPlacement) error
+	GetSecureVMPlacement(slug string) (store.SecureVMPlacement, bool, error)
+	ListSecureVMPlacements() ([]store.SecureVMPlacement, error)
+	DeleteSecureVMPlacement(slug string) error
+	ClearSecureVMPlacements(keepInstallID string) (int64, error)
+}
+
+// AppSpec is one earner the Security page lists on Linux: an allowlisted
+// catalog entry, and whether Desktop runs it on this computer.
+type AppSpec struct {
+	Slug, Name string
+	OnHost     bool
+}
+
+// guestArch is the guest's machine. The VM runs only on x86_64.
+const guestArch = "amd64"
+
+// knownRefusals are the worker's structured refusals that come before it
+// creates anything (client.go:378-382 in workerapi, app/worker_api.py).
+var knownRefusals = map[string]bool{
+	"critical_volume_mount": true,
+	"step_up_rejected":      true,
+	"deploy_target_changed": true,
+}
+
+// Place puts an allowlisted earner in the VM (VM) or takes it out (Host).
+// It never touches the earner on this computer: a host copy refuses VM, and
+// Host only removes the guest's copy. Every Place holds placeMu, which
+// reconcile only tries, so the two never interleave.
+func (e *Engine) Place(ctx context.Context, slug string, where securevm.Placement, progress securevm.Progress) error {
+	if !allow.Allowed(slug) {
+		return errors.New(i18n.T("go.linuxvm.notAllowed"))
+	}
+	if where != securevm.VM && where != securevm.Host {
+		return fmt.Errorf("where must be %q or %q", securevm.VM, securevm.Host)
+	}
+	if e.d.Placements == nil {
+		return errors.New(i18n.T("go.securevm.unavailable"))
+	}
+	p, end, err := e.begin("place", progress)
+	if err != nil {
+		return err
+	}
+	e.placeMu.Lock()
+	defer e.placeMu.Unlock()
+	if where == securevm.VM {
+		return end(e.placeVM(ctx, slug, p))
+	}
+	return end(e.placeHost(ctx, slug, p))
+}
+
+func (e *Engine) placeVM(ctx context.Context, slug string, p securevm.Progress) error {
+	r := e.read(ctx)
+	st := Map(r)
+	if !st.Installed || st.Fence != securevm.FenceHeld || st.Network != securevm.NetConnected {
+		return errors.New(strings.TrimSpace(i18n.T("go.linuxvm.placeNeedsHeld") + " " + st.Reason))
+	}
+	in := r.Install
+	rec, has, err := e.d.Placements.GetSecureVMPlacement(slug)
+	if err != nil {
+		return err
+	}
+	if has {
+		switch rec.State {
+		case store.PlacementPlaced:
+			return nil
+		case store.PlacementRemoving:
+			return errors.New(i18n.T("go.linuxvm.beingRemoved"))
+		}
+		// deploying: this is Try again.
+	}
+	p(i18n.T("go.linuxvm.checkingHost"), -1)
+	scan, err := e.d.HostCopies(ctx)
+	if err != nil {
+		return errors.New(i18n.T("go.linuxvm.runsHereUnread", "error", err.Error()))
+	}
+	for _, c := range scan.Copies {
+		if c.Slug == slug {
+			return errors.New(i18n.T("go.linuxvm.runsHere"))
+		}
+	}
+	stored, configured, err := e.d.Settings(slug)
+	if err != nil {
+		return err
+	}
+	if !configured {
+		return errors.New(i18n.T("go.linuxvm.saveSettings"))
+	}
+	svc, ok := e.d.Service(slug)
+	if !ok {
+		return errors.New(i18n.T("go.linuxvm.notAllowed"))
+	}
+	t, err := TargetOf(*in)
+	if err != nil {
+		return err
+	}
+	w := e.d.Worker(t, e.path(KeyFile), r.UID)
+	ws, err := w.Status(ctx)
+	if err != nil {
+		return err
+	}
+	state, err := w.DeployState(ctx, slug)
+	if err != nil {
+		return err
+	}
+	if !state.Checked || state.Container == "" {
+		return errors.New(i18n.T("go.linuxvm.workerTooOld"))
+	}
+	if state.Exists {
+		if has {
+			// Try again: the deploy that may still run did finish.
+			return e.d.Placements.UpsertSecureVMPlacement(store.SecureVMPlacement{
+				Slug: slug, State: store.PlacementPlaced, InstallID: in.InstallID, SentAt: rec.SentAt, ContainerID: state.Container})
+		}
+		return errors.New(i18n.T("go.linuxvm.otherInVM", "id", shortID(state.Container)))
+	}
+	spec, err := workerapi.BuildDeploySpec(svc, workerapi.SpecInput{
+		Stored:        stored,
+		LocalHostname: e.d.LocalHostname(),
+		DeviceName:    workerapi.DeviceName(e.d.HostnamePrefix(), ws.ClientID, 0),
+		WorkerArch:    guestArch,
+	})
+	if err != nil {
+		return err
+	}
+	spec.ExpectedContainer, spec.ReplaceExisting = workerapi.NoContainer, false
+	sent := e.d.Now()
+	if err := e.d.Placements.UpsertSecureVMPlacement(store.SecureVMPlacement{
+		Slug: slug, State: store.PlacementDeploying, InstallID: in.InstallID, SentAt: sent}); err != nil {
+		return err
+	}
+	p(i18n.T("go.linuxvm.app.placing"), -1)
+	res, derr := w.DeployChecked(ctx, slug, spec, workerapi.DeployTimeout(svc.Docker.StopTimeout))
+	if derr == nil {
+		return e.d.Placements.UpsertSecureVMPlacement(store.SecureVMPlacement{
+			Slug: slug, State: store.PlacementPlaced, InstallID: in.InstallID, SentAt: sent, ContainerID: res.ContainerID})
+	}
+	var werr *workerapi.Error
+	if errors.As(derr, &werr) && !werr.Unknown && (knownRefusals[werr.Code] || werr.Status == 422) {
+		// Refused before the worker created anything.
+		return errors.Join(derr, e.d.Placements.DeleteSecureVMPlacement(slug))
+	}
+	// A 500, a bare 403, an unknown outcome or a transport failure: the
+	// container may exist. The record stays deploying until the guest shows
+	// it, a known refusal comes, or the VM is gone.
+	return securevm.MayStillRun{Err: derr}
+}
+
+// placeHost removes the earner from the VM. It does not start it here: it
+// runs nowhere until Undo. The record goes only once a checked state read
+// after the DELETE says the container is absent.
+func (e *Engine) placeHost(ctx context.Context, slug string, p securevm.Progress) error {
+	r := e.read(ctx)
+	in := r.Install
+	if in == nil || in.Phase != PhaseReady || !Map(r).Installed {
+		return errors.New(i18n.T("go.linuxvm.notInstalled"))
+	}
+	rec, has, err := e.d.Placements.GetSecureVMPlacement(slug)
+	if err != nil {
+		return err
+	}
+	if has && rec.State == store.PlacementDeploying {
+		return errors.New(i18n.T("go.linuxvm.tryAgainFirst"))
+	}
+	t, err := TargetOf(*in)
+	if err != nil {
+		return err
+	}
+	w := e.d.Worker(t, e.path(KeyFile), r.UID)
+	if _, err := w.Status(ctx); err != nil {
+		return err
+	}
+	container := rec.ContainerID
+	if !has {
+		state, err := w.DeployState(ctx, slug)
+		if err != nil {
+			return err
+		}
+		if !state.Checked {
+			return errors.New(i18n.T("go.linuxvm.workerTooOld"))
+		}
+		if !state.Exists {
+			return nil
+		}
+		container = state.Container
+	}
+	if err := e.d.Placements.UpsertSecureVMPlacement(store.SecureVMPlacement{
+		Slug: slug, State: store.PlacementRemoving, InstallID: in.InstallID, SentAt: rec.SentAt, ContainerID: container}); err != nil {
+		return err
+	}
+	p(i18n.T("go.linuxvm.app.removing"), -1)
+	rr, rerr := w.Remove(ctx, slug)
+	switch {
+	case rerr == nil && !rr.Removed:
+		return errors.New(i18n.T("go.linuxvm.removeIncomplete", "detail", rr.ProxiedError))
+	case rerr != nil && rr.Status != 404:
+		return rerr
+	}
+	// Done, or a 404, which the worker also answers for any ValueError: only
+	// a checked state read that says absent lets the record go.
+	state, err := w.DeployState(ctx, slug)
+	if err != nil {
+		return errors.Join(rerr, err)
+	}
+	if !state.Checked || state.Exists {
+		return errors.Join(rerr, errors.New(i18n.T("go.linuxvm.stillInVM")))
+	}
+	return e.d.Placements.DeleteSecureVMPlacement(slug)
+}
+
+func shortID(id string) string {
+	if len(id) > 12 {
+		return id[:12]
+	}
+	return id
+}
+
+// reconcile updates the records from a listing the worker just gave. The
+// listing can be up to 600 s old, so a record is only ever added or
+// confirmed from it, never dropped. A deploying record the guest shows
+// becomes placed. An allowlisted earner the guest shows with no record gets
+// a placed record only once a live, checked state read shows it: at most
+// one such read per listing. A Place that runs holds placeMu, and then the
+// listing waits for the next refresh.
+func (e *Engine) reconcile(ctx context.Context, w Worker, installID string, list []Container) {
+	if e.d.Placements == nil || installID == "" || !e.placeMu.TryLock() {
+		return
+	}
+	defer e.placeMu.Unlock()
+	recs, err := e.d.Placements.ListSecureVMPlacements()
+	if err != nil {
+		return
+	}
+	bySlug := map[string]store.SecureVMPlacement{}
+	for _, rec := range recs {
+		bySlug[rec.Slug] = rec
+	}
+	asked := false
+	for _, c := range list {
+		if !allow.Allowed(c.Slug) {
+			continue
+		}
+		rec, has := bySlug[c.Slug]
+		switch {
+		case has && rec.State == store.PlacementDeploying && rec.InstallID == installID:
+			rec.State = store.PlacementPlaced
+			_ = e.d.Placements.UpsertSecureVMPlacement(rec)
+		case !has && !asked:
+			asked = true
+			state, err := w.DeployState(ctx, c.Slug)
+			if err != nil || !state.Checked || !state.Exists || !workerapi.ContainerRef(state.Container) {
+				continue
+			}
+			// Write only when the slug still has no record.
+			if _, has, err := e.d.Placements.GetSecureVMPlacement(c.Slug); err != nil || has {
+				continue
+			}
+			_ = e.d.Placements.UpsertSecureVMPlacement(store.SecureVMPlacement{
+				Slug: c.Slug, State: store.PlacementPlaced, InstallID: installID, ContainerID: state.Container})
+		}
+	}
+}
+
+// readRecords reads the records for r and clears the ones that no longer
+// apply: all of them when install.json is gone or reads removed or another
+// user's, and those of another install otherwise. An install.json that
+// cannot be read keeps them. It fills Records, Placements and RecordsErr.
+func (e *Engine) readRecords(r *Readings) {
+	r.Placements, r.Records, r.RecordsErr = nil, 0, nil
+	if e.d.Placements == nil {
+		return
+	}
+	keep, clear := "", false
+	switch in := r.Install; {
+	case in == nil && r.InstallErr == nil:
+		clear = true
+	case in == nil:
+	case in.Phase == PhaseRemoved || in.OwnerUID == nil || *in.OwnerUID != r.UID:
+		clear = true
+	default:
+		keep, clear = in.InstallID, true
+	}
+	recs, err := e.d.Placements.ListSecureVMPlacements()
+	if err != nil {
+		r.RecordsErr = err
+		return
+	}
+	stale := false
+	for _, rec := range recs {
+		if rec.InstallID != keep {
+			stale = true
+		}
+	}
+	if clear && stale {
+		if _, err := e.d.Placements.ClearSecureVMPlacements(keep); err != nil {
+			r.RecordsErr = err
+			return
+		}
+	}
+	for _, rec := range recs {
+		if clear && rec.InstallID != keep {
+			continue
+		}
+		if r.Install == nil || rec.InstallID != r.Install.InstallID {
+			continue
+		}
+		r.Placements = append(r.Placements, rec)
+		if rec.State == store.PlacementDeploying || rec.State == store.PlacementPlaced {
+			r.Records++
+		}
+	}
+}
+
+// clearRecords drops every record: the VM is gone with all its earners.
+func (e *Engine) clearRecords() {
+	if e.d.Placements != nil {
+		_, _ = e.d.Placements.ClearSecureVMPlacements("")
+	}
+}
+
+// pkgNameRe is a package name dpkg, rpm and pacman all accept. A name that
+// does not match is skipped, so it can never pass as an option.
+var pkgNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9+._-]*$`)
+
+// dpkgPresent are the dpkg states whose files are on the disk, as the
+// script's pkg_present reads them.
+var dpkgPresent = map[string]bool{"installed": true, "unpacked": true, "half-configured": true,
+	"half-installed": true, "triggers-awaited": true, "triggers-pending": true}
+
+// UndoPlan is what Undo will delete and keep, read before it runs: the
+// earners in the VM, from the records and the last listing, and a preview
+// of what remove keeps, with the script's desktop_kept rules (:4089-4118).
+// The checks need no root. The kept list in remove.json after Undo is the
+// one that counts.
+func (e *Engine) UndoPlan(ctx context.Context) (securevm.UndoPlan, error) {
+	r := e.read(ctx)
+	plan := securevm.UndoPlan{Earners: []string{}, Kept: []string{}}
+	names := map[string]string{}
+	if e.d.Apps != nil {
+		for _, a := range e.d.Apps() {
+			names[a.Slug] = a.Name
+		}
+	}
+	seen := map[string]bool{}
+	add := func(slug string) {
+		if seen[slug] {
+			return
+		}
+		seen[slug] = true
+		name := names[slug]
+		if name == "" {
+			name = slug
+		}
+		plan.Earners = append(plan.Earners, name)
+	}
+	for _, rec := range r.Placements {
+		add(rec.Slug)
+	}
+	e.mu.Lock()
+	list := e.cache.list
+	e.mu.Unlock()
+	for _, c := range list {
+		add(c.Slug)
+	}
+	in := r.Install
+	if in == nil {
+		return plan, nil
+	}
+	l := in.Ledger
+	switch {
+	case l.ForwardPolicySet || e.exists(ForwardPolicyMarker):
+		plan.Kept = append(plan.Kept, i18n.T("go.linuxvm.kept.forwardPolicy")+": sudo sysctl -w net.ipv4.ip_forward=0 && sudo iptables -P FORWARD ACCEPT")
+	case l.IPForwardWas != nil && *l.IPForwardWas == 0:
+		plan.Kept = append(plan.Kept, i18n.T("go.linuxvm.kept.forward")+": sudo sysctl -w net.ipv4.ip_forward=0")
+	}
+	var here []string
+	for _, p := range l.Pkgs {
+		if pkgNameRe.MatchString(p) && e.pkgPresent(ctx, l.PkgManager, p) {
+			here = append(here, p)
+		}
+	}
+	if len(here) > 0 {
+		pkgs := strings.Join(here, " ")
+		undo := ""
+		switch l.PkgManager {
+		case "apt":
+			undo = "sudo apt-get remove " + pkgs
+		case "dnf":
+			undo = "sudo dnf remove " + pkgs
+		case "pacman":
+			undo = "sudo pacman -R " + pkgs
+		}
+		plan.Kept = append(plan.Kept, i18n.T("go.linuxvm.kept.pkgs", "pkgs", pkgs)+": "+undo)
+	}
+	if k := l.KernelModulesExtra; k != "" && pkgNameRe.MatchString(k) && e.pkgPresent(ctx, "dnf", k) {
+		plan.Kept = append(plan.Kept, i18n.T("go.linuxvm.kept.kmod", "name", k)+": sudo dnf remove "+k)
+	}
+	return plan, nil
+}
+
+// pkgPresent asks the package manager, as the user, whether p is on the
+// disk. No shell runs: p goes as one argument after the options.
+func (e *Engine) pkgPresent(ctx context.Context, manager, p string) bool {
+	var argv []string
+	switch manager {
+	case "apt":
+		argv = []string{"dpkg-query", "-W", "--showformat=${Status}", "--", p}
+	case "dnf":
+		argv = []string{"rpm", "-q", "--quiet", "--", p}
+	case "pacman":
+		argv = []string{"pacman", "-Q", "--", p}
+	default:
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, ReadTimeout)
+	defer cancel()
+	out, exit, err := e.d.Query(ctx, argv)
+	if err != nil || exit != 0 {
+		return false
+	}
+	if manager == "apt" {
+		f := strings.Fields(string(out))
+		return len(f) > 0 && dpkgPresent[f[len(f)-1]]
+	}
+	return true
+}
+
+// appRows are the Security page's rows on Linux: each allowlisted earner,
+// where it runs and what the guest shows of it. A record or the listing
+// puts it in the VM; else a deployment here puts it on this computer. While
+// install.json says an install or a removal did not finish, the gate keeps
+// every allowlisted earner off this computer, so each row says so.
+func appRows(r Readings) []securevm.App {
+	recs := map[string]store.SecureVMPlacement{}
+	for _, rec := range r.Placements {
+		recs[rec.Slug] = rec
+	}
+	listed := map[string]Container{}
+	for _, c := range r.Listing {
+		listed[c.Slug] = c
+	}
+	gateClosed := r.InstallErr != nil ||
+		(r.Install != nil && r.Install.OwnerUID != nil && *r.Install.OwnerUID == r.UID &&
+			(r.Install.Phase == PhaseInstalling || r.Install.Phase == PhaseRemoving))
+	out := []securevm.App{}
+	for _, a := range r.Apps {
+		row := securevm.App{Slug: a.Slug, Name: a.Name, CanVM: true, Layers: []string{},
+			Installed: securevm.Unknown, Running: securevm.Unknown, SignedIn: securevm.Unknown}
+		rec, has := recs[a.Slug]
+		c, isListed := listed[a.Slug]
+		if r.ListingOK {
+			row.Installed, row.Running = securevm.No, securevm.No
+			if isListed {
+				row.Installed = securevm.Yes
+				if c.Status == "running" {
+					row.Running = securevm.Yes
+				}
+			}
+		}
+		switch {
+		case has || (r.ListingOK && isListed):
+			row.Placement, row.Layers = securevm.VM, securevm.GuestLayers()
+			row.Record = rec.State
+			switch rec.State {
+			case store.PlacementDeploying:
+				row.Detail = i18n.T("go.linuxvm.app.placing")
+			case store.PlacementRemoving:
+				row.Detail = i18n.T("go.linuxvm.app.removing")
+			}
+		case a.OnHost:
+			row.Placement = securevm.Host
+		}
+		if gateClosed {
+			row.CanVM, row.Locked = false, i18n.T("go.linuxvm.gateClosed")
+		}
+		out = append(out, row)
+	}
+	return out
+}

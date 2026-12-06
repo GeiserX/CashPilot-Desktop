@@ -2636,7 +2636,6 @@
   "go.linuxvm.leftBehind": "CashPilot her şeyi kaldıramadı. Kalanlar aşağıda listeleniyor. Yeniden denemek için “Secure VM'i kaldır” düğmesine basın.",
   "go.linuxvm.noResult": "Kaldırma bitti, ancak neyi kaldırdığını söylemedi.",
   "go.linuxvm.otherRunning": "Secure VM'in bir kurulumu veya başka bir kaldırılması hâlâ sürüyor. Bittiğinde yeniden deneyin.",
-  "go.linuxvm.placeLater": "CashPilot'un bu sürümü Linux'ta kazanç uygulamalarını henüz Secure VM'e yerleştiremiyor.",
   "go.linuxvm.noScreen": "Secure VM'in Linux'ta ekranı yok.",
   "securevm.unread": "Durum bilinmiyor: CashPilot onu okuyamadı. Birkaç saniye içinde yeniden dener.",
   "incomeExport.title": "Vergiler için gelir",
