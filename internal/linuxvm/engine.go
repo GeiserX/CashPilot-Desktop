@@ -334,7 +334,7 @@ func (e *Engine) readSudoRemove() {
 	}
 	e.removal, e.lastErr = &out, ""
 	if len(res.Left) > 0 {
-		e.lastErr = i18n.T("go.linuxvm.leftBehind", "n", len(res.Left))
+		e.lastErr = i18n.T("go.linuxvm.leftBehind")
 	}
 }
 
@@ -602,7 +602,7 @@ func (e *Engine) Undo(ctx context.Context, progress securevm.Progress) (securevm
 		if res, ok := e.removeResult(before, stdout); ok {
 			out := pageRemoval(res)
 			if len(res.Left) > 0 {
-				return out, end(errors.New(i18n.T("go.linuxvm.leftBehind", "n", len(res.Left))))
+				return out, end(errors.New(i18n.T("go.linuxvm.leftBehind")))
 			}
 			if code != 0 {
 				return out, end(failed(code, stderr))
