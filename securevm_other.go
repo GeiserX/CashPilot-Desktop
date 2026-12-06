@@ -1,4 +1,4 @@
-//go:build !darwin && !windows
+//go:build !darwin && !windows && !linux
 
 package main
 
@@ -12,7 +12,7 @@ import (
 
 func goos() string { return runtime.GOOS }
 
-// Linux has no Secure VM engine in the app yet.
+// These systems (the BSDs, for example) have no Secure VM engine.
 func newSecureVMEngine(*App) (securevm.Engine, error) { return nil, nil }
 
 func runMacVMMain(string, []string) int {
