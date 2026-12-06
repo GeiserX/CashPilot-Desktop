@@ -346,6 +346,17 @@ export interface SecureVMStatus {
   // A command the user runs as administrator, shown with Copy: the first
   // install on Linux, or the sudo line when no password prompt could open.
   adminCommand: string;
+  // One more line under reason, in Desktop's own words.
+  hint?: string;
+  // Linux: the guard's own English text behind reason, shown as written and
+  // marked as its words. Empty when reason is Desktop's own.
+  guardWords?: string;
+  // Linux: when the guard last checked, in Desktop's words.
+  checked?: string;
+  // Linux: the guard's last cuts, newest first; each reason is its words.
+  cuts?: { at: string; reason: string }[] | null;
+  // Linux: Network's three facts, each on its own line.
+  netChecks?: { id: string; state: SecureVMTri; detail: string }[] | null;
 }
 export interface SecureVMRemoveResult {
   removed: string[] | null;

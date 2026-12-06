@@ -10,11 +10,14 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
-// Without cpvm-host the device-bound dial fails before any byte is sent: the
-// listener never sees a connection. The control is the same dialer bound to
-// lo, which connects.
+// Without cpvm-host the device-bound dial fails in setsockopt(SO_BINDTODEVICE)
+// with ENODEV, before any connect: the listener never sees a connection. The
+// controls are the same dialer bound to lo, and the same dialer with no
+// device binding, which both connect. So only the binding stops the dial.
 func TestClientNeedsVeth(t *testing.T) {
 	if _, err := net.InterfaceByName(VethHost); err == nil {
 		t.Skip("this computer has a " + VethHost + " link")
@@ -35,39 +38,63 @@ func TestClientNeedsVeth(t *testing.T) {
 			c.Close()
 		}
 	}()
+	waitAccepted := func(n int32) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for accepted.Load() < n && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if got := accepted.Load(); got != n {
+			t.Fatalf("the listener saw %d connections, want %d", got, n)
+		}
+	}
 	lo := netip.MustParseAddr("127.0.0.1")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	_, err = bindDialer(lo, VethHost).DialContext(ctx, "tcp4", ln.Addr().String())
-	var op *net.OpError
-	if !errors.As(err, &op) || op.Op != "dial" {
-		t.Fatalf("a dial without %s gives %v, want a dial error", VethHost, err)
+	// The product dialer, with a target whose source is lo's address, so
+	// that only the device binding can stop it.
+	local := Target{VH: lo, VN: lo}
+	began := time.Now()
+	_, err = DeviceDial(local)(ctx, "tcp4", ln.Addr().String())
+	if !errors.Is(err, unix.ENODEV) {
+		t.Fatalf("the product dialer without %s gives %v, want ENODEV from SO_BINDTODEVICE", VethHost, err)
+	}
+	if took := time.Since(began); took > time.Second {
+		t.Fatalf("the failed dial took %v; it must fail before any connect", took)
 	}
 	time.Sleep(200 * time.Millisecond)
 	if n := accepted.Load(); n != 0 {
 		t.Fatalf("the listener saw %d connections from a dial without the veth", n)
 	}
 
-	loName := "lo"
-	c, err := bindDialer(lo, loName).DialContext(ctx, "tcp4", ln.Addr().String())
+	// Control 1: the same dialer without the binding connects.
+	plain := bindDialer(lo, VethHost)
+	plain.Control = nil
+	c, err := plain.DialContext(ctx, "tcp4", ln.Addr().String())
 	if err != nil {
-		t.Fatalf("the control, bound to %s, does not connect: %v", loName, err)
+		t.Fatalf("the dialer without the device binding does not connect: %v", err)
 	}
 	c.Close()
-	deadline := time.Now().Add(2 * time.Second)
-	for accepted.Load() == 0 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if accepted.Load() != 1 {
-		t.Fatal("the control's connection never reached the listener")
-	}
+	waitAccepted(1)
 
-	// The whole client: with no veth, Status fails in the dial, and the
-	// worker is never asked.
+	// Control 2: the same dialer bound to lo connects.
+	c, err = bindDialer(lo, "lo").DialContext(ctx, "tcp4", ln.Addr().String())
+	if err != nil {
+		t.Fatalf("the control, bound to lo, does not connect: %v", err)
+	}
+	c.Close()
+	waitAccepted(2)
+
+	// The whole product client, as the engine builds it: with no veth,
+	// Status fails in setsockopt, and the worker is never asked.
 	tg := targetFixture(t)
-	cl := NewClient(tg, "/nonexistent", 0, NewTransport(tg, DeviceDial(tg)))
-	if _, err := cl.HTTP.Get(tg.URL + "/api/status"); !errors.As(err, &op) || op.Op != "dial" {
-		t.Fatalf("the product transport without the veth gives %v", err)
+	cl := NewDeviceClient(tg, "/nonexistent", 0)
+	began = time.Now()
+	if _, err := cl.HTTP.Get(tg.URL + "/api/status"); !errors.Is(err, unix.ENODEV) {
+		t.Fatalf("the product client without the veth gives %v, want ENODEV from SO_BINDTODEVICE", err)
+	}
+	if took := time.Since(began); took > time.Second {
+		t.Fatalf("the product client's failed call took %v", took)
 	}
 }

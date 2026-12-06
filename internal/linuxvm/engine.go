@@ -241,7 +241,7 @@ func (e *Engine) read(ctx context.Context) Readings {
 	if b, _, err := readRoot(e.path(InstallFile)); err == nil {
 		in, perr := ParseInstall(b)
 		if perr != nil {
-			r.InstallErr = perr
+			r.InstallErr, r.InstallOwner = perr, ProbeOwner(b)
 		} else {
 			r.Install = &in
 		}
@@ -420,13 +420,19 @@ func (e *Engine) Verify(ctx context.Context, progress securevm.Progress) (secure
 		if fresh && s.Stopped {
 			return securevm.Proof{}, end(errors.New(i18n.T("go.linuxvm.stopped")))
 		}
-		if fresh && s.Proof != nil && !s.ProofRunning &&
-			(s.Proof.Gen == s.Gen || (s.Proof.Leak && s.Tap == TapDown)) {
+		// Only a proof of the gen in force counts, a leak too: after a
+		// leak, Start moves gen, so an older leak may be one Start already
+		// lifted.
+		if fresh && s.Proof != nil && !s.ProofRunning && s.Proof.Gen == s.Gen {
 			return *MapProof(s.Proof), end(nil)
 		}
 		if !e.d.Now().Before(deadline) {
 			// A status that is not fresh keeps its own reason in why.
 			switch {
+			case fresh && s.Tap == TapDown:
+				// The guard starts a proof only with the tap up: say why
+				// the guest is cut off instead.
+				why = strings.TrimSpace(st.Reason + " " + st.Hint)
 			case fresh && r.Worker != nil && !r.Worker.DockerAvailable:
 				// The guard starts a proof only once the worker says Docker
 				// is ready (proof_if_due, :1923-1930).
@@ -515,22 +521,28 @@ func (e *Engine) simple(ctx context.Context, action, verb string) error {
 }
 
 // Undo runs the wrapper's remove and reports what it removed, kept and left.
-// remove.json counts only after an exit of 0 or 1, and only when it was
-// written after this Undo started: an older one stays until the next boot.
-// Then remove's own stdout; then the last stderr line.
+// Its result counts only after an exit of 0 or 1: remove's own stdout first,
+// then a remove.json that is not the one there before this Undo (an older
+// one stays until the next boot); then the last stderr line.
 func (e *Engine) Undo(ctx context.Context, progress securevm.Progress) (securevm.RemoveResult, error) {
 	p, end, err := e.begin("undo", progress)
 	if err != nil {
 		return securevm.RemoveResult{}, err
 	}
+	// Another user's VM, or one whose owner cannot be read, is not this
+	// user's to remove: the page offers no Undo then, and Undo refuses too.
+	if st := Map(e.read(ctx)); !st.Available {
+		return securevm.RemoveResult{}, end(errors.New(st.Unavailable))
+	}
 	p(i18n.T("go.linuxvm.removing"), -1)
-	start := e.d.Now()
+	// Note remove.json's identity before pkexec runs or the sudo line shows.
+	before := noteFile(e.path(RemoveFile))
 	stdout, stderr, code, err := e.wrapper(ctx, VerbRemove)
 	if err != nil {
 		return securevm.RemoveResult{}, end(err)
 	}
 	if code == 0 || code == 1 {
-		if res, ok := e.removeResult(start, stdout); ok {
+		if res, ok := e.removeResult(before, stdout); ok {
 			out := securevm.RemoveResult{Removed: res.Removed, Left: res.Left, Kept: []string{}}
 			for _, k := range res.Kept {
 				out.Kept = append(out.Kept, k.What+": "+k.Undo)
@@ -558,15 +570,17 @@ func (e *Engine) Undo(ctx context.Context, progress securevm.Progress) (securevm
 	return securevm.RemoveResult{}, end(failed(code, stderr))
 }
 
-// removeResult is this run's result: remove.json written since start, or
-// remove --json's stdout.
-func (e *Engine) removeResult(start time.Time, stdout []byte) (RemoveJSON, bool) {
-	if b, fi, err := readRoot(e.path(RemoveFile)); err == nil && !fi.ModTime().Before(start) {
-		if res, err := ParseRemove(b); err == nil {
-			return res, true
-		}
-	}
+// removeResult is this run's result: remove --json's stdout, which only this
+// run printed, or else a remove.json whose identity changed since before.
+func (e *Engine) removeResult(before fileID, stdout []byte) (RemoveJSON, bool) {
 	if res, err := ParseRemove(bytes.TrimSpace(stdout)); err == nil {
+		return res, true
+	}
+	b, fi, err := readRoot(e.path(RemoveFile))
+	if err != nil || !idOf(fi).changedFrom(before) {
+		return RemoveJSON{}, false
+	}
+	if res, err := ParseRemove(b); err == nil {
 		return res, true
 	}
 	return RemoveJSON{}, false
