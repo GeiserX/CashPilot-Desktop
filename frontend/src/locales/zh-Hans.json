@@ -2638,7 +2638,6 @@
   "go.linuxvm.leftBehind": "CashPilot 没能移除所有内容。剩下的内容列在下方。请点击“移除 Secure VM”重试。",
   "go.linuxvm.noResult": "移除已结束，但它没有说明移除了什么。",
   "go.linuxvm.otherRunning": "Secure VM 的安装或另一个移除操作仍在进行。请在它结束后再试。",
-  "go.linuxvm.placeLater": "这个版本的 CashPilot 还无法在 Linux 上把收益应用放进 Secure VM。",
   "go.linuxvm.noScreen": "在 Linux 上，Secure VM 没有屏幕。",
   "securevm.unread": "状态未知：CashPilot 无法读取。它会在几秒后重试。",
   "incomeExport.title": "报税用收入",

@@ -31,6 +31,14 @@ type fakeWorker struct {
 	calls     int
 	targets   []string
 	keyPaths  []string
+	// The writes' script, and what was asked.
+	state      func(slug string) (workerapi.DeployTargetState, error)
+	deploy     func(ctx context.Context, slug string) (workerapi.DeployResult, error)
+	remove     func(slug string) (RemoveReply, error)
+	stateCalls []string
+	deploys    []workerapi.DeploySpec
+	timeouts   []time.Duration
+	removes    []string
 }
 
 func (f *fakeWorker) Status(context.Context) (WorkerStatus, error) {
@@ -46,18 +54,40 @@ func (f *fakeWorker) Containers(context.Context) ([]Container, error) {
 	return f.list, f.listErr
 }
 
-// The writes are answered by placeWorker's script (place_test.go); the
-// read-only lab refuses them.
-func (f *fakeWorker) DeployState(context.Context, string) (workerapi.DeployTargetState, error) {
-	return workerapi.DeployTargetState{}, errors.New("the read-only lab has no deploy state")
+// DeployState, DeployChecked and Remove answer through the lab's script
+// (place_test.go). With none set, each refuses, and records the call.
+func (f *fakeWorker) DeployState(_ context.Context, slug string) (workerapi.DeployTargetState, error) {
+	f.mu.Lock()
+	f.stateCalls = append(f.stateCalls, slug)
+	fn := f.state
+	f.mu.Unlock()
+	if fn == nil {
+		return workerapi.DeployTargetState{}, errors.New("the lab has no deploy state")
+	}
+	return fn(slug)
 }
 
-func (f *fakeWorker) DeployChecked(context.Context, string, workerapi.DeploySpec, time.Duration) (workerapi.DeployResult, error) {
-	return workerapi.DeployResult{}, errors.New("the read-only lab deploys nothing")
+func (f *fakeWorker) DeployChecked(ctx context.Context, slug string, spec workerapi.DeploySpec, timeout time.Duration) (workerapi.DeployResult, error) {
+	f.mu.Lock()
+	f.deploys = append(f.deploys, spec)
+	f.timeouts = append(f.timeouts, timeout)
+	fn := f.deploy
+	f.mu.Unlock()
+	if fn == nil {
+		return workerapi.DeployResult{}, errors.New("the lab deploys nothing")
+	}
+	return fn(ctx, slug)
 }
 
-func (f *fakeWorker) Remove(context.Context, string) (RemoveReply, error) {
-	return RemoveReply{}, errors.New("the read-only lab removes nothing")
+func (f *fakeWorker) Remove(_ context.Context, slug string) (RemoveReply, error) {
+	f.mu.Lock()
+	f.removes = append(f.removes, slug)
+	fn := f.remove
+	f.mu.Unlock()
+	if fn == nil {
+		return RemoveReply{}, errors.New("the lab removes nothing")
+	}
+	return fn(slug)
 }
 
 // run is one root call the lab answered.
@@ -1339,12 +1369,9 @@ func TestVerifyWaitsForAProofOfTheGenInForce(t *testing.T) {
 	})
 }
 
-func TestPlaceAndOpenScreenRefuseInThisVersion(t *testing.T) {
+func TestOpenScreenRefuses(t *testing.T) {
 	l := newEngineLab(t)
 	l.built()
-	if err := l.e.Place(context.Background(), "repocket", securevm.VM, nil); err == nil || err.Error() != i18n.T("go.linuxvm.placeLater") {
-		t.Fatalf("Place = %v", err)
-	}
 	if err := l.e.OpenScreen(context.Background(), "repocket"); err == nil || err.Error() != i18n.T("go.linuxvm.noScreen") {
 		t.Fatalf("OpenScreen = %v", err)
 	}

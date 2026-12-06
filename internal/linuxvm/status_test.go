@@ -68,6 +68,13 @@ func neverHeldFlips() []flip {
 		{"earners 0 while the listing shows one", func(r *Readings) { r.Status.Proof.Earners = intp(0) }, ""},
 		{"earners null while the listing shows one", func(r *Readings) { r.Status.Proof.Earners = nil }, ""},
 		{"a listing that cannot be read", func(r *Readings) { r.ListingOK = false }, ""},
+		// The listing shows no earner (it can be up to 600 s old), but
+		// Desktop holds a deploying or placed record for this install.
+		{"earners 0 while a record shows one", func(r *Readings) { r.Managed, r.Records, r.Status.Proof.Earners = 0, 1, intp(0) }, ""},
+		{"earners null while a record shows one", func(r *Readings) { r.Managed, r.Records, r.Status.Proof.Earners = 0, 1, nil }, ""},
+		{"earners 0 while the records cannot be read", func(r *Readings) {
+			r.Managed, r.RecordsErr, r.Status.Proof.Earners = 0, errors.New("database is locked"), intp(0)
+		}, ""},
 		{"another main default route", func(r *Readings) { r.Host.MainDefault = routep("wg0", "") }, ""},
 		{"no main default route", func(r *Readings) { r.Host.MainDefault = nil }, ""},
 		{"another address set", func(r *Readings) { r.Host.Addrs = append(r.Host.Addrs, "203.0.113.5") }, ""},
@@ -114,6 +121,13 @@ func TestStatusNeverHeld(t *testing.T) {
 				}
 			}
 		})
+	}
+	// The control for the record rows: with no earner listed and none
+	// recorded, a proof that saw none still reads held.
+	r := clone(heldReadingsFixture(t))
+	r.Managed, r.Status.Proof.Earners = 0, intp(0)
+	if st := Map(r); st.Fence != securevm.FenceHeld {
+		t.Fatalf("no earner anywhere reads %q (%s), want held", st.Fence, st.Reason)
 	}
 	// The flips must not have changed the fixture itself.
 	if again := Map(heldReadingsFixture(t)); again.Fence != securevm.FenceHeld {

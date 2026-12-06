@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
@@ -53,6 +54,9 @@ type Engine struct {
 	// afterRemoveRead, when set (tests only), runs in readSudoRemove after
 	// it read a new remove.json and before it takes the result.
 	afterRemoveRead func()
+	// placeMu is held by every Place. reconcile only tries it, so a listing
+	// read while a Place runs waits for the next refresh.
+	placeMu sync.Mutex
 }
 
 // Worker is the guest's worker as the engine reads it and places earners in
@@ -104,6 +108,24 @@ type Deps struct {
 	// copies once per install, and returns what the sweep did, as lines
 	// for Changes. nil does nothing.
 	InstallSeen func(installID string) []string
+	// Query runs argv as the user, with no shell: the package checks of
+	// UndoPlan. It never runs anything as root.
+	Query func(ctx context.Context, argv []string) (stdout []byte, exit int, err error)
+	// Placements is Desktop's record of the earners it put in the VM. nil
+	// refuses every Place.
+	Placements PlacementStore
+	// Service is the catalog entry of slug.
+	Service func(slug string) (catalog.Service, bool)
+	// Settings are slug's saved settings, and whether they are complete
+	// enough to deploy it.
+	Settings func(slug string) (stored map[string]string, configured bool, err error)
+	// HostnamePrefix is the prefix of the device names Desktop gives;
+	// LocalHostname is this computer's name, as the form shows {hostname}.
+	HostnamePrefix func() string
+	LocalHostname  func() string
+	// Apps are the allowlisted earners the page lists, with whether each
+	// runs on this computer.
+	Apps func() []AppSpec
 	// Poll is how often Verify reads status.json; 0 is 3 s.
 	Poll time.Duration
 	// VerifyWait is how long Verify waits for a pending proof; 0 is 195 s:
@@ -123,6 +145,7 @@ type workerCache struct {
 	listingOK bool
 	listErr   error
 	managed   int
+	list      []Container
 }
 
 // NewEngine is the product engine. hostCopies is the host-copy list that
@@ -173,6 +196,24 @@ func NewEngineWith(d Deps) *Engine {
 		d.HostCopies = func(context.Context) (allow.Scan, error) {
 			return allow.Scan{}, errors.New("no host-copy list")
 		}
+	}
+	if d.Query == nil {
+		d.Query = func(ctx context.Context, argv []string) ([]byte, int, error) {
+			out, _, exit, err := runCommand(ctx, argv)
+			return out, exit, err
+		}
+	}
+	if d.Service == nil {
+		d.Service = func(string) (catalog.Service, bool) { return catalog.Service{}, false }
+	}
+	if d.Settings == nil {
+		d.Settings = func(string) (map[string]string, bool, error) { return nil, false, nil }
+	}
+	if d.HostnamePrefix == nil {
+		d.HostnamePrefix = func() string { return "" }
+	}
+	if d.LocalHostname == nil {
+		d.LocalHostname = func() string { return "" }
 	}
 	if d.Poll <= 0 {
 		d.Poll = 3 * time.Second
@@ -256,13 +297,19 @@ func (e *Engine) setAdmin(cmd string) {
 	e.mu.Unlock()
 }
 
-// Status reads the files root writes and asks the guest's worker. It changes
-// nothing. The worker calls share one ReadTimeout.
+// Status reads the files root writes and asks the guest's worker. It never
+// writes root's files or touches the VM. It does keep Desktop's own
+// bookkeeping: it clears the placement records install.json no longer
+// backs, confirms or adds records from a new listing (reconcile), and tells
+// InstallSeen this user's install, which starts the sweep of host copies
+// once per install. The worker calls share one ReadTimeout, and an adoption
+// in reconcile gets one more.
 func (e *Engine) Status(ctx context.Context) securevm.Status {
 	return Map(e.read(ctx))
 }
 
-// read collects every reading, with no writes.
+// read collects every reading. Its only writes are Desktop's own records
+// (readRecords, reconcile) and the sweep InstallSeen starts.
 func (e *Engine) read(ctx context.Context) Readings {
 	r := Readings{
 		Arch:       e.d.Arch,
@@ -301,6 +348,10 @@ func (e *Engine) read(ctx context.Context) Readings {
 	if r.Install != nil {
 		r.LockHeld, r.LockErr = e.d.LockHeld(e.path(InstallLock))
 	}
+	if e.d.Apps != nil {
+		r.Apps = e.d.Apps()
+	}
+	e.readRecords(&r)
 	e.readSudoRemove()
 	e.mu.Lock()
 	r.Busy, r.Step, r.Fraction, r.LastErr, r.AdminCommand = e.busy, e.step, e.fraction, e.lastErr, e.admin
@@ -363,6 +414,8 @@ func (e *Engine) readSudoRemove() {
 	e.removal, e.lastErr = &out, ""
 	if len(res.Left) > 0 {
 		e.lastErr = i18n.T("go.linuxvm.leftBehind")
+	} else {
+		e.clearRecords()
 	}
 }
 
@@ -389,8 +442,16 @@ func (e *Engine) askWorker(ctx context.Context, r *Readings) {
 				c.status = &ws
 				list, err := w.Containers(wctx)
 				c.listingOK, c.listErr, c.managed = err == nil, err, len(list)
+				if err == nil {
+					c.list = list
+				}
 			}
 			cancel()
+			if c.listingOK {
+				// Only a listing read now, never a cached one.
+				e.reconcile(ctx, w, in.InstallID, c.list)
+				e.readRecords(r)
+			}
 		}
 		e.mu.Lock()
 		if cur := e.cache; cur.key != key || !cur.at.After(c.at) {
@@ -400,6 +461,9 @@ func (e *Engine) askWorker(ctx context.Context, r *Readings) {
 	}
 	r.Worker, r.WorkerErr, r.WorkerAge = c.status, c.err, now.Sub(c.at)
 	r.ListingOK, r.ListingErr, r.Managed = c.listingOK, c.listErr, c.managed
+	if c.listingOK {
+		r.Listing = c.list
+	}
 }
 
 // Install shows the one command that installs the VM as root, once no host
@@ -652,6 +716,10 @@ func (e *Engine) Undo(ctx context.Context, progress securevm.Progress) (securevm
 	if code == 0 || code == 1 {
 		if res, ok := e.removeResult(before, stdout); ok {
 			out := pageRemoval(res)
+			if len(res.Left) == 0 {
+				// The VM is gone, with every earner in it.
+				e.clearRecords()
+			}
 			if len(res.Left) > 0 {
 				return out, end(errors.New(i18n.T("go.linuxvm.leftBehind")))
 			}
@@ -719,12 +787,6 @@ func (e *Engine) removeFile(before fileID) (RemoveJSON, fileID, bool) {
 		return res, id, true
 	}
 	return RemoveJSON{}, fileID{}, false
-}
-
-// Place is step 5 of the design (the gate and the allowlist come with it).
-// Until then nothing is placed, and nothing on this computer is touched.
-func (e *Engine) Place(context.Context, string, securevm.Placement, securevm.Progress) error {
-	return errors.New(i18n.T("go.linuxvm.placeLater"))
 }
 
 // OpenScreen: the Linux guest has no screen (Status.NoScreen).

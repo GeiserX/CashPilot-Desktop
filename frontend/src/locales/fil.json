@@ -2638,7 +2638,6 @@
   "go.linuxvm.leftBehind": "Hindi naalis ng CashPilot ang lahat. Nakalista sa ibaba ang natira. Pindutin ang “Alisin ang Secure VM” para subukan ulit.",
   "go.linuxvm.noResult": "Natapos ang pag-alis, pero hindi nito sinabi kung ano ang inalis nito.",
   "go.linuxvm.otherRunning": "May install o ibang pag-alis ng Secure VM na tumatakbo pa. Subukan ulit kapag natapos na ito.",
-  "go.linuxvm.placeLater": "Hindi pa kayang maglagay ng bersyong ito ng CashPilot ng mga earner app sa Secure VM sa Linux.",
   "go.linuxvm.noScreen": "Walang screen ang Secure VM sa Linux.",
   "securevm.unread": "Hindi alam ang status: hindi ito nabasa ng CashPilot. Susubukan ulit nito sa loob ng ilang segundo.",
   "incomeExport.title": "Kita para sa buwis",

@@ -2638,7 +2638,6 @@
   "go.linuxvm.leftBehind": "CashPilot không gỡ được hết. Những gì còn lại được liệt kê bên dưới. Hãy nhấn Gỡ Secure VM để thử lại.",
   "go.linuxvm.noResult": "Việc gỡ đã kết thúc, nhưng không cho biết đã gỡ những gì.",
   "go.linuxvm.otherRunning": "Một việc cài đặt hoặc một việc gỡ Secure VM khác vẫn đang chạy. Hãy thử lại khi nó kết thúc.",
-  "go.linuxvm.placeLater": "Phiên bản CashPilot này chưa đặt được ứng dụng kiếm tiền vào Secure VM trên Linux.",
   "go.linuxvm.noScreen": "Secure VM không có màn hình trên Linux.",
   "securevm.unread": "Trạng thái không rõ: CashPilot không đọc được. CashPilot sẽ thử lại sau vài giây.",
   "incomeExport.title": "Thu nhập để khai thuế",
