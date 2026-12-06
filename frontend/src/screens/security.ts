@@ -1,4 +1,4 @@
-import { SecureVMInstall, SecureVMOpenScreen, SecureVMPickISO, SecureVMPlace, SecureVMRemoveHostCopies, SecureVMSetMedia, SecureVMStart, SecureVMStatus, SecureVMStop, SecureVMUndo, SecureVMVerify } from "../../wailsjs/go/main/App";
+import { SecureVMInstall, SecureVMOpenScreen, SecureVMPickISO, SecureVMPlace, SecureVMRemoveHostCopies, SecureVMSetMedia, SecureVMStart, SecureVMStatus, SecureVMStop, SecureVMUndo, SecureVMUndoPlan, SecureVMVerify } from "../../wailsjs/go/main/App";
 import { BrowserOpenURL } from "../../wailsjs/runtime/runtime";
 import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireChrome, wireShellNav, withChrome } from "../app/shell";
 import { activeView } from "../app/store";
@@ -7,7 +7,7 @@ import { wireCopyText } from "../render/copy";
 import { t } from "../render/i18n";
 import { wireOpenLinks } from "../render/open_links";
 import { canEditSecureVMMedia, hasSecureVMMedia, renderSecureVM, secureVMInstallReady, unreadSecureVM, type SecureVMMedia } from "../render/securevm";
-import type { AppState, SecureVMRemoveResult, SecureVMStatus as SecureVMReading } from "../wails";
+import type { AppState, SecureVMRemoveResult, SecureVMStatus as SecureVMReading, SecureVMUndoPlan as SecureVMPlan } from "../wails";
 
 // The Security page: the Secure VM, its fence proof and where each earner
 // runs (render/securevm.ts). It reads the status every few seconds while open,
@@ -17,6 +17,9 @@ let secureVM: SecureVMReading | null = null;
 let secureVMAskUndo = false;
 
 let secureVMRemoval: SecureVMRemoveResult | null = null;
+
+// Linux: what Undo will delete and keep, read when its question opens.
+let secureVMUndoPlan: SecureVMPlan | null = null;
 
 let secureVMTimer: number | undefined;
 
@@ -32,7 +35,7 @@ export function renderSecurityView(current: AppState) {
         ${topbar("security", current)}
         <main class="page-content">
           ${pageHead(t("main.security.title"))}
-          <div id="securevm-slot">${renderSecureVM(secureVM, { askUndo: secureVMAskUndo, removal: secureVMRemoval, media: secureVMMedia })}</div>
+          <div id="securevm-slot">${renderSecureVM(secureVM, { askUndo: secureVMAskUndo, undoPlan: secureVMUndoPlan, removal: secureVMRemoval, media: secureVMMedia })}</div>
         </main>
         ${pageFoot()}
       </div>
@@ -86,7 +89,7 @@ async function refreshSecureVM() {
   const selection = focus && active instanceof HTMLInputElement && active.selectionStart !== null && active.selectionEnd !== null
     ? { start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection ?? undefined }
     : undefined;
-  slot.innerHTML = renderSecureVM(secureVM, { askUndo: secureVMAskUndo, removal: secureVMRemoval, media: secureVMMedia });
+  slot.innerHTML = renderSecureVM(secureVM, { askUndo: secureVMAskUndo, undoPlan: secureVMUndoPlan, removal: secureVMRemoval, media: secureVMMedia });
   wireSecureVM();
   if (focus) {
     const el = slot.querySelector<HTMLElement>(focus);
@@ -146,10 +149,22 @@ function wireSecureVM() {
         case "start": runSecureVM(SecureVMStart); break;
         case "stop": runSecureVM(SecureVMStop); break;
         case "screen": runSecureVM(() => SecureVMOpenScreen("")); break;
-        case "undo-ask": secureVMAskUndo = true; void refreshSecureVM(); break;
-        case "undo-cancel": secureVMAskUndo = false; void refreshSecureVM(); break;
+        case "undo-ask":
+          secureVMAskUndo = true;
+          secureVMUndoPlan = null;
+          void refreshSecureVM();
+          if (secureVM?.platform === "linux") {
+            void SecureVMUndoPlan().then((plan) => {
+              if (!secureVMAskUndo) return;
+              secureVMUndoPlan = plan;
+              void refreshSecureVM();
+            }).catch((error) => showErrorToast({scope: "securevm", error: String(error)}));
+          }
+          break;
+        case "undo-cancel": secureVMAskUndo = false; secureVMUndoPlan = null; void refreshSecureVM(); break;
         case "undo":
           secureVMAskUndo = false;
+          secureVMUndoPlan = null;
           runSecureVM(async () => {
             secureVMRemoval = await SecureVMUndo().catch((error) => {
               showErrorToast({scope: "securevm", error: String(error)});

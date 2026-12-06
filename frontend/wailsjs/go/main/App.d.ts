@@ -198,6 +198,8 @@ export function SecureVMStop():Promise<void>;
 
 export function SecureVMUndo():Promise<securevm.RemoveResult>;
 
+export function SecureVMUndoPlan():Promise<securevm.UndoPlan>;
+
 export function SecureVMVerify():Promise<securevm.Proof>;
 
 export function SetActivityEnabled(arg1:boolean):Promise<main.ActivityView>;

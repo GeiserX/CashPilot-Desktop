@@ -370,6 +370,10 @@ export function SecureVMUndo() {
   return window['go']['main']['App']['SecureVMUndo']();
 }
 
+export function SecureVMUndoPlan() {
+  return window['go']['main']['App']['SecureVMUndoPlan']();
+}
+
 export function SecureVMVerify() {
   return window['go']['main']['App']['SecureVMVerify']();
 }
