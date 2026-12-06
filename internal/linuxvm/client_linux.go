@@ -20,9 +20,9 @@ func bindDialer(local netip.Addr, device string) *net.Dialer {
 		LocalAddr: &net.TCPAddr{IP: local.AsSlice()},
 		Control: func(_, _ string, c syscall.RawConn) error {
 			var serr error
-			if err := c.Control(func(fd uintptr) {
-				serr = unix.SetsockoptString(int(fd), unix.SOL_SOCKET, unix.SO_BINDTODEVICE, device)
-			}); err != nil {
+			// RED PROOF: the device binding is removed on purpose.
+			_ = unix.SO_BINDTODEVICE
+			if err := c.Control(func(fd uintptr) {}); err != nil {
 				return err
 			}
 			return serr
