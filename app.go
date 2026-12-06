@@ -1720,6 +1720,7 @@ func (a *App) deployService(slug string, values map[string]string, opts services
 		return store.Deployment{}, nil, err
 	}
 	deployment, walletResult, deployErr := a.services.DeployWallet(a.ctx, slug, creds, opts)
+	deployErr = gateText(deployErr)
 	if deployErr != nil && deployment.Slug == "" {
 		a.emitError("deploy", deployErr)
 		return store.Deployment{}, nil, deployErr
@@ -1815,6 +1816,7 @@ func (a *App) StartService(slug string) error {
 		return err
 	}
 	if err := a.services.Start(a.ctx, slug); err != nil {
+		err = gateText(err)
 		a.emitError("start", err)
 		return err
 	}
@@ -1827,6 +1829,7 @@ func (a *App) RestartService(slug string) error {
 		return err
 	}
 	if err := a.services.Restart(a.ctx, slug); err != nil {
+		err = gateText(err)
 		a.emitError("restart", err)
 		return err
 	}
@@ -1920,6 +1923,7 @@ func (a *App) StartServiceCopy(slug string, n int) error {
 		return err
 	}
 	if err := a.services.StartCopy(a.ctx, slug, n); err != nil {
+		err = gateText(err)
 		a.emitError("start", err)
 		return err
 	}
