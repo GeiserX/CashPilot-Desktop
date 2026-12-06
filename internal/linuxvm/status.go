@@ -82,10 +82,11 @@ type Readings struct {
 	// Apps are the allowlisted earners the page lists.
 	Apps []AppSpec
 
-	// The engine's own state.
-	Busy, Step, LastErr string
-	Fraction            float64
-	AdminCommand        string
+	// The engine's own state. Placing is the slug a Place into the VM works
+	// on while Busy is "place".
+	Busy, Placing, Step, LastErr string
+	Fraction                     float64
+	AdminCommand                 string
 	// Removal is the result of the sudo line Undo showed for remove, read
 	// once the user ran it; nil until then.
 	Removal *securevm.RemoveResult
