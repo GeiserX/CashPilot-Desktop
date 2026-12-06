@@ -93,6 +93,15 @@ function outcomeLabel(o: string): string {
   return o;
 }
 
+function netCheckLabel(id: string): string {
+  switch (id) {
+    case "worker": return t("securevm.linux.net.worker");
+    case "docker": return t("securevm.linux.net.docker");
+    case "internet": return t("securevm.linux.net.internet");
+  }
+  return id;
+}
+
 function triLabel(v: string): string {
   switch (v) {
     case "yes": return t("securevm.tri.yes");
@@ -162,12 +171,18 @@ function progressLine(s: SecureVMStatus): string {
 function errorLines(s: SecureVMStatus, now: number): string {
   const out: string[] = [];
   const linux = s.platform === "linux";
-  if (s.reason && !secureVMGreen(s)) {
-    // On Linux the reason is the guard script's own English text, which has
-    // no stable codes: it is shown as written and marked as the guard's words.
-    out.push(linux
-      ? `<p class="muted compact-copy" data-securevm-guard-words>${ht("securevm.linux.reasonHead")} <q lang="en">${escapeHtml(s.reason)}</q></p>`
-      : `<p class="muted compact-copy">${escapeHtml(sentence(s.reason))}</p>`);
+  if (s.reason && !secureVMGreen(s)) out.push(`<p class="muted compact-copy">${escapeHtml(sentence(s.reason))}</p>`);
+  // Only the guard script's own text (guard.reason, a cut's reason) is its
+  // words: English with no stable codes, shown as written and marked so.
+  // Desktop's own reasons above are translated and never marked.
+  if (s.guardWords && !secureVMGreen(s)) {
+    out.push(`<p class="muted compact-copy" data-securevm-guard-words>${ht("securevm.linux.reasonHead")} <q lang="en">${escapeHtml(s.guardWords)}</q></p>`);
+  }
+  if (s.hint) out.push(`<p class="muted compact-copy" data-securevm-hint>${escapeHtml(s.hint)}</p>`);
+  // Linux: Network's three facts, each on its own line.
+  if (linux && s.netChecks && s.netChecks.length) {
+    out.push(`<ul class="compact-copy" data-securevm-net-checks>${s.netChecks.map((c) =>
+      `<li class="${c.state === "yes" ? "muted" : "text-warn"}" data-securevm-net-check="${escapeHtml(c.id)}" data-state="${escapeHtml(c.state)}">${escapeHtml(netCheckLabel(c.id))}: ${escapeHtml(triLabel(c.state))}${c.detail ? ` ${escapeHtml(c.detail)}` : ""}</li>`).join("")}</ul>`);
   }
   if (s.startError) out.push(`<p class="text-warn" data-securevm-start-error>${escapeHtml(s.startError)}</p>`);
   if (s.lowDisk) out.push(`<p class="text-warn" data-securevm-low-disk>${ht("securevm.lowDisk", { free: bytesGB(s.freeDisk) })}</p>`);
@@ -183,9 +198,13 @@ function errorLines(s: SecureVMStatus, now: number): string {
       out.push(`<p class="muted compact-copy" data-securevm-blocked>${s.blocked == null ? ht("securevm.blockedUnknown") : since ? ht("securevm.blockedSince", { n: s.blocked, since }) : ht("securevm.blocked", { n: s.blocked })}</p>`);
     }
   }
-  // The guard's last cuts, as the script wrote them.
-  if (linux && s.changes && s.changes.length) {
-    out.push(`<div data-securevm-changes><p class="muted compact-copy">${ht("securevm.linux.changesHead")}</p><ul lang="en">${s.changes.map((c) => `<li class="muted compact-copy">${escapeHtml(c)}</li>`).join("")}</ul></div>`);
+  // When the guard last checked, in Desktop's words: not a cut.
+  if (linux && s.checked) out.push(`<p class="muted compact-copy" data-securevm-checked>${escapeHtml(s.checked)}</p>`);
+  // The guard's last cuts, only when there are some. The time is Desktop's;
+  // only each reason is the guard's own words.
+  if (linux && s.cuts && s.cuts.length) {
+    out.push(`<div data-securevm-changes><p class="muted compact-copy">${ht("securevm.linux.changesHead")}</p><ul>${s.cuts.map((c) =>
+      `<li class="muted compact-copy">${ht("securevm.linux.cutAt", { time: new Date(c.at).toLocaleTimeString(intlLocale(), { hour: "2-digit", minute: "2-digit" }) })} <q lang="en">${escapeHtml(c.reason)}</q></li>`).join("")}</ul></div>`);
   }
   return out.join("");
 }
@@ -244,8 +263,10 @@ function actions(s: SecureVMStatus, askUndo: boolean, media: SecureVMMedia): str
  * The Linux actions. Linux keeps Start and Stop, like macOS, but has no
  * screen and no update in place: a new pinned script means Undo, then
  * Install, and an install or removal that stopped half way is removed the
- * same way. While the status cannot be read fresh (network unknown), both
- * Start and Stop stay offered and Verify can wait for the next proof.
+ * same way. Start is offered whenever the network is not connected: a stopped
+ * VM, a leak hold or a guard cut (Start lifts the hold and runs a guard
+ * pass), or a status that cannot be read fresh. Stop stays while the VM is
+ * not off, and Verify can wait for the next proof.
  */
 function linuxActions(s: SecureVMStatus, askUndo: boolean): string {
   const dis = s.busy ? " disabled" : "";
@@ -267,12 +288,11 @@ function linuxActions(s: SecureVMStatus, askUndo: boolean): string {
     return `${why}<div class="header-actions">${install}${s.leftovers || s.unfinished ? undo : ""}</div>`;
   }
   const off = s.network === "off" || s.network === "absent";
-  const unknown = s.network !== "connected" && s.network !== "disconnected" && !off;
   const start = `<button class="btn btn-ghost" data-securevm-action="start"${dis}>${ht("securevm.start")}</button>`;
   const stop = `<button class="btn btn-ghost" data-securevm-action="stop"${dis}>${ht("securevm.stop")}</button>`;
   return `${why}<div class="header-actions">
     <button class="btn btn-ghost" data-securevm-action="verify"${dis || (off ? " disabled" : "")}>${ht("securevm.verify")}</button>
-    ${unknown ? start + stop : off ? start : stop}
+    ${off ? start : s.network === "connected" ? stop : start + stop}
     ${undo}
   </div>`;
 }
@@ -443,7 +463,10 @@ export function renderSecureVM(s: SecureVMStatus | null | undefined, view: Secur
   const media = view.media ?? { iso: "", edition: "pro", key: "" };
   const cost = !s.installed
     ? `<p><strong>${ht("securevm.installHead")}</strong></p>
-       <p class="muted compact-copy">${ht("securevm.installCost", { memory: gb(s.cost.memoryGb), cores: s.cost.cores, disk: gb(s.cost.diskGb), download: gb(s.cost.downloadGb) })}</p>
+       <p class="muted compact-copy" data-securevm-cost>${s.cost.downloadGb > 0
+         ? ht("securevm.installCost", { memory: gb(s.cost.memoryGb), cores: s.cost.cores, disk: gb(s.cost.diskGb), download: gb(s.cost.downloadGb) })
+         // Not measured yet (Linux): a download of unknown size, never "0 GB".
+         : ht("securevm.installCostNoDownload", { memory: gb(s.cost.memoryGb), cores: s.cost.cores, disk: gb(s.cost.diskGb) })}</p>
        ${win
          ? `<p class="muted compact-copy">${ht("securevm.win.installOnce")}</p>
             <p class="muted compact-copy">${ht("securevm.win.network")}</p>

@@ -11,7 +11,9 @@
 //      "nothing is left" appears only when the check found nothing.
 //   5. Windows: the user brings Windows; earners go in by hand.
 //   6. Linux: no screen and no Sign in; administrator commands show with Copy;
-//      the guard's reasons and proof lines show as written.
+//      only the guard's own words (its reason, each cut's reason) and proof
+//      lines show as written and marked as its words; Desktop's own reasons
+//      do not.
 //
 //   node scripts/securevm_render_check.mjs      # against ./.harness-build
 
@@ -216,11 +218,42 @@ check("RULE 6: an unknown network reads unknown, warns and is not green",
   !secureVMGreen(linux({ network: "unknown", fence: "unknown" })) && lxUnknown.includes(t("securevm.network.unknown")) &&
   /class="text-warn" data-securevm-state="unknown\/unknown"/.test(lxUnknown) && !lxUnknown.includes(t("securevm.network.off")), lxUnknown);
 check("RULE 6: with the network unknown both Start and Stop are offered", lxUnknown.includes('data-securevm-action="start"') && lxUnknown.includes('data-securevm-action="stop"'), lxUnknown);
-const lxCut = renderSecureVM(linux({ network: "disconnected", fence: "cut", reason: "drift; <b>the fence</b> was written back",
-  changes: ["cut at 14:02: drift; the fence was written back and checked exactly"] }), { now });
-check("RULE 6: the guard's reason is shown as written and marked as its words",
-  lxCut.includes("data-securevm-guard-words") && lxCut.includes(t("securevm.linux.reasonHead")) && lxCut.includes("drift; &lt;b&gt;the fence&lt;/b&gt; was written back") && !lxCut.includes("Drift;"), lxCut);
-check("RULE 6: the guard's last cuts are listed in its own words", lxCut.includes("data-securevm-changes") && lxCut.includes("cut at 14:02: drift"), lxCut);
+// A cut as Map sends it: Desktop's own reason, and the guard's words apart.
+const lxCutReason = "The guard cut the guest off the network.";
+const lxCut = renderSecureVM(linux({ network: "disconnected", fence: "cut", reason: lxCutReason, guardWords: "drift; <b>the fence</b> was written back",
+  checked: "Checked 12 s ago.", cuts: [{ at: "2026-11-27T14:02:00Z", reason: "drift; the fence was written back and checked exactly" }] }), { now });
+check("RULE 6: the guard's words are shown as written and marked as its words",
+  /data-securevm-guard-words>[^<]*<q lang="en">drift; &lt;b&gt;the fence&lt;\/b&gt; was written back<\/q>/.test(lxCut) && lxCut.includes(t("securevm.linux.reasonHead")) && !lxCut.includes("Drift;"), lxCut);
+check("RULE 6: Desktop's own reason is a plain sentence, not the guard's words",
+  lxCut.includes(`<p class="muted compact-copy">${lxCutReason}</p>`) && !lxCut.includes(`<q lang="en">${lxCutReason}`), lxCut);
+check("RULE 6: each cut marks only its reason as the guard's words",
+  lxCut.includes("data-securevm-changes") && /<li class="muted compact-copy">Cut at [^<]*: <q lang="en">drift; the fence was written back and checked exactly<\/q><\/li>/.test(lxCut) && !lxCut.includes('<ul lang="en">'), lxCut);
+check("RULE 6: the checked line is its own line, outside the cuts list",
+  lxCut.includes('<p class="muted compact-copy" data-securevm-checked>Checked 12 s ago.</p>') && !/<li[^>]*>Checked/.test(lxCut), lxCut);
+for (const [name, over] of [["a stopped VM", { network: "off", fence: "cut", reason: "The VM is stopped." }],
+  ["a stale status", { network: "unknown", fence: "unknown", reason: "The guard has not checked the fence for 3m20s. Restart the computer if this stays." }],
+  ["an update", { updateNeeded: true, network: "unknown", fence: "unknown", reason: "This app has a newer Secure VM. Undo, then Install. Your earners' settings stay." }]]) {
+  const html = renderSecureVM(linux(over), { now });
+  check(`RULE 6: ${name} has no guard words`, !html.includes("data-securevm-guard-words") && !html.includes(t("securevm.linux.reasonHead")) && html.includes(over.reason.replaceAll("'", "&#039;")), html);
+}
+const lxNoCuts = renderSecureVM(linux({ network: "connected", fence: "held", checked: "Checked 12 s ago.", cuts: [] }), { now });
+check("RULE 6: with no cuts there is no cut list, only the checked line",
+  lxNoCuts.includes("data-securevm-checked") && !lxNoCuts.includes("data-securevm-changes") && !lxNoCuts.includes(t("securevm.linux.changesHead")), lxNoCuts);
+const lxHint = renderSecureVM(linux({ network: "disconnected", fence: "cut", reason: lxCutReason, hint: "The last proof found a leak. If the guest stays cut off, Start lifts the hold." }), { now });
+check("RULE 6: the hint shows on its own line", lxHint.includes('<p class="muted compact-copy" data-securevm-hint>The last proof found a leak.'), lxHint);
+check("RULE 6: a guard cut offers Start, and Stop", lxCut.includes('data-securevm-action="start"') && lxCut.includes('data-securevm-action="stop"'), lxCut);
+const lxNet = renderSecureVM(linux({ network: "disconnected", fence: "unproven", reason: "The guard is checking the new fence.", netChecks: [
+  { id: "worker", state: "no", detail: "" }, { id: "docker", state: "unknown", detail: "" }, { id: "internet", state: "yes", detail: "" }] }), { now });
+check("RULE 6: Network's three facts show on their own lines",
+  lxNet.includes(`data-securevm-net-check="worker" data-state="no">${t("securevm.linux.net.worker").replaceAll("'", "&#039;")}: ${t("securevm.tri.no")}</li>`) &&
+  lxNet.includes(`data-securevm-net-check="docker" data-state="unknown">${t("securevm.linux.net.docker")}: ${t("securevm.tri.unknown")}</li>`) &&
+  lxNet.includes(`data-securevm-net-check="internet" data-state="yes">${t("securevm.linux.net.internet")}: ${t("securevm.tri.yes")}</li>`) &&
+  lxNet.includes("The guard is checking the new fence."), lxNet);
+check("RULE 6: macOS shows no net facts", !green.includes("data-securevm-net-checks"));
+const lxNoDl = renderSecureVM(linux({ installed: false, network: "absent", fence: "unproven", cost: { memoryGb: 2, cores: 2, diskGb: 20, downloadGb: 0 } }), { now });
+check("RULE 6: a download not measured reads unknown, never 0 GB",
+  !lxNoDl.includes("0 GB download") && lxNoDl.includes(t("securevm.installCostNoDownload", { memory: "2 GB", cores: 2, disk: "20 GB" })), lxNoDl);
+check("RULE 6: a measured download keeps its size", absent.includes("20 GB download"), absent);
 check("RULE 6: macOS shows no cut list and keeps its sentence form", !cut.includes("data-securevm-changes") && !cut.includes("data-securevm-guard-words") && cut.includes("The fence changed"), cut);
 const lxSudo = renderSecureVM(linux({ network: "off", fence: "cut", adminCommand: linuxCmd, lastError: "no password prompt could open" }), { now });
 check("RULE 6: a sudo line after Start, Stop or Undo shows with Copy outside the install block",
@@ -258,6 +291,7 @@ check("RULE 6: the red step says it runs in CI", /data-proof-step="red-prove-red
 check("RULE 6: the script's proof line shows as written", lxGreen.includes("ok    host 10.213.0.1:47801"), lxGreen);
 const lxLeak = renderSecureVM(linux({ network: "disconnected", fence: "reprove-needed", proof: { ...lxProof, green: false, steps: [{ id: "lan-device", kind: "green", outcome: "leak", detail: "FAIL  lan-device 192.0.2.10:80 answered the guest (reached)" }] } }), { now });
 check("RULE 6: a Linux leak reads LEAKED and the VM stays cut off until Start", /data-proof-outcome="leak"[\s\S]*LEAKED/.test(lxLeak) && lxLeak.includes(t("securevm.linux.proofRed").slice(0, 40)) && !lxLeak.includes(t("securevm.proofRed")), lxLeak);
+check("RULE 6: a leak hold says press Start, so Start is offered", lxLeak.includes('data-securevm-action="start"'), lxLeak);
 const lxKept = renderSecureVMRemoval({ removed: ["the VM"], kept: ["packages the install added: qemu-system-x86: sudo apt-get remove qemu-system-x86", "a note with no command"], left: [] }, "linux");
 check("RULE 6: a Linux kept item shows its undo command as code with Copy",
   lxKept.includes("packages the install added: qemu-system-x86<div") && lxKept.includes("<code>sudo apt-get remove qemu-system-x86</code>") &&

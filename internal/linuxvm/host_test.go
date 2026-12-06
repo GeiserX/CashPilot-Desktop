@@ -6,37 +6,39 @@ import (
 	"testing"
 )
 
-const routeHeader = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
-
-func TestMainDefaultReadsProcNetRouteAsIPRouteDoes(t *testing.T) {
+// MainDefault reads `ip -4 route show default table main` as status_json's
+// awk and read do (:1291-1296), so Desktop's view and path.main_default have
+// the same shape for every route form, multipath and nexthop objects too.
+func TestMainDefaultReadsIPRouteAsStatusJSONDoes(t *testing.T) {
 	cases := []struct {
-		name, table string
-		want        *Route
+		name, out string
+		want      *Route
 	}{
-		// 192.0.2.1 is C0.00.02.01, little-endian 010200C0.
-		{"via a gateway", routeHeader +
-			"eth0\t000200C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n" +
-			"eth0\t00000000\t010200C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n", routep("eth0", "192.0.2.1")},
-		{"first of two defaults", routeHeader +
-			"wlan0\t00000000\t016433C6\t0003\t0\t0\t600\t00000000\t0\t0\t0\n" +
-			"eth0\t00000000\t010200C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n", routep("wlan0", "198.51.100.1")},
-		{"point to point", routeHeader + "wg0\t00000000\t00000000\t0001\t0\t0\t0\t00000000\t0\t0\t0\n", routep("wg0", "")},
-		{"reject route", routeHeader + "*\t00000000\t00000000\t0201\t0\t0\t0\t00000000\t0\t0\t0\n", routep("", "")},
-		{"no default", routeHeader + "eth0\t000200C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n", nil},
+		{"via a gateway", "default via 192.0.2.1 dev eth0 proto dhcp src 192.0.2.10 metric 100 \n", routep("eth0", "192.0.2.1")},
+		{"first of two defaults", "default via 198.51.100.1 dev wlan0 proto dhcp metric 600 \n" +
+			"default via 192.0.2.1 dev eth0 proto dhcp metric 100 \n", routep("wlan0", "198.51.100.1")},
+		{"point to point", "default dev wg0 scope link \n", routep("wg0", "")},
+		// The nexthops sit on their own lines, which the awk never reads.
+		{"multipath", "default proto static metric 100 \n" +
+			"\tnexthop via 192.0.2.1 dev eth0 weight 1 \n" +
+			"\tnexthop via 198.51.100.1 dev wlan0 weight 1 \n", routep("", "")},
+		{"a nexthop object without compat mode", "default nhid 10 proto static metric 100 \n", routep("", "")},
+		{"a nexthop object in compat mode", "default nhid 10 via 192.0.2.1 dev eth0 proto static metric 100 \n", routep("eth0", "192.0.2.1")},
+		{"reject route", "unreachable default metric 4278198272 \n", routep("", "")},
+		// The awk stops one word short of the end, so a last "dev" has no device.
+		{"dev as the last word", "default dev", routep("", "")},
+		// awk prints " 192.0.2.1"; read drops the blank, so the gateway lands in dev.
+		{"a via with no dev", "default via 192.0.2.1 onlink \n", routep("192.0.2.1", "")},
+		{"no default", "", nil},
 	}
 	for _, c := range cases {
-		got, err := MainDefault([]byte(c.table))
-		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
-		}
+		got := MainDefault([]byte(c.out))
 		if (got == nil) != (c.want == nil) || (got != nil && *got != *c.want) {
 			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
 		}
 	}
-	for _, bad := range []string{"", "eth0\t00000000\n", routeHeader + "eth0\tzz\t00000000\t0003\t0\t0\t0\t00000000\n"} {
-		if _, err := MainDefault([]byte(bad)); err == nil {
-			t.Errorf("%q read without error", bad)
-		}
+	if want := []string{"ip", "-4", "route", "show", "default", "table", "main"}; !slices.Equal(MainDefaultArgv, want) {
+		t.Fatalf("Desktop reads the route with %q; status_json uses %q", MainDefaultArgv, want)
 	}
 }
 
