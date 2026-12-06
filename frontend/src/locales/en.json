@@ -2626,6 +2626,8 @@
   "go.linuxvm.socketsSkipped": "CashPilot may not open {sockets}, so it never started an earner there.",
   "go.linuxvm.sweptOurs": "When the Secure VM was installed, CashPilot removed {names} from this computer. Their settings stay.",
   "go.linuxvm.sweptOthers": "{names} still run on this computer outside CashPilot. Remove each with docker rm -f <name>, or docker compose down in its folder.",
+  "go.linuxvm.badContainerID": "The VM answered without the id of the container it made. The earner may still run there.",
+  "go.linuxvm.removeAnswered": "The VM did not remove the earner: it answered {status}.",
   "go.linuxvm.checkingHost": "Checking this computer's earners",
   "go.linuxvm.cacheFailed": "CashPilot could not save the install script: {error}",
   "go.linuxvm.undoFirst": "Parts of a Secure VM are already here. Press Remove the Secure VM first.",

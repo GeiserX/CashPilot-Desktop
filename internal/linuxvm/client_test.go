@@ -387,3 +387,118 @@ func TestClientIgnoresEnvProxy(t *testing.T) {
 		t.Fatalf("the proxy saw %q; want the control's request only", seen)
 	}
 }
+
+// fullID is a 64-hex container id built at run time.
+func fullID(n byte) string { return strings.Repeat(string("0123456789abcdef"[n%16]), 64) }
+
+// A checked deploy answers only once its container runs, which takes longer
+// than a read may. The deploy still succeeds: no read deadline is on it.
+func TestDeployOutlivesReadTimeout(t *testing.T) {
+	path := keyFileFixture(t, keyFixture(t, 1))
+	id := fullID(7)
+	g := newFakeGuest(t, func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(ReadTimeout + 500*time.Millisecond):
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"status": "deployed", "container_id": "`+id+`"}`)
+	})
+	t0 := time.Now()
+	res, err := g.client(t, path).DeployChecked(context.Background(), "repocket", workerapi.DeploySpec{Image: "repocket/repocket:2", ExpectedContainer: workerapi.NoContainer}, 30*time.Second)
+	if err != nil || res.ContainerID != id {
+		t.Fatalf("DeployChecked = %+v, %v after %v", res, err, time.Since(t0))
+	}
+	if g.paths[0] != "/api/containers/repocket/deploy-checked" {
+		t.Fatalf("the deploy went to %q", g.paths)
+	}
+}
+
+// A deploy reply must name the container with its full Docker ID. Anything
+// else is not a success the page can record: it reads as unknown, so Place
+// keeps its record and says the earner may still run.
+func TestDeployNeedsAFullContainerID(t *testing.T) {
+	path := keyFileFixture(t, keyFixture(t, 1))
+	for name, id := range map[string]string{
+		"none":     workerapi.NoContainer,
+		"short id": "0123456789ab",
+		"upper":    strings.ToUpper(fullID(10)),
+		"65 hex":   fullID(1) + "1",
+	} {
+		g := newFakeGuest(t, reply(200, `{"status": "deployed", "container_id": "`+id+`"}`))
+		_, err := g.client(t, path).DeployChecked(context.Background(), "repocket", workerapi.DeploySpec{}, 10*time.Second)
+		var werr *workerapi.Error
+		if !errors.As(err, &werr) || !werr.Unknown {
+			t.Errorf("%s: DeployChecked = %v, want an unknown outcome", name, err)
+		}
+	}
+}
+
+// DeployState is a read: a worker that stalls past ReadTimeout fails it at
+// about 2 s, though workerapi's own default is 30 s.
+func TestDeployStateUsesReadTimeout(t *testing.T) {
+	path := keyFileFixture(t, keyFixture(t, 1))
+	g := newFakeGuest(t, func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(3 * time.Second):
+		}
+		_, _ = io.WriteString(w, `{"exists": false, "expected_container": "none"}`)
+	})
+	t0 := time.Now()
+	if st, err := g.client(t, path).DeployState(context.Background(), "repocket"); err == nil {
+		t.Fatalf("a stalled state read = %+v", st)
+	}
+	if took := time.Since(t0); took < ReadTimeout-200*time.Millisecond || took > ReadTimeout+700*time.Millisecond {
+		t.Fatalf("the state read gave up after %v, want about %v", took, ReadTimeout)
+	}
+	// The control: an answer in time reads.
+	g = newFakeGuest(t, reply(200, `{"exists": false, "expected_container": "none"}`))
+	if st, err := g.client(t, path).DeployState(context.Background(), "repocket"); err != nil || !st.Checked || st.Exists || st.Container != workerapi.NoContainer {
+		t.Fatalf("DeployState = %+v, %v", st, err)
+	}
+}
+
+// The typed DELETE: only a 200 that says removed with no proxied_error is
+// done. Every other answer keeps its status.
+func TestRemoveTyped(t *testing.T) {
+	key := keyFixture(t, 1)
+	path := keyFileFixture(t, key)
+	g := newFakeGuest(t, reply(200, `{"status": "removed", "removed": ["cashpilot-repocket"], "extra_instances": []}`))
+	rr, err := g.client(t, path).Remove(context.Background(), "repocket")
+	if err != nil || !rr.Removed || rr.Status != 200 || rr.ProxiedError != "" {
+		t.Fatalf("a clean removal = %+v, %v", rr, err)
+	}
+	if g.auths[0] != "Bearer "+key || g.paths[0] != "/api/containers/repocket" {
+		t.Fatalf("the worker saw %q on %q", g.auths, g.paths)
+	}
+	if rr, err := newFakeGuest(t, reply(200, `{"status": "removed", "proxied_error": null}`)).client(t, path).Remove(context.Background(), "repocket"); err != nil || !rr.Removed {
+		t.Fatalf("a null proxied_error = %+v, %v", rr, err)
+	}
+	for name, body := range map[string]string{
+		"proxied_error":       `{"status": "removed", "proxied_error": "the tunnel  of proxy 3\nis still there"}`,
+		"empty proxied_error": `{"status": "removed", "proxied_error": ""}`,
+		"another status":      `{"status": "kept"}`,
+		"no status":           `{}`,
+	} {
+		rr, err := newFakeGuest(t, reply(200, body)).client(t, path).Remove(context.Background(), "repocket")
+		if err != nil || rr.Removed || rr.Status != 200 {
+			t.Errorf("%s: %+v, %v", name, rr, err)
+		}
+		if name == "proxied_error" && rr.ProxiedError != "the tunnel of proxy 3 is still there" {
+			t.Errorf("proxied_error read as %q", rr.ProxiedError)
+		}
+	}
+	for _, status := range []int{404, 409, 500, 502} {
+		rr, err := newFakeGuest(t, reply(status, `{"detail": "Not Found"}`)).client(t, path).Remove(context.Background(), "repocket")
+		if err == nil || rr.Removed || rr.Status != status {
+			t.Errorf("%d: %+v, %v", status, rr, err)
+		}
+	}
+	big := `{"status": "removed", "x": "` + strings.Repeat("x", maxReplyBytes) + `"}`
+	if rr, err := newFakeGuest(t, reply(200, big)).client(t, path).Remove(context.Background(), "repocket"); err == nil || rr.Removed {
+		t.Fatalf("an oversized body = %+v, %v", rr, err)
+	}
+}
