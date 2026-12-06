@@ -1345,6 +1345,9 @@ func (s *Store) migrate() error {
 	if _, err = s.execWrite(securevmSweepsDDL); err != nil {
 		return err
 	}
+	if _, err = s.execWrite(securevmPlacementsDDL); err != nil {
+		return err
+	}
 	if err := s.migrateUsage(); err != nil {
 		return err
 	}
