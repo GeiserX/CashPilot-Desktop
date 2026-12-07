@@ -36,11 +36,13 @@ const securevmSweepsDDL = `
 // the engine its copies were last read on: their deployment row did not go.
 // Any Desktop process that reads the record takes them on, done or not,
 // until one removal succeeds. On a write, Owed are only the slugs whose
-// copies the writer read: each replaces the row's entry of its slug, as an
-// entry with a new ID. The row keeps the entries the writer took from it.
-// Settled and Released are only written: Settled are the row's entries this
-// sweep settled, which leave Owed; Released are the entries it claimed
-// (ClaimSweepOwed) and did not settle, whose lease ends.
+// copies the writer read, written before it removes any of them: each
+// replaces the row's entry of its slug, as the entry the writer gives, with
+// a new ID when it gives none. The row keeps the entries the writer took
+// from it. Settled and Released are only written: Settled are the row's
+// entries this sweep settled, which leave Owed; Released are the entries it
+// claimed (ClaimSweepOwed), or wrote with its lease, and did not settle,
+// whose lease ends.
 type SecureVMSweep struct {
 	InstallID string
 	SweptAt   time.Time
@@ -58,8 +60,8 @@ type SecureVMSweep struct {
 // it; "" is not known. ID names the entry: each write of the slug makes a
 // new one, so an entry another process wrote since is never taken for the
 // one a process read. An entry from before IDs has none until a claim gives
-// it one. Lease is the process that claimed the entry, and LeaseAt when, in
-// Unix seconds: while the lease lasts no other process claims it.
+// it one. Lease is the process that claimed or wrote the entry, and LeaseAt
+// when, in Unix seconds: while the lease lasts no other process claims it.
 type SweepOwed struct {
 	Slug    string `json:"slug"`
 	Addr    string `json:"addr"`
@@ -94,8 +96,8 @@ func (o SweepOwed) Same(e SweepOwed) bool {
 	return o.Slug == e.Slug && o.Addr == e.Addr
 }
 
-// newOwedID is a new entry ID.
-func newOwedID() string {
+// NewSweepOwedID is a new entry ID.
+func NewSweepOwedID() string {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
@@ -125,11 +127,12 @@ func parseOwed(raw string) ([]SweepOwed, error) {
 // in one transaction: an empty record never hides one that removed a copy.
 // done never goes back to 0. Owed becomes the row's entries without the
 // record's Settled ones and without the slugs the record owes, plus the
-// record's owed slugs, each with a new ID: for a slug in both, the record's
-// address wins, being the later read. Released entries the row still holds
-// under the same lease lose it. So an entry leaves only once a removal of it
-// succeeded, in whichever process, and a slug comes back only when a writer
-// reads a copy of it again.
+// record's owed entries, each with its ID, lease and lease time, and a new
+// ID when it has none: for a slug in both, the record's entry wins, being
+// the later read. Released entries the row still holds under the same lease
+// lose it. So an entry leaves only once a removal of it succeeded, in
+// whichever process, and a slug comes back only when a writer reads a copy
+// of it again.
 func (s *Store) RecordSecureVMSweep(rec SecureVMSweep) error {
 	if rec.SweptAt.IsZero() {
 		rec.SweptAt = time.Now()
@@ -161,7 +164,10 @@ func (s *Store) RecordSecureVMSweep(rec SecureVMSweep) error {
 		}
 		for _, o := range rec.Owed {
 			if o.Slug != "" && !slices.ContainsFunc(owed, func(e SweepOwed) bool { return e.Slug == o.Slug }) {
-				owed = append(owed, SweepOwed{Slug: o.Slug, Addr: o.Addr, ID: newOwedID()})
+				if o.ID == "" {
+					o.ID = NewSweepOwedID()
+				}
+				owed = append(owed, o)
 			}
 		}
 		slices.SortStableFunc(owed, func(a, b SweepOwed) int { return strings.Compare(a.Slug, b.Slug) })
@@ -197,7 +203,7 @@ func (s *Store) ClaimSweepOwed(installID string, o SweepOwed, lease string, now 
 			return nil
 		}
 		if e.ID == "" {
-			e.ID = newOwedID()
+			e.ID = NewSweepOwedID()
 		}
 		e.Lease, e.LeaseAt = lease, now.Unix()
 		row[i] = e

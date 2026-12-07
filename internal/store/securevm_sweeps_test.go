@@ -396,3 +396,39 @@ func TestSecureVMSweepClaimIsAtomicAcrossProcesses(t *testing.T) {
 		}
 	}
 }
+
+// A writer that read a slug's copies writes the slug owed before it removes
+// any of them, as an entry with its own ID and lease: the row keeps both, so
+// another process claims it only once that lease ran out or was given back,
+// and the writer's later record settles it by that ID. A write that gives no
+// ID gets a new one.
+func TestSecureVMSweepWritesTheWritersEntry(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	const engineA, ttl = "unix:///var/run/docker.sock", 10 * time.Minute
+	id := strings.Repeat("0123456789abcdef", 2)
+	at := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	mine := SweepOwed{Slug: "repocket", Addr: engineA, ID: NewSweepOwedID(), Lease: "p1", LeaseAt: at.Unix()}
+	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Owed: []SweepOwed{mine, {Slug: "iproyal", Addr: engineA}}}); err != nil {
+		t.Fatal(err)
+	}
+	rec, _, _ := s.GetSecureVMSweep(id)
+	if len(rec.Owed) != 2 || rec.Owed[1] != mine || rec.Owed[0].ID == "" || rec.Owed[0].ID == mine.ID || rec.Owed[0].Lease != "" {
+		t.Fatalf("owed %+v", rec.Owed)
+	}
+	if _, ok, err := s.ClaimSweepOwed(id, mine, "p2", at.Add(time.Minute), ttl); ok || err != nil {
+		t.Fatalf("another process claimed a live written lease: %v, %v", ok, err)
+	}
+	if c, ok, err := s.ClaimSweepOwed(id, mine, "p1", at.Add(time.Minute), ttl); !ok || err != nil || c.ID != mine.ID {
+		t.Fatalf("the writer's own claim: %+v, %v, %v", c, ok, err)
+	}
+	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Settled: []SweepOwed{mine}}); err != nil {
+		t.Fatal(err)
+	}
+	if rec, _, _ := s.GetSecureVMSweep(id); len(rec.Owed) != 1 || rec.Owed[0].Slug != "iproyal" {
+		t.Fatalf("owed %+v after the writer settled its entry", rec.Owed)
+	}
+}
