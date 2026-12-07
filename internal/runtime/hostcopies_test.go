@@ -748,6 +748,45 @@ func TestHostCopiesCarryHowTheResolvedEngineWasReached(t *testing.T) {
 		unixDocker(t, sock).Seed(pop)
 		check(t, sock, how{CertPath: certs})
 	})
+	// The client reads a relative DOCKER_CERT_PATH from Desktop's working
+	// directory. The copy names the folder absolutely, so the command
+	// finds the same files from a terminal anywhere else.
+	t.Run("DOCKER_HOST with a relative DOCKER_CERT_PATH", func(t *testing.T) {
+		home := hostCopyEnv(t)
+		d := harness.NewDockerTLS()
+		t.Cleanup(d.Close)
+		d.SetListAll(true)
+		d.Seed(pop)
+		certs := filepath.Join(home, "certs")
+		if err := os.MkdirAll(certs, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writeDockerCerts(t, certs)
+		t.Chdir(home)
+		t.Setenv("DOCKER_HOST", d.Host())
+		t.Setenv("DOCKER_CERT_PATH", "certs")
+		sock := filepath.Join(home, ".colima", "default", "docker.sock")
+		unixDocker(t, sock).Seed(pop)
+		scan, err := listHostCopies(t)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, c := range scan.Copies {
+			if c.Addr == "unix://"+sock {
+				continue
+			}
+			n++
+			got, err1 := filepath.EvalSymlinks(c.CertPath)
+			want, err2 := filepath.EvalSymlinks(certs)
+			if !filepath.IsAbs(c.CertPath) || err1 != nil || err2 != nil || got != want {
+				t.Fatalf("the copy on %s carries CertPath %q, want %s", c.Addr, c.CertPath, certs)
+			}
+		}
+		if n != 1 {
+			t.Fatalf("copies %+v", scan.Copies)
+		}
+	})
 }
 
 // A socket reached through a link is read, named and removed by its path

@@ -166,8 +166,8 @@ type HostCopy struct {
 	// on every other engine.
 	Context string
 	Config  string
-	// CertPath is DOCKER_CERT_PATH when DOCKER_HOST named the resolved
-	// engine over tcp, and TLSVerify is whether DOCKER_TLS_VERIFY was set:
+	// CertPath is DOCKER_CERT_PATH, as an absolute path, when DOCKER_HOST
+	// named the resolved engine over tcp, and TLSVerify is whether DOCKER_TLS_VERIFY was set:
 	// the TLS Desktop spoke to it with. "" and false on a unix socket and on
 	// every other engine.
 	CertPath  string
