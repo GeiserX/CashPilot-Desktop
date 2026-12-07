@@ -1,10 +1,13 @@
 package store
 
 import (
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -33,10 +36,11 @@ const securevmSweepsDDL = `
 // the engine its copies were last read on: their deployment row did not go.
 // Any Desktop process that reads the record takes them on, done or not,
 // until one removal succeeds. On a write, Owed are only the slugs whose
-// copies the writer read, never ones it took from the record: the row keeps
-// those itself, and one the row no longer owes was settled, so naming it
-// again would bring it back. Settled is only written: the owed slugs this
-// sweep removed, which leave Owed.
+// copies the writer read: each replaces the row's entry of its slug, as an
+// entry with a new ID. The row keeps the entries the writer took from it.
+// Settled and Released are only written: Settled are the row's entries this
+// sweep settled, which leave Owed; Released are the entries it claimed
+// (ClaimSweepOwed) and did not settle, whose lease ends.
 type SecureVMSweep struct {
 	InstallID string
 	SweptAt   time.Time
@@ -45,15 +49,23 @@ type SecureVMSweep struct {
 	Skipped   []string
 	Done      bool
 	Owed      []SweepOwed
-	Settled   []string
+	Settled   []SweepOwed
+	Released  []SweepOwed
 }
 
 // SweepOwed is one slug a sweep owes the services. Addr is the address of
 // the engine its copies were last read on, as allow.HostCopy.Addr carries
-// it; "" is not known.
+// it; "" is not known. ID names the entry: each write of the slug makes a
+// new one, so an entry another process wrote since is never taken for the
+// one a process read. An entry from before IDs has none until a claim gives
+// it one. Lease is the process that claimed the entry, and LeaseAt when, in
+// Unix seconds: while the lease lasts no other process claims it.
 type SweepOwed struct {
-	Slug string `json:"slug"`
-	Addr string `json:"addr"`
+	Slug    string `json:"slug"`
+	Addr    string `json:"addr"`
+	ID      string `json:"id,omitempty"`
+	Lease   string `json:"lease,omitempty"`
+	LeaseAt int64  `json:"lease_at,omitempty"`
 }
 
 // UnmarshalJSON reads an entry of either form: an object, or a plain slug
@@ -73,17 +85,51 @@ func (o *SweepOwed) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// Same reports that o and e are one entry of the row: the same ID, or, for
+// entries from before IDs, the same slug and address.
+func (o SweepOwed) Same(e SweepOwed) bool {
+	if o.ID != "" || e.ID != "" {
+		return o.ID == e.ID
+	}
+	return o.Slug == e.Slug && o.Addr == e.Addr
+}
+
+// newOwedID is a new entry ID.
+func newOwedID() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// parseOwed reads a row's owed list. An item that is neither a slug nor an
+// entry, or names no slug, is skipped: an older row can hold null.
+func parseOwed(raw string) ([]SweepOwed, error) {
+	var items []json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &items); err != nil {
+		return nil, err
+	}
+	var out []SweepOwed
+	for _, item := range items {
+		var o SweepOwed
+		if json.Unmarshal(item, &o) == nil && o.Slug != "" {
+			out = append(out, o)
+		}
+	}
+	return out, nil
+}
+
 // RecordSecureVMSweep records the sweep of installID. The window and the
 // --daemon helper can each sweep the same install, and the later one can
 // find nothing because the first already removed it. So a second record
 // keeps the first one's time and adds its names to the first one's lists,
-// in one statement: an empty record never hides one that removed a copy.
-// done never goes back to 0. Owed is the row's owed slugs without the
-// record's Settled ones, whatever their address, plus the record's owed
-// slugs, which the writer read; for a slug in both, the record's address
-// wins, being the later read. So a slug leaves only once a removal of it
-// succeeded, in whichever process, and comes back only when a writer reads
-// a copy of it again.
+// in one transaction: an empty record never hides one that removed a copy.
+// done never goes back to 0. Owed becomes the row's entries without the
+// record's Settled ones and without the slugs the record owes, plus the
+// record's owed slugs, each with a new ID: for a slug in both, the record's
+// address wins, being the later read. Released entries the row still holds
+// under the same lease lose it. So an entry leaves only once a removal of it
+// succeeded, in whichever process, and a slug comes back only when a writer
+// reads a copy of it again.
 func (s *Store) RecordSecureVMSweep(rec SecureVMSweep) error {
 	if rec.SweptAt.IsZero() {
 		rec.SweptAt = time.Now()
@@ -102,30 +148,92 @@ func (s *Store) RecordSecureVMSweep(rec SecureVMSweep) error {
 	if rec.Done {
 		done = 1
 	}
-	owed := []SweepOwed{}
-	for _, o := range rec.Owed {
-		if o.Slug != "" && !slices.Contains(rec.Settled, o.Slug) {
-			owed = append(owed, o)
+	return s.sweepOwedTx(rec.InstallID, func(tx *sql.Tx, row []SweepOwed) error {
+		owed := []SweepOwed{}
+		for _, e := range row {
+			if slices.ContainsFunc(rec.Settled, e.Same) || slices.ContainsFunc(rec.Owed, func(o SweepOwed) bool { return o.Slug == e.Slug }) {
+				continue
+			}
+			if slices.ContainsFunc(rec.Released, func(r SweepOwed) bool { return r.Same(e) && r.Lease == e.Lease }) {
+				e.Lease, e.LeaseAt = "", 0
+			}
+			owed = append(owed, e)
 		}
-	}
-	_, err := s.execWrite(`INSERT INTO securevm_sweeps (install_id, swept_at, removed, others, skipped, done, owed) VALUES (?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(install_id) DO UPDATE SET
-		removed = `+sweepUnion("removed")+`,
-		others = `+sweepUnion("others")+`,
-		skipped = `+sweepUnion("skipped")+`,
-		done = MAX(securevm_sweeps.done, excluded.done),
-		owed = (SELECT json_group_array(json_object('slug', slug, 'addr', addr)) FROM (
-			SELECT slug, addr FROM (
-				SELECT CASE type WHEN 'text' THEN value ELSE json_extract(value, '$.slug') END AS slug,
-					CASE type WHEN 'object' THEN coalesce(json_extract(value, '$.addr'), '') ELSE '' END AS addr
-				FROM json_each(securevm_sweeps.owed) WHERE type IN ('text', 'object'))
-			WHERE typeof(slug) = 'text' AND slug != ''
-				AND slug NOT IN (SELECT value FROM json_each(?) WHERE type = 'text')
-				AND slug NOT IN (SELECT json_extract(value, '$.slug') FROM json_each(excluded.owed) WHERE type = 'object')
-			UNION SELECT json_extract(value, '$.slug'), json_extract(value, '$.addr') FROM json_each(excluded.owed) WHERE type = 'object'
-			ORDER BY slug))`,
-		rec.InstallID, rec.SweptAt.Unix(), list(strs(rec.Removed)), list(strs(rec.Others)), list(strs(rec.Skipped)), done, list(owed), list(strs(rec.Settled)))
-	return err
+		for _, o := range rec.Owed {
+			if o.Slug != "" && !slices.ContainsFunc(owed, func(e SweepOwed) bool { return e.Slug == o.Slug }) {
+				owed = append(owed, SweepOwed{Slug: o.Slug, Addr: o.Addr, ID: newOwedID()})
+			}
+		}
+		slices.SortStableFunc(owed, func(a, b SweepOwed) int { return strings.Compare(a.Slug, b.Slug) })
+		_, err := tx.Exec(`INSERT INTO securevm_sweeps (install_id, swept_at, removed, others, skipped, done, owed) VALUES (?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(install_id) DO UPDATE SET
+			removed = `+sweepUnion("removed")+`,
+			others = `+sweepUnion("others")+`,
+			skipped = `+sweepUnion("skipped")+`,
+			done = MAX(securevm_sweeps.done, excluded.done),
+			owed = excluded.owed`,
+			rec.InstallID, rec.SweptAt.Unix(), list(strs(rec.Removed)), list(strs(rec.Others)), list(strs(rec.Skipped)), done, list(owed))
+		return err
+	})
+}
+
+// ClaimSweepOwed claims the row's entry o for the process lease, so that
+// only this process sends its slug to the services. It succeeds only while
+// the row still holds that entry (Same), with no lease, a lease of this
+// process, or a lease taken at least ttl before now. It answers the entry as
+// claimed, with an ID. An entry settled or written again since o was read
+// is not claimed: the caller's view of it is stale.
+func (s *Store) ClaimSweepOwed(installID string, o SweepOwed, lease string, now time.Time, ttl time.Duration) (SweepOwed, bool, error) {
+	var claimed SweepOwed
+	var ok bool
+	err := s.sweepOwedTx(installID, func(tx *sql.Tx, row []SweepOwed) error {
+		ok = false
+		i := slices.IndexFunc(row, o.Same)
+		if i < 0 {
+			return nil
+		}
+		e := row[i]
+		if e.Lease != "" && e.Lease != lease && now.Sub(time.Unix(e.LeaseAt, 0)) < ttl {
+			return nil
+		}
+		if e.ID == "" {
+			e.ID = newOwedID()
+		}
+		e.Lease, e.LeaseAt = lease, now.Unix()
+		row[i] = e
+		b, _ := json.Marshal(row)
+		if _, err := tx.Exec(`UPDATE securevm_sweeps SET owed = ? WHERE install_id = ?`, string(b), installID); err != nil {
+			return err
+		}
+		claimed, ok = e, true
+		return nil
+	})
+	return claimed, ok, err
+}
+
+// sweepOwedTx runs write in one transaction with installID's owed entries
+// as the row holds them (none without a row), and commits. A busy database,
+// or a write by another process since the read, runs it again.
+func (s *Store) sweepOwedTx(installID string, write func(tx *sql.Tx, row []SweepOwed) error) error {
+	return retryBusy(func() error {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		raw := "[]"
+		if err := tx.QueryRow(`SELECT owed FROM securevm_sweeps WHERE install_id = ?`, installID).Scan(&raw); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		row, err := parseOwed(raw)
+		if err != nil {
+			return err
+		}
+		if err := write(tx, row); err != nil {
+			return err
+		}
+		return tx.Commit()
+	})
 }
 
 // sweepUnion is the SQL for the sorted union of column's list in the row
@@ -162,9 +270,8 @@ func (s *Store) GetSecureVMSweep(installID string) (SecureVMSweep, bool, error) 
 			return SecureVMSweep{}, false, err
 		}
 	}
-	if err := json.Unmarshal([]byte(owed), &rec.Owed); err != nil {
+	if rec.Owed, err = parseOwed(owed); err != nil {
 		return SecureVMSweep{}, false, err
 	}
-	rec.Owed = slices.DeleteFunc(rec.Owed, func(o SweepOwed) bool { return o.Slug == "" })
 	return rec, true, nil
 }

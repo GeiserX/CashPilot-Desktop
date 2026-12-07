@@ -490,7 +490,7 @@ func TestSweepOwedSlugOutlivesTheProcess(t *testing.T) {
 			t.Fatal("no error")
 		}
 		rec, ok, _ := l.st.GetSecureVMSweep(sweepID)
-		if !ok || rec.Done || !slices.Equal(rec.Owed, []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr}}) || !l.rows["repocket"] || len(l.copies) != 0 {
+		if !ok || rec.Done || !slices.Equal(owedOf(rec), []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr}}) || !l.rows["repocket"] || len(l.copies) != 0 {
 			t.Fatalf("record %+v, %v; rows %v, left %+v", rec, ok, l.rows, l.copies)
 		}
 		l.slugErr = nil
@@ -569,7 +569,7 @@ func TestSweepOwedSlugPinnedToItsEngine(t *testing.T) {
 			t.Fatal("no error")
 		}
 		rec, ok, _ := l.st.GetSecureVMSweep(sweepID)
-		if !ok || rec.Done || !slices.Equal(rec.Owed, owesA) || len(l.slugs) != 0 {
+		if !ok || rec.Done || !slices.Equal(owedOf(rec), owesA) || len(l.slugs) != 0 {
 			t.Fatalf("record %+v, %v; manager %q", rec, ok, l.slugs)
 		}
 		l.mu.Lock()
@@ -584,7 +584,7 @@ func TestSweepOwedSlugPinnedToItsEngine(t *testing.T) {
 			t.Fatalf("rows %v, left %+v", l.rows, l.copies)
 		}
 		rec, _, _ := l.st.GetSecureVMSweep(sweepID)
-		if rec.Done || !slices.Equal(rec.Owed, owesA) || slices.Contains(rec.Removed, oursHere.Name) {
+		if rec.Done || !slices.Equal(owedOf(rec), owesA) || slices.Contains(rec.Removed, oursHere.Name) {
 			t.Fatalf("record %+v", rec)
 		}
 		for i, pin := range l.pins {
@@ -714,7 +714,7 @@ func TestSweepOwedSlugStaysWhileItsEngineHoldsACopy(t *testing.T) {
 				t.Fatal("no error")
 			}
 			rec, _, _ := l.st.GetSecureVMSweep(sweepID)
-			if rec.Done || !slices.Equal(rec.Owed, []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr}}) || !l.rows["repocket"] {
+			if rec.Done || !slices.Equal(owedOf(rec), []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr}}) || !l.rows["repocket"] {
 				t.Fatalf("record %+v; rows %v", rec, l.rows)
 			}
 			for i, pin := range l.pins {
@@ -1020,39 +1020,40 @@ func TestSweepWriteNeverBringsBackASlugAnotherProcessSettled(t *testing.T) {
 	l := newSweepLab(t)
 	l.copies = []allow.HostCopy{oursHere}
 	l.rows["repocket"] = true
-	transient := errors.New("still starting")
 	// The first process takes the copy by ID; the manager fails.
-	l.slugErr = transient
+	l.slugErr = errors.New("still starting")
 	if _, err := l.sweep(); err == nil {
 		t.Fatal("no error")
 	}
-	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(rec.Owed, []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr}}) {
+	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(owedOf(rec), []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr}}) {
 		t.Fatalf("record %+v", rec)
 	}
 	l.slugErr = nil
 	l.now = l.now.Add(sweepRetry + time.Second)
-	// Process X reads the record; then process Y settles repocket, and X's
-	// manager fails.
+	// Process X reads the record; then process Y settles repocket. X's run
+	// then fails on repocket, as the engine moved, and writes a record, as
+	// it removed another copy by ID.
 	x := l.process()
 	x.store = &hookSweepStore{Store: l.st, afterGet: func() {
 		if ran, err := l.process().sweep(context.Background(), sweepID); !ran || err != nil {
 			t.Errorf("Y's sweep = %v, %v", ran, err)
 		}
 		l.mu.Lock()
-		l.slugErr = transient
+		l.at = "tcp://198.51.100.7:2376"
+		l.copies = append(l.copies, oursThere)
 		l.mu.Unlock()
 	}}
 	if _, err := x.sweep(context.Background(), sweepID); err == nil {
 		t.Fatal("no error")
 	}
 	rec, _, _ := l.st.GetSecureVMSweep(sweepID)
-	if !rec.Done || len(rec.Owed) != 0 || l.rows["repocket"] {
+	if !rec.Done || len(rec.Owed) != 0 || l.rows["repocket"] || !slices.Contains(rec.Removed, oursThere.Name) {
 		t.Fatalf("after X's write: record %+v, rows %v", rec, l.rows)
 	}
 	// The user deploys repocket again; a minute later every process sweeps.
 	l.mu.Lock()
 	l.rows["repocket"] = true
-	l.slugErr = nil
+	l.at = ""
 	l.now = l.now.Add(sweepRetry + time.Second)
 	calls := len(l.slugs)
 	l.mu.Unlock()
@@ -1063,6 +1064,71 @@ func TestSweepWriteNeverBringsBackASlugAnotherProcessSettled(t *testing.T) {
 	}
 	if len(l.slugs) != calls || !l.rows["repocket"] {
 		t.Fatalf("the manager removed %q again; row %v", l.slugs[calls:], l.rows["repocket"])
+	}
+}
+
+// A slug carried from the record goes to the manager only once this run
+// claimed it in the record. When another process settled it after this run
+// read the record, and the user deployed the earner again, this run leaves
+// it: its view of the record is stale.
+func TestSweepNeverRemovesACarriedSlugSettledSinceTheRead(t *testing.T) {
+	l := newSweepLab(t)
+	l.copies = []allow.HostCopy{oursHere}
+	l.rows["repocket"] = true
+	l.slugErr = errors.New("still starting")
+	if _, err := l.sweep(); err == nil {
+		t.Fatal("no error")
+	}
+	l.slugErr = nil
+	l.now = l.now.Add(sweepRetry + time.Second)
+	calls := 0
+	x := l.process()
+	x.store = &hookSweepStore{Store: l.st, afterGet: func() {
+		// Process Y settles repocket; the user deploys it again.
+		if ran, err := l.process().sweep(context.Background(), sweepID); !ran || err != nil {
+			t.Errorf("Y's sweep = %v, %v", ran, err)
+		}
+		l.mu.Lock()
+		l.rows["repocket"] = true
+		calls = len(l.slugs)
+		l.mu.Unlock()
+	}}
+	if ran, err := x.sweep(context.Background(), sweepID); !ran || err != nil {
+		t.Fatalf("X's sweep = %v, %v", ran, err)
+	}
+	if len(l.slugs) != calls || !l.rows["repocket"] {
+		t.Fatalf("X removed %q through its stale view; row %v", l.slugs[calls:], l.rows["repocket"])
+	}
+	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !rec.Done || len(rec.Owed) != 0 {
+		t.Fatalf("record %+v", rec)
+	}
+}
+
+// A run that claimed a carried slug and could not settle it gives the
+// claim back in its record, so another process takes the slug on at once.
+func TestSweepGivesBackAClaimItDidNotSettle(t *testing.T) {
+	l := newSweepLab(t)
+	l.copies = []allow.HostCopy{oursHere}
+	l.rows["repocket"] = true
+	l.slugErr = errors.New("still starting")
+	if _, err := l.sweep(); err == nil {
+		t.Fatal("no error")
+	}
+	// A minute later this process claims the slug, and the manager fails.
+	l.now = l.now.Add(sweepRetry + time.Second)
+	calls := len(l.slugs)
+	if _, err := l.sweep(); err == nil || len(l.slugs) == calls {
+		t.Fatalf("the carried slug never reached the manager: %v", err)
+	}
+	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); len(rec.Owed) != 1 || rec.Owed[0].Lease != "" {
+		t.Fatalf("record %+v", rec)
+	}
+	l.slugErr = nil
+	if ran, err := l.process().sweep(context.Background(), sweepID); !ran || err != nil {
+		t.Fatalf("the other process's sweep = %v, %v", ran, err)
+	}
+	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); len(rec.Owed) != 0 || l.rows["repocket"] {
+		t.Fatalf("record %+v, rows %v", rec, l.rows)
 	}
 }
 
