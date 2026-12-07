@@ -32,7 +32,10 @@ const securevmSweepsDDL = `
 // removal through the services a sweep still owes, each with the address of
 // the engine its copies were last read on: their deployment row did not go.
 // Any Desktop process that reads the record takes them on, done or not,
-// until one removal succeeds. Settled is only written: the owed slugs this
+// until one removal succeeds. On a write, Owed are only the slugs whose
+// copies the writer read, never ones it took from the record: the row keeps
+// those itself, and one the row no longer owes was settled, so naming it
+// again would bring it back. Settled is only written: the owed slugs this
 // sweep removed, which leave Owed.
 type SecureVMSweep struct {
 	InstallID string
@@ -77,8 +80,10 @@ func (o *SweepOwed) UnmarshalJSON(b []byte) error {
 // in one statement: an empty record never hides one that removed a copy.
 // done never goes back to 0. Owed is the row's owed slugs without the
 // record's Settled ones, whatever their address, plus the record's owed
-// slugs; for a slug in both, the record's address wins. So a slug leaves
-// only once a removal of it succeeded, in whichever process.
+// slugs, which the writer read; for a slug in both, the record's address
+// wins, being the later read. So a slug leaves only once a removal of it
+// succeeded, in whichever process, and comes back only when a writer reads
+// a copy of it again.
 func (s *Store) RecordSecureVMSweep(rec SecureVMSweep) error {
 	if rec.SweptAt.IsZero() {
 		rec.SweptAt = time.Now()
