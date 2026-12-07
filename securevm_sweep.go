@@ -80,10 +80,10 @@ type hostCopySweeper struct {
 	lastTry map[string]time.Time
 	// pending is, by install, what failed runs removed, and the slugs whose
 	// manager removal is still owed when the record write that carried them
-	// failed. It goes once a finished record is written. A record write that
-	// succeeded carries the owed slugs for every process, so pending keeps
-	// none of them: another process may settle them, and this one must not
-	// remove them again.
+	// failed and no record owes them yet. It goes once a finished record is
+	// written. A record carries its owed slugs for every process until one
+	// settles them, so pending keeps none of them: another process may
+	// settle them, and this one must not remove them again.
 	pending map[string]sweepPending
 }
 
@@ -185,7 +185,11 @@ func (s *hostCopySweeper) sweep(ctx context.Context, installID string) (bool, er
 		if len(removed) > 0 || len(run.owed) > 0 || len(run.settled) > 0 {
 			if werr := s.store.RecordSecureVMSweep(store.SecureVMSweep{InstallID: installID, Removed: removed,
 				Owed: run.owed, Settled: run.settled}); werr != nil {
-				pend.owed = run.owed
+				// The record keeps a slug it already owes until a process
+				// settles it, so only the others stay here.
+				pend.owed = slices.DeleteFunc(slices.Clone(run.owed), func(o store.SweepOwed) bool {
+					return slices.ContainsFunc(prev.Owed, func(q store.SweepOwed) bool { return q.Slug == o.Slug })
+				})
 				err = errors.Join(err, werr)
 			}
 		}
