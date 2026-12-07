@@ -771,9 +771,10 @@ var ErrDeploymentSuperseded = errors.New("the deployment was removed, or deploye
 // holds only within this process. And the row goes only while it is still
 // generation gen, with the removal mark in the same transaction, and no mark
 // once a row of the slug is there again (store.RemoveDeploymentGeneration).
-// Every deploy gives the row a new generation (store.RecordDeployment), so
-// when another process removed it, or deployed again, in between, the new
-// row stays, and the removal returns ErrDeploymentSuperseded with no event
+// Every deploy gives the row a new generation (store.RecordDeployment), and
+// so does a refresh that writes another container's ID into the row
+// (store.UpsertDeployment), so when another process removed it, or deployed
+// again, in between, the new row stays, and the removal returns ErrDeploymentSuperseded with no event
 // and no mark. An empty gen reads no row and deletes the row whatever it
 // is, as Remove does.
 //
