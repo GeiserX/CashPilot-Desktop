@@ -794,6 +794,52 @@ func TestSweepNeverReplaysAStoredSlugAfterAFailedWrite(t *testing.T) {
 	}
 }
 
+// A retry on the resolved engine that fails leaves the slug owed on the
+// engine its copies were last read on. Only a removal there that succeeds
+// moves it. Otherwise a tcp DOCKER_HOST that no list reads would keep the
+// slug once the user is back on the first engine, and every run there
+// would fail before the manager.
+func TestSweepOwedSlugKeepsItsEngineWhenTheRetryElsewhereFails(t *testing.T) {
+	// Another engine, reached over tcp, so no list reads it once unset.
+	const elsewhere = "tcp://198.51.100.7:2376"
+	owesA := []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr}}
+	l := newSweepLab(t)
+	l.copies = []allow.HostCopy{oursHere}
+	l.rows["repocket"] = true
+	// 0. The manager and the removal by ID fail: the record owes repocket on
+	// the default socket. The copy there then goes with the docker CLI.
+	l.slugErr, l.idErr = errors.New("still starting"), errors.New("device busy")
+	if _, err := l.sweep(); err == nil {
+		t.Fatal("no error")
+	}
+	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(rec.Owed, owesA) {
+		t.Fatalf("record %+v", rec)
+	}
+	l.slugErr, l.idErr, l.copies = nil, nil, nil
+	// 1. DOCKER_HOST points at the tcp engine; each list still reads the
+	// default socket, empty now. The retry on the tcp engine fails once.
+	l.at, l.others = elsewhere, []string{oursHere.Addr}
+	l.slugErrOnce = errors.New("still starting")
+	l.now = l.now.Add(sweepRetry + time.Second)
+	if _, err := l.sweep(); err == nil {
+		t.Fatal("no error")
+	}
+	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(rec.Owed, owesA) || !l.rows["repocket"] {
+		t.Fatalf("record %+v, rows %v; want repocket owed on the engine its copies were read on", rec, l.rows)
+	}
+	// 2. DOCKER_HOST is unset: back on the default socket, and no list reads
+	// the tcp engine. Its "no such container" there clears the row.
+	l.at, l.others = "", nil
+	l.now = l.now.Add(sweepRetry + time.Second)
+	if ran, err := l.sweep(); !ran || err != nil {
+		t.Fatalf("sweep on the first engine = %v, %v", ran, err)
+	}
+	rec, _, _ := l.st.GetSecureVMSweep(sweepID)
+	if !rec.Done || len(rec.Owed) != 0 || l.rows["repocket"] {
+		t.Fatalf("record %+v, rows %v", rec, l.rows)
+	}
+}
+
 // A sweep still running when Undo finishes and a host deploy follows never
 // removes that deploy: before each removal it reads that install.json still
 // names this install closed, and stops without a record once it does not.
