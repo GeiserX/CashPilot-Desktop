@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -60,6 +62,9 @@ type sweepLab struct {
 	// gateClosed is what the sweep's closed check answers.
 	gateClosed bool
 	now        time.Time
+	// canon is each process's canon, and how the manager's pin compares
+	// engines; nil compares addresses as they are.
+	canon func(string) string
 }
 
 func newSweepLab(t *testing.T) *sweepLab {
@@ -81,6 +86,7 @@ func (l *sweepLab) process() *hostCopySweeper {
 	s.now = func() time.Time { l.mu.Lock(); defer l.mu.Unlock(); return l.now }
 	s.closed = func(id string) bool { l.mu.Lock(); defer l.mu.Unlock(); return l.gateClosed && id == sweepID }
 	s.resolved = func() (string, error) { l.mu.Lock(); defer l.mu.Unlock(); return l.resolvedAt(), nil }
+	s.canon = l.canon
 	return s
 }
 
@@ -128,7 +134,7 @@ func (l *sweepLab) removeSlug(_ context.Context, slug, engine string) error {
 		l.onSlug(slug)
 	}
 	at := l.resolvedAt()
-	if engine != "" && engine != at {
+	if engine != "" && (l.canon == nil && engine != at || l.canon != nil && l.canon(engine) != l.canon(at)) {
 		return fmt.Errorf("%s, not %s: %w", at, engine, runtime.ErrEngineChanged)
 	}
 	if l.slugErr != nil {
@@ -752,6 +758,143 @@ func TestSweepNeverReplaysASettledSlug(t *testing.T) {
 	}
 	if len(l.slugs) != calls || !l.rows["repocket"] {
 		t.Fatalf("the manager removed %q again; row %v", l.slugs[calls:], l.rows["repocket"])
+	}
+}
+
+// socketNames makes a socket file and two other names of it in a temp
+// folder: a link to the file, and the file's path through a linked folder,
+// as /var/run/docker.sock is /run/docker.sock on systemd distros. Each is a
+// unix address. It skips where this account cannot make links.
+func socketNames(t *testing.T) (real, link, folder string) {
+	t.Helper()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "colima", "docker.sock")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	linked := filepath.Join(dir, "docker.sock")
+	if err := os.Symlink(file, linked); err != nil {
+		t.Skipf("no symlinks here: %v", err)
+	}
+	if err := os.Symlink(filepath.Dir(file), filepath.Join(dir, "run")); err != nil {
+		t.Skipf("no symlinks here: %v", err)
+	}
+	return "unix://" + file, "unix://" + linked, "unix://" + filepath.Join(dir, "run", "docker.sock")
+}
+
+// One engine reached under two names of its socket is one engine. A slug
+// owed under one name settles once Desktop resolves the other, and a list
+// that read the engine under the other name read the slug's engine.
+// Without this a symlinked default socket, or DOCKER_HOST on /run where the
+// record says /var/run, keeps the slug owed and every run fails before the
+// manager, though the engine is readable and empty.
+func TestSweepOwedSlugSettlesUnderAnotherNameOfItsEngine(t *testing.T) {
+	const elsewhere = "tcp://198.51.100.7:2376"
+	real, link, folder := socketNames(t)
+	setup := func(t *testing.T, owedAt string) *sweepLab {
+		t.Helper()
+		l := newSweepLab(t)
+		l.canon = runtime.CanonicalEngine
+		l.s = l.process()
+		l.rows["repocket"] = true
+		if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID, Done: true,
+			Owed: []store.SweepOwed{{Slug: "repocket", Addr: owedAt}}}); err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	for _, c := range []struct{ name, owed, resolved string }{
+		{"a link to the socket", link, real},
+		{"the socket a link names", real, link},
+		{"a linked folder", folder, real},
+		{"the other name of a linked folder", real, folder},
+	} {
+		t.Run("Desktop resolves "+c.name, func(t *testing.T) {
+			l := setup(t, c.owed)
+			l.at = c.resolved
+			if ran, err := l.sweep(); !ran || err != nil {
+				t.Fatalf("sweep = %v, %v", ran, err)
+			}
+			if rec, _, _ := l.st.GetSecureVMSweep(sweepID); len(rec.Owed) != 0 || l.rows["repocket"] {
+				t.Fatalf("record %+v, rows %v", rec, l.rows)
+			}
+		})
+		t.Run("a list reads "+c.name+" empty", func(t *testing.T) {
+			l := setup(t, c.owed)
+			l.at, l.others = elsewhere, []string{c.resolved}
+			if ran, err := l.sweep(); !ran || err != nil {
+				t.Fatalf("sweep = %v, %v", ran, err)
+			}
+			if rec, _, _ := l.st.GetSecureVMSweep(sweepID); len(rec.Owed) != 0 || l.rows["repocket"] {
+				t.Fatalf("record %+v, rows %v", rec, l.rows)
+			}
+			if !slices.Equal(l.pins, []string{elsewhere}) {
+				t.Fatalf("manager pinned to %q", l.pins)
+			}
+		})
+		t.Run("a list reads a copy under "+c.name, func(t *testing.T) {
+			l := setup(t, c.owed)
+			l.at, l.others = elsewhere, []string{c.resolved}
+			l.copies = []allow.HostCopy{{Engine: c.resolved, Addr: c.resolved, ID: "a1", Name: oursHere.Name, Slug: "repocket", Ours: true}}
+			l.idErr = errors.New("device busy")
+			if _, err := l.sweep(); err == nil {
+				t.Fatal("no error")
+			}
+			if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(owedOf(rec), []store.SweepOwed{{Slug: "repocket", Addr: c.owed}}) || !l.rows["repocket"] {
+				t.Fatalf("record %+v, rows %v", rec, l.rows)
+			}
+			if len(l.slugs) != 0 {
+				t.Fatalf("the manager was sent %q while the engine holds a copy", l.slugs)
+			}
+		})
+	}
+}
+
+// A slug whose copies a list read under a link is owed on the socket the
+// link named then. When the link later names another engine, Desktop
+// resolving the link is that other engine, and the slug stays owed on the
+// first one: its "no such container" there would clear the row while the
+// copy may still run on the first.
+func TestSweepOwedSlugKeepsTheSocketItsLinkNamed(t *testing.T) {
+	real, link, _ := socketNames(t)
+	file := strings.TrimPrefix(real, "unix://")
+	l := newSweepLab(t)
+	l.canon = runtime.CanonicalEngine
+	l.s = l.process()
+	l.at = link
+	l.copies = []allow.HostCopy{{Addr: link, ID: "a1", Name: oursHere.Name, Slug: "repocket", Ours: true}}
+	l.rows["repocket"] = true
+	l.slugErr = errors.New("still starting")
+	if _, err := l.sweep(); err == nil {
+		t.Fatal("no error")
+	}
+	owesReal := []store.SweepOwed{{Slug: "repocket", Addr: runtime.CanonicalEngine(real)}}
+	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(owedOf(rec), owesReal) {
+		t.Fatalf("record %+v", rec)
+	}
+	// The link now names another engine's socket.
+	other := filepath.Join(filepath.Dir(file), "other.sock")
+	if err := os.WriteFile(other, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := strings.TrimPrefix(link, "unix://")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, path); err != nil {
+		t.Fatal(err)
+	}
+	l.slugErr = nil
+	calls := len(l.slugs)
+	l.now = l.now.Add(sweepRetry + time.Second)
+	if _, err := l.sweep(); err == nil {
+		t.Fatal("no error")
+	}
+	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(owedOf(rec), owesReal) || !l.rows["repocket"] || len(l.slugs) != calls {
+		t.Fatalf("record %+v, rows %v, manager %q", rec, l.rows, l.slugs[calls:])
 	}
 }
 

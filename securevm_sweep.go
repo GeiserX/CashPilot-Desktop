@@ -70,8 +70,12 @@ type hostCopySweeper struct {
 	// resolved is the address of the engine Desktop resolves now
 	// (runtime.ResolvedEngine); nil checks nothing.
 	resolved func() (string, error)
-	store    sweepStore
-	now      func() time.Time
+	// canon names an engine by its address with a unix socket's path after
+	// symlinks (runtime.CanonicalEngine), so two names of one socket are one
+	// engine; nil keeps the address as it is.
+	canon func(string) string
+	store sweepStore
+	now   func() time.Time
 	// closed reports that root's install.json still names installID with
 	// the gate closed.
 	closed func(installID string) bool
@@ -113,6 +117,7 @@ func (a *App) wireSecureVMSweep() {
 		},
 		runtime.RemoveHostCopy, a.store)
 	a.secureVMSweeper.resolved = runtime.ResolvedEngine
+	a.secureVMSweeper.canon = runtime.CanonicalEngine
 	a.secureVMSweeper.closed = func(installID string) bool {
 		st := allow.ReadGate(allow.InstallFile, os.Getuid())
 		return st.Closed && st.InstallID == installID
@@ -209,6 +214,14 @@ func (s *hostCopySweeper) sweep(ctx context.Context, installID string) (bool, er
 	return true, nil
 }
 
+// engine is addr as canon names it.
+func (s *hostCopySweeper) engine(addr string) string {
+	if s.canon == nil {
+		return addr
+	}
+	return s.canon(addr)
+}
+
 // owesSlug reports that owed holds slug.
 func owesSlug(owed []store.SweepOwed, slug string) bool {
 	return slices.ContainsFunc(owed, func(o store.SweepOwed) bool { return o.Slug == slug })
@@ -261,7 +274,8 @@ type sweepRun struct {
 // address of the engine their copies were last read on: carried are the
 // record's, read are the ones this process read and no record owes yet. A
 // slug whose copies the first list reads on the resolved engine takes that
-// list's address, and counts as read. run.owed holds only the read slugs
+// list's address, as canon names it, and counts as read. Engines compare
+// as canon names them, so two names of one socket are one engine. run.owed holds only the read slugs
 // still owed. The manager resolves the engine again, and a "no such
 // container" there clears the row, so a slug with an address goes to it
 // only pinned to that address: not while the engine Desktop resolves is
@@ -310,7 +324,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, carr
 	for _, c := range scan.Copies {
 		if c.Ours && c.Engine == "" {
 			names[c.Slug] = append(names[c.Slug], c.Name)
-			todo[c.Slug], fresh[c.Slug] = c.Addr, true
+			todo[c.Slug], fresh[c.Slug] = s.engine(c.Addr), true
 		}
 	}
 	// pinned fails when the engine Desktop resolves is not addr.
@@ -322,7 +336,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, carr
 		if err != nil {
 			return err
 		}
-		if now != addr {
+		if s.engine(now) != s.engine(addr) {
 			return fmt.Errorf("%s: %w", addr, errSweepEngineMoved)
 		}
 		return nil
@@ -363,9 +377,13 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, carr
 	}
 	run.left = allow.Scan{Skipped: after.Skipped, Read: after.Read}
 	stays := map[string]bool{}
-	// kept are slug and address of each copy of Desktop's still there.
+	// kept are slug and engine of each copy of Desktop's still there, and
+	// listed the engines the second list read, each as canon names it.
 	type at struct{ slug, addr string }
-	kept := map[at]bool{}
+	kept, listed := map[at]bool{}, map[string]bool{}
+	for _, addr := range after.Read {
+		listed[s.engine(addr)] = true
+	}
 	for _, c := range after.Copies {
 		if !c.Ours {
 			run.left.Copies = append(run.left.Copies, c)
@@ -377,7 +395,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, carr
 		}
 		if err := s.removeID(ctx, c.Engine, c.Addr, c.ID); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", c.Name, err))
-			kept[at{c.Slug, c.Addr}] = true
+			kept[at{c.Slug, s.engine(c.Addr)}] = true
 			if c.Engine == "" {
 				stays[c.Slug] = true
 			}
@@ -396,7 +414,8 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, carr
 	if s.resolved != nil {
 		if now, err := s.resolved(); err == nil {
 			for slug := range slugErrs {
-				if addr := todo[slug]; addr != "" && addr != now && slices.Contains(after.Read, addr) && !kept[at{slug, addr}] {
+				addr, now := s.engine(todo[slug]), s.engine(now)
+				if addr != "" && addr != now && listed[addr] && !kept[at{slug, addr}] {
 					retry[slug] = now
 				}
 			}

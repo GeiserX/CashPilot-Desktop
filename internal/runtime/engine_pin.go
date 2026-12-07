@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"path/filepath"
+	"strings"
 )
 
 // The engine pin. A caller that read containers on one engine and acts on
@@ -12,7 +14,8 @@ import (
 // under that context: a client of another engine, because DOCKER_HOST or
 // the current context moved since, fails the request with ErrEngineChanged
 // before it leaves this process. So a "no such container" under a pinned
-// context always comes from the pinned engine.
+// context always comes from the pinned engine. Addresses compare by
+// CanonicalEngine, so another name of the same socket is the same engine.
 
 type pinKey struct{}
 
@@ -35,8 +38,25 @@ func (g *gate) pinned(req *http.Request) error {
 	if g.cli == nil {
 		return fmt.Errorf("%s: %w", want, ErrEngineChanged)
 	}
-	if got := g.cli.DaemonHost(); got != want {
+	if got := g.cli.DaemonHost(); CanonicalEngine(got) != CanonicalEngine(want) {
 		return fmt.Errorf("%s, not %s: %w", got, want, ErrEngineChanged)
 	}
 	return nil
+}
+
+// CanonicalEngine is addr with a unix socket's path after symlinks, so the
+// names of one socket name one engine: /var/run/docker.sock and
+// /run/docker.sock where /var/run links to /run, or a link to colima's
+// socket and the socket itself. Any other address, and a path that does
+// not resolve, stay as they are.
+func CanonicalEngine(addr string) string {
+	path, ok := strings.CutPrefix(addr, "unix://")
+	if !ok || path == "" {
+		return addr
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return addr
+	}
+	return "unix://" + real
 }
