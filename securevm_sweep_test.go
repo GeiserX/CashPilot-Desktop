@@ -1955,10 +1955,9 @@ func TestSweepCopyOnAnUnreadEngineGoesOnceItIsReadAgain(t *testing.T) {
 	if !rec.Done || !slices.Equal(rec.Owed, []store.SweepOwed{{Slug: "repocket", Addr: tcp, Gen: g}}) || len(l.copies) != 1 {
 		t.Fatalf("run 2: record %+v, left %+v", rec, l.copies)
 	}
-	if lines := l.s.seen(sweepID); len(lines) != 0 {
+	if lines := sweepLines(rec); len(lines) != 0 {
 		t.Fatalf("Changes %q with no removal", lines)
 	}
-	waitSweepIdle(t, l)
 	l.at = tcp
 	l.now = l.now.Add(sweepRetry + time.Second)
 	if ran, err := l.sweep(); !ran || err != nil {
