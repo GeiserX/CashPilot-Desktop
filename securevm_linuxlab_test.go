@@ -85,6 +85,24 @@ const (
 	// The guard's repair and a green proof of the new gen.
 	labRestoreLimit = 8 * time.Minute
 	labUndoLimit    = 20 * time.Minute
+	// Root shows a change of network (gen moves, or the guest is cut) about
+	// 0.3 s after the burst ends: netwatch's quiet gap.
+	labMovedLimit = 30 * time.Second
+)
+
+// The run's own budget comes out of go test's -timeout, which panics the
+// binary and skips every Cleanup when it fires. The steps stop early enough
+// that the diagnostics and the removal still run inside it.
+const (
+	// labDumpLimit bounds the diagnostics a failed run prints.
+	labDumpLimit = 5 * time.Minute
+	// labRemoveLimit bounds the removal of what a failed run left: remove
+	// --yes and the sweep of host copies.
+	labRemoveLimit = 10 * time.Minute
+	// labMargin covers the steps' own cleanups after the budget ran out.
+	labMargin = 5 * time.Minute
+	// labRunLimit is the budget when go test has no deadline.
+	labRunLimit = 80 * time.Minute
 )
 
 // labHex is n random bytes in hex. Every value that looks like a secret is
@@ -237,6 +255,41 @@ func labConnected(st securevm.Status) bool {
 	return labHeld(st) && st.Network == securevm.NetConnected
 }
 
+// labGuard reads root's status.json, which every user may read.
+func labGuard() (linuxvm.GuardStatus, error) {
+	b, err := os.ReadFile(linuxvm.StatusFile)
+	if err != nil {
+		return linuxvm.GuardStatus{}, err
+	}
+	return linuxvm.ParseStatus(b)
+}
+
+// labNetMoved waits, for at most labMovedLimit, until status.json shows that
+// root handled a change of network made after before was read: gen moved
+// past it, or a guest that was up is cut. Until then status.json and the
+// engine's worker cache still read the old network as connected, so a step
+// that waits for connected straight after a change would talk to the guest
+// across the coming cut. It reports whether root showed the change.
+func labNetMoved(ctx context.Context, t *testing.T, before linuxvm.GuardStatus) bool {
+	t.Helper()
+	deadline := time.Now().Add(labMovedLimit)
+	for {
+		s, err := labGuard()
+		if err == nil && (s.Gen > before.Gen || (before.Tap == linuxvm.TapUp && s.Tap == linuxvm.TapDown)) {
+			t.Logf("root saw the change of network: gen %d (was %d), tap %s", s.Gen, before.Gen, s.Tap)
+			return true
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			t.Logf("root showed no change of network within %s: gen %d (was %d), tap %q (%v)", labMovedLimit, s.Gen, before.Gen, s.Tap, err)
+			return false
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
 // labTarget is the worker's address as root's install.json names it.
 func labTarget(t *testing.T) (linuxvm.Install, linuxvm.Target) {
 	t.Helper()
@@ -337,7 +390,15 @@ func TestLinuxVMLab(t *testing.T) {
 	if uid == 0 {
 		t.Fatal("the lab runs as the user Desktop runs as, not root")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 85*time.Minute)
+	budget := labRunLimit
+	if dl, ok := t.Deadline(); ok {
+		budget = time.Until(dl) - labDumpLimit - labRemoveLimit - labMargin
+	}
+	if budget < labInstallLimit {
+		t.Fatalf("the run would have %s before go test's -timeout leaves room for the diagnostics and the removal; run with -timeout 100m", budget.Round(time.Second))
+	}
+	t.Logf("the steps have %s; the diagnostics and the removal get %s after them", budget.Round(time.Second), labDumpLimit+labRemoveLimit)
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
 	if out, err := labSudo(ctx, "true"); err != nil {
 		t.Fatalf("sudo -n does not work here: %v %s", err, out)
@@ -357,11 +418,13 @@ func TestLinuxVMLab(t *testing.T) {
 	// Registered before anything is made, so a failed run leaves nothing:
 	// the diagnostics first, then the VM, then the host copies.
 	t.Cleanup(func() {
-		cctx, ccancel := context.WithTimeout(context.Background(), labUndoLimit)
-		defer ccancel()
 		if t.Failed() {
-			labDump(cctx)
+			dctx, dcancel := context.WithTimeout(context.Background(), labDumpLimit)
+			labDump(dctx)
+			dcancel()
 		}
+		cctx, ccancel := context.WithTimeout(context.Background(), labRemoveLimit)
+		defer ccancel()
 		labRemoveVM(cctx)
 		removed, _, err := a.secureVMSweeper.removeOurs(cctx)
 		labf("cleanup: host copies removed %q: %v", removed, err)
@@ -387,7 +450,7 @@ func TestLinuxVMLab(t *testing.T) {
 		{"5_wrong_route", false, func(t *testing.T) { labStep5(ctx, t, e, uid) }},
 		{"6_place_on_host", false, func(t *testing.T) { labStep6(ctx, t, a, e, uid, progress) }},
 		{"7_broken_fence_leaves_held", false, func(t *testing.T) { labStep7(ctx, t, e) }},
-		{"8_undo", false, func(t *testing.T) { labStep8(ctx, t, a, e, creds, progress) }},
+		{"8_undo", false, func(t *testing.T) { labStep8(ctx, t, a, e, uid, creds, progress) }},
 	}
 	for _, s := range steps {
 		if !labStep(t, s.name, s.run) && s.fatal {
@@ -492,22 +555,7 @@ func labStep3(ctx context.Context, t *testing.T, a *App, e *linuxvm.Engine, uid 
 	}
 	_, tg := labTarget(t)
 	w := linuxvm.NewDeviceClient(tg, linuxvm.KeyFile, uid)
-	err := e.Place(ctx, labSlug, securevm.VM, progress)
-	var may securevm.MayStillRun
-	if errors.As(err, &may) {
-		// The record stays deploying. The page's Try again settles it once
-		// the guest shows the container; so does this.
-		t.Logf("Place: %v; waiting for the guest to show the container, then Try again", err)
-		deadline := time.Now().Add(4 * time.Minute)
-		for time.Now().Before(deadline) {
-			if s, err := w.DeployState(ctx, labSlug); err == nil && s.Exists {
-				break
-			}
-			time.Sleep(5 * time.Second)
-		}
-		err = e.Place(ctx, labSlug, securevm.VM, progress)
-	}
-	if err != nil {
+	if err := labPlaceVM(ctx, t, e, w, progress); err != nil {
 		t.Fatalf("Place %s in the VM: %v", labSlug, err)
 	}
 	state, err := w.DeployState(ctx, labSlug)
@@ -522,6 +570,28 @@ func labStep3(ctx context.Context, t *testing.T, a *App, e *linuxvm.Engine, uid 
 		t.Fatalf("the record is %+v (found %v, %v), want placed with the container %s", rec, has, err, state.Container)
 	}
 	t.Logf("the guest shows %s as %s; the record is placed", labSlug, state.Container[:12])
+}
+
+// labPlaceVM places repocket in the VM as the page does, with one Try again
+// after a MayStillRun once the guest shows the container.
+func labPlaceVM(ctx context.Context, t *testing.T, e *linuxvm.Engine, w *linuxvm.Client, progress securevm.Progress) error {
+	t.Helper()
+	err := e.Place(ctx, labSlug, securevm.VM, progress)
+	var may securevm.MayStillRun
+	if !errors.As(err, &may) {
+		return err
+	}
+	// The record stays deploying. The page's Try again settles it once the
+	// guest shows the container; so does this.
+	t.Logf("Place: %v; waiting for the guest to show the container, then Try again", err)
+	deadline := time.Now().Add(4 * time.Minute)
+	for time.Now().Before(deadline) && ctx.Err() == nil {
+		if s, err := w.DeployState(ctx, labSlug); err == nil && s.Exists {
+			break
+		}
+		time.Sleep(5 * time.Second)
+	}
+	return e.Place(ctx, labSlug, securevm.VM, progress)
 }
 
 // Step 4. A host Deploy of repocket meets the gate, here and from a second
@@ -580,17 +650,26 @@ func TestLinuxVMLabSecondDesktop(t *testing.T) {
 	t.Logf("refused: %v", err)
 }
 
-// Step 5. A policy rule sends VN_IP through a dummy link; VH_IP stays on
-// cpvm-host. The engine's device-bound client still gets 200, and a counter
-// of this user's packets to VN_IP:8081 out of the dummy stays at 0. The
-// control: a dial without the device binding goes out the dummy.
+// Step 5. A policy rule sends this user's packets to VN_IP through a dummy
+// link; VH_IP stays on cpvm-host. The engine's device-bound client still gets
+// 200, and a counter of this user's packets to VN_IP:8081 out of the dummy
+// stays at 0. The control: a dial without the device binding goes out the
+// dummy.
+//
+// The rule matches only this user's uid. The namespace's own traffic and the
+// guest's leave masqueraded to VN_IP, so their replies come back to VN_IP;
+// a rule for every packet to VN_IP would send those replies out the dummy,
+// and with them the guard's own egress lookup, which keeps the guest cut for
+// as long as the rule stands. Forwarded packets, root's guard and the
+// reverse-path check all look routes up as uid 0, so they stay on main.
 //
 // The route is a default route in a table of its own. net_conflict reads
 // every table and takes a route of /29 or narrower inside the guest's
 // network for an overlap, which would keep the guest cut off, but it skips
-// default routes. The rule and the route are a change of network, so
-// netwatch cuts the guest and the guard checks again; the 200 is awaited
-// after that, and the counter covers every try, the cut included.
+// default routes. The rule and the route are still a change of network, so
+// netwatch cuts the guest and the guard checks again; the step waits for root
+// to show that change and for the guard to connect the guest again before
+// the 200, and the counter covers every try.
 func labStep5(ctx context.Context, t *testing.T, e *linuxvm.Engine, uid int) {
 	if st, _, ok := labWait(ctx, t, e, "waiting for connected", labHeldAgainLimit, 5*time.Second, func(st securevm.Status) bool {
 		return st.Installed && st.Network == securevm.NetConnected
@@ -603,11 +682,16 @@ func labStep5(ctx context.Context, t *testing.T, e *linuxvm.Engine, uid int) {
 	counter := []string{"POSTROUTING", "-o", labDummy, "-d", vn + "/32", "-p", "tcp", "--dport", strconv.Itoa(linuxvm.WorkerPort),
 		"-m", "owner", "--uid-owner", strconv.Itoa(uid), "-m", "comment", "--comment", labTag, "-j", "ACCEPT"}
 	mangle := []string{"iptables", "-w", "-t", "mangle"}
+	// The rule, for this uid's own sockets only.
+	rule := []string{"to", vn + "/32", "uidrange", strconv.Itoa(uid) + "-" + strconv.Itoa(uid), "lookup", labTable, "priority", labPriority}
 	t.Cleanup(func() {
-		cctx, ccancel := context.WithTimeout(context.Background(), time.Minute)
+		cctx, ccancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer ccancel()
+		// Removing them is a change of network too: step 6 must not start
+		// on the connected reading from before netwatch's cut.
+		before, gerr := labGuard()
 		for _, argv := range [][]string{
-			{"ip", "-4", "rule", "del", "to", vn + "/32", "lookup", labTable, "priority", labPriority},
+			slices.Concat([]string{"ip", "-4", "rule", "del"}, rule),
 			{"ip", "-4", "route", "flush", "table", labTable},
 			slices.Concat(mangle, []string{"-D"}, counter),
 			{"ip", "link", "del", labDummy},
@@ -616,13 +700,22 @@ func labStep5(ctx context.Context, t *testing.T, e *linuxvm.Engine, uid int) {
 				t.Logf("cleanup %q: %v %s", argv, err, out)
 			}
 		}
+		if gerr != nil {
+			t.Logf("cleanup: status.json before the removal: %v", gerr)
+			return
+		}
+		labNetMoved(cctx, t, before)
 	})
+	before, err := labGuard()
+	if err != nil {
+		t.Fatalf("status.json before the rule: %v", err)
+	}
 	for _, argv := range [][]string{
 		{"ip", "link", "add", labDummy, "type", "dummy"},
 		{"ip", "link", "set", labDummy, "up"},
 		slices.Concat(mangle, []string{"-I", counter[0], "1"}, counter[1:]),
 		{"ip", "-4", "route", "add", "default", "dev", labDummy, "table", labTable},
-		{"ip", "-4", "rule", "add", "to", vn + "/32", "lookup", labTable, "priority", labPriority},
+		slices.Concat([]string{"ip", "-4", "rule", "add"}, rule),
 	} {
 		if out, err := labSudo(ctx, argv...); err != nil {
 			t.Fatalf("%q: %v %s", argv, err, out)
@@ -636,8 +729,9 @@ func labStep5(ctx context.Context, t *testing.T, e *linuxvm.Engine, uid int) {
 	if !strings.Contains(string(free), "dev "+labDummy) {
 		t.Fatalf("the policy rule does not send %s out %s, so the test would prove nothing", vn, labDummy)
 	}
-	// The worker's replies come in on cpvm-host while the rule points the
-	// way back at the dummy: strict reverse-path filtering would drop them.
+	// The reverse-path check of the worker's replies on cpvm-host looks
+	// routes up as uid 0, so the rule does not send it to the dummy. The
+	// values are logged for a run that fails here all the same.
 	for _, iface := range []string{"all", linuxvm.VethHost} {
 		b, _ := os.ReadFile("/proc/sys/net/ipv4/conf/" + iface + "/rp_filter")
 		t.Logf("rp_filter %s = %s", iface, strings.TrimSpace(string(b)))
@@ -661,11 +755,20 @@ func labStep5(ctx context.Context, t *testing.T, e *linuxvm.Engine, uid int) {
 		return 0
 	}
 
+	// Root cuts the guest for the change and the guard connects it again;
+	// the 200 is asked for after that.
+	labNetMoved(ctx, t, before)
+	if st, took, ok := labWait(ctx, t, e, "waiting for connected with the rule in place", labConnectLimit, 5*time.Second, func(st securevm.Status) bool {
+		return st.Installed && st.Network == securevm.NetConnected
+	}); !ok {
+		t.Fatalf("the guard did not connect the guest again within %s with the rule in place: %s", labConnectLimit, labStatusLine(st))
+	} else {
+		t.Logf("connected again with the rule in place after %s", took.Round(time.Second))
+	}
 	w := linuxvm.NewDeviceClient(tg, linuxvm.KeyFile, uid)
 	began := time.Now()
 	tries := 0
 	var ws linuxvm.WorkerStatus
-	var err error
 	for {
 		tries++
 		if ws, err = w.Status(ctx); err == nil {
@@ -702,8 +805,9 @@ func labStep5(ctx context.Context, t *testing.T, e *linuxvm.Engine, uid int) {
 // Step 6. Place host: the guest's checked state says absent and the record
 // is gone.
 func labStep6(ctx context.Context, t *testing.T, a *App, e *linuxvm.Engine, uid int, progress securevm.Progress) {
-	// Step 5's rule and its removal were changes of network; the guard
-	// checks again before the worker answers.
+	// Step 5's rule and its removal were changes of network; its cleanup
+	// waited for root to show the removal, and the guard checks again
+	// before the worker answers.
 	if st, _, ok := labWait(ctx, t, e, "waiting for connected", labConnectLimit, 5*time.Second, func(st securevm.Status) bool {
 		return st.Installed && st.Network == securevm.NetConnected
 	}); !ok {
@@ -767,8 +871,30 @@ func labStep7(ctx context.Context, t *testing.T, e *linuxvm.Engine) {
 }
 
 // Step 8. Undo leaves nothing, clears the records, and the gate opens: a
-// host Deploy of repocket works again.
-func labStep8(ctx context.Context, t *testing.T, a *App, e *linuxvm.Engine, creds map[string]string, progress securevm.Progress) {
+// host Deploy of repocket works again. Step 6 took the only record away, so
+// repocket goes back into the VM first: Undo must have a record to clear.
+func labStep8(ctx context.Context, t *testing.T, a *App, e *linuxvm.Engine, uid int, creds map[string]string, progress securevm.Progress) {
+	if st, _, ok := labWait(ctx, t, e, "waiting for held and connected before Undo", labConnectLimit, 5*time.Second, labConnected); !ok {
+		t.Errorf("Place needs the fence held and the network connected: %s", labStatusLine(st))
+	} else {
+		_, tg := labTarget(t)
+		if err := labPlaceVM(ctx, t, e, linuxvm.NewDeviceClient(tg, linuxvm.KeyFile, uid), progress); err != nil {
+			t.Errorf("Place %s in the VM before Undo: %v", labSlug, err)
+		}
+	}
+	recs, err := a.store.ListSecureVMPlacements()
+	placed := 0
+	for _, r := range recs {
+		if r.State == store.PlacementPlaced {
+			placed++
+		}
+	}
+	if err != nil || placed == 0 {
+		t.Errorf("the placement records before Undo: %+v (%v), want one placed, or the check after Undo proves nothing", recs, err)
+	} else {
+		t.Logf("before Undo: %d placed record(s)", placed)
+	}
+
 	uctx, ucancel := context.WithTimeout(ctx, labUndoLimit)
 	defer ucancel()
 	res, err := e.Undo(uctx, progress)
@@ -779,7 +905,7 @@ func labStep8(ctx context.Context, t *testing.T, a *App, e *linuxvm.Engine, cred
 	if len(res.Left) != 0 {
 		t.Fatalf("Undo left %q", res.Left)
 	}
-	recs, err := a.store.ListSecureVMPlacements()
+	recs, err = a.store.ListSecureVMPlacements()
 	if err != nil || len(recs) != 0 {
 		t.Fatalf("the placement records after Undo: %+v (%v)", recs, err)
 	}
