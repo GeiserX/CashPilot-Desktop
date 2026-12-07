@@ -56,6 +56,11 @@ type Engine struct {
 	oursPending bool
 	hostNote    string
 	cache       workerCache
+	// lastList is the last listing the worker gave, for lastListInstall. A
+	// read that fails keeps it, so UndoPlan still names the earners it
+	// showed; a listing that succeeds replaces it, an empty one too.
+	lastList        []Container
+	lastListInstall string
 	// gone maps a slug to the full id of the container Out of the VM
 	// checked absent, for goneInstall. The worker's listing can show it for
 	// up to 600 s more, so the listing hides that id, and only that id,
@@ -449,6 +454,7 @@ func (e *Engine) askWorker(ctx context.Context, r *Readings) {
 	e.mu.Unlock()
 	if c.key != key || now.Sub(c.at) < 0 || now.Sub(c.at) > WorkerFresh {
 		c = workerCache{key: key, installID: in.InstallID, at: now}
+		var visible []Container
 		t, err := TargetOf(*in)
 		if err != nil {
 			c.err, c.listErr = err, err
@@ -463,20 +469,27 @@ func (e *Engine) askWorker(ctx context.Context, r *Readings) {
 				list, err := w.Containers(wctx)
 				c.listingOK, c.listErr = err == nil, err
 				if err == nil {
-					c.list = e.hideGone(in.InstallID, list, true)
-					c.managed = len(c.list)
+					// The cache keeps the listing as the worker gave it,
+					// and each reader hides the noted ids. A note that
+					// ends between two reads then leaves no container
+					// hidden.
+					visible = e.hideGone(in.InstallID, list, true)
+					c.list, c.managed = list, len(visible)
 				}
 			}
 			cancel()
 			if c.listingOK {
 				// Only a listing read now, never a cached one.
-				e.reconcile(ctx, w, in.InstallID, c.list)
+				e.reconcile(ctx, w, in.InstallID, visible)
 				e.readRecords(r)
 			}
 		}
 		e.mu.Lock()
 		if cur := e.cache; cur.key != key || !cur.at.After(c.at) {
 			e.cache = c
+			if c.listingOK {
+				e.lastList, e.lastListInstall = c.list, c.installID
+			}
 		}
 		e.mu.Unlock()
 	}

@@ -476,10 +476,15 @@ var dpkgPresent = map[string]bool{"installed": true, "unpacked": true, "half-con
 // of what remove keeps, with the script's desktop_kept rules (:4089-4118).
 // The last listing counts only while it is the current install's and that
 // install is not removed: the engine keeps it across Undo and a new install.
-// The checks need no root. The kept list in remove.json after Undo is the
-// one that counts.
+// A worker read that fails keeps the last listing that succeeded. Records
+// that cannot be read are an error, so the page keeps Yes off. The checks
+// need no root. The kept list in remove.json after Undo is the one that
+// counts.
 func (e *Engine) UndoPlan(ctx context.Context) (securevm.UndoPlan, error) {
 	r := e.read(ctx)
+	if r.RecordsErr != nil {
+		return securevm.UndoPlan{}, r.RecordsErr
+	}
 	plan := securevm.UndoPlan{Earners: []string{}, Kept: []string{}}
 	names := map[string]string{}
 	if e.d.Apps != nil {
@@ -507,10 +512,10 @@ func (e *Engine) UndoPlan(ctx context.Context) (securevm.UndoPlan, error) {
 		return plan, nil
 	}
 	e.mu.Lock()
-	c := e.cache
+	list, listInstall := e.lastList, e.lastListInstall
 	e.mu.Unlock()
-	if in.Phase != PhaseRemoved && c.installID == in.InstallID {
-		for _, listed := range e.hideGone(in.InstallID, c.list, false) {
+	if in.Phase != PhaseRemoved && listInstall == in.InstallID {
+		for _, listed := range e.hideGone(in.InstallID, list, false) {
 			add(listed.Slug)
 		}
 	}
