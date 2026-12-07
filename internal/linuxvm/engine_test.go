@@ -236,6 +236,79 @@ func TestTheWorkerReplyIsCachedTenSecondsAtMost(t *testing.T) {
 	}
 }
 
+// heldWorker answers Status only once the test releases it, after it says
+// the call came in.
+type heldWorker struct {
+	entered, release chan struct{}
+	status           WorkerStatus
+	err              error
+}
+
+func (h *heldWorker) Status(context.Context) (WorkerStatus, error) {
+	if h.entered != nil {
+		close(h.entered)
+		<-h.release
+	}
+	return h.status, h.err
+}
+
+func (h *heldWorker) Containers(context.Context) ([]Container, error) { return nil, nil }
+
+func TestTheLaterWorkerCallKeepsTheCache(t *testing.T) {
+	failed := errors.New("worker gone")
+	for _, c := range []struct {
+		name         string
+		first, later *heldWorker
+		wantErr      error
+	}{
+		// The first call times out after a later one got an answer.
+		{"an older failure", &heldWorker{err: failed}, &heldWorker{status: WorkerStatus{ClientID: "c-1"}}, nil},
+		// The first call answers after a later one saw the worker die.
+		{"an older answer", &heldWorker{status: WorkerStatus{ClientID: "c-1"}}, &heldWorker{err: failed}, failed},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := newEngineLab(t)
+			l.built()
+			var mu sync.Mutex
+			now := l.now
+			setNow := func(d time.Duration) { mu.Lock(); now = l.now.Add(d); mu.Unlock() }
+			workers := []Worker{c.first, c.later}
+			calls := 0
+			l.e.d.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+			l.e.d.Worker = func(Target, string, int) Worker {
+				mu.Lock()
+				defer mu.Unlock()
+				calls++
+				if len(workers) == 0 {
+					t.Error("a third worker call")
+					return c.later
+				}
+				w := workers[0]
+				workers = workers[1:]
+				return w
+			}
+			c.first.entered, c.first.release = make(chan struct{}), make(chan struct{})
+			done := make(chan Readings, 1)
+			go func() { done <- l.e.read(context.Background()) }()
+			<-c.first.entered
+			setNow(time.Second)
+			if r := l.e.read(context.Background()); r.WorkerErr != c.wantErr {
+				t.Fatalf("the later call read %v", r.WorkerErr)
+			}
+			close(c.first.release)
+			<-done
+			setNow(1500 * time.Millisecond)
+			r := l.e.read(context.Background())
+			if calls != 2 {
+				t.Fatalf("%d worker calls", calls)
+			}
+			if r.WorkerErr != c.wantErr || (c.wantErr == nil) != (r.Worker != nil) || r.WorkerAge != 500*time.Millisecond {
+				t.Fatalf("the cache kept the older call: worker %v, err %v, age %v", r.Worker, r.WorkerErr, r.WorkerAge)
+			}
+		})
+	}
+}
+
 func TestStatusFromRootsFilesRowByRow(t *testing.T) {
 	t.Run("nothing installed", func(t *testing.T) {
 		l := newEngineLab(t)
@@ -481,6 +554,9 @@ func TestWrapperExitCodesMapToWhatThePageSays(t *testing.T) {
 func TestUndoReadsOnlyThisRunsResult(t *testing.T) {
 	stale := `{"removed": ["an older remove"], "kept": [], "left": ["something old"]}`
 	fresh := `{"removed": ["the guest", "the worker key"], "kept": [{"what": "IPv4 forwarding, which the install turned on", "undo": "sudo sysctl -w net.ipv4.ip_forward=0"}], "left": []}`
+	// cut is a stdout that remove started but that does not parse: only then
+	// does remove.json count, and only by its identity.
+	cut := `{"removed": ["the gu`
 	writeRemove := func(l *engineLab, body string, at time.Time) {
 		l.writeFile(RemoveFile, body, 0o644)
 		if err := os.Chtimes(l.path(RemoveFile), at, at); err != nil {
@@ -490,7 +566,7 @@ func TestUndoReadsOnlyThisRunsResult(t *testing.T) {
 	t.Run("a fresh remove.json on exit 0", func(t *testing.T) {
 		l := newEngineLab(t)
 		l.built()
-		l.next = []run{{before: func() { writeRemove(l, fresh, l.now.Add(time.Second)) }}}
+		l.next = []run{{stdout: cut, before: func() { writeRemove(l, fresh, l.now.Add(time.Second)) }}}
 		res, err := l.e.Undo(context.Background(), nil)
 		if err != nil {
 			t.Fatal(err)
@@ -517,7 +593,7 @@ func TestUndoReadsOnlyThisRunsResult(t *testing.T) {
 		l := newEngineLab(t)
 		l.built()
 		writeRemove(l, stale, time.Now().Add(time.Hour))
-		l.next = []run{{exit: 1, stderr: "cashpilot-vm: the guard lock is busy\n"}}
+		l.next = []run{{exit: 1, stdout: cut, stderr: "cashpilot-vm: the guard lock is busy\n"}}
 		res, err := l.e.Undo(context.Background(), nil)
 		if len(res.Removed)+len(res.Kept)+len(res.Left) != 0 ||
 			err == nil || err.Error() != i18n.T("go.linuxvm.failed", "code", 1, "detail", "cashpilot-vm: the guard lock is busy") {
@@ -535,13 +611,13 @@ func TestUndoReadsOnlyThisRunsResult(t *testing.T) {
 			t.Fatalf("result %+v, %v; want stdout's", res, err)
 		}
 	})
-	// No stdout (the sudo line ran in a terminal before): a remove.json that
-	// replaced the one noted before counts, whatever its mtime says.
+	// A stdout cut short: a remove.json that replaced the one noted before
+	// counts, whatever its mtime says.
 	t.Run("a replaced remove.json counts with an mtime in the past", func(t *testing.T) {
 		l := newEngineLab(t)
 		l.built()
 		writeRemove(l, stale, l.now.Add(-time.Hour))
-		l.next = []run{{before: func() {
+		l.next = []run{{stdout: cut, before: func() {
 			tmp := l.path(RemoveFile) + ".new"
 			if err := os.WriteFile(tmp, []byte(fresh), 0o644); err != nil {
 				t.Fatal(err)
@@ -572,7 +648,7 @@ func TestUndoReadsOnlyThisRunsResult(t *testing.T) {
 		if !noteFile(l.path(RemoveFile)).stamped {
 			t.Skip("no inode or change time on this system")
 		}
-		l.next = []run{{before: func() {
+		l.next = []run{{stdout: cut, before: func() {
 			tmp := l.path(RemoveFile) + ".new"
 			if err := os.WriteFile(tmp, []byte(fresh), 0o644); err != nil {
 				t.Fatal(err)
@@ -604,7 +680,7 @@ func TestUndoReadsOnlyThisRunsResult(t *testing.T) {
 		if !before.stamped {
 			t.Skip("no change time on this system")
 		}
-		l.next = []run{{before: func() {
+		l.next = []run{{stdout: cut, before: func() {
 			// The kernel's clock for ctime can be coarse: write until it
 			// moves, so the test never hangs on one tick.
 			for deadline := time.Now().Add(5 * time.Second); ; {
@@ -652,7 +728,7 @@ func TestUndoReadsOnlyThisRunsResult(t *testing.T) {
 		if id := noteFile(l.path(RemoveFile)); id.state != "unread" {
 			t.Skipf("a mode 000 folder still reads here (%s)", id.state)
 		}
-		l.next = []run{{before: func() {
+		l.next = []run{{stdout: cut, before: func() {
 			if err := os.Chmod(dir, 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -694,11 +770,31 @@ func TestUndoReadsOnlyThisRunsResult(t *testing.T) {
 			t.Fatalf("%v", err)
 		}
 	})
+	// This run died on the install lock before it printed anything; the
+	// lock holder, another remove, then wrote its own remove.json. An empty
+	// stdout says this run has no result, whatever the file's identity says.
+	for _, held := range []bool{false, true} {
+		t.Run(fmt.Sprintf("another remove's result after a lock die is not this run's (lock held %v)", held), func(t *testing.T) {
+			l := newEngineLab(t)
+			l.built()
+			l.lockHeld = held
+			line := "cashpilot-vm: an install is still running; nothing was changed. Run remove again once it has ended"
+			l.next = []run{{exit: 1, stderr: line + "\n", before: func() { writeRemove(l, fresh, l.now.Add(time.Second)) }}}
+			res, err := l.e.Undo(context.Background(), nil)
+			want := i18n.T("go.linuxvm.failed", "code", 1, "detail", line)
+			if held {
+				want = i18n.T("go.linuxvm.otherRunning")
+			}
+			if len(res.Removed)+len(res.Kept)+len(res.Left) != 0 || err == nil || err.Error() != want {
+				t.Fatalf("result %+v, %v; want no result and %q", res, err, want)
+			}
+		})
+	}
 	t.Run("exit 1 with leftovers", func(t *testing.T) {
 		l := newEngineLab(t)
 		l.built()
 		left := `{"removed": [], "kept": [], "left": ["the guest (it could not be cut off, so its fence stays)"]}`
-		l.next = []run{{exit: 1, before: func() { writeRemove(l, left, l.now) }}}
+		l.next = []run{{exit: 1, stdout: cut, before: func() { writeRemove(l, left, l.now) }}}
 		res, err := l.e.Undo(context.Background(), nil)
 		if len(res.Left) != 1 || err == nil || err.Error() != i18n.T("go.linuxvm.leftBehind") {
 			t.Fatalf("result %+v, %v", res, err)
@@ -1050,21 +1146,28 @@ func TestVerifyWaitsForAProofOfTheGenInForce(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := make(chan error)
-		go func() {
-			// As root writes it: a temporary file, then a rename.
-			time.Sleep(30 * time.Millisecond)
-			tmp := l.path(StatusFile) + ".tmp"
-			if err := os.WriteFile(tmp, next, 0o644); err != nil {
-				done <- err
+		// The proof lands only once Verify says it waits, so a pass proves
+		// the wait ran. Verify calls progress on this goroutine.
+		var written bool
+		var werr error
+		wait := func(step string, _ float64) {
+			if written || step != i18n.T("go.linuxvm.waitingProof") {
 				return
 			}
-			done <- os.Rename(tmp, l.path(StatusFile))
-		}()
+			written = true
+			// As root writes it: a temporary file, then a rename.
+			tmp := l.path(StatusFile) + ".tmp"
+			if werr = os.WriteFile(tmp, next, 0o644); werr == nil {
+				werr = os.Rename(tmp, l.path(StatusFile))
+			}
+		}
 		l.e.d.Now = time.Now
-		p, err := l.e.Verify(context.Background(), nil)
-		if werr := <-done; werr != nil {
+		p, err := l.e.Verify(context.Background(), wait)
+		if werr != nil {
 			t.Fatal(werr)
+		}
+		if !written {
+			t.Fatal("Verify never said it waits for the proof")
 		}
 		if err != nil || !p.Green {
 			t.Fatalf("Verify = %+v, %v", p, err)
@@ -1172,18 +1275,27 @@ func TestPlaceAndOpenScreenRefuseInThisVersion(t *testing.T) {
 func TestOneActionAtATime(t *testing.T) {
 	l := newEngineLab(t)
 	l.built()
-	block := make(chan struct{})
-	l.next = []run{{before: func() { <-block }}}
-	done := make(chan error)
+	// Stop's root call proves Stop is past begin, so Start can only lose;
+	// a fixed deadline could let Start win and take Stop's blocked run.
+	block, entered := make(chan struct{}), make(chan struct{})
+	var release sync.Once
+	unblock := func() { release.Do(func() { close(block) }) }
+	t.Cleanup(unblock)
+	l.next = []run{{before: func() { close(entered); <-block }}}
+	done := make(chan error, 1)
 	go func() { done <- l.e.Stop(context.Background()) }()
-	deadline := time.Now().Add(2 * time.Second)
-	for l.status().Busy != "stop" && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Stop never reached the root call")
+	}
+	if got := l.status().Busy; got != "stop" {
+		t.Fatalf("busy while Stop runs = %q", got)
 	}
 	if err := l.e.Start(context.Background()); err == nil || err.Error() != i18n.T("go.macvm.busy", "action", "stop") {
 		t.Fatalf("a second action while Stop runs: %v", err)
 	}
-	close(block)
+	unblock()
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
