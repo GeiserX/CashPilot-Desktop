@@ -529,6 +529,8 @@ The release lab is planned and not built yet. It is not in either repository. Be
 
 The job needs no GUI and no listener. It drives the engine directly.
 
+Two choices in the lab (`securevm_linuxlab_test.go`, `.github/workflows/linuxvm-lab.yml`) differ from the product on purpose. A runner has no polkit agent, so the engine's `Run` and `LookPath` deps run the same wrapper argv with `sudo -n` in place of `pkexec`. In step 5, the dummy route is a default route in a table of its own, because `net_conflict` reads a `/32` for `VN_IP` in any table as an overlap and keeps the guest cut off. The rule is still a change of network, so the 200 is awaited after the guard connects the guest again, and the counter covers every try.
+
 ## The order of the work
 
 1. Done: GeiserX/CashPilot #1161 (merged 2026-12-04). It adds the Desktop mode of `scripts/cashpilot-vm` with its unit tests, including the network event count (`net.events`), the fence lock model (`link.lock`) and the ledger written before each change. It fixes server-mode issues 2 to 4. It fixes issue 1 in server mode only inside the namespace and in the egress lookup. The server's host `CPVM-FWD` keeps its open `-i cpvm-host` accept (`:897`), because a server guest must reach a UI that Docker publishes through DNAT.
