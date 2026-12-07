@@ -444,7 +444,7 @@ function mediaForm(s: SecureVMStatus, m: SecureVMMedia): string {
     <p><strong>${ht("securevm.win.mediaHead")}</strong></p>
     <div class="header-actions">
       <button class="btn btn-ghost" data-securevm-action="pick-iso"${dis}>${ht("securevm.win.pickISO")}</button>
-      <button class="btn btn-ghost" data-url="${microsoftWindows11Download}">${ht("securevm.win.getISO")}</button>
+      <button class="btn btn-ghost" data-securevm-link="get-iso" data-url="${microsoftWindows11Download}">${ht("securevm.win.getISO")}</button>
     </div>
     <p class="muted compact-copy" data-securevm-iso>${m.iso ? escapeHtml(m.iso) : ht("securevm.win.noISO")}</p>
     <label class="setting-row"><span><strong>${ht("securevm.win.edition")}</strong></span>
