@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	goruntime "runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -63,7 +64,8 @@ type Container struct {
 	ExtraNetworks []string
 	// NetworkIDs are the network IDs its endpoints are bound to, by network
 	// name (SetNetworkID, or a network connect). A network with none reports
-	// no NetworkID, as before.
+	// no NetworkID, as before. A connect to a network it is not on yet also
+	// adds that network to ExtraNetworks, as Docker adds the endpoint.
 	NetworkIDs map[string]string
 	// StateError is inspect's State.Error: why Docker's last start of it failed.
 	// A start that works clears it.
@@ -1404,7 +1406,12 @@ func (d *Docker) network(w http.ResponseWriter, r *http.Request, ref string) {
 			if c.NetworkIDs == nil {
 				c.NetworkIDs = map[string]string{}
 			}
-			c.NetworkIDs[n["Name"].(string)] = n["Id"].(string)
+			name := n["Name"].(string)
+			c.NetworkIDs[name] = n["Id"].(string)
+			// Docker adds the endpoint; its own network mode's stays once.
+			if name != c.NetworkMode && !slices.Contains(c.ExtraNetworks, name) {
+				c.ExtraNetworks = append(c.ExtraNetworks, name)
+			}
 		}
 		w.WriteHeader(http.StatusOK)
 	case r.Method == http.MethodGet:
