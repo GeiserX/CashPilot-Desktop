@@ -363,7 +363,10 @@ type sweepRun struct {
 // owes, and one for each slug whose copies the first list reads on the
 // resolved engine, with that list's address and the generation of the slug's
 // deployment row as the store holds it then. A slug with no row has no
-// entry: its copies go by ID below. Each entry goes to the manager
+// entry: its copies go by ID below, so one the second list does not read,
+// as on an engine no list reads once the resolved engine moved, stays. The
+// sweep covers the engines Desktop lists: an entry owed on an engine no
+// list reads stays owed until one does. Each entry goes to the manager
 // (removeSlug), pinned to its address, and only while the engine Desktop
 // resolves is at that address: the manager resolves the engine again, and a
 // "no such container" there clears the row. An entry without an address goes
