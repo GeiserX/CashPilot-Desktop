@@ -568,7 +568,8 @@ func (e *Engine) Install(ctx context.Context, progress securevm.Progress) error 
 	e.mu.Lock()
 	e.oursPending = len(ours) > 0
 	if len(scan.Skipped) > 0 {
-		// Not a refusal: Desktop could never have started an earner there.
+		// Not a refusal: Desktop cannot read those sockets, so it names them
+		// as not checked.
 		e.hostNote = i18n.T("go.linuxvm.socketsSkipped", "sockets", strings.Join(scan.Skipped, ", "))
 	}
 	e.mu.Unlock()
