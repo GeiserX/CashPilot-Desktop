@@ -142,11 +142,12 @@ func (l *sweepLab) gateState() allow.GateState {
 	return allow.GateState{Closed: true, Owned: true, InstallID: sweepID, Phase: cmp.Or(l.phase, linuxvm.PhaseReady)}
 }
 
-// deploy is the user deploying slug: a row as a deploy writes it, with no
-// removal mark. It returns the row's generation.
+// deploy is the user deploying slug: a row as a deploy writes it, with a
+// new generation over a row that is there too (store.RecordDeployment), and
+// no removal mark. It returns the row's generation.
 func (l *sweepLab) deploy(slug string) string {
 	l.t.Helper()
-	if err := l.st.UpsertDeployment(store.Deployment{Slug: slug, Name: "cashpilot-" + slug, Status: "running", Runtime: "existing-docker"}); err != nil {
+	if err := l.st.RecordDeployment(store.Deployment{Slug: slug, Name: "cashpilot-" + slug, Status: "running", Runtime: "existing-docker"}); err != nil {
 		l.t.Fatal(err)
 	}
 	if err := l.st.ClearRemoved(slug); err != nil {
@@ -1484,6 +1485,30 @@ func TestSweepRowReadBeforeAnotherProcessRemovesItNeverRemovesARedeploy(t *testi
 	}
 	l.stays("repocket", g)
 	settledAll(t, l)
+}
+
+// A run reads repocket's copy and its row, and the user deploys repocket
+// again over that row before the run sends its entry, with no removal in
+// between. The deploy gives the row a new generation, so the manager
+// answers that the row the run read is gone, and the user's deploy stays.
+// Undo starts right after that answer, so the run stops before its second
+// list could take the new deploy's copy.
+func TestSweepRedeployOverALiveRowNeverRemovesIt(t *testing.T) {
+	l := newSweepLab(t)
+	l.copies = []allow.HostCopy{oursHere}
+	g0 := l.deploy("repocket")
+	var g string
+	x := l.process()
+	x.store = &hookStore{Store: l.st, afterRow: func() { g = l.deploy("repocket") }}
+	l.onSlug = func(string) { l.phase = linuxvm.PhaseRemoving }
+	_, err := x.sweep(context.Background(), sweepID)
+	if g == "" || g == g0 || !slices.Equal(l.slugs, []string{"repocket"}) {
+		t.Fatalf("the redeploy wrote generation %q over %q; manager %q", g, g0, l.slugs)
+	}
+	l.stays("repocket", g)
+	if !errors.Is(err, errSweepInstallGone) {
+		t.Fatalf("X's sweep: %v, want it stopped by Undo", err)
+	}
 }
 
 // Two processes read repocket's copy and its row. One removes it through
