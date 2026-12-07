@@ -1,0 +1,66 @@
+name: Linux Secure VM lab
+
+# The Linux Secure VM, installed for real on a runner with /dev/kvm and driven
+# through the engine Desktop uses, with the App's own wiring and no window
+# (securevm_linuxlab_test.go, docs/design/secure-linux-vm.md "Desktop lab
+# CI"): the install command after a host copy is removed, the fence held,
+# an earner placed and taken out, the host gate from two data folders, a
+# wrong route, a broken fence that must leave held, and Undo.
+on:
+  pull_request:
+    paths:
+      - internal/linuxvm/**
+      - internal/runtime/securevm_gate*.go
+      - internal/runtime/hostcopies*.go
+      - internal/store/securevm_*.go
+      - securevm_linux*.go
+      - securevm_sweep.go
+      - app_securevm.go
+      - .github/workflows/linuxvm-lab.yml
+  workflow_dispatch:
+
+# Read-only. The job publishes nothing.
+permissions:
+  contents: read
+
+concurrency:
+  group: linuxvm-lab-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linuxvm-lab:
+    name: Linux Secure VM lab (KVM)
+    # GitHub's runners have /dev/kvm and passwordless sudo. Apple silicon
+    # cannot run an amd64 guest under KVM.
+    runs-on: ubuntu-latest
+    # A green CashPilot KVM run takes about 40 minutes, most of it the
+    # guest's first boot and the proofs; a hung step must not hold the
+    # runner for six hours.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.11'
+          cache: true
+
+      # The release embeds it the same way, so the host deploys run the
+      # program a release ships.
+      - name: Build the earner start program
+        run: go generate ./internal/shimbin
+
+      - name: Let QEMU use /dev/kvm
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      # As the runner user; the test uses sudo -n for the root steps only.
+      # The lab installs a VM as root, so it runs only with this opt-in.
+      - name: Install, place, break and undo through the engine
+        env:
+          CASHPILOT_LINUXVM_LAB: '1'
+        run: go test -tags linuxvmlab -run '^TestLinuxVMLab$' -count=1 -v -timeout 85m .
