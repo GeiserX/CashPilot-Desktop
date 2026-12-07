@@ -331,11 +331,11 @@ func TestSweepKeepsWhatAFailedSweepRemoved(t *testing.T) {
 			if lines := l.s.seen(sweepID); lines != nil {
 				t.Fatalf("seen answers %q for a sweep that did not finish", lines)
 			}
+			l.mu.Lock()
 			l.listErr, l.idErr = nil, nil
 			l.now = l.now.Add(sweepRetry + time.Second)
-			// seen() above may have started a sweep; wait for it to end.
-			waitSweepIdle(t, l)
-			if ran, err := l.sweep(); ran && err != nil {
+			l.mu.Unlock()
+			if err := sweepAfterSeen(t, l); err != nil {
 				t.Fatalf("retry: %v", err)
 			}
 			rec, ok, _ := l.st.GetSecureVMSweep(sweepID)
@@ -399,6 +399,17 @@ func waitSweepIdle(t *testing.T, l *sweepLab) {
 	}
 }
 
+// sweepAfterSeen sweeps once a seen() may have started a sweep in the
+// background, which can claim the turn before or after this one does. It
+// waits for whichever run took the turn to end, so the record is final.
+func sweepAfterSeen(t *testing.T, l *sweepLab) error {
+	t.Helper()
+	waitSweepIdle(t, l)
+	_, err := l.sweep()
+	waitSweepIdle(t, l)
+	return err
+}
+
 // A manager removal that failed is tried again once the copy went by ID,
 // so the deployment row goes too and Changes names the copy.
 func TestSweepRemovesByIDThenClearsTheRow(t *testing.T) {
@@ -443,13 +454,12 @@ func TestSweepManagerRemovalPinnedToTheListedEngine(t *testing.T) {
 		if lines := l.s.seen(sweepID); lines != nil {
 			t.Fatalf("seen answers %q", lines)
 		}
-		waitSweepIdle(t, l)
 		l.mu.Lock()
 		l.at, l.onList, l.onSlug = "", nil, nil
 		l.now = l.now.Add(sweepRetry + time.Second)
 		l.mu.Unlock()
-		if ran, err := l.sweep(); !ran || err != nil {
-			t.Fatalf("retry = %v, %v", ran, err)
+		if err := sweepAfterSeen(t, l); err != nil {
+			t.Fatalf("retry: %v", err)
 		}
 		rec, ok, _ := l.st.GetSecureVMSweep(sweepID)
 		if !ok || !rec.Done || !slices.Equal(rec.Removed, []string{oursHere.Name}) || len(l.copies) != 0 || l.rows["repocket"] {
