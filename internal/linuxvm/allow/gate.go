@@ -35,6 +35,9 @@ type GateState struct {
 	// in every phase but "removed"; the host-copy sweep reads it to act only
 	// while the install is going in or is in.
 	Phase string
+	// Owned is true only when owner_uid is an integer equal to the uid read
+	// for: an install.json this user's sweep may act on.
+	Owned bool
 	// Why says what closed or opened it, in English, for logs and tests.
 	Why string
 }
@@ -85,6 +88,7 @@ func ReadGate(path string, uid int) GateState {
 		st.Why = "install.json is another user's"
 		return st
 	}
+	st.Owned = true
 	if phase == "removed" {
 		st.Why = "phase removed"
 		return st

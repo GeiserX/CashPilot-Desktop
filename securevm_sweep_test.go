@@ -137,9 +137,9 @@ func (l *sweepLab) gateState() allow.GateState {
 	case l.gateUnread:
 		return allow.GateState{Closed: true, Why: "install.json: permission denied"}
 	case !l.gateClosed:
-		return allow.GateState{InstallID: sweepID, Phase: linuxvm.PhaseRemoved}
+		return allow.GateState{Owned: true, InstallID: sweepID, Phase: linuxvm.PhaseRemoved}
 	}
-	return allow.GateState{Closed: true, InstallID: sweepID, Phase: cmp.Or(l.phase, linuxvm.PhaseReady)}
+	return allow.GateState{Closed: true, Owned: true, InstallID: sweepID, Phase: cmp.Or(l.phase, linuxvm.PhaseReady)}
 }
 
 // deploy is the user deploying slug: a row as a deploy writes it, with no
@@ -1877,15 +1877,18 @@ func TestReadSweepGate(t *testing.T) {
 		// watch is the install whose sweep the watch starts.
 		watch string
 	}{
-		{"this install, installing", allow.GateState{Closed: true, InstallID: sweepID, Phase: "installing"}, sweepGateClosed, sweepID},
-		{"this install, ready", allow.GateState{Closed: true, InstallID: sweepID, Phase: "ready"}, sweepGateClosed, sweepID},
-		{"this install, removing", allow.GateState{Closed: true, InstallID: sweepID, Phase: "removing"}, sweepGateOver, ""},
-		{"this install, an unknown phase", allow.GateState{Closed: true, InstallID: sweepID, Phase: "paused"}, sweepGateOver, ""},
-		{"this install, no phase", allow.GateState{Closed: true, InstallID: sweepID}, sweepGateOver, ""},
+		{"this install, installing", allow.GateState{Closed: true, Owned: true, InstallID: sweepID, Phase: "installing"}, sweepGateClosed, sweepID},
+		{"this install, ready", allow.GateState{Closed: true, Owned: true, InstallID: sweepID, Phase: "ready"}, sweepGateClosed, sweepID},
+		{"this install, removing", allow.GateState{Closed: true, Owned: true, InstallID: sweepID, Phase: "removing"}, sweepGateOver, ""},
+		{"this install, an unknown phase", allow.GateState{Closed: true, Owned: true, InstallID: sweepID, Phase: "paused"}, sweepGateOver, ""},
+		{"this install, no phase", allow.GateState{Closed: true, Owned: true, InstallID: sweepID}, sweepGateOver, ""},
 		{"a read that failed", allow.GateState{Closed: true, Why: "install.json: permission denied"}, sweepGateUnread, ""},
-		{"another install", allow.GateState{Closed: true, InstallID: other, Phase: "ready"}, sweepGateOver, other},
+		{"another install", allow.GateState{Closed: true, Owned: true, InstallID: other, Phase: "ready"}, sweepGateOver, other},
 		{"not closed", allow.GateState{InstallID: sweepID, Phase: "removed", Why: "phase removed"}, sweepGateOver, ""},
 		{"no install.json", allow.GateState{Why: "no install.json"}, sweepGateOver, ""},
+		// A closed gate whose install.json names no owner_uid of this user
+		// cannot be trusted: no removal runs, and the watch starts nothing.
+		{"no owner_uid", allow.GateState{Closed: true, InstallID: sweepID, Phase: "ready", Why: "install.json names no owner_uid"}, sweepGateUnread, ""},
 	} {
 		if got := readSweepGate(c.st, sweepID); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
