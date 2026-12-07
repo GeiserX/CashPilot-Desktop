@@ -55,6 +55,12 @@ type Deployment struct {
 	WalletAddress string `json:"walletAddress"`
 	CreatedAt     string `json:"createdAt"`
 	UpdatedAt     string `json:"updatedAt"`
+	// Generation names this deployment of the slug: UpsertDeployment sets a new
+	// one when it inserts the row and never changes it on an update, so the
+	// refresh, a stop, a start or a redeploy over the row keep it, and a
+	// removal followed by a deploy gives the next row another one. A removal
+	// that read a row removes only that row (DeleteDeploymentGeneration).
+	Generation string `json:"-"`
 }
 
 type EarningsRecord struct {
@@ -416,9 +422,11 @@ func (s *Store) UpsertDeployment(dep Deployment) error {
 		dep.CreatedAt = now.Format(time.RFC3339Nano)
 	}
 	dep.UpdatedAt = now.Format(time.RFC3339Nano)
+	// A new row gets a new generation, whatever dep carries: a stop that
+	// writes back a row another process removed since starts a row of its own.
 	_, err := s.execWrite(`
-		INSERT INTO deployments(slug, container_id, name, image, status, runtime, cpu_percent, memory_mb, created_at, updated_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO deployments(slug, container_id, name, image, status, runtime, cpu_percent, memory_mb, created_at, updated_at, generation)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(slug) DO UPDATE SET
 			container_id=excluded.container_id,
 			name=excluded.name,
@@ -428,8 +436,15 @@ func (s *Store) UpsertDeployment(dep Deployment) error {
 			cpu_percent=excluded.cpu_percent,
 			memory_mb=excluded.memory_mb,
 			updated_at=excluded.updated_at
-	`, dep.Slug, dep.ContainerID, dep.Name, dep.Image, dep.Status, dep.Runtime, dep.CPUPercent, dep.MemoryMB, dep.CreatedAt, dep.UpdatedAt)
+	`, dep.Slug, dep.ContainerID, dep.Name, dep.Image, dep.Status, dep.Runtime, dep.CPUPercent, dep.MemoryMB, dep.CreatedAt, dep.UpdatedAt, newGeneration())
 	return err
+}
+
+// newGeneration is a new Deployment.Generation.
+func newGeneration() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 // SetCustomImage records the image a deploy of slug used instead of the catalog's,
@@ -460,9 +475,21 @@ func (s *Store) DeleteDeployment(slug string) error {
 	return err
 }
 
+// DeleteDeploymentGeneration deletes slug's row only while it is generation
+// gen, and reports whether it deleted one. A row another process removed,
+// or removed and deployed again, since gen was read stays as it is.
+func (s *Store) DeleteDeploymentGeneration(slug, gen string) (bool, error) {
+	res, err := s.execWrite(`DELETE FROM deployments WHERE slug = ? AND generation = ?`, slug, gen)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 func (s *Store) GetDeployment(slug string) (Deployment, bool, error) {
 	row := s.db.QueryRow(`
-		SELECT slug, container_id, name, image, status, runtime, cpu_percent, memory_mb, custom_image, instances, wallet_address, created_at, updated_at
+		SELECT slug, container_id, name, image, status, runtime, cpu_percent, memory_mb, custom_image, instances, wallet_address, created_at, updated_at, generation
 		FROM deployments WHERE slug = ?
 	`, slug)
 	dep, err := scanDeployment(row)
@@ -493,7 +520,7 @@ func (s *Store) Deployments() ([]Deployment, error) {
 // unless strict.
 func (s *Store) readDeployments(strict bool) ([]Deployment, error) {
 	rows, err := s.db.Query(`
-		SELECT slug, container_id, name, image, status, runtime, cpu_percent, memory_mb, custom_image, instances, wallet_address, created_at, updated_at
+		SELECT slug, container_id, name, image, status, runtime, cpu_percent, memory_mb, custom_image, instances, wallet_address, created_at, updated_at, generation
 		FROM deployments ORDER BY slug
 	`)
 	if err != nil {
@@ -1169,7 +1196,7 @@ type scanner interface {
 
 func scanDeployment(row scanner) (Deployment, error) {
 	var dep Deployment
-	err := row.Scan(&dep.Slug, &dep.ContainerID, &dep.Name, &dep.Image, &dep.Status, &dep.Runtime, &dep.CPUPercent, &dep.MemoryMB, &dep.CustomImage, &dep.Instances, &dep.WalletAddress, &dep.CreatedAt, &dep.UpdatedAt)
+	err := row.Scan(&dep.Slug, &dep.ContainerID, &dep.Name, &dep.Image, &dep.Status, &dep.Runtime, &dep.CPUPercent, &dep.MemoryMB, &dep.CustomImage, &dep.Instances, &dep.WalletAddress, &dep.CreatedAt, &dep.UpdatedAt, &dep.Generation)
 	if err != nil {
 		return Deployment{}, err
 	}
@@ -1203,7 +1230,8 @@ func (s *Store) migrate() error {
 			instances INTEGER NOT NULL DEFAULT 1,
 			wallet_address TEXT NOT NULL DEFAULT '',
 			created_at TEXT NOT NULL,
-			updated_at TEXT NOT NULL
+			updated_at TEXT NOT NULL,
+			generation TEXT NOT NULL DEFAULT ''
 		);
 		CREATE TABLE IF NOT EXISTS earnings (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1284,6 +1312,8 @@ func (s *Store) migrate() error {
 		// What a lead needs to command a worker (fleet_commands.go).
 		{"fleet_devices", "api_key_enc", "ALTER TABLE fleet_devices ADD COLUMN api_key_enc TEXT NOT NULL DEFAULT ''"},
 		{"fleet_devices", "report", "ALTER TABLE fleet_devices ADD COLUMN report TEXT NOT NULL DEFAULT ''"},
+		// Deployment.Generation.
+		{"deployments", "generation", "ALTER TABLE deployments ADD COLUMN generation TEXT NOT NULL DEFAULT ''"},
 	} {
 		has, err := s.columnExists(col.table, col.name)
 		if err != nil {
@@ -1294,6 +1324,11 @@ func (s *Store) migrate() error {
 				return err
 			}
 		}
+	}
+	// A row from before Deployment.Generation, or one an older build inserted,
+	// gets one now. Only such a row has none.
+	if _, err = s.execWrite(`UPDATE deployments SET generation = lower(hex(randomblob(8))) WHERE generation = ''`); err != nil {
+		return err
 	}
 	if _, err = s.execWrite(stateBackupsDDL); err != nil {
 		return err
