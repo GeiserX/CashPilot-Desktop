@@ -28,10 +28,17 @@ import (
 )
 
 // hostCopyEnv is dockerHostEnv with Podman's system socket in the temp home
-// too, so no test reads an engine on this computer.
+// too, so no test reads an engine on this computer. HOME is the temp home
+// after symlinks.
 func hostCopyEnv(t *testing.T) string {
 	t.Helper()
 	home := dockerHostEnv(t)
+	// The list names a socket by its path after symlinks, and /tmp is one
+	// on macOS.
+	if real, err := filepath.EvalSymlinks(home); err == nil && real != home {
+		home = real
+		t.Setenv("HOME", home)
+	}
 	saved := dockerhost.PodmanSocket
 	dockerhost.PodmanSocket = filepath.Join(home, "podman-system.sock")
 	t.Cleanup(func() { dockerhost.PodmanSocket = saved })
@@ -728,4 +735,70 @@ func TestHostCopiesCarryHowTheResolvedEngineWasReached(t *testing.T) {
 		unixDocker(t, sock).Seed(pop)
 		check(t, sock, how{CertPath: certs})
 	})
+}
+
+// A socket reached through a link is read, named and removed by its path
+// after symlinks, followed once. Here the link moves to another engine
+// while its list runs: the scan still names the engine it read, never the
+// one the link names now, and the remove goes to the engine the list read,
+// so a copy with the same ID on the other engine stays.
+func TestHostCopiesNameASocketByItsRealPath(t *testing.T) {
+	home := hostCopyEnv(t)
+	resolved := harness.NewDocker()
+	t.Cleanup(resolved.Close)
+	resolved.SetListAll(true)
+	t.Setenv("DOCKER_HOST", resolved.Host())
+	sockA, sockB := filepath.Join(home, "a", "docker.sock"), filepath.Join(home, "b", "docker.sock")
+	a, b := unixDocker(t, sockA), unixDocker(t, sockB)
+	copyA := a.Seed(harness.Container{Name: "pop", Image: "docker.io/proxyrack/pop:latest", State: "running"})
+	copyB := b.Seed(harness.Container{Name: "pop", Image: "docker.io/proxyrack/pop:latest", State: "running"})
+	if copyA != copyB {
+		t.Fatalf("control: the two copies have IDs %s and %s, want one", copyA, copyB)
+	}
+	// A candidate the list visits once.
+	link := filepath.Join(home, ".docker", "run", "docker.sock")
+	if !slices.Contains(dockerhost.FallbackCandidates(home), link) {
+		t.Fatalf("control: %s is no candidate", link)
+	}
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(sockB, link); err != nil {
+		t.Fatal(err)
+	}
+	b.BeforeCall("GET /containers/json", func() {
+		if err := os.Remove(link); err != nil {
+			t.Error(err)
+		}
+		if err := os.Symlink(sockA, link); err != nil {
+			t.Error(err)
+		}
+	})
+	scan, err := listHostCopies(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range scan.Read {
+		if CanonicalEngine(r) == "unix://"+sockA {
+			t.Fatalf("read names %s, which is %s now, an engine the list never read", r, sockA)
+		}
+	}
+	if !slices.Contains(scan.Read, "unix://"+sockB) {
+		t.Fatalf("read %q, want %s", scan.Read, "unix://"+sockB)
+	}
+	if len(scan.Copies) != 1 || scan.Copies[0].Engine != "unix://"+sockB || scan.Copies[0].Addr != "unix://"+sockB {
+		t.Fatalf("copies %+v, want the one on %s", scan.Copies, sockB)
+	}
+	c := scan.Copies[0]
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := RemoveHostCopy(ctx, c.Engine, c.Addr, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := b.Container(copyB); ok {
+		t.Fatal("the copy the list found is still there")
+	}
+	if _, ok := a.Container(copyA); !ok {
+		t.Fatal("the copy on the engine the link names now went")
+	}
 }
