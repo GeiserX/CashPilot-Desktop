@@ -34,7 +34,7 @@ const hostCopyDialTimeout = 2 * time.Second
 
 // ListHostCopies lists the host copies of the allowlisted earners on every
 // engine Desktop can open, and names in Read each engine it read, empty or
-// not. A socket this account may not open is skipped and named in Skipped: Desktop could never have started an earner there. An
+// not. A socket is named by its path after symlinks. A socket this account may not open is skipped and named in Skipped: Desktop could never have started an earner there. An
 // ssh context is skipped the same way, because Desktop refuses to use it. A
 // list that fails, or a socket nobody listens on, fails the whole call,
 // naming the engine: a copy there cannot be ruled out.
@@ -112,9 +112,16 @@ func (l *hostCopyLister) socket(ctx context.Context, path, engine string) error 
 
 // socketAt is socket. With named, a path with nothing there fails the list.
 // A socket file that nobody listens on fails it, named or not: its engine
-// stopped, and it starts its copies again when it starts.
+// stopped, and it starts its copies again when it starts. The path is
+// followed through its symlinks once, and the dial, the list, the copies'
+// addresses and a later remove all use that real path, so a link that
+// names another engine later never passes for the one read here.
 func (l *hostCopyLister) socketAt(ctx context.Context, path, engine string, named bool) error {
-	info, err := os.Stat(path)
+	real, err := filepath.EvalSymlinks(path)
+	var info fs.FileInfo
+	if err == nil {
+		info, err = os.Stat(real)
+	}
 	switch {
 	case named && (errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)):
 		return fmt.Errorf("%s: the engine is not running: %w", path, err)
@@ -131,22 +138,22 @@ func (l *hostCopyLister) socketAt(ctx context.Context, path, engine string, name
 	case info.Mode()&fs.ModeSocket == 0:
 		return nil
 	}
-	key := path
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		key = real
-	}
-	if l.seen[key] {
+	if l.seen[real] {
 		return nil
 	}
-	l.seen[key] = true
+	l.seen[real] = true
+	addr := "unix://" + real
+	if engine != "" {
+		engine = addr
+	}
 	d := net.Dialer{Timeout: hostCopyDialTimeout}
-	conn, err := d.DialContext(ctx, "unix", path)
+	conn, err := d.DialContext(ctx, "unix", real)
 	if err == nil {
 		conn.Close()
 	}
 	switch dialState(err) {
 	case endpointPresent:
-		return l.list(ctx, engine, "unix://"+path)
+		return l.list(ctx, engine, addr)
 	case endpointAbsent:
 		if named {
 			return fmt.Errorf("%s: the engine is not running: %w", path, err)
@@ -162,21 +169,11 @@ func (l *hostCopyLister) socketAt(ctx context.Context, path, engine string, name
 // list adds the host copies on the engine at addr. engine is what they
 // carry as their Engine.
 func (l *hostCopyLister) list(ctx context.Context, engine, addr string) error {
-	var cli *client.Client
-	var err error
-	if engine == "" {
-		cli, err = dockerClient()
-	} else {
-		cli, err = dockerClient(addr)
-	}
+	cli, err := clientOn(engine, addr)
 	if err != nil {
 		return fmt.Errorf("%s: %w", addr, err)
 	}
 	defer cli.Close()
-	if engine == "" && cli.DaemonHost() != addr {
-		// The engine Desktop resolves moved since resolved() dialled it.
-		return fmt.Errorf("%s: %w", addr, ErrEngineChanged)
-	}
 	lctx, cancel := context.WithTimeout(ctx, hostCopyListTimeout)
 	defer cancel()
 	res, err := cli.ContainerList(lctx, client.ContainerListOptions{All: true})
@@ -269,27 +266,51 @@ var ErrEngineChanged = errors.New("the Docker engine changed during the list")
 // RemoveHostCopy removes the container id on engine ("" is the engine
 // Desktop resolves), forced and without its volumes. addr is the address
 // the list dialled (HostCopy.Addr): for the resolved engine, a remove fails
-// when that engine is another one now. A container that is already gone
-// counts as removed, only on the engine that listed it. A remove is never
-// gated.
+// when that engine is another one now, and goes to addr's socket itself
+// rather than through a link. A container that is already gone counts as
+// removed, only on the engine that listed it. A remove is never gated.
 func RemoveHostCopy(ctx context.Context, engine, addr, id string) error {
-	var cli *client.Client
-	var err error
+	at := engine
 	if engine == "" {
-		cli, err = dockerClient()
-	} else {
-		cli, err = dockerClient(engine)
+		at = CanonicalEngine(addr)
 	}
+	cli, err := clientOn(engine, at)
 	if err != nil {
 		return err
 	}
 	defer cli.Close()
-	if engine == "" && cli.DaemonHost() != addr {
-		return fmt.Errorf("%s: %w", addr, ErrEngineChanged)
-	}
 	_, err = cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true})
 	if cerrdefs.IsNotFound(err) {
 		return nil
 	}
 	return err
+}
+
+// clientOn is a client of the engine at addr. engine is the copies' Engine:
+// "" is the engine Desktop resolves, which must still be the one at addr,
+// else ErrEngineChanged. A unix socket is compared after symlinks, and the
+// client then dials addr itself, so a link that moves after the check
+// cannot take the request to another engine.
+func clientOn(engine, addr string) (*client.Client, error) {
+	if engine != "" {
+		return dockerClient(addr)
+	}
+	cli, err := dockerClient()
+	if err != nil {
+		return nil, err
+	}
+	host := cli.DaemonHost()
+	if !strings.HasPrefix(addr, "unix://") {
+		if host != addr {
+			cli.Close()
+			// The engine Desktop resolves moved since the list dialled it.
+			return nil, fmt.Errorf("%s: %w", addr, ErrEngineChanged)
+		}
+		return cli, nil
+	}
+	cli.Close()
+	if CanonicalEngine(host) != addr {
+		return nil, fmt.Errorf("%s: %w", addr, ErrEngineChanged)
+	}
+	return dockerClient(addr)
 }
