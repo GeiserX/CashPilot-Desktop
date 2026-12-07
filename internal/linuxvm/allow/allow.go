@@ -176,7 +176,13 @@ type HostCopy struct {
 	// whatever the socket's own name after symlinks. Its removal command
 	// uses podman.
 	Podman bool
+	// Socket is the socket file the list read, on a unix socket; zero over
+	// tcp. A remove goes only to that file.
+	Socket SocketID
 }
+
+// SocketID names one socket file by its device and inode.
+type SocketID struct{ Dev, Ino uint64 }
 
 // Scan is the host copies on every engine Desktop can open, and the sockets
 // it may not open, which it skipped. Read are the addresses of the engines

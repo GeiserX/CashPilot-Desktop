@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -1408,13 +1409,12 @@ func memoryMB(mem container.MemoryStats) float64 {
 	return float64(usage) / 1024 / 1024
 }
 
-// dockerClient builds a Docker API client. With no host argument (or an empty one)
-// it connects where the docker CLI would: DOCKER_HOST through client.FromEnv, else
-// the current Docker context's endpoint, else the default socket or a runtime's
+// dockerClient builds a Docker API client. With no engine argument (or an empty
+// host) it connects where the docker CLI would: DOCKER_HOST through client.FromEnv,
+// else the current Docker context's endpoint, else the default socket or a runtime's
 // socket in the home folder (dockerhost.Resolve). A current context that connects
-// over ssh is refused, never swapped for a local engine. A non-empty host is a
-// seam for a future bundled-runtime provider that must talk to a specific
-// socket/endpoint instead of the ambient context; no current caller passes one.
+// over ssh is refused, never swapped for a local engine. A non-empty host is the
+// engine at that address, as the host-copy list and its removals name it.
 //
 // There is no WithAPIVersionNegotiation option any more: the moby client negotiates
 // the API version by default, lazily on the first versioned request, so the old
@@ -1422,19 +1422,31 @@ func memoryMB(mem container.MemoryStats) float64 {
 // NewDockerClient is a client for the same daemon every other call here uses.
 func NewDockerClient() (*client.Client, error) { return dockerClient() }
 
-func dockerClient(host ...string) (*client.Client, error) {
+// dockerAt is the engine dockerClient builds a client of: host is its address.
+// dial, when set, makes each connection the client opens (pinnedSocket).
+type dockerAt struct {
+	host string
+	dial func(ctx context.Context, network, addr string) (net.Conn, error)
+}
+
+func dockerClient(at ...dockerAt) (*client.Client, error) {
 	// Every branch builds its client with the Secure VM gate (securevm_gate.go) and
 	// the engine pin (engine_pin.go), and binds them to it before it is handed out.
 	g := &gate{}
 	opts := []client.Opt{client.FromEnv, client.WithHTTPRequestHook(g.check), client.WithHTTPRequestHook(g.pinned)}
-	if len(host) > 0 && host[0] != "" {
-		if strings.HasPrefix(host[0], "unix://") {
+	if len(at) > 0 && at[0].host != "" {
+		if strings.HasPrefix(at[0].host, "unix://") {
 			// A local socket speaks plain HTTP. FromEnv would put the TLS of
 			// DOCKER_CERT_PATH on it, which is meant for DOCKER_HOST's engine,
 			// and every request would then fail.
 			opts = []client.Opt{client.WithAPIVersionFromEnv(), client.WithHTTPRequestHook(g.check), client.WithHTTPRequestHook(g.pinned)}
 		}
-		return g.bind(client.NewClientWithOpts(append(opts, client.WithHost(host[0]))...))
+		opts = append(opts, client.WithHost(at[0].host))
+		if at[0].dial != nil {
+			// After WithHost, which sets up the transport's own dial.
+			opts = append(opts, client.WithDialContext(at[0].dial))
+		}
+		return g.bind(client.NewClientWithOpts(opts...))
 	}
 	ep := dockerhost.Resolve()
 	if ep.SSH != "" {

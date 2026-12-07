@@ -132,7 +132,7 @@ func (l *hostCopyLister) resolved(ctx context.Context) error {
 		}
 		l.certPath, l.tlsVerify = certs, os.Getenv("DOCKER_TLS_VERIFY") != ""
 	}
-	return l.list(ctx, "", host)
+	return l.list(ctx, "", host, nil)
 }
 
 // socket reads the engine on a unix socket. engine is the address the
@@ -145,9 +145,11 @@ func (l *hostCopyLister) socket(ctx context.Context, path, engine string) error 
 // socketAt is socket. With named, a path with nothing there fails the list.
 // A socket file that nobody listens on fails it, named or not: its engine
 // stopped, and it starts its copies again when it starts. The path is
-// followed through its symlinks once, and the dial, the list, the copies'
-// addresses and a later remove all use that real path, so a link that
-// names another engine later never passes for the one read here.
+// followed through its symlinks once, and the copies' addresses use that
+// real path. The socket file there is opened once (openSocket): the dial
+// and the list both go to it, and the copies carry its device and inode,
+// so a later remove goes only to that file. A link or another socket that
+// takes the path's place never passes for the engine read here.
 func (l *hostCopyLister) socketAt(ctx context.Context, path, engine string, named bool) error {
 	real, err := filepath.EvalSymlinks(path)
 	var info fs.FileInfo
@@ -178,14 +180,23 @@ func (l *hostCopyLister) socketAt(ctx context.Context, path, engine string, name
 	if engine != "" {
 		engine = addr
 	}
-	d := net.Dialer{Timeout: hostCopyDialTimeout}
-	conn, err := d.DialContext(ctx, "unix", real)
+	sock, err := openSocket(real)
 	if err == nil {
-		conn.Close()
+		defer sock.Close()
+		dctx, cancel := context.WithTimeout(ctx, hostCopyDialTimeout)
+		var conn net.Conn
+		conn, err = sock.dial(dctx)
+		cancel()
+		if err == nil {
+			conn.Close()
+		}
 	}
 	switch dialState(err) {
 	case endpointPresent:
-		return l.list(ctx, engine, addr)
+		if afterSocketProbe != nil {
+			afterSocketProbe()
+		}
+		return l.list(ctx, engine, addr, sock)
 	case endpointAbsent:
 		if named {
 			return fmt.Errorf("%s: the engine is not running: %w", path, err)
@@ -198,10 +209,15 @@ func (l *hostCopyLister) socketAt(ctx context.Context, path, engine string, name
 	return fmt.Errorf("%s: %w", path, err)
 }
 
+// afterSocketProbe, when set (tests only), runs in socketAt after the dial
+// found an engine on the socket and before the list.
+var afterSocketProbe func()
+
 // list adds the host copies on the engine at addr. engine is what they
-// carry as their Engine.
-func (l *hostCopyLister) list(ctx context.Context, engine, addr string) error {
-	cli, err := clientOn(engine, addr)
+// carry as their Engine. sock is the socket file of a unix addr, nil over
+// tcp.
+func (l *hostCopyLister) list(ctx context.Context, engine, addr string, sock *pinnedSocket) error {
+	cli, err := clientOn(engine, addr, sock)
 	if err != nil {
 		return fmt.Errorf("%s: %w", addr, err)
 	}
@@ -216,6 +232,9 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string) error {
 	var how allow.HostCopy
 	if engine == "" && !strings.HasPrefix(addr, "unix://") {
 		how = allow.HostCopy{Context: l.context, Config: l.config, CertPath: l.certPath, TLSVerify: l.tlsVerify}
+	}
+	if sock != nil {
+		how.Socket = sock.id
 	}
 	for _, c := range res.Items {
 		name := c.ID
@@ -242,7 +261,7 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string) error {
 		l.scan.Copies = append(l.scan.Copies, allow.HostCopy{
 			Engine: engine, Addr: addr, ID: c.ID, Name: name, Slug: slug, State: string(c.State),
 			Ours: IsDesktopContainer(c.Labels), Context: how.Context, Config: how.Config, CertPath: how.CertPath, TLSVerify: how.TLSVerify,
-			Podman: l.podman && strings.HasPrefix(addr, "unix://"),
+			Podman: l.podman && strings.HasPrefix(addr, "unix://"), Socket: how.Socket,
 		})
 	}
 	return nil
@@ -296,30 +315,50 @@ func ResolvedEngine() (string, error) {
 // (OnEngine) meeting a client of another.
 var ErrEngineChanged = errors.New("the Docker engine changed during the list")
 
-// RemoveHostCopy removes the container id on engine ("" is the engine
-// Desktop resolves), forced and without its volumes. addr is the address
-// the list dialled (HostCopy.Addr): for the resolved engine, a remove fails
-// when that engine is another one now, and goes to addr's socket itself
-// rather than through a link. A container that is already gone counts as
-// removed, only on the engine that listed it. A saved socket path is the
-// real one the list read; when it resolves elsewhere now, a link took its
-// place, and the remove fails with ErrEngineChanged before it sends
-// anything, so another engine's NotFound never counts as removed. A fresh
-// list then reads the engine again. A remove is never gated.
-func RemoveHostCopy(ctx context.Context, engine, addr, id string) error {
-	at := engine
-	if engine == "" {
-		at = addr
+// beforeHostCopyRemove, when set (tests only), runs in RemoveHostCopy
+// after its checks and before it sends the remove.
+var beforeHostCopyRemove func()
+
+// RemoveHostCopy removes the copy c on its engine (Engine "" is the engine
+// Desktop resolves), forced and without its volumes, by its ID. For the
+// resolved engine, a remove fails when that engine is another one now. On a
+// unix socket it opens the socket file at the path the list read
+// (openSocket) and fails with ErrEngineChanged, before it sends anything,
+// when a link or another socket file than the one the list read
+// (HostCopy.Socket) is there now. On Linux the remove then goes to that open
+// file, so a link that takes the path's place after the check cannot take
+// it to another engine. A container that is already gone counts as removed,
+// only on the engine that listed it. A fresh list then reads the engine
+// again. A remove is never gated.
+func RemoveHostCopy(ctx context.Context, c allow.HostCopy) error {
+	at := c.Engine
+	if at == "" {
+		at = c.Addr
 	}
-	if CanonicalEngine(at) != at {
-		return fmt.Errorf("%s: %w", at, ErrEngineChanged)
+	var sock *pinnedSocket
+	if path, ok := strings.CutPrefix(at, "unix://"); ok {
+		if CanonicalEngine(at) != at {
+			return fmt.Errorf("%s: %w", at, ErrEngineChanged)
+		}
+		s, err := openSocket(path)
+		if err != nil {
+			return fmt.Errorf("%s: %w", at, err)
+		}
+		defer s.Close()
+		if s.id != c.Socket {
+			return fmt.Errorf("%s is another socket file than the one listed: %w", at, ErrEngineChanged)
+		}
+		sock = s
 	}
-	cli, err := clientOn(engine, at)
+	cli, err := clientOn(c.Engine, at, sock)
 	if err != nil {
 		return err
 	}
 	defer cli.Close()
-	_, err = cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true})
+	if beforeHostCopyRemove != nil {
+		beforeHostCopyRemove()
+	}
+	_, err = cli.ContainerRemove(ctx, c.ID, client.ContainerRemoveOptions{Force: true})
 	if cerrdefs.IsNotFound(err) {
 		return nil
 	}
@@ -329,11 +368,10 @@ func RemoveHostCopy(ctx context.Context, engine, addr, id string) error {
 // clientOn is a client of the engine at addr. engine is the copies' Engine:
 // "" is the engine Desktop resolves, which must still be the one at addr,
 // else ErrEngineChanged. A unix socket is compared after symlinks, and the
-// client then dials addr itself, so a link that moves after the check
-// cannot take the request to another engine.
-func clientOn(engine, addr string) (*client.Client, error) {
+// client then sends each request through sock, the socket file of addr.
+func clientOn(engine, addr string, sock *pinnedSocket) (*client.Client, error) {
 	if engine != "" {
-		return dockerClient(addr)
+		return sock.client(addr)
 	}
 	cli, err := dockerClient()
 	if err != nil {
@@ -352,5 +390,5 @@ func clientOn(engine, addr string) (*client.Client, error) {
 	if CanonicalEngine(host) != addr {
 		return nil, fmt.Errorf("%s: %w", addr, ErrEngineChanged)
 	}
-	return dockerClient(addr)
+	return sock.client(addr)
 }

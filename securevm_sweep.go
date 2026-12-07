@@ -87,9 +87,9 @@ type hostCopySweeper struct {
 	// engine is the address it is pinned to: on another engine it fails and
 	// touches nothing. "" pins nothing (services.Manager.RemoveOnEngine).
 	removeSlug func(ctx context.Context, slug, engine, gen string) error
-	// removeID removes one container on one engine; addr is the address the
-	// list dialled.
-	removeID func(ctx context.Context, engine, addr, id string) error
+	// removeID removes one copy the list read, by its ID, on the engine
+	// and the socket file the list read it on (runtime.RemoveHostCopy).
+	removeID func(ctx context.Context, c allow.HostCopy) error
 	// resolved is the address of the engine Desktop resolves now
 	// (runtime.ResolvedEngine); nil checks nothing.
 	resolved func() (string, error)
@@ -122,7 +122,7 @@ type sweepPending struct {
 }
 
 func newHostCopySweeper(list func(context.Context) (allow.Scan, error), removeSlug func(context.Context, string, string, string) error,
-	removeID func(context.Context, string, string, string) error, st sweepStore) *hostCopySweeper {
+	removeID func(context.Context, allow.HostCopy) error, st sweepStore) *hostCopySweeper {
 	return &hostCopySweeper{list: list, removeSlug: removeSlug, removeID: removeID, store: st, now: time.Now,
 		pause:   func() bool { time.Sleep(sweepRetry); return true },
 		running: map[string]bool{}, looping: map[string]bool{}, lastTry: map[string]time.Time{}, pending: map[string]sweepPending{}}
@@ -595,7 +595,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 				add(late)
 			}
 		}
-		if err := s.removeID(ctx, c.Engine, c.Addr, c.ID); err != nil {
+		if err := s.removeID(ctx, c); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", c.Name, err))
 			kept[place{c.Slug, addr}] = true
 			if c.Engine == "" {
