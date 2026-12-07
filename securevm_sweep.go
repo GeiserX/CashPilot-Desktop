@@ -69,6 +69,7 @@ var errSweepEngineMoved = errors.New("the Docker engine changed since the list")
 
 type sweepStore interface {
 	RecordSecureVMSweep(store.SecureVMSweep) error
+	OweSecureVMSweep(installID string, owed []store.SweepOwed) error
 	GetSecureVMSweep(installID string) (store.SecureVMSweep, bool, error)
 	GetDeployment(slug string) (store.Deployment, bool, error)
 }
@@ -269,7 +270,8 @@ func (s *hostCopySweeper) sweep(ctx context.Context, installID string) (bool, er
 	if s.gate != nil {
 		keep = func() bool { return s.gate(installID) == sweepGateClosed }
 	}
-	run, err := s.removeOurs(ctx, keep, carried)
+	ahead := func(owed []store.SweepOwed) error { return s.store.OweSecureVMSweep(installID, owed) }
+	run, err := s.removeOurs(ctx, keep, ahead, carried)
 	removed := slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(p.removed), run.removed...))))
 	rec := store.SecureVMSweep{InstallID: installID, Removed: removed, Owed: run.owed, Settled: run.settled}
 	if err == nil {
@@ -349,7 +351,7 @@ type sweepRun struct {
 //
 // A second list then finds what is left, and each copy of Desktop's there
 // goes by ID. A copy on the resolved engine of a slug no entry still owes
-// there gets an entry from its row as it is then, once it went. An entry
+// there gets an entry from its row as it is then, before it goes. An entry
 // still owed is tried again after that, so its deployment row goes too,
 // unless a copy of its slug on the resolved engine stayed. When the second
 // list read the entry's engine and no copy of Desktop's of the slug is left
@@ -360,8 +362,13 @@ type sweepRun struct {
 // Engines compare as canon names them, so two names of one socket are one
 // engine. keep, when set, runs after the first list and before each
 // removal: once it says no, removeOurs stops at once with
-// errSweepInstallGone.
-func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, carried []store.SweepOwed) (sweepRun, error) {
+// errSweepInstallGone. ahead, when set, writes entries into the record as
+// owed: the ones read with the first list before any removal, and a copy's
+// entry from the second list before that copy goes. So a process that stops
+// after a container went, and before its row did, leaves the entry to the
+// next process. A first write that fails stops removeOurs before any
+// removal; a second one keeps that copy.
+func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahead func([]store.SweepOwed) error, carried []store.SweepOwed) (sweepRun, error) {
 	var run sweepRun
 	// todo are the entries still owed, each once.
 	var todo []store.SweepOwed
@@ -412,6 +419,11 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, carr
 		if ok {
 			add(o)
 			read[o] = true
+		}
+	}
+	if ahead != nil && len(read) > 0 {
+		if err := ahead(slices.SortedFunc(maps.Keys(read), compareOwed)); err != nil {
+			return finish(err)
 		}
 	}
 	// pinned fails when the engine Desktop resolves is not addr.
@@ -501,10 +513,16 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, carr
 		var late store.SweepOwed
 		var owe bool
 		if c.Engine == "" && !slices.ContainsFunc(todo, func(o store.SweepOwed) bool { return o.Slug == c.Slug && s.engine(o.Addr) == addr }) {
-			if late, owe, err = entry(c.Slug, addr); err != nil {
+			if late, owe, err = entry(c.Slug, addr); err == nil && owe && ahead != nil {
+				err = ahead([]store.SweepOwed{late})
+			}
+			if err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", c.Name, err))
 				stays[c.Slug] = true
 				continue
+			}
+			if owe {
+				add(late)
 			}
 		}
 		if err := s.removeID(ctx, c.Engine, c.Addr, c.ID); err != nil {
@@ -516,9 +534,6 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, carr
 			continue
 		}
 		run.removed = append(run.removed, c.Name)
-		if owe {
-			add(late)
-		}
 	}
 	// An entry owed on an engine the second list read, with no copy of
 	// Desktop's left there, goes to the engine Desktop resolves now: its
@@ -584,7 +599,7 @@ func (a *App) SecureVMRemoveHostCopies() ([]string, error) {
 	if a.secureVMSweeper == nil {
 		return nil, errors.New(i18n.T("go.securevm.unavailable"))
 	}
-	run, err := a.secureVMSweeper.removeOurs(a.bg(), nil, nil)
+	run, err := a.secureVMSweeper.removeOurs(a.bg(), nil, nil, nil)
 	removed := run.removed
 	if err != nil {
 		return removed, err

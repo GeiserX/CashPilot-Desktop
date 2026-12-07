@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -1286,15 +1287,19 @@ func TestSweepStaleEntryInMemoryNeverRemovesARedeploy(t *testing.T) {
 			l.copies = []allow.HostCopy{oursHere}
 			l.deploy("repocket")
 			// 1. The manager and the removal by ID fail, and so does the record
-			// write: this process keeps the entry.
+			// write: this process keeps the entry in its memory. The record
+			// holds only the entry written before the removal.
 			l.slugErr, l.idErr = errors.New("still starting"), errors.New("device busy")
 			fs := &failingSweepStore{Store: l.st, fail: 1}
 			l.s.store = fs
 			if _, err := l.sweep(); err == nil || fs.fail != 0 {
 				t.Fatalf("sweep: %v, %d record writes still to fail", err, fs.fail)
 			}
-			if _, ok, _ := l.st.GetSecureVMSweep(sweepID); ok {
-				t.Fatal("the failed write left a record")
+			if len(l.s.pending[sweepID].owed) != 1 {
+				t.Fatalf("this process keeps %+v", l.s.pending[sweepID])
+			}
+			if rec, _, _ := l.st.GetSecureVMSweep(sweepID); rec.Done || len(rec.Removed) != 0 {
+				t.Fatalf("the failed write left %+v", rec)
 			}
 			// 2. Another process reads the copy and settles repocket.
 			l.idErr = nil
@@ -2054,5 +2059,58 @@ func TestSweepWatchStartsTheSweepWithNoGatedRequest(t *testing.T) {
 	settledAll(t, l)
 	if l.row("repocket") {
 		t.Fatal("the row stayed")
+	}
+}
+
+// A process that stops after the manager took the copy, and before the row
+// went and the record was written, leaves the row to the next process: the
+// entry read with the first list is in the record before any removal. The
+// next process finds no copy, replays the entry, and the manager's "no such
+// container" clears the row.
+func TestSweepRowOutlivesNoProcessThatStopsDuringTheRemoval(t *testing.T) {
+	l := newSweepLab(t)
+	l.copies = []allow.HostCopy{oursHere}
+	l.deploy("repocket")
+	l.onSlug = func(string) {
+		l.copies = nil
+		goruntime.Goexit()
+	}
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		_, _ = l.sweep()
+	}()
+	<-stopped
+	l.onSlug = nil
+	if !l.row("repocket") {
+		t.Fatal("the row went with the process")
+	}
+	next := l.process()
+	sweepAll(t, l, next, next)
+	settledAll(t, l)
+	if l.row("repocket") {
+		t.Fatal("the row of a copy that is gone stayed")
+	}
+}
+
+// owingFails is a store whose write of owed entries fails.
+type owingFails struct{ *store.Store }
+
+func (owingFails) OweSecureVMSweep(string, []store.SweepOwed) error {
+	return errors.New("database is locked")
+}
+
+// A run that cannot write the entries it read into the record removes
+// nothing: no copy goes before its row's entry is owed.
+func TestSweepRemovesNothingBeforeItsEntriesAreOwed(t *testing.T) {
+	l := newSweepLab(t)
+	l.copies = []allow.HostCopy{oursHere}
+	l.deploy("repocket")
+	l.s.store = owingFails{l.st}
+	if _, err := l.sweep(); err == nil {
+		t.Fatal("no error")
+	}
+	if len(l.slugs) != 0 || len(l.ids) != 0 || !l.row("repocket") || len(l.copies) != 1 {
+		t.Fatalf("manager calls %q, ids %q, row %v, left %+v", l.slugs, l.ids, l.row("repocket"), l.copies)
 	}
 }

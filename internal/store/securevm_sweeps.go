@@ -142,6 +142,14 @@ func (s *Store) RecordSecureVMSweep(rec SecureVMSweep) error {
 	})
 }
 
+// OweSecureVMSweep adds owed to the owed entries of installID's record, each
+// once, and makes a record that is not done when there is none. The sweep
+// writes the entries it is about to remove through the services this way
+// first, so a process that stops in the middle leaves them to the next one.
+func (s *Store) OweSecureVMSweep(installID string, owed []SweepOwed) error {
+	return s.RecordSecureVMSweep(SecureVMSweep{InstallID: installID, Owed: owed})
+}
+
 // sweepOwedTx runs write in one transaction with installID's owed entries
 // as the row holds them (none without a row), and commits. A busy database,
 // or a write by another process since the read, runs it again.
