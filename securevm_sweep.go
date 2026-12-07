@@ -138,10 +138,7 @@ func (a *App) wireSecureVMSweep(ctx context.Context) {
 		return readSweepGate(allow.ReadGate(allow.InstallFile, os.Getuid()), installID)
 	}
 	a.secureVMSweeper.install = func() string {
-		if st := allow.ReadGate(allow.InstallFile, os.Getuid()); st.Closed {
-			return st.InstallID
-		}
-		return ""
+		return sweepInstall(allow.ReadGate(allow.InstallFile, os.Getuid()))
 	}
 	runtime.SetSecureVMInstallSeen(a.secureVMSweeper.trigger)
 	go a.secureVMSweeper.watch(func() bool {
@@ -161,24 +158,41 @@ const (
 	// sweepGateUnread is a read that failed, or a closed gate that names no
 	// install: no removal runs, and the loop goes on.
 	sweepGateUnread sweepGate = iota
-	// sweepGateClosed names this install with the gate closed.
+	// sweepGateClosed names this install with the gate closed, in phase
+	// installing or ready.
 	sweepGateClosed
-	// sweepGateOver names another install, or no closed gate of this user:
-	// the loop ends.
+	// sweepGateOver names another install, no closed gate of this user, or
+	// this install in any other phase: removing, removed, or one the sweep
+	// does not know. The loop ends.
 	sweepGateOver
 )
 
-// readSweepGate is what st says of installID.
+// readSweepGate is what st says of installID. Only the phases installing and
+// ready read as closed: once Undo starts, the gate still refuses host starts,
+// but a host copy is no longer the sweep's to take. A second Undo writes
+// phase removing under the same install_id, and a host copy the user
+// deployed after the first one is the user's.
 func readSweepGate(st allow.GateState, installID string) sweepGate {
 	switch {
 	case !st.Closed:
 		return sweepGateOver
-	case st.InstallID == installID:
-		return sweepGateClosed
 	case st.InstallID == "":
 		return sweepGateUnread
+	case st.InstallID != installID:
+		return sweepGateOver
+	case st.Phase == linuxvm.PhaseInstalling || st.Phase == linuxvm.PhaseReady:
+		return sweepGateClosed
 	}
 	return sweepGateOver
+}
+
+// sweepInstall is the install whose sweep the watch starts: the one st names
+// closed for the sweep, "" for none.
+func sweepInstall(st allow.GateState) string {
+	if readSweepGate(st, st.InstallID) == sweepGateClosed {
+		return st.InstallID
+	}
+	return ""
 }
 
 // trigger starts the loop of installID's sweep in the background, unless

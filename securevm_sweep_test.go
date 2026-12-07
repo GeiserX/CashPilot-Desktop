@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm"
 	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
@@ -69,6 +71,8 @@ type sweepLab struct {
 	others []string
 	// gateClosed is install.json naming sweepID with the gate closed.
 	gateClosed bool
+	// phase is the phase install.json names while gateClosed; "" is ready.
+	phase string
 	// gateUnread is install.json failing to read.
 	gateUnread bool
 	now        time.Time
@@ -111,13 +115,7 @@ func (l *sweepLab) process() *hostCopySweeper {
 	s.gate = func(id string) sweepGate {
 		l.mu.Lock()
 		defer l.mu.Unlock()
-		switch {
-		case l.gateUnread:
-			return sweepGateUnread
-		case l.gateClosed && id == sweepID:
-			return sweepGateClosed
-		}
-		return sweepGateOver
+		return readSweepGate(l.gateState(), id)
 	}
 	s.resolved = func() (string, error) { l.mu.Lock(); defer l.mu.Unlock(); return l.resolvedAt(), nil }
 	s.canon = l.canon
@@ -130,6 +128,18 @@ func (l *sweepLab) process() *hostCopySweeper {
 		}
 	}
 	return s
+}
+
+// gateState is what allow.ReadGate reads of install.json now; the caller
+// holds l.mu.
+func (l *sweepLab) gateState() allow.GateState {
+	switch {
+	case l.gateUnread:
+		return allow.GateState{Closed: true, Why: "install.json: permission denied"}
+	case !l.gateClosed:
+		return allow.GateState{InstallID: sweepID, Phase: linuxvm.PhaseRemoved}
+	}
+	return allow.GateState{Closed: true, InstallID: sweepID, Phase: cmp.Or(l.phase, linuxvm.PhaseReady)}
 }
 
 // deploy is the user deploying slug: a row as a deploy writes it, with no
@@ -1854,23 +1864,34 @@ func TestSweepLoopStaysWhileTheInstallIsClosed(t *testing.T) {
 }
 
 // install.json read as over ends the loop: another install, no install.json,
-// another user's, or phase removed. A read that failed, or a closed gate
-// that names no install, stops the removals and keeps the loop.
+// another user's, or this install in any phase but installing and ready, so
+// once Undo starts. A read that failed, or a closed gate that names no
+// install, stops the removals and keeps the loop. The watch starts the sweep
+// of an install it reads as closed only.
 func TestReadSweepGate(t *testing.T) {
 	other := strings.Repeat("fedcba9876543210", 2)
 	for _, c := range []struct {
 		name string
 		st   allow.GateState
 		want sweepGate
+		// watch is the install whose sweep the watch starts.
+		watch string
 	}{
-		{"this install, closed", allow.GateState{Closed: true, InstallID: sweepID}, sweepGateClosed},
-		{"a read that failed", allow.GateState{Closed: true, Why: "install.json: permission denied"}, sweepGateUnread},
-		{"another install", allow.GateState{Closed: true, InstallID: other}, sweepGateOver},
-		{"not closed", allow.GateState{InstallID: sweepID, Why: "phase removed"}, sweepGateOver},
-		{"no install.json", allow.GateState{Why: "no install.json"}, sweepGateOver},
+		{"this install, installing", allow.GateState{Closed: true, InstallID: sweepID, Phase: "installing"}, sweepGateClosed, sweepID},
+		{"this install, ready", allow.GateState{Closed: true, InstallID: sweepID, Phase: "ready"}, sweepGateClosed, sweepID},
+		{"this install, removing", allow.GateState{Closed: true, InstallID: sweepID, Phase: "removing"}, sweepGateOver, ""},
+		{"this install, an unknown phase", allow.GateState{Closed: true, InstallID: sweepID, Phase: "paused"}, sweepGateOver, ""},
+		{"this install, no phase", allow.GateState{Closed: true, InstallID: sweepID}, sweepGateOver, ""},
+		{"a read that failed", allow.GateState{Closed: true, Why: "install.json: permission denied"}, sweepGateUnread, ""},
+		{"another install", allow.GateState{Closed: true, InstallID: other, Phase: "ready"}, sweepGateOver, other},
+		{"not closed", allow.GateState{InstallID: sweepID, Phase: "removed", Why: "phase removed"}, sweepGateOver, ""},
+		{"no install.json", allow.GateState{Why: "no install.json"}, sweepGateOver, ""},
 	} {
 		if got := readSweepGate(c.st, sweepID); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+		if got := sweepInstall(c.st); got != c.watch {
+			t.Errorf("%s: the watch starts install %q, want %q", c.name, got, c.watch)
 		}
 	}
 }
@@ -2112,4 +2133,43 @@ func TestSweepRemovesNothingBeforeItsEntriesAreOwed(t *testing.T) {
 	if len(l.slugs) != 0 || len(l.ids) != 0 || !l.row("repocket") || len(l.copies) != 1 {
 		t.Fatalf("manager calls %q, ids %q, row %v, left %+v", l.slugs, l.ids, l.row("repocket"), l.copies)
 	}
+}
+
+// Undo that ends with leftovers leaves the page's Undo to press again, and
+// the second Undo writes phase removing under the same install_id: the gate
+// reads closed again. A sweep whose record is not done, as one whose list
+// failed before the first Undo, must not take the host copy the user
+// deployed between the two Undo runs. The sweep acts only while the install
+// is installing or ready, so nothing goes to the manager or by ID.
+func TestSweepNeverActsOnceUndoStarted(t *testing.T) {
+	l := newSweepLab(t)
+	l.copies = []allow.HostCopy{oursHere}
+	l.deploy("repocket")
+	l.listErr = errors.New("Docker is not answering")
+	if _, err := l.sweep(); err == nil {
+		t.Fatal("no error")
+	}
+	l.listErr = nil
+	// The first Undo reaches removed and the user deploys on the host.
+	l.gateClosed = false
+	l.copies = nil
+	g := l.deploy("repocket")
+	l.copies = []allow.HostCopy{{Addr: oursHere.Addr, ID: "d1", Name: "cashpilot-repocket", Slug: "repocket", Ours: true}}
+	// The second Undo runs.
+	l.gateClosed, l.phase = true, linuxvm.PhaseRemoving
+	l.now = l.now.Add(sweepRetry + time.Second)
+	check := func() {
+		t.Helper()
+		l.stays("repocket", g)
+		if len(l.slugs) != 0 || len(l.ids) != 0 || len(l.copies) != 1 {
+			t.Fatalf("manager calls %q, ids %q, left %+v", l.slugs, l.ids, l.copies)
+		}
+	}
+	_, _ = l.sweep()
+	check()
+	// The loop the watch or the status read starts ends at once too.
+	l.now = l.now.Add(sweepRetry + time.Second)
+	l.s.trigger(sweepID)
+	waitUntil(t, "the loop ends", func() bool { return !looping(l.s) })
+	check()
 }

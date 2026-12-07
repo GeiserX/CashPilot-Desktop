@@ -31,6 +31,10 @@ type GateState struct {
 	Closed bool
 	// InstallID is the install's id when it is 32 hex digits, else "".
 	InstallID string
+	// Phase is the phase install.json names, "" for none. The gate is closed
+	// in every phase but "removed"; the host-copy sweep reads it to act only
+	// while the install is going in or is in.
+	Phase string
 	// Why says what closed or opened it, in English, for logs and tests.
 	Why string
 }
@@ -69,6 +73,9 @@ func ReadGate(path string, uid int) GateState {
 	if json.Unmarshal(doc["install_id"], &id) == nil && installIDRe.MatchString(id) {
 		st.InstallID = id
 	}
+	var phase string
+	_ = json.Unmarshal(doc["phase"], &phase)
+	st.Phase = phase
 	owner, ok := integer(doc["owner_uid"])
 	if !ok {
 		st.Closed, st.Why = true, "install.json names no owner_uid"
@@ -78,8 +85,7 @@ func ReadGate(path string, uid int) GateState {
 		st.Why = "install.json is another user's"
 		return st
 	}
-	var phase string
-	if json.Unmarshal(doc["phase"], &phase) == nil && phase == "removed" {
+	if phase == "removed" {
 		st.Why = "phase removed"
 		return st
 	}
