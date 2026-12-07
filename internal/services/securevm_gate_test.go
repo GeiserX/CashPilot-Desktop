@@ -154,7 +154,7 @@ func (g *serviceGate) reached() []string {
 // in the runtime's error text and keep only the text, so for them the gate's
 // sentence is what is left of it.
 func refusedByGate(err error) bool {
-	return errors.Is(err, runtime.ErrInSecureVM) || (err != nil && strings.Contains(err.Error(), "runs in this computer's Secure VM"))
+	return errors.Is(err, runtime.ErrInSecureVM) || (err != nil && strings.Contains(err.Error(), "can run only in this computer's Secure VM"))
 }
 
 type serviceGateRow struct {

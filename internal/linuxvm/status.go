@@ -74,7 +74,7 @@ type Readings struct {
 	Listing []Container
 
 	// Placements are Desktop's records for this install, and Records how
-	// many of them are deploying or placed. RecordsErr is set when they
+	// many of them are deploying, placed or removing. RecordsErr is set when they
 	// could not be read: then an earner may be expected.
 	Placements []store.SecureVMPlacement
 	Records    int
@@ -219,7 +219,7 @@ func mapStatus(r Readings) securevm.Status {
 	pathOK := r.Host != nil && r.HostErr == nil && PathMatches(s.Path, *r.Host)
 	base := s.Guard.State == GuardOK && s.HostRules == RulesOK && s.Tap == TapUp && pathOK
 	// An earner is expected when the listing shows one or Desktop holds a
-	// deploying or placed record (or cannot read its records): then only a
+	// deploying, placed or removing record (or cannot read its records): then only a
 	// proof that saw earners counts.
 	noEarner := r.Managed == 0 && r.Records == 0 && r.RecordsErr == nil
 	earnersSeen := noEarner || (s.Proof != nil && s.Proof.Earners != nil && *s.Proof.Earners > 0)

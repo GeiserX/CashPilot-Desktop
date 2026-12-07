@@ -17,18 +17,22 @@ const securevmSweepsDDL = `
 		swept_at INTEGER NOT NULL,
 		removed TEXT NOT NULL DEFAULT '[]',
 		others TEXT NOT NULL DEFAULT '[]',
-		skipped TEXT NOT NULL DEFAULT '[]'
+		skipped TEXT NOT NULL DEFAULT '[]',
+		done INTEGER NOT NULL DEFAULT 0
 	);
 `
 
 // SecureVMSweep is what one sweep did: the host copies Desktop removed, the
-// ones it named and left, and the sockets it could not open.
+// ones it named and left, and the sockets it could not open. Done is a
+// sweep that finished; a record that is not done keeps what a failed sweep
+// already removed, and the sweep runs again.
 type SecureVMSweep struct {
 	InstallID string
 	SweptAt   time.Time
 	Removed   []string
 	Others    []string
 	Skipped   []string
+	Done      bool
 }
 
 // RecordSecureVMSweep records the sweep of installID. The window and the
@@ -36,6 +40,7 @@ type SecureVMSweep struct {
 // find nothing because the first already removed it. So a second record
 // keeps the first one's time and adds its names to the first one's lists,
 // in one statement: an empty record never hides one that removed a copy.
+// done never goes back to 0.
 func (s *Store) RecordSecureVMSweep(rec SecureVMSweep) error {
 	if rec.SweptAt.IsZero() {
 		rec.SweptAt = time.Now()
@@ -47,12 +52,17 @@ func (s *Store) RecordSecureVMSweep(rec SecureVMSweep) error {
 		b, _ := json.Marshal(v)
 		return string(b)
 	}
-	_, err := s.execWrite(`INSERT INTO securevm_sweeps (install_id, swept_at, removed, others, skipped) VALUES (?, ?, ?, ?, ?)
+	done := 0
+	if rec.Done {
+		done = 1
+	}
+	_, err := s.execWrite(`INSERT INTO securevm_sweeps (install_id, swept_at, removed, others, skipped, done) VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT(install_id) DO UPDATE SET
 		removed = `+sweepUnion("removed")+`,
 		others = `+sweepUnion("others")+`,
-		skipped = `+sweepUnion("skipped"),
-		rec.InstallID, rec.SweptAt.Unix(), list(rec.Removed), list(rec.Others), list(rec.Skipped))
+		skipped = `+sweepUnion("skipped")+`,
+		done = MAX(securevm_sweeps.done, excluded.done)`,
+		rec.InstallID, rec.SweptAt.Unix(), list(rec.Removed), list(rec.Others), list(rec.Skipped), done)
 	return err
 }
 
@@ -71,16 +81,17 @@ func (s *Store) GetSecureVMSweep(installID string) (SecureVMSweep, bool, error) 
 		rec                      SecureVMSweep
 		at                       int64
 		removed, others, skipped string
+		done                     int
 	)
-	err := s.db.QueryRow(`SELECT install_id, swept_at, removed, others, skipped FROM securevm_sweeps WHERE install_id = ?`, installID).
-		Scan(&rec.InstallID, &at, &removed, &others, &skipped)
+	err := s.db.QueryRow(`SELECT install_id, swept_at, removed, others, skipped, done FROM securevm_sweeps WHERE install_id = ?`, installID).
+		Scan(&rec.InstallID, &at, &removed, &others, &skipped, &done)
 	if errors.Is(err, sql.ErrNoRows) {
 		return SecureVMSweep{}, false, nil
 	}
 	if err != nil {
 		return SecureVMSweep{}, false, err
 	}
-	rec.SweptAt = time.Unix(at, 0)
+	rec.SweptAt, rec.Done = time.Unix(at, 0), done != 0
 	for _, f := range []struct {
 		raw string
 		out *[]string

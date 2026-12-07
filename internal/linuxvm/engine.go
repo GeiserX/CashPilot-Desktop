@@ -54,6 +54,12 @@ type Engine struct {
 	oursPending bool
 	hostNote    string
 	cache       workerCache
+	// gone maps a slug to the full id of the container Out of the VM
+	// checked absent, for goneInstall. The worker's listing can show it for
+	// up to 600 s more, so the listing hides that id, and only that id,
+	// until a fresh listing stops showing it.
+	gone        map[string]string
+	goneInstall string
 	// afterRemoveRead, when set (tests only), runs in readSudoRemove after
 	// it read a new remove.json and before it takes the result.
 	afterRemoveRead func()
@@ -141,7 +147,9 @@ type Deps struct {
 // tap are what they were. When two calls overlap, the reading of the call
 // that started last stays, whichever ends first.
 type workerCache struct {
-	key       string
+	key string
+	// installID is the install whose worker gave this reading.
+	installID string
 	at        time.Time
 	status    *WorkerStatus
 	err       error
@@ -438,7 +446,7 @@ func (e *Engine) askWorker(ctx context.Context, r *Readings) {
 	c := e.cache
 	e.mu.Unlock()
 	if c.key != key || now.Sub(c.at) < 0 || now.Sub(c.at) > WorkerFresh {
-		c = workerCache{key: key, at: now}
+		c = workerCache{key: key, installID: in.InstallID, at: now}
 		t, err := TargetOf(*in)
 		if err != nil {
 			c.err, c.listErr = err, err
@@ -451,9 +459,10 @@ func (e *Engine) askWorker(ctx context.Context, r *Readings) {
 			} else {
 				c.status = &ws
 				list, err := w.Containers(wctx)
-				c.listingOK, c.listErr, c.managed = err == nil, err, len(list)
+				c.listingOK, c.listErr = err == nil, err
 				if err == nil {
-					c.list = list
+					c.list = e.hideGone(in.InstallID, list, true)
+					c.managed = len(c.list)
 				}
 			}
 			cancel()
@@ -472,8 +481,61 @@ func (e *Engine) askWorker(ctx context.Context, r *Readings) {
 	r.Worker, r.WorkerErr, r.WorkerAge = c.status, c.err, now.Sub(c.at)
 	r.ListingOK, r.ListingErr, r.Managed = c.listingOK, c.listErr, c.managed
 	if c.listingOK {
-		r.Listing = c.list
+		// A cached listing read before a removal hides its id too.
+		r.Listing = e.hideGone(in.InstallID, c.list, false)
+		r.Managed = len(r.Listing)
 	}
+}
+
+// hideGone is list without the containers Out of the VM checked absent. A
+// fresh listing that no longer shows such an id ends its note. Another
+// install's notes go.
+func (e *Engine) hideGone(installID string, list []Container, fresh bool) []Container {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.goneInstall != installID {
+		e.gone, e.goneInstall = nil, installID
+	}
+	if len(e.gone) == 0 {
+		return list
+	}
+	out := make([]Container, 0, len(list))
+	shown := map[string]bool{}
+	for _, c := range list {
+		if id := e.gone[c.Slug]; len(c.ContainerID) >= 12 && strings.HasPrefix(id, c.ContainerID) {
+			shown[c.Slug] = true
+			continue
+		}
+		out = append(out, c)
+	}
+	if fresh {
+		for slug := range e.gone {
+			if !shown[slug] {
+				delete(e.gone, slug)
+			}
+		}
+	}
+	return out
+}
+
+// noteGone notes that container, slug's, was checked absent; forgetGone
+// ends slug's note.
+func (e *Engine) noteGone(installID, slug, container string) {
+	if !workerapi.ContainerRef(container) {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.goneInstall != installID || e.gone == nil {
+		e.gone, e.goneInstall = map[string]string{}, installID
+	}
+	e.gone[slug] = container
+}
+
+func (e *Engine) forgetGone(slug string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.gone, slug)
 }
 
 // Install shows the one command that installs the VM as root, once no host
@@ -499,7 +561,8 @@ func (e *Engine) Install(ctx context.Context, progress securevm.Progress) error 
 	if err != nil {
 		return end(errors.New(i18n.T("go.linuxvm.hostCopiesUnread", "error", err.Error())))
 	}
-	ours, others := HostCopyNames(scan)
+	ours, _ := HostCopyNames(scan)
+	others := OtherCopyCommands(scan)
 	e.mu.Lock()
 	e.oursPending = len(ours) > 0
 	if len(scan.Skipped) > 0 {
@@ -512,7 +575,7 @@ func (e *Engine) Install(ctx context.Context, progress securevm.Progress) error 
 		refusals = append(refusals, i18n.T("go.linuxvm.hostCopies", "names", strings.Join(ours, ", ")))
 	}
 	if len(others) > 0 {
-		refusals = append(refusals, i18n.T("go.linuxvm.hostCopiesOther", "names", strings.Join(others, ", ")))
+		refusals = append(refusals, i18n.T("go.linuxvm.hostCopiesOther", "commands", strings.Join(others, "; ")))
 	}
 	if len(refusals) > 0 {
 		return end(errors.New(strings.Join(refusals, " ")))
@@ -805,7 +868,8 @@ func (e *Engine) OpenScreen(context.Context, string) error {
 }
 
 // HostCopyNames are the names of the host copies Desktop made, and of the
-// others, each sorted and once.
+// others, each sorted and once. The page names the others with
+// OtherCopyCommands, which says how to remove each from its engine.
 func HostCopyNames(scan allow.Scan) (ours, others []string) {
 	for _, c := range scan.Copies {
 		if c.Ours {
@@ -817,4 +881,30 @@ func HostCopyNames(scan allow.Scan) (ours, others []string) {
 	slices.Sort(ours)
 	slices.Sort(others)
 	return slices.Compact(ours), slices.Compact(others)
+}
+
+// OtherCopyCommands are the copies made outside CashPilot, each as
+// "<name>: <command>" with the command that removes it from its own engine,
+// sorted and once. A copy on a unix socket gets docker -H with that socket,
+// since docker rm -f alone targets the CLI's default engine. A copy of the
+// resolved engine over tcp or a TLS context gets plain docker rm -f: the CLI
+// reads the same DOCKER_HOST or context.
+func OtherCopyCommands(scan allow.Scan) []string {
+	var out []string
+	for _, c := range scan.Copies {
+		if c.Ours {
+			continue
+		}
+		addr := c.Addr
+		if addr == "" {
+			addr = c.Engine
+		}
+		cmd := "docker rm -f " + c.Name
+		if strings.HasPrefix(addr, "unix://") {
+			cmd = "docker -H " + addr + " rm -f " + c.Name
+		}
+		out = append(out, c.Name+": "+cmd)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }

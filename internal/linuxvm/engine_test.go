@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	goruntime "runtime"
 	"slices"
 	"strings"
@@ -1120,7 +1121,9 @@ func TestInstallShowsTheCommandOnlyWithNoHostCopy(t *testing.T) {
 	})
 	ours := allow.HostCopy{Name: "cashpilot-repocket", Slug: "repocket", Ours: true}
 	ours2 := allow.HostCopy{Engine: "unix:///run/podman/podman.sock", Name: "cashpilot-iproyal", Slug: "iproyal", Ours: true}
-	other := allow.HostCopy{Name: "repocket-from-compose", Slug: "repocket"}
+	other := allow.HostCopy{Addr: "unix:///var/run/docker.sock", Name: "repocket-from-compose", Slug: "repocket"}
+	podman := allow.HostCopy{Engine: "unix:///run/podman/podman.sock", Addr: "unix:///run/podman/podman.sock", Name: "cashpilot-honeygain", Slug: "honeygain", State: "exited"}
+	otherCmd := "repocket-from-compose: docker -H unix:///var/run/docker.sock rm -f repocket-from-compose"
 	for _, c := range []struct {
 		name       string
 		copies     []allow.HostCopy
@@ -1128,8 +1131,11 @@ func TestInstallShowsTheCommandOnlyWithNoHostCopy(t *testing.T) {
 		removeOurs bool
 	}{
 		{"copies Desktop made", []allow.HostCopy{ours, ours2, ours}, i18n.T("go.linuxvm.hostCopies", "names", "cashpilot-iproyal, cashpilot-repocket"), true},
-		{"copies made outside CashPilot", []allow.HostCopy{other}, i18n.T("go.linuxvm.hostCopiesOther", "names", "repocket-from-compose"), false},
-		{"both", []allow.HostCopy{other, ours}, i18n.T("go.linuxvm.hostCopies", "names", "cashpilot-repocket") + " " + i18n.T("go.linuxvm.hostCopiesOther", "names", "repocket-from-compose"), true},
+		{"copies made outside CashPilot", []allow.HostCopy{other}, i18n.T("go.linuxvm.hostCopiesOther", "commands", otherCmd), false},
+		{"both", []allow.HostCopy{other, ours}, i18n.T("go.linuxvm.hostCopies", "names", "cashpilot-repocket") + " " + i18n.T("go.linuxvm.hostCopiesOther", "commands", otherCmd), true},
+		// A stopped copy refuses too, and its command names its engine.
+		{"a stopped copy on Podman", []allow.HostCopy{podman}, i18n.T("go.linuxvm.hostCopiesOther", "commands",
+			"cashpilot-honeygain: docker -H unix:///run/podman/podman.sock rm -f cashpilot-honeygain"), false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			l := newEngineLab(t)
@@ -1228,6 +1234,40 @@ func TestInstallShowsTheCommandOnlyWithNoHostCopy(t *testing.T) {
 			t.Fatalf("Install = %v", err)
 		}
 	})
+}
+
+// Each copy made outside CashPilot gets the command that removes it from
+// its own engine: docker rm -f alone targets the CLI's default engine.
+func TestOtherCopyCommands(t *testing.T) {
+	scan := allow.Scan{Copies: []allow.HostCopy{
+		{Engine: "unix:///run/podman/podman.sock", Addr: "unix:///run/podman/podman.sock", Name: "cashpilot-honeygain", Slug: "honeygain"},
+		{Addr: "unix:///var/run/docker.sock", Name: "repocket-mine", Slug: "repocket"},
+		{Addr: "unix:///var/run/docker.sock", Name: "repocket-mine", Slug: "repocket"},
+		// The resolved engine over tcp or a TLS context: the CLI reads the
+		// same DOCKER_HOST or context.
+		{Addr: "tcp://192.0.2.5:2376", Name: "pop", Slug: "proxyrack"},
+		{Name: "cashpilot-repocket", Slug: "repocket", Ours: true},
+	}}
+	want := []string{
+		"cashpilot-honeygain: docker -H unix:///run/podman/podman.sock rm -f cashpilot-honeygain",
+		"pop: docker rm -f pop",
+		"repocket-mine: docker -H unix:///var/run/docker.sock rm -f repocket-mine",
+	}
+	if got := OtherCopyCommands(scan); !slices.Equal(got, want) {
+		t.Fatalf("commands %q\nwant %q", got, want)
+	}
+}
+
+// The words for host copies say a copy is on this computer, never that it
+// runs: the list counts stopped, exited and created containers too.
+func TestHostCopyWordsSayPresentNotRunning(t *testing.T) {
+	runWord := regexp.MustCompile(`(?i)\brun(s|ning)?\b`)
+	for _, key := range []string{"go.linuxvm.hostCopies", "go.linuxvm.hostCopiesOther", "go.linuxvm.sweptOthers",
+		"go.linuxvm.runsHere", "go.linuxvm.runsHereUnread"} {
+		if text := i18n.T(key); runWord.MatchString(text) {
+			t.Errorf("%s says the copy runs: %q", key, text)
+		}
+	}
 }
 
 func (l *engineLab) noScriptCached() {

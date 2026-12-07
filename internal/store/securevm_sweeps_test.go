@@ -92,3 +92,34 @@ func TestSecureVMSweepsMigrateAnOlderDatabase(t *testing.T) {
 		t.Fatalf("the old earnings are gone: %+v", got)
 	}
 }
+
+// A sweep that failed records what it removed, not done; the finished one
+// adds to it and marks it done; a later record that is not done never
+// clears done.
+func TestSecureVMSweepDoneMerges(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	id := strings.Repeat("0123456789abcdef", 2)
+	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Removed: []string{"cashpilot-repocket"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok, err := s.GetSecureVMSweep(id); err != nil || !ok || got.Done {
+		t.Fatalf("a failed sweep's record: %+v %v %v", got, ok, err)
+	}
+	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Removed: []string{"cashpilot-iproyal"}, Done: true}); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := s.GetSecureVMSweep(id)
+	if err != nil || !got.Done || !slices.Equal(got.Removed, []string{"cashpilot-iproyal", "cashpilot-repocket"}) {
+		t.Fatalf("the finished sweep: %+v %v", got, err)
+	}
+	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := s.GetSecureVMSweep(id); !got.Done {
+		t.Fatal("a later record cleared done")
+	}
+}
