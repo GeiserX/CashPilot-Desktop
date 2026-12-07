@@ -105,6 +105,9 @@ func TestHostCopiesListEveryEngine(t *testing.T) {
 	podmanUserSock := filepath.Join(home, "xdg", "podman", "podman.sock")
 	podmanUser := unixDocker(t, podmanUserSock)
 	podmanSystem := unixDocker(t, dockerhost.PodmanSocket)
+	// Docker Desktop's socket on Linux: an engine with no containers.
+	emptySock := filepath.Join(home, ".docker", "desktop", "docker.sock")
+	unixDocker(t, emptySock)
 
 	resolved.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:2.6.0", Labels: desktopLabels, State: "running"})
 	resolved.Seed(harness.Container{Name: "cashpilot-honeygain", Image: "honeygain/honeygain:0.8", Labels: map[string]string{LabelManaged: "true", LabelRuntime: desktopRuntime, LabelService: "honeygain"}})
@@ -133,6 +136,13 @@ func TestHostCopiesListEveryEngine(t *testing.T) {
 	}
 	if len(scan.Skipped) != 0 {
 		t.Fatalf("skipped %q", scan.Skipped)
+	}
+	// Read names every engine the list read, the empty ones too.
+	wantRead := []string{resolved.Host(), "unix://" + dockerhost.DefaultSocket, "unix://" + colimaSock, "unix://" + podmanUserSock,
+		"unix://" + dockerhost.PodmanSocket, "unix://" + emptySock}
+	slices.Sort(wantRead)
+	if got := slices.Sorted(slices.Values(scan.Read)); !slices.Equal(got, wantRead) {
+		t.Fatalf("read\n got %q\nwant %q", got, wantRead)
 	}
 	for _, d := range []*harness.Docker{resolved, def, colima, podmanUser, podmanSystem} {
 		if n := listCalls(d); n != 1 {
@@ -216,6 +226,9 @@ func TestHostCopiesSkipDeniedSocket(t *testing.T) {
 	want := []string{"ssh://someone@far.example", sock, inner}
 	if !slices.Equal(scan.Skipped, want) {
 		t.Fatalf("skipped %q, want %q", scan.Skipped, want)
+	}
+	if len(scan.Read) != 0 {
+		t.Fatalf("read %q", scan.Read)
 	}
 }
 

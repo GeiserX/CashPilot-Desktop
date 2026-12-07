@@ -54,6 +54,9 @@ type sweepLab struct {
 	onSlug func(slug string)
 	// at is the resolved engine's address now; "" is oursHere.Addr.
 	at string
+	// others are the addresses each list reads besides the resolved engine's,
+	// as ListHostCopies reads the default socket and the home-folder ones.
+	others []string
 	// gateClosed is what the sweep's closed check answers.
 	gateClosed bool
 	now        time.Time
@@ -102,7 +105,18 @@ func (l *sweepLab) list(context.Context) (allow.Scan, error) {
 		return allow.Scan{}, l.listErr
 	}
 	copies := slices.DeleteFunc(slices.Clone(l.copies), func(c allow.HostCopy) bool { return c.Engine == "" && c.Addr != at })
-	return allow.Scan{Copies: copies, Skipped: l.skipped}, nil
+	read := []string{at}
+	for _, addr := range l.others {
+		if !slices.Contains(read, addr) {
+			read = append(read, addr)
+		}
+	}
+	for _, c := range copies {
+		if c.Engine != "" && !slices.Contains(read, c.Engine) {
+			read = append(read, c.Engine)
+		}
+	}
+	return allow.Scan{Copies: copies, Skipped: l.skipped, Read: read}, nil
 }
 
 func (l *sweepLab) removeSlug(_ context.Context, slug, engine string) error {
@@ -611,6 +625,90 @@ func TestSweepOwedSlugPinnedToItsEngine(t *testing.T) {
 		// On the first engine, its "no such container" is the answer.
 		settles(t, l, nil)
 	})
+}
+
+// A slug owed on an engine that the second list reads, and that holds no
+// copy of Desktop's of it any more, goes to the engine Desktop resolves now.
+// The list read the first engine, so that engine's copy is proven gone, and
+// the manager's "no such container" on the resolved engine clears the row.
+// Without this the slug stays owed while the engine stays moved, and every
+// later run fails before the manager.
+func TestSweepOwedSlugMovesOnceItsEngineIsReadEmpty(t *testing.T) {
+	const colima = "unix:///home/u/.colima/default/docker.sock"
+	l := newSweepLab(t)
+	l.copies = []allow.HostCopy{oursHere}
+	l.rows["repocket"] = true
+	// Every list reads the default socket and colima's, as ListHostCopies does.
+	l.others = []string{oursHere.Addr, colima}
+	// `docker context use colima` while the manager resolves: the copy on the
+	// default socket is now another engine's to the list.
+	l.onSlug = func(string) {
+		l.at = colima
+		for i, c := range l.copies {
+			if c.Engine == "" && c.Addr == oursHere.Addr {
+				l.copies[i].Engine = oursHere.Addr
+			}
+		}
+	}
+	for i, s := range []*hostCopySweeper{l.s, l.process()} {
+		if ran, err := s.sweep(context.Background(), sweepID); !ran && i == 0 || err != nil {
+			t.Fatalf("run %d = %v, %v", i, ran, err)
+		}
+		l.mu.Lock()
+		l.now = l.now.Add(sweepRetry + time.Second)
+		l.mu.Unlock()
+	}
+	rec, ok, _ := l.st.GetSecureVMSweep(sweepID)
+	if !ok || !rec.Done || len(rec.Owed) != 0 || l.rows["repocket"] || len(l.copies) != 0 || !slices.Equal(rec.Removed, []string{oursHere.Name}) {
+		t.Fatalf("record %+v, %v; rows %v, left %+v", rec, ok, l.rows, l.copies)
+	}
+	// The manager went to colima only once the default socket read empty.
+	if !slices.Equal(l.pins, []string{oursHere.Addr, colima}) {
+		t.Fatalf("manager pinned to %q", l.pins)
+	}
+}
+
+// The second list reads the first engine but a copy of Desktop's stays
+// there, or the list never reads that engine: the slug stays owed on it.
+func TestSweepOwedSlugStaysWhileItsEngineHoldsACopy(t *testing.T) {
+	const colima = "unix:///home/u/.colima/default/docker.sock"
+	for _, c := range []struct {
+		name   string
+		others []string
+		idErr  error
+	}{
+		{"its copy stays there", []string{oursHere.Addr, colima}, errors.New("device busy")},
+		// A tcp DOCKER_HOST: once the engine moves, no list reads it.
+		{"no list reads it", []string{colima}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := newSweepLab(t)
+			l.copies = []allow.HostCopy{oursHere}
+			l.rows["repocket"] = true
+			l.others = c.others
+			l.idErr = c.idErr
+			l.onSlug = func(string) {
+				l.at = colima
+				for i, h := range l.copies {
+					if h.Engine == "" && h.Addr == oursHere.Addr && slices.Contains(c.others, oursHere.Addr) {
+						l.copies[i].Engine = oursHere.Addr
+					}
+				}
+			}
+			if _, err := l.sweep(); err == nil {
+				t.Fatal("no error")
+			}
+			rec, _, _ := l.st.GetSecureVMSweep(sweepID)
+			if rec.Done || !slices.Equal(rec.Owed, []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr}}) || !l.rows["repocket"] {
+				t.Fatalf("record %+v; rows %v", rec, l.rows)
+			}
+			for i, pin := range l.pins {
+				if pin != oursHere.Addr {
+					t.Fatalf("manager call %d pinned to %q", i, pin)
+				}
+			}
+		})
+	}
 }
 
 // A slug this process owes goes from its memory once a record carries it.
