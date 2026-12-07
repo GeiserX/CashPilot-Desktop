@@ -132,10 +132,17 @@ function bytesGB(n: number): string {
 /**
  * unreadSecureVM is the reading to show after a refresh failed: the last
  * status no longer says how the VM is now, so nothing on it reads as held.
+ * The freshness line ("checked N s ago") goes, Network's facts read unknown,
+ * and the guard's words and the hint go with the reason they stood behind.
+ * The cuts and the last proof stay: they are past events with their own time.
  */
 export function unreadSecureVM(s: SecureVMStatus): SecureVMStatus {
   const unknown = { installed: "unknown", running: "unknown", signedIn: "unknown" } as const;
-  return { ...s, fence: "unread", reason: "", apps: (s.apps || []).map((a) => ({ ...a, ...unknown, detail: "" })) };
+  return {
+    ...s, fence: "unread", reason: "", guardWords: "", hint: "", checked: "",
+    netChecks: s.netChecks ? s.netChecks.map((c) => ({ ...c, state: "unknown" as const, detail: "" })) : s.netChecks,
+    apps: (s.apps || []).map((a) => ({ ...a, ...unknown, detail: "" })),
+  };
 }
 
 export function secureVMGreen(s: SecureVMStatus): boolean {
@@ -218,7 +225,7 @@ function adminCommand(s: SecureVMStatus): string {
   if (!s.adminCommand) return "";
   const install = !s.installed && !s.leftovers && !s.unfinished;
   return `<div class="detail-block" data-securevm-admin-command>
-    <div class="snippet-header"><strong>${ht(install ? "securevm.linux.commandHead" : "securevm.linux.sudoHead")}</strong><button type="button" class="secondary compact-btn" data-copy-text="${escapeHtml(s.adminCommand)}">${ht("copy.copy")}</button></div>
+    <div class="snippet-header"><strong>${ht(install ? "securevm.linux.commandHead" : "securevm.linux.sudoHead")}</strong><button type="button" class="secondary compact-btn" data-securevm-copy="admin" data-copy-text="${escapeHtml(s.adminCommand)}">${ht("copy.copy")}</button></div>
     <code>${escapeHtml(s.adminCommand)}</code>
     ${install ? `<p class="muted compact-copy">${ht("securevm.linux.commandWhy")}</p>` : ""}
   </div>`;
@@ -396,7 +403,7 @@ export function renderSecureVMRemoval(r: SecureVMRemoveResult | null | undefined
 function linuxKept(item: string): string {
   const m = /^(.*): (sudo .+)$/s.exec(item);
   if (!m) return escapeHtml(item);
-  return `${escapeHtml(m[1])}<div class="detail-block"><div class="snippet-header"><code>${escapeHtml(m[2])}</code><button type="button" class="secondary compact-btn" data-copy-text="${escapeHtml(m[2])}">${ht("copy.copy")}</button></div></div>`;
+  return `${escapeHtml(m[1])}<div class="detail-block"><div class="snippet-header"><code>${escapeHtml(m[2])}</code><button type="button" class="secondary compact-btn" data-securevm-copy="${escapeHtml(m[2])}" data-copy-text="${escapeHtml(m[2])}">${ht("copy.copy")}</button></div></div>`;
 }
 
 /** The Windows the VM installs, as the user picks it before a first install on Windows. */

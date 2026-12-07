@@ -99,6 +99,8 @@ async function refreshSecureVM() {
 
 // secureVMFocusSelector names the focused control by its data attributes, so
 // the redraw every few seconds puts the keyboard focus back on the same one.
+// Only data-securevm-* and data-slug count, so every focusable control in the
+// slot carries one: the Copy buttons have data-securevm-copy for this.
 function secureVMFocusSelector(slot: HTMLElement): string {
   const el = document.activeElement;
   if (!(el instanceof HTMLElement) || !slot.contains(el)) return "";
