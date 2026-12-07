@@ -159,7 +159,7 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string) error {
 	defer cli.Close()
 	if engine == "" && cli.DaemonHost() != addr {
 		// The engine Desktop resolves moved since resolved() dialled it.
-		return fmt.Errorf("%s: %w", addr, errEngineChanged)
+		return fmt.Errorf("%s: %w", addr, ErrEngineChanged)
 	}
 	lctx, cancel := context.WithTimeout(ctx, hostCopyListTimeout)
 	defer cancel()
@@ -240,9 +240,10 @@ func ResolvedEngine() (string, error) {
 	return cli.DaemonHost(), nil
 }
 
-// errEngineChanged is the engine Desktop resolves moving to another address
-// between a list and what follows it.
-var errEngineChanged = errors.New("the Docker engine changed during the list")
+// ErrEngineChanged is the engine Desktop resolves moving to another address
+// between a list and what follows it, or a request pinned to one engine
+// (OnEngine) meeting a client of another.
+var ErrEngineChanged = errors.New("the Docker engine changed during the list")
 
 // RemoveHostCopy removes the container id on engine ("" is the engine
 // Desktop resolves), forced and without its volumes. addr is the address
@@ -263,7 +264,7 @@ func RemoveHostCopy(ctx context.Context, engine, addr, id string) error {
 	}
 	defer cli.Close()
 	if engine == "" && cli.DaemonHost() != addr {
-		return fmt.Errorf("%s: %w", addr, errEngineChanged)
+		return fmt.Errorf("%s: %w", addr, ErrEngineChanged)
 	}
 	_, err = cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true})
 	if cerrdefs.IsNotFound(err) {
