@@ -70,13 +70,13 @@ func TestGateHookOnEveryBranch(t *testing.T) {
 			writeDockerCerts(t, certs)
 			t.Setenv("DOCKER_CERT_PATH", certs)
 			t.Setenv("DOCKER_TLS_VERIFY", "1")
-			return docker, func() (*client.Client, error) { return dockerClient("unix://" + sock) }
+			return docker, func() (*client.Client, error) { return dockerClient(dockerAt{host: "unix://" + sock}) }
 		},
 		"host argument": func(t *testing.T) (*harness.Docker, func() (*client.Client, error)) {
 			dockerHostEnv(t)
 			docker := harness.NewDocker()
 			t.Cleanup(docker.Close)
-			return docker, func() (*client.Client, error) { return dockerClient(docker.Host()) }
+			return docker, func() (*client.Client, error) { return dockerClient(dockerAt{host: docker.Host()}) }
 		},
 	}
 	for name, setup := range branches {

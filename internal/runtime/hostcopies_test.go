@@ -316,13 +316,32 @@ func TestRemoveHostCopy(t *testing.T) {
 	home := hostCopyEnv(t)
 	resolved := harness.NewDocker()
 	t.Cleanup(resolved.Close)
+	resolved.SetListAll(true)
 	t.Setenv("DOCKER_HOST", resolved.Host())
 	colima := unixDocker(t, filepath.Join(home, ".colima", "default", "docker.sock"))
 	here := resolved.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:1", State: "running"})
 	there := colima.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:1", State: "running"})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := RemoveHostCopy(ctx, colima.Host(), colima.Host(), there); err != nil {
+	scan, err := listHostCopies(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Both engines number their containers the same way.
+	copyOf := func(engine, id string) allow.HostCopy {
+		t.Helper()
+		for _, c := range scan.Copies {
+			if c.Engine == engine && c.ID == id {
+				return c
+			}
+		}
+		t.Fatalf("the list missed %s: %+v", id, scan.Copies)
+		return allow.HostCopy{}
+	}
+	if c := copyOf(colima.Host(), there); c.Socket == (allow.SocketID{}) {
+		t.Fatalf("the copy on colima reads %+v", c)
+	}
+	if err := RemoveHostCopy(ctx, copyOf(colima.Host(), there)); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := colima.Container(there); ok {
@@ -331,7 +350,10 @@ func TestRemoveHostCopy(t *testing.T) {
 	if _, ok := resolved.Container(here); !ok {
 		t.Fatal("the resolved engine's copy went too")
 	}
-	if err := RemoveHostCopy(ctx, "", resolved.Host(), here); err != nil {
+	if c := copyOf("", here); c.Addr != resolved.Host() {
+		t.Fatalf("the copy on the resolved engine reads %+v", c)
+	}
+	if err := RemoveHostCopy(ctx, copyOf("", here)); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := resolved.Container(here); ok {
@@ -342,7 +364,7 @@ func TestRemoveHostCopy(t *testing.T) {
 			t.Fatalf("removed with %s", c)
 		}
 	}
-	if err := RemoveHostCopy(ctx, "", resolved.Host(), here); err != nil {
+	if err := RemoveHostCopy(ctx, copyOf("", here)); err != nil {
 		t.Fatalf("a copy already gone: %v", err)
 	}
 }
@@ -369,20 +391,20 @@ func TestRemoveHostCopyEngineChanged(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	t.Setenv("DOCKER_HOST", "unix://"+sockB)
-	if err := RemoveHostCopy(ctx, c.Engine, c.Addr, c.ID); err == nil {
+	if err := RemoveHostCopy(ctx, c); err == nil {
 		t.Fatal("a remove on another engine counted as removed")
 	}
 	if _, ok := a.Container(id); !ok {
 		t.Fatal("the copy went")
 	}
 	t.Setenv("DOCKER_HOST", "unix://"+sockA)
-	if err := RemoveHostCopy(ctx, c.Engine, c.Addr, c.ID); err != nil {
+	if err := RemoveHostCopy(ctx, c); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := a.Container(id); ok {
 		t.Fatal("the copy is still there")
 	}
-	if err := RemoveHostCopy(ctx, c.Engine, c.Addr, c.ID); err != nil {
+	if err := RemoveHostCopy(ctx, c); err != nil {
 		t.Fatalf("a copy already gone on the same engine: %v", err)
 	}
 }
@@ -404,8 +426,9 @@ func TestHostCopyListEngineChanged(t *testing.T) {
 		t.Fatalf("ResolvedEngine = %q, %v", got, err)
 	}
 	// The control: the engine resolved() dialled is still the resolved one.
+	sock := openTestSocket(t, sockA)
 	l := &hostCopyLister{seen: map[string]bool{}}
-	if err := l.list(ctx, "", "unix://"+sockA); err != nil || len(l.scan.Copies) != 1 || l.scan.Copies[0].Addr != "unix://"+sockA {
+	if err := l.list(ctx, "", "unix://"+sockA, sock); err != nil || len(l.scan.Copies) != 1 || l.scan.Copies[0].Addr != "unix://"+sockA {
 		t.Fatalf("copies %+v, %v", l.scan.Copies, err)
 	}
 	t.Setenv("DOCKER_HOST", "unix://"+sockB)
@@ -413,7 +436,7 @@ func TestHostCopyListEngineChanged(t *testing.T) {
 		t.Fatalf("ResolvedEngine = %q, %v after the move", got, err)
 	}
 	l = &hostCopyLister{seen: map[string]bool{}}
-	if err := l.list(ctx, "", "unix://"+sockA); !errors.Is(err, ErrEngineChanged) || len(l.scan.Copies) != 0 {
+	if err := l.list(ctx, "", "unix://"+sockA, sock); !errors.Is(err, ErrEngineChanged) || len(l.scan.Copies) != 0 {
 		t.Fatalf("a list of another engine: %v, copies %+v", err, l.scan.Copies)
 	}
 }
@@ -460,7 +483,7 @@ func TestHostCopiesImageIDAfterTagMoved(t *testing.T) {
 	d = setup(t)
 	sock := filepath.Join(os.Getenv("HOME"), ".colima", "default", "docker.sock")
 	d.BeforeCall("GET /containers/rp/json", func() {
-		cli, err := dockerClient("unix://" + sock)
+		cli, err := dockerClient(dockerAt{host: "unix://" + sock})
 		if err != nil {
 			t.Error(err)
 			return
@@ -657,7 +680,7 @@ func TestHostCopiesSocketIgnoresEnvTLS(t *testing.T) {
 	if got := copyKeys(l.scan); !slices.Equal(got, []string{"unix://" + sock + " cashpilot-repocket repocket running other"}) {
 		t.Fatalf("copies %q", got)
 	}
-	if err := RemoveHostCopy(ctx, "unix://"+sock, "unix://"+sock, id); err != nil {
+	if err := RemoveHostCopy(ctx, l.scan.Copies[0]); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := d.Container(id); ok {
@@ -844,7 +867,7 @@ func TestHostCopiesNameASocketByItsRealPath(t *testing.T) {
 	c := scan.Copies[0]
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := RemoveHostCopy(ctx, c.Engine, c.Addr, c.ID); err != nil {
+	if err := RemoveHostCopy(ctx, c); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := b.Container(copyB); ok {
@@ -971,11 +994,78 @@ func TestRemoveHostCopyRelinkedSocket(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for _, engine := range []string{"", c.Addr} {
-		if err := RemoveHostCopy(ctx, engine, c.Addr, c.ID); !errors.Is(err, ErrEngineChanged) {
+		c.Engine = engine
+		if err := RemoveHostCopy(ctx, c); !errors.Is(err, ErrEngineChanged) {
 			t.Fatalf("engine %q: a remove through the link read %v", engine, err)
 		}
 		if _, ok := a.Container(id); !ok {
 			t.Fatalf("engine %q: the copy went", engine)
 		}
+	}
+}
+
+// openTestSocket is openSocket(path), closed when the test ends.
+func openTestSocket(t *testing.T, path string) *pinnedSocket {
+	t.Helper()
+	s, err := openSocket(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
+// deletes are the removals engine d received.
+func deletes(d *harness.Docker) []string {
+	var out []string
+	for _, c := range d.Calls() {
+		if strings.HasPrefix(c, "DELETE ") {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// A copy carries the socket file the list read. When another engine's
+// socket file takes that path, with no link, before the remove, the remove
+// fails rather than take that engine's NotFound for a removal, and sends it
+// nothing. The copy stays.
+func TestRemoveHostCopyAnotherSocketFile(t *testing.T) {
+	for _, engine := range []string{"", "address"} {
+		t.Run("engine "+engine, func(t *testing.T) {
+			home := hostCopyEnv(t)
+			sockA := filepath.Join(home, "a", "docker.sock")
+			a := unixDocker(t, sockA)
+			id := a.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:2.6.0", Labels: desktopLabels, State: "running"})
+			t.Setenv("DOCKER_HOST", "unix://"+sockA)
+			scan, err := listHostCopies(t)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(scan.Copies) != 1 || scan.Copies[0].Addr != "unix://"+sockA || scan.Copies[0].Socket == (allow.SocketID{}) {
+				t.Fatalf("copies %+v", scan.Copies)
+			}
+			c := scan.Copies[0]
+			if engine != "" {
+				c.Engine = c.Addr
+			}
+			// Engine A keeps listening on its moved socket; engine C binds
+			// a new socket file at the path.
+			if err := os.Rename(sockA, sockA+".old"); err != nil {
+				t.Fatal(err)
+			}
+			other := unixDocker(t, sockA)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := RemoveHostCopy(ctx, c); !errors.Is(err, ErrEngineChanged) {
+				t.Fatalf("a remove through another socket file read %v", err)
+			}
+			if _, ok := a.Container(id); !ok {
+				t.Fatal("the copy went")
+			}
+			if got := deletes(other); len(got) != 0 {
+				t.Fatalf("the other engine got %q", got)
+			}
+		})
 	}
 }

@@ -252,7 +252,8 @@ func (l *sweepLab) removeSlug(ctx context.Context, slug, engine, gen string) err
 	return nil
 }
 
-func (l *sweepLab) removeID(_ context.Context, engine, addr, id string) error {
+func (l *sweepLab) removeID(_ context.Context, c allow.HostCopy) error {
+	engine, addr, id := c.Engine, c.Addr, c.ID
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.ids = append(l.ids, engine+" "+id)
