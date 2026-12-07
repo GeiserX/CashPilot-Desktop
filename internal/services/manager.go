@@ -578,7 +578,7 @@ func (m *Manager) DeployWallet(ctx context.Context, slug string, credentials map
 		CPUPercent:  info.CPUPercent,
 		MemoryMB:    info.MemoryMB,
 	}
-	if err := m.store.UpsertDeployment(deployment); err != nil {
+	if err := m.store.RecordDeployment(deployment); err != nil {
 		return deployment, nil, err
 	}
 	m.ClearRemovedMark(slug)
@@ -752,8 +752,8 @@ func (m *Manager) Remove(ctx context.Context, slug string, deleteData, allowCrit
 
 // ErrDeploymentSuperseded is a removal of a deployment row that is gone, or
 // replaced by a later deploy of the slug, since the caller read it. The
-// removal touched nothing: there is nothing left of the row it read.
-var ErrDeploymentSuperseded = errors.New("the deployment was removed, or removed and deployed again, since it was read")
+// removal leaves the row as it is: there is nothing left of the row it read.
+var ErrDeploymentSuperseded = errors.New("the deployment was removed, or deployed again, since it was read")
 
 // RemoveOnEngine is Remove with the data kept, of the deployment row whose
 // Generation is gen, pinned to the Docker engine at engine
@@ -766,11 +766,12 @@ var ErrDeploymentSuperseded = errors.New("the deployment was removed, or removed
 // the ID the row names, not by its name, so a container a later deploy made
 // under the same name is never the one removed; a row with no ID goes by
 // name. Copies 2 and up and proxied copies still go by their names, as Remove
-// takes them: a removal and a deploy of the slug in another process, between
-// the row read and those steps, can lose its copies and proxied copies. The
-// deploy lock holds only within this process. And the row goes only while it is still generation gen
-// (store.DeleteDeploymentGeneration): when another process removed it, or
-// removed it and deployed again, in between, the new row stays, and the
+// takes them: a deploy of the slug in another process, between the row read
+// and those steps, can lose its copies and proxied copies. The deploy lock
+// holds only within this process. And the row goes only while it is still
+// generation gen (store.DeleteDeploymentGeneration). Every deploy gives the
+// row a new generation (store.RecordDeployment), so when another process
+// removed it, or deployed again, in between, the new row stays, and the
 // removal returns ErrDeploymentSuperseded with no event and no mark. An
 // empty gen reads no row and deletes the row whatever it is, as Remove does.
 //

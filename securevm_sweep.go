@@ -39,7 +39,7 @@ import (
 // on, and the generation of the deployment row the sweep read with them.
 // Any process takes it on, done or not. The services remove that row only
 // (services.Manager.RemoveOnEngine): a row another process removed, or
-// removed and deployed again, since the entry was read answers
+// deployed again, since the entry was read answers
 // services.ErrDeploymentSuperseded and is left as it is, and the entry
 // settles. So an entry a process replays from its memory or from a record
 // it read before another process settled it never removes what the user
