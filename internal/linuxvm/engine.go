@@ -59,16 +59,22 @@ type Engine struct {
 	oursPending bool
 	hostNote    string
 	cache       workerCache
-	// lastList is the last listing the worker gave, for lastListInstall. A
-	// read that fails keeps it, so UndoPlan still names the earners it
-	// showed; a listing that succeeds replaces it, an empty one too.
+	// lastList is the last listing the worker gave, for lastListInstall,
+	// asked for at lastListAt. A read that fails keeps it, so UndoPlan still
+	// names the earners it showed; a listing that succeeds replaces it, an
+	// empty one too. The listing asked for last wins, whatever any read
+	// after it did: a later read that fails, and whose answer the cache
+	// keeps, does not throw away an older listing that succeeded.
 	lastList        []Container
 	lastListInstall string
-	// gone maps a slug to the full id of the container Out of the VM
-	// checked absent, for goneInstall. The worker's listing can show it for
-	// up to 600 s more, so the listing hides that id, and only that id,
-	// until a fresh listing stops showing it.
-	gone        map[string]string
+	lastListAt      time.Time
+	// gone maps a slug to the container Out of the VM checked absent, for
+	// goneInstall. The worker's listing can show it for up to 600 s more, so
+	// the listing hides that id, and only that id, until a listing stops
+	// showing it. Only a listing that becomes lastList ends a note, and only
+	// one asked for once the note was made (pruneGone): an older listing,
+	// or one a newer listing superseded, never does.
+	gone        map[string]goneNote
 	goneInstall string
 	// afterRemoveRead, when set (tests only), runs in readSudoRemove after
 	// it read a new remove.json and before it takes the result.
@@ -482,9 +488,11 @@ func (e *Engine) askWorker(ctx context.Context, r *Readings) {
 	e.mu.Lock()
 	c := e.cache
 	e.mu.Unlock()
+	// visible is a listing this read asked for, without the noted ids.
+	var visible []Container
+	fresh := false
 	if c.key != key || now.Sub(c.at) < 0 || now.Sub(c.at) > WorkerFresh {
 		c = workerCache{key: key, installID: in.InstallID, at: now}
-		var visible []Container
 		t, err := TargetOf(*in)
 		if err != nil {
 			c.err, c.listErr = err, err
@@ -503,8 +511,8 @@ func (e *Engine) askWorker(ctx context.Context, r *Readings) {
 					// and each reader hides the noted ids. A note that
 					// ends between two reads then leaves no container
 					// hidden.
-					visible = e.hideGone(in.InstallID, list, true)
-					c.list, c.managed = list, len(visible)
+					visible = e.hideGone(in.InstallID, list)
+					c.list, c.managed, fresh = list, len(visible), true
 				}
 			}
 			cancel()
@@ -517,25 +525,41 @@ func (e *Engine) askWorker(ctx context.Context, r *Readings) {
 		e.mu.Lock()
 		if cur := e.cache; cur.key != key || !cur.at.After(c.at) {
 			e.cache = c
-			if c.listingOK {
-				e.lastList, e.lastListInstall = c.list, c.installID
-			}
+		}
+		// The listing asked for last becomes lastList, and it alone may end
+		// a note. Gated by the cache instead, a later read that failed would
+		// drop it.
+		if c.listingOK && (e.lastListInstall != c.installID || !e.lastListAt.After(c.at)) {
+			e.lastList, e.lastListInstall, e.lastListAt = c.list, c.installID, c.at
+			e.pruneGone(c.installID, c.list, c.at)
 		}
 		e.mu.Unlock()
 	}
 	r.Worker, r.WorkerErr, r.WorkerAge = c.status, c.err, now.Sub(c.at)
 	r.ListingOK, r.ListingErr, r.Managed = c.listingOK, c.listErr, c.managed
 	if c.listingOK {
-		// A cached listing read before a removal hides its id too.
-		r.Listing = e.hideGone(in.InstallID, c.list, false)
+		// A cached listing read before a removal hides its id too. This
+		// read's own listing hides what the notes hid when it came, so a
+		// note another read ended since cannot bring a removed container
+		// back into the facts this read returns.
+		src := c.list
+		if fresh {
+			src = visible
+		}
+		r.Listing = e.hideGone(in.InstallID, src)
 		r.Managed = len(r.Listing)
 	}
 }
 
-// hideGone is list without the containers Out of the VM checked absent. A
-// fresh listing that no longer shows such an id ends its note. Another
-// install's notes go.
-func (e *Engine) hideGone(installID string, list []Container, fresh bool) []Container {
+// goneNote is a container Out of the VM checked absent, at the time it did.
+type goneNote struct {
+	id string
+	at time.Time
+}
+
+// hideGone is list without the containers Out of the VM checked absent.
+// Another install's notes go. It never ends a note (pruneGone).
+func (e *Engine) hideGone(installID string, list []Container) []Container {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.goneInstall != installID {
@@ -545,22 +569,42 @@ func (e *Engine) hideGone(installID string, list []Container, fresh bool) []Cont
 		return list
 	}
 	out := make([]Container, 0, len(list))
-	shown := map[string]bool{}
 	for _, c := range list {
-		if id := e.gone[c.Slug]; len(c.ContainerID) >= 12 && strings.HasPrefix(id, c.ContainerID) {
-			shown[c.Slug] = true
+		if goneShows(e.gone[c.Slug], c) {
 			continue
 		}
 		out = append(out, c)
 	}
-	if fresh {
-		for slug := range e.gone {
-			if !shown[slug] {
-				delete(e.gone, slug)
+	return out
+}
+
+// goneShows reports a listed container that is the noted one.
+func goneShows(n goneNote, c Container) bool {
+	return len(c.ContainerID) >= 12 && strings.HasPrefix(n.id, c.ContainerID)
+}
+
+// pruneGone ends each note that list, asked for at at, no longer shows. A
+// note made after at stays: the listing may predate the removal it notes.
+// e.mu is held.
+func (e *Engine) pruneGone(installID string, list []Container, at time.Time) {
+	if e.goneInstall != installID {
+		e.gone, e.goneInstall = nil, installID
+	}
+	for slug, n := range e.gone {
+		if n.at.After(at) {
+			continue
+		}
+		shown := false
+		for _, c := range list {
+			if c.Slug == slug && goneShows(n, c) {
+				shown = true
+				break
 			}
 		}
+		if !shown {
+			delete(e.gone, slug)
+		}
 	}
-	return out
 }
 
 // noteGone notes that container, slug's, was checked absent; forgetGone
@@ -569,12 +613,13 @@ func (e *Engine) noteGone(installID, slug, container string) {
 	if !workerapi.ContainerRef(container) {
 		return
 	}
+	at := e.d.Now()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.goneInstall != installID || e.gone == nil {
-		e.gone, e.goneInstall = map[string]string{}, installID
+		e.gone, e.goneInstall = map[string]goneNote{}, installID
 	}
-	e.gone[slug] = container
+	e.gone[slug] = goneNote{id: container, at: at}
 }
 
 func (e *Engine) forgetGone(slug string) {

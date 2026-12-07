@@ -523,7 +523,7 @@ func (e *Engine) UndoPlan(ctx context.Context) (securevm.UndoPlan, error) {
 	list, listInstall := e.lastList, e.lastListInstall
 	e.mu.Unlock()
 	if in.Phase != PhaseRemoved && listInstall == in.InstallID {
-		for _, listed := range e.hideGone(in.InstallID, list, false) {
+		for _, listed := range e.hideGone(in.InstallID, list) {
 			add(listed.Slug)
 		}
 	}
