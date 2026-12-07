@@ -1871,10 +1871,10 @@ func TestReadSweepGate(t *testing.T) {
 }
 
 // An entry owed on an engine no list reads any more, such as the default
-// socket once DOCKER_HOST names a tcp engine, settles in one run once its
-// row is gone or replaced: the manager would answer that before any Docker
-// request, so the run never needs that engine to be the resolved one.
-func TestSweepEntryOnAnUnreadEngineSettlesOnceItsRowIsGone(t *testing.T) {
+// socket once DOCKER_HOST names a tcp engine, stays owed once its row is
+// gone or replaced, since its copy may still run there. It is no failure,
+// so the record is done, and nothing goes to the manager.
+func TestSweepEntryOnAnUnreadEngineStaysOwedOnceItsRowIsGone(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		after func(t *testing.T, l *sweepLab)
@@ -1904,7 +1904,9 @@ func TestSweepEntryOnAnUnreadEngineSettlesOnceItsRowIsGone(t *testing.T) {
 			if ran, err := l.sweep(); !ran || err != nil {
 				t.Fatalf("sweep = %v, %v", ran, err)
 			}
-			settledAll(t, l)
+			if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !rec.Done || !slices.Equal(rec.Owed, []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr, Gen: g}}) {
+				t.Fatalf("record %+v", rec)
+			}
 			if len(l.slugs) != 0 {
 				t.Fatalf("manager calls %q", l.slugs)
 			}
@@ -1912,5 +1914,87 @@ func TestSweepEntryOnAnUnreadEngineSettlesOnceItsRowIsGone(t *testing.T) {
 				t.Fatalf("row %q, want %q", l.gen("repocket"), now)
 			}
 		})
+	}
+}
+
+// The copy of an entry owed on an engine no list reads goes once a list
+// reads that engine, even when its row went while no list read it. The
+// resolved engine is a tcp DOCKER_HOST; the user moves to the default
+// socket during the first list and presses Remove on the card there. The
+// entry stays owed, no removal goes to the manager, and the record can be
+// done. Once the tcp engine is the resolved one again, the copy goes.
+func TestSweepCopyOnAnUnreadEngineGoesOnceItIsReadAgain(t *testing.T) {
+	tcp := "tcp://198.51.100.7:2376"
+	there := allow.HostCopy{Addr: tcp, ID: "t1", Name: "cashpilot-repocket", Slug: "repocket", Ours: true}
+	l := newSweepLab(t)
+	l.at = tcp
+	l.copies = []allow.HostCopy{there}
+	g := l.deploy("repocket")
+	l.onList = func(n int) {
+		if n == 1 {
+			l.at = ""
+		}
+	}
+	if _, err := l.sweep(); !errors.Is(err, errSweepEngineMoved) {
+		t.Fatalf("run 1: %v, want the engine moved", err)
+	}
+	l.onList = nil
+	if err := l.m.Remove(context.Background(), "repocket", false, false); err != nil {
+		t.Fatal(err)
+	}
+	l.now = l.now.Add(sweepRetry + time.Second)
+	if ran, err := l.sweep(); !ran || err != nil {
+		t.Fatalf("run 2 = %v, %v", ran, err)
+	}
+	rec, _, _ := l.st.GetSecureVMSweep(sweepID)
+	if !rec.Done || !slices.Equal(rec.Owed, []store.SweepOwed{{Slug: "repocket", Addr: tcp, Gen: g}}) || len(l.copies) != 1 {
+		t.Fatalf("run 2: record %+v, left %+v", rec, l.copies)
+	}
+	if lines := l.s.seen(sweepID); len(lines) != 0 {
+		t.Fatalf("Changes %q with no removal", lines)
+	}
+	waitSweepIdle(t, l)
+	l.at = tcp
+	l.now = l.now.Add(sweepRetry + time.Second)
+	if ran, err := l.sweep(); !ran || err != nil {
+		t.Fatalf("run 3 = %v, %v", ran, err)
+	}
+	settledAll(t, l)
+	rec, _, _ = l.st.GetSecureVMSweep(sweepID)
+	if len(l.copies) != 0 || !slices.Equal(rec.Removed, []string{there.Name}) {
+		t.Fatalf("run 3: record %+v, left %+v", rec, l.copies)
+	}
+}
+
+// The same for an engine whose socket went away while it stopped, such as
+// colima: no list reads it, and its row went as Refresh drops it. When that
+// engine starts again, Docker starts Desktop's copy again, and the next run
+// takes it by ID.
+func TestSweepCopyOnAStoppedEngineGoesOnceItStartsAgain(t *testing.T) {
+	colima := oursThere.Addr
+	l := newSweepLab(t)
+	g := l.deploy("repocket")
+	if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID,
+		Owed: []store.SweepOwed{{Slug: "repocket", Addr: colima, Gen: g}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.st.DeleteDeployment("repocket"); err != nil {
+		t.Fatal(err)
+	}
+	if ran, err := l.sweep(); !ran || err != nil {
+		t.Fatalf("run 1 = %v, %v", ran, err)
+	}
+	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); len(rec.Owed) != 1 {
+		t.Fatalf("run 1: record %+v", rec)
+	}
+	back := allow.HostCopy{Engine: colima, Addr: colima, ID: "k1", Name: "cashpilot-repocket", Slug: "repocket", Ours: true}
+	l.copies, l.others = []allow.HostCopy{back}, []string{colima}
+	l.now = l.now.Add(sweepRetry + time.Second)
+	if ran, err := l.sweep(); !ran || err != nil {
+		t.Fatalf("run 2 = %v, %v", ran, err)
+	}
+	settledAll(t, l)
+	if len(l.copies) != 0 || !slices.Equal(l.ids, []string{colima + " k1"}) || len(l.slugs) != 1 {
+		t.Fatalf("run 2: ids %q, manager calls %q, left %+v", l.ids, l.slugs, l.copies)
 	}
 }
