@@ -1325,6 +1325,10 @@ func TestOtherCopyCommands(t *testing.T) {
 		{Addr: "unix:///var/run/docker.sock", ID: id('3'), Name: "repocket-mine", Slug: "repocket"},
 		{Addr: "unix:///var/run/docker.sock", ID: id('3'), Name: "repocket-mine", Slug: "repocket"},
 		{Engine: "unix:///home/user/VM Tools/docker.sock", Addr: "unix:///home/user/VM Tools/docker.sock", ID: id('4'), Name: "repocket-spaced", Slug: "repocket"},
+		// Read through one of Podman's paths, linked to a socket with another
+		// name; the same socket read through a docker path keeps docker.
+		{Engine: "unix:///run/user/1000/api.sock", Addr: "unix:///run/user/1000/api.sock", ID: id('9'), Name: "linked", Slug: "honeygain", Podman: true},
+		{Engine: "unix:///run/user/1000/api.sock", Addr: "unix:///run/user/1000/api.sock", ID: id('a'), Name: "linked-docker", Slug: "honeygain"},
 		{Addr: "tcp://192.0.2.5:2376", Context: "remote", Config: "/home/user/docker config", ID: id('5'), Name: "pop", Slug: "proxyrack"},
 		{Addr: "tcp://192.0.2.6:2375", ID: id('6'), Name: "pip", Slug: "proxyrack"},
 		{Addr: "tcp://192.0.2.7:2376", CertPath: "/home/user/docker certs", TLSVerify: true, ID: id('7'), Name: "pep", Slug: "proxyrack"},
@@ -1337,6 +1341,8 @@ func TestOtherCopyCommands(t *testing.T) {
 		"cashpilot-honeygain: podman --url unix:///run/podman/podman.sock rm -f " + id('1'),
 		"earn: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H unix:///var/run/docker.sock rm -f earn",
 		"hg: podman --url unix:///run/user/1000/podman/podman.sock rm -f " + id('2'),
+		"linked-docker: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H unix:///run/user/1000/api.sock rm -f " + id('a'),
+		"linked: podman --url unix:///run/user/1000/api.sock rm -f " + id('9'),
 		"pep: docker -H tcp://192.0.2.7:2376 --tlsverify --tlscacert '/home/user/docker certs/ca.pem' " +
 			"--tlscert '/home/user/docker certs/cert.pem' --tlskey '/home/user/docker certs/key.pem' rm -f " + id('7'),
 		"pip: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H tcp://192.0.2.6:2375 rm -f " + id('6'),

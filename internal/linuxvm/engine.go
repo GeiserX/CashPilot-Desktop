@@ -980,7 +980,7 @@ func HostCopyNames(scan allow.Scan) (ours, others []string) {
 // container takes, and names the engine the list read, so a terminal whose
 // DOCKER_HOST or context differs from Desktop's still reaches that engine.
 // A copy on a unix socket gets docker -H with that socket, or podman --url
-// on a podman.sock. A copy of the resolved engine over tcp gets docker
+// on a podman.sock or when one of Podman's paths led to it. A copy of the resolved engine over tcp gets docker
 // --config and --context with the context that named it and the config
 // folder that holds it, or docker -H with the address and the TLS files
 // Desktop used when DOCKER_HOST named it, from their absolute folder, so
@@ -1014,7 +1014,7 @@ func removeCommand(c allow.HostCopy) string {
 		addr = c.Engine
 	}
 	if sock, ok := strings.CutPrefix(addr, "unix://"); ok {
-		if isPodmanSocket(sock) {
+		if c.Podman || isPodmanSocket(sock) {
 			return "podman --url " + shellWord(addr) + rm
 		}
 		// Desktop ignores DOCKER_TLS and DOCKER_TLS_VERIFY on a socket, but
