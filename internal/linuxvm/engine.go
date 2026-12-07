@@ -79,6 +79,9 @@ type Engine struct {
 	// afterRemoveRead, when set (tests only), runs in readSudoRemove after
 	// it read a new remove.json and before it takes the result.
 	afterRemoveRead func()
+	// afterCacheRead, when set (tests only), runs in askWorker once it read
+	// the cache. afterUndoList runs in UndoPlan once it read lastList.
+	afterCacheRead, afterUndoList func()
 	// placeMu is held by every Place. reconcile only tries it, so a listing
 	// read while a Place runs waits for the next refresh.
 	placeMu sync.Mutex
@@ -485,13 +488,25 @@ func (e *Engine) askWorker(ctx context.Context, r *Readings) {
 	in, s := r.Install, r.Status
 	key := strings.Join([]string{r.BootID, in.InstallID, strconv.FormatInt(s.Gen, 10), s.Guest, s.Tap}, "|")
 	now := e.d.Now()
+	// A cached listing is filtered with the notes as they are when it is
+	// read, under the same lock: a read that stores a newer listing and
+	// ends a note then comes before both or after both.
 	e.mu.Lock()
 	c := e.cache
+	cached := c.key == key && now.Sub(c.at) >= 0 && now.Sub(c.at) <= WorkerFresh
+	var cachedView []Container
+	if cached && c.listingOK {
+		cachedView = e.hideGoneLocked(in.InstallID, c.list)
+	}
+	hook := e.afterCacheRead
 	e.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	// visible is a listing this read asked for, without the noted ids.
 	var visible []Container
 	fresh := false
-	if c.key != key || now.Sub(c.at) < 0 || now.Sub(c.at) > WorkerFresh {
+	if !cached {
 		c = workerCache{key: key, installID: in.InstallID, at: now}
 		t, err := TargetOf(*in)
 		if err != nil {
@@ -538,11 +553,11 @@ func (e *Engine) askWorker(ctx context.Context, r *Readings) {
 	r.Worker, r.WorkerErr, r.WorkerAge = c.status, c.err, now.Sub(c.at)
 	r.ListingOK, r.ListingErr, r.Managed = c.listingOK, c.listErr, c.managed
 	if c.listingOK {
-		// A cached listing read before a removal hides its id too. This
-		// read's own listing hides what the notes hid when it came, so a
+		// A cached listing read before a removal hides its id too. Each
+		// listing hides what the notes hid when this read took it, so a
 		// note another read ended since cannot bring a removed container
 		// back into the facts this read returns.
-		src := c.list
+		src := cachedView
 		if fresh {
 			src = visible
 		}
@@ -562,6 +577,11 @@ type goneNote struct {
 func (e *Engine) hideGone(installID string, list []Container) []Container {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	return e.hideGoneLocked(installID, list)
+}
+
+// hideGoneLocked is hideGone with e.mu held.
+func (e *Engine) hideGoneLocked(installID string, list []Container) []Container {
 	if e.goneInstall != installID {
 		e.gone, e.goneInstall = nil, installID
 	}
