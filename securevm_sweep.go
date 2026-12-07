@@ -276,8 +276,10 @@ type sweepRun struct {
 // removal failed is tried again once its copy went by ID, so its deployment
 // row goes too. When the second list read the slug's engine and no copy of
 // Desktop's of it is left there, that retry goes to the engine Desktop
-// resolves now, pinned to it: the first engine holds nothing to come back. A name counts as removed only once its removal succeeded.
-// The second list's other copies are never touched.
+// resolves now, pinned to it: the first engine holds nothing to come back.
+// A slug whose retry there fails stays owed with the address it had. A name
+// counts as removed only once its removal succeeded. The second list's
+// other copies are never touched.
 // keep, when set, runs before each removal: once it says no, removeOurs
 // stops at once with errSweepInstallGone.
 func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, owed []store.SweepOwed) (sweepRun, error) {
@@ -323,11 +325,13 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, owed
 	}
 	var errs []error
 	slugErrs := map[string]error{}
-	removeSlug := func(slug string) error {
+	// removeSlug sends slug to the manager pinned to addr. Only a removal
+	// that succeeds ends the slug's entry in todo: one that fails leaves
+	// the address it had there.
+	removeSlug := func(slug, addr string) error {
 		if gone() {
 			return errSweepInstallGone
 		}
-		addr := todo[slug]
 		err := pinned(addr)
 		if err == nil {
 			err = s.removeSlug(ctx, slug, addr)
@@ -343,7 +347,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, owed
 		return nil
 	}
 	for _, o := range owing() {
-		if err := removeSlug(o.Slug); err != nil {
+		if err := removeSlug(o.Slug, o.Addr); err != nil {
 			run.owed = owing()
 			return run, err
 		}
@@ -381,11 +385,15 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, owed
 	// Desktop's left there, goes to the engine Desktop resolves now: its
 	// copies on the first engine are gone, so a "no such container" on the
 	// resolved one is the answer. An engine no list read keeps the slug.
+	// Only that one attempt goes there: when it fails, the slug stays owed
+	// on the engine its copies were last read on, since no list read a copy
+	// of it on the resolved one.
+	retry := maps.Clone(todo)
 	if s.resolved != nil {
 		if now, err := s.resolved(); err == nil {
 			for slug := range slugErrs {
 				if addr := todo[slug]; addr != "" && addr != now && slices.Contains(after.Read, addr) && !kept[at{slug, addr}] {
-					todo[slug] = now
+					retry[slug] = now
 				}
 			}
 		}
@@ -394,7 +402,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, owed
 		if stays[slug] {
 			continue
 		}
-		if err := removeSlug(slug); err != nil {
+		if err := removeSlug(slug, retry[slug]); err != nil {
 			run.owed = owing()
 			return run, err
 		}
