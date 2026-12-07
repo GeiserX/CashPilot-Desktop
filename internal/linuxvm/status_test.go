@@ -10,7 +10,6 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
-	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
 // flip is one field set to its failing value. fence, when set, is the only
@@ -71,12 +70,10 @@ func neverHeldFlips() []flip {
 		{"a listing that cannot be read", func(r *Readings) { r.ListingOK = false }, ""},
 		// The listing shows no earner (it can be up to 600 s old), but
 		// Desktop holds a deploying, placed or removing record for this
-		// install.
+		// install. Map reads only the count; which states readRecords counts,
+		// a removing one included, TestRemovingRecordCountsAsAnEarner proves
+		// through the store.
 		{"earners 0 while a record shows one", func(r *Readings) { r.Managed, r.Records, r.Status.Proof.Earners = 0, 1, intp(0) }, ""},
-		{"earners 0 while a removal did not finish", func(r *Readings) {
-			r.Managed, r.Records, r.Status.Proof.Earners = 0, 1, intp(0)
-			r.Placements = []store.SecureVMPlacement{{Slug: "iproyal", State: store.PlacementRemoving, InstallID: fixtureInstallID}}
-		}, ""},
 		{"earners null while a record shows one", func(r *Readings) { r.Managed, r.Records, r.Status.Proof.Earners = 0, 1, nil }, ""},
 		{"earners 0 while the records cannot be read", func(r *Readings) {
 			r.Managed, r.RecordsErr, r.Status.Proof.Earners = 0, errors.New("database is locked"), intp(0)
