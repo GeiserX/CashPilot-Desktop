@@ -98,15 +98,16 @@ func TestRecordDeploymentGivesANewGeneration(t *testing.T) {
 	}
 }
 
-// DeleteDeploymentGeneration deletes the row only while it is the
-// generation given, and says whether it did.
-func TestDeleteDeploymentGeneration(t *testing.T) {
+// RemoveDeploymentGeneration deletes the row only while it is the
+// generation given, says whether it did, and marks only the slug whose row
+// it deleted removed.
+func TestRemoveDeploymentGeneration(t *testing.T) {
 	s, err := Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if ok, err := s.DeleteDeploymentGeneration("repocket", "g"); ok || err != nil {
+	if ok, err := s.RemoveDeploymentGeneration("repocket", "g"); ok || err != nil {
 		t.Fatalf("no row: %v, %v", ok, err)
 	}
 	if err := s.UpsertDeployment(Deployment{Slug: "repocket", ContainerID: "c1"}); err != nil {
@@ -116,14 +117,17 @@ func TestDeleteDeploymentGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := gen(t, s, "repocket")
-	if ok, err := s.DeleteDeploymentGeneration("repocket", g+"x"); ok || err != nil || gen(t, s, "repocket") != g {
+	if ok, err := s.RemoveDeploymentGeneration("repocket", g+"x"); ok || err != nil || gen(t, s, "repocket") != g {
 		t.Fatalf("another generation: %v, %v; the row is %q", ok, err, gen(t, s, "repocket"))
 	}
-	if ok, err := s.DeleteDeploymentGeneration("repocket", g); !ok || err != nil {
+	if ok, err := s.RemoveDeploymentGeneration("repocket", g); !ok || err != nil {
 		t.Fatalf("its generation: %v, %v", ok, err)
 	}
 	if gen(t, s, "repocket") != "" || gen(t, s, "iproyal") == "" {
 		t.Fatal("the delete took the wrong rows")
+	}
+	if marks, err := s.RemovedSlugs(); err != nil || !marks["repocket"] || marks["iproyal"] {
+		t.Fatalf("marks %v, %v", marks, err)
 	}
 }
 

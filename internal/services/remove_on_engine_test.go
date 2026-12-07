@@ -2,8 +2,10 @@ package services
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -375,5 +377,34 @@ func TestRemoveOnEngineKeepsADeployOverTheRow(t *testing.T) {
 				t.Fatalf("marked %v, events %q", r.removed(t), historyOf(t, r.dir, "example"))
 			}
 		})
+	}
+}
+
+// Another process can deploy the service again the moment the removal
+// deletes the row it read: a new row, and its removal mark cleared. The
+// trigger below makes exactly those two writes right after the delete. The
+// removal then marks nothing: the new deployment stays in use.
+func TestRemoveOnEngineNeverMarksADeployMadeAfterTheDelete(t *testing.T) {
+	r := newOnEngineRig(t)
+	read := r.gen(t)
+	raw, err := sql.Open("sqlite", filepath.Join(r.dir, "cashpilot-desktop.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = raw.Close() }()
+	if _, err := raw.Exec(`CREATE TRIGGER other_deploy AFTER DELETE ON deployments WHEN old.slug = 'example' BEGIN
+		INSERT INTO deployments(slug, container_id, name, image, status, runtime, created_at, updated_at, generation)
+		VALUES('example', 'other', 'cashpilot-example', 'example/image:1.0.0', 'running', 'existing-docker', 'now', 'now', 'g2');
+		DELETE FROM removed_services WHERE slug = 'example';
+	END`); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := r.m.RemoveOnEngine(ctx, "example", r.addrA, read); err != nil {
+		t.Fatalf("RemoveOnEngine = %v", err)
+	}
+	if now := r.gen(t); now != "g2" || r.removed(t) {
+		t.Fatalf("row %q, marked removed %v", now, r.removed(t))
 	}
 }

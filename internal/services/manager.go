@@ -769,11 +769,13 @@ var ErrDeploymentSuperseded = errors.New("the deployment was removed, or deploye
 // takes them: a deploy of the slug in another process, between the row read
 // and those steps, can lose its copies and proxied copies. The deploy lock
 // holds only within this process. And the row goes only while it is still
-// generation gen (store.DeleteDeploymentGeneration). Every deploy gives the
-// row a new generation (store.RecordDeployment), so when another process
-// removed it, or deployed again, in between, the new row stays, and the
-// removal returns ErrDeploymentSuperseded with no event and no mark. An
-// empty gen reads no row and deletes the row whatever it is, as Remove does.
+// generation gen, with the removal mark in the same transaction, and no mark
+// once a row of the slug is there again (store.RemoveDeploymentGeneration).
+// Every deploy gives the row a new generation (store.RecordDeployment), so
+// when another process removed it, or deployed again, in between, the new
+// row stays, and the removal returns ErrDeploymentSuperseded with no event
+// and no mark. An empty gen reads no row and deletes the row whatever it
+// is, as Remove does.
 //
 // Every Docker request the removal sends fails with runtime.ErrEngineChanged
 // on a client of another engine, so no container there is touched and the
@@ -877,7 +879,8 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 		if err := m.store.DeleteDeployment(slug); err != nil {
 			return err
 		}
-	} else if deleted, err := m.store.DeleteDeploymentGeneration(slug, gen); err != nil {
+	} else if deleted, err := m.store.RemoveDeploymentGeneration(slug, gen); err != nil {
+		m.store.RecordEvent(slug, "remove_error", err.Error())
 		return err
 	} else if !deleted {
 		return fmt.Errorf("%s: %w", slug, ErrDeploymentSuperseded)
@@ -890,6 +893,10 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 		detail = "container and stored data removed"
 	}
 	m.store.RecordEvent(slug, "removed", detail)
+	if gen != "" {
+		// RemoveDeploymentGeneration wrote the mark with the delete.
+		return nil
+	}
 	return m.markRemoved(slug)
 }
 

@@ -59,7 +59,7 @@ type Deployment struct {
 	// gives the row a new one (RecordDeployment), over a row that is there
 	// too. The refresh, a stop and a start keep it (UpsertDeployment), and
 	// give a new one only when they insert the row. A removal that read a
-	// row removes only that row (DeleteDeploymentGeneration).
+	// row removes only that row (RemoveDeploymentGeneration).
 	Generation string `json:"-"`
 }
 
@@ -427,7 +427,7 @@ func (s *Store) UpsertDeployment(dep Deployment) error {
 // RecordDeployment writes the row of a container a deploy or a restore just
 // made. It always gives the row a new generation, over a row that is there
 // too: a removal that read the row before this deploy removes nothing of it
-// (DeleteDeploymentGeneration).
+// (RemoveDeploymentGeneration).
 func (s *Store) RecordDeployment(dep Deployment) error {
 	return s.writeDeployment(dep, true)
 }
@@ -495,16 +495,41 @@ func (s *Store) DeleteDeployment(slug string) error {
 	return err
 }
 
-// DeleteDeploymentGeneration deletes slug's row only while it is generation
+// RemoveDeploymentGeneration deletes slug's row only while it is generation
 // gen, and reports whether it deleted one. A row another process removed,
-// or deployed again, since gen was read stays as it is.
-func (s *Store) DeleteDeploymentGeneration(slug, gen string) (bool, error) {
-	res, err := s.execWrite(`DELETE FROM deployments WHERE slug = ? AND generation = ?`, slug, gen)
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	return n > 0, err
+// or deployed again, since gen was read stays as it is. When it deletes the
+// row it marks slug removed (MarkRemoved) in the same transaction, unless a
+// row of slug is there again by then: a deploy by another process that
+// lands right after the delete keeps no removal mark.
+func (s *Store) RemoveDeploymentGeneration(slug, gen string) (bool, error) {
+	var deleted bool
+	err := retryBusy(func() error {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		res, err := tx.Exec(`DELETE FROM deployments WHERE slug = ? AND generation = ?`, slug, gen)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			if _, err := tx.Exec(`INSERT OR REPLACE INTO removed_services(slug, removed_at)
+				SELECT ?, datetime('now') WHERE NOT EXISTS (SELECT 1 FROM deployments WHERE slug = ?)`, slug, slug); err != nil {
+				return err
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		deleted = n > 0
+		return nil
+	})
+	return deleted, err
 }
 
 func (s *Store) GetDeployment(slug string) (Deployment, bool, error) {
