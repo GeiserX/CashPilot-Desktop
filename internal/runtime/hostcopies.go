@@ -34,10 +34,12 @@ const hostCopyDialTimeout = 2 * time.Second
 
 // ListHostCopies lists the host copies of the allowlisted earners on every
 // engine Desktop can open, and names in Read each engine it read, empty or
-// not. A socket is named by its path after symlinks. A socket this account may not open is skipped and named in Skipped: Desktop could never have started an earner there. An
-// ssh context is skipped the same way, because Desktop refuses to use it. A
-// list that fails, or a socket nobody listens on, fails the whole call,
-// naming the engine: a copy there cannot be ruled out.
+// not. A socket is named by its path after symlinks. A socket this account
+// may not open is skipped and named in Skipped: Desktop cannot read it, so
+// it does not check it for copies. An ssh context is skipped the same way,
+// because Desktop refuses to use it. A list that fails, or a socket nobody
+// listens on, fails the whole call, naming the engine: a copy there cannot
+// be ruled out.
 func ListHostCopies(ctx context.Context) (allow.Scan, error) {
 	l := &hostCopyLister{seen: map[string]bool{}}
 	if err := l.resolved(ctx); err != nil {
