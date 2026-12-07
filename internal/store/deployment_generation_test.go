@@ -20,7 +20,8 @@ func gen(t *testing.T, s *Store, slug string) string {
 }
 
 // UpsertDeployment gives a row its generation when it inserts it. The
-// refresh, a stop and a start write the row again with it and keep it; a removal followed by a deploy
+// refresh, a stop and a start write the row again with it and keep it,
+// while the row names the same container; a removal followed by a deploy
 // gives the new row another one. A write that brings back a row removed
 // since, with the old row's generation in hand, starts a new one too.
 func TestDeploymentGenerationIsSetOnInsertOnly(t *testing.T) {
@@ -37,7 +38,7 @@ func TestDeploymentGenerationIsSetOnInsertOnly(t *testing.T) {
 		t.Fatal("an inserted row has no generation")
 	}
 	// The refresh writes what it lists; a stop writes the row it read.
-	if err := s.UpsertDeployment(Deployment{Slug: "repocket", ContainerID: "c2", Status: "running"}); err != nil {
+	if err := s.UpsertDeployment(Deployment{Slug: "repocket", ContainerID: "c1", Status: "running"}); err != nil {
 		t.Fatal(err)
 	}
 	dep, _, _ := s.GetDeployment("repocket")
@@ -67,6 +68,35 @@ func TestDeploymentGenerationIsSetOnInsertOnly(t *testing.T) {
 	}
 	if got := gen(t, s, "repocket"); got == "" || got == second || got == first {
 		t.Fatalf("a row written back after its removal kept generation %q", got)
+	}
+}
+
+// The generation follows the container. A refresh that lists another
+// container under the slug, as one another process just made, writes its
+// ID and gives the row a new generation, so a removal that read the first
+// row never takes the new container. The same ID keeps the generation.
+func TestUpsertDeploymentOfAnotherContainerGivesANewGeneration(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.UpsertDeployment(Deployment{Slug: "repocket", ContainerID: "c1", Status: "running"}); err != nil {
+		t.Fatal(err)
+	}
+	first := gen(t, s, "repocket")
+	if err := s.UpsertDeployment(Deployment{Slug: "repocket", ContainerID: "c1", Status: "stopped"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := gen(t, s, "repocket"); got != first {
+		t.Fatalf("a write of the same container changed the generation from %q to %q", first, got)
+	}
+	if err := s.UpsertDeployment(Deployment{Slug: "repocket", ContainerID: "c2", Status: "running"}); err != nil {
+		t.Fatal(err)
+	}
+	dep, _, _ := s.GetDeployment("repocket")
+	if dep.Generation == "" || dep.Generation == first || dep.ContainerID != "c2" {
+		t.Fatalf("a write of another container: %+v, the first generation %q", dep, first)
 	}
 }
 

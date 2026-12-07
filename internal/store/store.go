@@ -418,8 +418,12 @@ func (s *Store) ListServiceDetails() map[string]string {
 
 // UpsertDeployment writes what Desktop reads of a deployment: its status and
 // stats after a refresh, a stop or a start. A row that is there keeps its
-// generation. A new row gets a new one, whatever dep carries: a stop that
-// writes back a row another process removed since starts a row of its own.
+// generation while dep names the container the row names. A row of another
+// container gets a new one: a refresh that lists a container another
+// process just made under the slug writes that container under a
+// generation no earlier read of the row holds. A new row gets a new one,
+// whatever dep carries: a stop that writes back a row another process
+// removed since starts a row of its own.
 func (s *Store) UpsertDeployment(dep Deployment) error {
 	return s.writeDeployment(dep, false)
 }
@@ -439,7 +443,9 @@ func (s *Store) writeDeployment(dep Deployment, renew bool) error {
 		dep.CreatedAt = now.Format(time.RFC3339Nano)
 	}
 	dep.UpdatedAt = now.Format(time.RFC3339Nano)
-	generation := "generation"
+	// SET reads the row as it was, so container_id here is the one before
+	// this write.
+	generation := "CASE WHEN container_id = excluded.container_id THEN generation ELSE excluded.generation END"
 	if renew {
 		generation = "excluded.generation"
 	}

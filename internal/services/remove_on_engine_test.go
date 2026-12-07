@@ -408,3 +408,34 @@ func TestRemoveOnEngineNeverMarksADeployMadeAfterTheDelete(t *testing.T) {
 		t.Fatalf("row %q, marked removed %v", now, r.removed(t))
 	}
 }
+
+// Another process's deploy made a new container under the service's name,
+// and the refresh wrote the new container's ID into the row before that
+// deploy wrote its own row. The row then names another container, so it is
+// another generation: a removal that read the first row answers
+// ErrDeploymentSuperseded and leaves the new container and its row.
+func TestRemoveOnEngineLeavesTheContainerARefreshWroteInTheRow(t *testing.T) {
+	r := newOnEngineRig(t)
+	read := r.gen(t)
+	// The new container takes the name, as a remove and a create would.
+	other := r.a.Seed(exampleContainer())
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if _, err := r.m.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	dep, ok, _ := r.st.GetDeployment("example")
+	if !ok || dep.ContainerID != other {
+		t.Fatalf("the refreshed row: %+v, %v", dep, ok)
+	}
+	err := r.m.RemoveOnEngine(ctx, "example", r.addrA, read)
+	if !errors.Is(err, ErrDeploymentSuperseded) {
+		t.Fatalf("RemoveOnEngine = %v, want ErrDeploymentSuperseded", err)
+	}
+	if now, ok := r.a.Container("cashpilot-example"); !ok || now.ID != other {
+		t.Fatalf("the new container: %+v, %v", now, ok)
+	}
+	if !r.row(t) || r.gen(t) != dep.Generation || r.removed(t) {
+		t.Fatalf("row %v %q (was %q), marked removed %v", r.row(t), r.gen(t), dep.Generation, r.removed(t))
+	}
+}
