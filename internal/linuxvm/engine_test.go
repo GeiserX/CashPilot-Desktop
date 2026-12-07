@@ -567,6 +567,11 @@ func TestUndoReadsOnlyThisRunsResult(t *testing.T) {
 		l.built()
 		at := l.now.Add(-time.Hour)
 		writeRemove(l, fresh, at)
+		// Only the inode and change time tell the two apart, and only Linux
+		// and macOS read them. The engine itself runs only on Linux.
+		if !noteFile(l.path(RemoveFile)).stamped {
+			t.Skip("no inode or change time on this system")
+		}
 		l.next = []run{{before: func() {
 			tmp := l.path(RemoveFile) + ".new"
 			if err := os.WriteFile(tmp, []byte(fresh), 0o644); err != nil {
