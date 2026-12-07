@@ -1,0 +1,1 @@
+- Bring the provider catalog back in line with the CashPilot web app: re-reviewed provider ratings (a container ban now caps a grade at B and a poor payout record at D), corrected payout, cash-out and privacy details, updated translations in 19 languages, and IPRoyal Pawns marked as no longer running.

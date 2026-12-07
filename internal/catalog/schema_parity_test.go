@@ -253,8 +253,15 @@ func TestReferralCodesParse(t *testing.T) {
 	if anyone.Referral.Program == nil || *anyone.Referral.Program {
 		t.Errorf("anyone-protocol referral.program = %v, want an explicit false", anyone.Referral.Program)
 	}
-	if mustGet(t, cat, "storj").Referral.Program != nil {
-		t.Error("storj declares no referral.program; it must stay nil (unchecked), not become false")
+	// The web verified in December 2026 that these providers run no referral
+	// programme, so each bare signup_url is correct, not a missing code.
+	for _, slug := range []string{"storj", "flux", "ionet", "nosana", "theta-edge"} {
+		if p := mustGet(t, cat, slug).Referral.Program; p == nil || *p {
+			t.Errorf("%s referral.program = %v, want an explicit false", slug, p)
+		}
+	}
+	if mustGet(t, cat, "bytebenefit").Referral.Program != nil {
+		t.Error("bytebenefit declares no referral.program; it must stay nil (unchecked), not become false")
 	}
 
 	// Every code that is declared must still be ANCHORED in the URL that carries it:

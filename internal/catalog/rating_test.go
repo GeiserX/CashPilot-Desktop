@@ -263,11 +263,27 @@ func TestTopConsAreTheFirstThree(t *testing.T) {
 
 // The vendored catalog, graded the way the app loads it: the method is found, every
 // active and beta service is rated (the web catalog requires a block for each), no
-// grade is an A, and EarnApp, which forbids containers, is held at D or worse.
+// grade is an A, and EarnApp, which forbids containers, is held at the published
+// container_prohibited ceiling or worse. The ceiling is read from the vendored
+// method, so a web change to it (B since December 2026) moves this test with it.
 func TestTheVendoredCatalogIsGraded(t *testing.T) {
 	root := filepath.Join("..", "..")
-	if _, err := os.Stat(filepath.Join(root, "services", RatingRulesFile)); err != nil {
+	rawRules, err := os.ReadFile(filepath.Join(root, "services", RatingRulesFile))
+	if err != nil {
 		t.Fatalf("services/%s is not vendored: %v", RatingRulesFile, err)
+	}
+	rules, err := ParseRatingRules(rawRules)
+	if err != nil {
+		t.Fatalf("services/%s: %v", RatingRulesFile, err)
+	}
+	containerCap := ""
+	for _, c := range rules.Caps {
+		if c.Key == "container_prohibited" {
+			containerCap = c.MaxGrade
+		}
+	}
+	if gradeIndex(containerCap) < 0 {
+		t.Fatalf("services/%s has no container_prohibited ceiling (got %q)", RatingRulesFile, containerCap)
 	}
 	cat, err := LoadEmbedded(os.DirFS(root))
 	if err != nil {
@@ -292,15 +308,16 @@ func TestTheVendoredCatalogIsGraded(t *testing.T) {
 		if gradeIndex(r.Grade) < 0 {
 			t.Errorf("%s: grade %q is outside B to F", svc.Slug, r.Grade)
 		}
-		if svc.Requirements.ContainerProhibited && gradeIndex(r.Grade) < gradeIndex("D") {
-			t.Errorf("%s forbids containers but grades %s", svc.Slug, r.Grade)
+		if svc.Requirements.ContainerProhibited && gradeIndex(r.Grade) < gradeIndex(containerCap) {
+			t.Errorf("%s forbids containers but grades %s, above the %s ceiling", svc.Slug, r.Grade, containerCap)
 		}
 	}
 	if rated < 20 {
 		t.Fatalf("only %d services graded; the method or the blocks did not load", rated)
 	}
 	earnapp, ok := cat.Get("earnapp")
-	if !ok || earnapp.RatingResult == nil || gradeIndex(earnapp.RatingResult.Grade) < gradeIndex("D") {
+	if !ok || earnapp.RatingResult == nil || !earnapp.Requirements.ContainerProhibited ||
+		gradeIndex(earnapp.RatingResult.Grade) < gradeIndex(containerCap) {
 		t.Fatalf("earnapp: %+v", earnapp.RatingResult)
 	}
 }
