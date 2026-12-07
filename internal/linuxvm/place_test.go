@@ -1349,6 +1349,32 @@ func TestUndoPlanKeepsLastListingWhenRefreshFails(t *testing.T) {
 	}
 }
 
+// A Place into the VM that runs while the Undo plan is read is listed:
+// its record may come only after the read, and Undo deletes its earner too.
+func TestUndoPlanListsAPlaceInFlight(t *testing.T) {
+	l := newPlaceLab(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	l.e.d.HostCopies = func(context.Context) (allow.Scan, error) {
+		close(entered)
+		<-release
+		return allow.Scan{}, nil
+	}
+	l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
+		return workerapi.DeployResult{Status: "deployed", ContainerID: guestID(5)}, nil
+	}
+	done := make(chan error, 1)
+	go func() { done <- l.place("iproyal", securevm.VM) }()
+	<-entered
+	plan, err := l.e.UndoPlan(context.Background())
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err != nil || !slices.Equal(plan.Earners, []string{"IPRoyal Pawns"}) {
+		t.Fatalf("UndoPlan during the Place = %+v, %v", plan, err)
+	}
+}
+
 // Records that cannot be read make the Undo plan an error, so the page
 // keeps Yes off rather than show a list with no earners.
 func TestUndoPlanRecordsUnreadable(t *testing.T) {

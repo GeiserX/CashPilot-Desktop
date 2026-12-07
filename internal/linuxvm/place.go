@@ -507,6 +507,11 @@ func (e *Engine) UndoPlan(ctx context.Context) (securevm.UndoPlan, error) {
 	for _, rec := range r.Placements {
 		add(rec.Slug)
 	}
+	// A Place into the VM that runs now may write its record after this
+	// read: its earner goes with the VM too.
+	if r.Placing != "" {
+		add(r.Placing)
+	}
 	in := r.Install
 	if in == nil {
 		return plan, nil

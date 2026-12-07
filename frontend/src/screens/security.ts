@@ -27,6 +27,11 @@ let secureVMUndoPlanError = "";
 // question, closed or replaced since, never fills the open one.
 let secureVMUndoGen = 0;
 
+// secureVMPlacesInFlight counts the placements sent and not settled. One
+// that settles while the Undo question is open reads its plan again, so
+// the question never lists the earners from before that placement.
+let secureVMPlacesInFlight = 0;
+
 let secureVMTimer: number | undefined;
 
 // The Windows ISO, edition and key of a first install on Windows. They live
@@ -128,6 +133,26 @@ function runSecureVM(action: () => Promise<unknown>) {
   void done.then(() => refreshSecureVM());
 }
 
+// readSecureVMUndoPlan reads what Undo will delete and keep for the open
+// question. Until it answers, the plan is empty and Yes is off; an answer
+// for a question closed or read again since is dropped.
+function readSecureVMUndoPlan() {
+  const gen = ++secureVMUndoGen;
+  secureVMUndoPlan = null;
+  secureVMUndoPlanError = "";
+  void refreshSecureVM();
+  void SecureVMUndoPlan().then((plan) => {
+    if (gen !== secureVMUndoGen || !secureVMAskUndo) return;
+    secureVMUndoPlan = plan;
+    void refreshSecureVM();
+  }).catch((error) => {
+    if (gen !== secureVMUndoGen || !secureVMAskUndo) return;
+    secureVMUndoPlanError = String(error);
+    showErrorToast({scope: "securevm", error: String(error)});
+    void refreshSecureVM();
+  });
+}
+
 function wireSecureVM() {
   const slot = document.querySelector<HTMLDivElement>("#securevm-slot");
   if (!slot) return;
@@ -155,26 +180,19 @@ function wireSecureVM() {
         case "start": runSecureVM(SecureVMStart); break;
         case "stop": runSecureVM(SecureVMStop); break;
         case "screen": runSecureVM(() => SecureVMOpenScreen("")); break;
-        case "undo-ask": {
-          const gen = ++secureVMUndoGen;
+        case "undo-ask":
           secureVMAskUndo = true;
-          secureVMUndoPlan = null;
-          secureVMUndoPlanError = "";
-          void refreshSecureVM();
-          if (secureVM?.platform === "linux") {
-            void SecureVMUndoPlan().then((plan) => {
-              if (gen !== secureVMUndoGen || !secureVMAskUndo) return;
-              secureVMUndoPlan = plan;
-              void refreshSecureVM();
-            }).catch((error) => {
-              if (gen !== secureVMUndoGen || !secureVMAskUndo) return;
-              secureVMUndoPlanError = String(error);
-              showErrorToast({scope: "securevm", error: String(error)});
-              void refreshSecureVM();
-            });
+          // While a placement is in flight, the plan stays unread and Yes
+          // off: the placement reads it once it settles.
+          if (secureVM?.platform === "linux" && secureVMPlacesInFlight === 0) {
+            readSecureVMUndoPlan();
+          } else {
+            secureVMUndoGen++;
+            secureVMUndoPlan = null;
+            secureVMUndoPlanError = "";
+            void refreshSecureVM();
           }
           break;
-        }
         case "undo-cancel":
           secureVMUndoGen++;
           secureVMAskUndo = false;
@@ -215,7 +233,13 @@ function wireSecureVM() {
       // them meanwhile, even from a button drawn before it opened.
       if (secureVMAskUndo) return;
       const where = button.dataset.securevmPlace === "vm" ? "vm" : "host";
-      runSecureVM(() => SecureVMPlace(button.dataset.slug || "", where));
+      secureVMPlacesInFlight++;
+      runSecureVM(() => SecureVMPlace(button.dataset.slug || "", where).finally(() => {
+        secureVMPlacesInFlight--;
+        // The Undo question opened while placements ran: its plan may miss
+        // an earner just placed, so it is read once the last one settles.
+        if (secureVMPlacesInFlight === 0 && secureVMAskUndo && secureVM?.platform === "linux") readSecureVMUndoPlan();
+      }));
     });
   });
   slot.querySelectorAll<HTMLButtonElement>("[data-securevm-signin]").forEach((button) => {
