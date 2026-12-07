@@ -2375,7 +2375,7 @@
   "securevm.linux.unfinishedWhy": "Việc thiết lập hoặc gỡ Secure VM đã dừng trước khi xong. Hãy gỡ Secure VM; sau đó bạn có thể cài lại.",
   "securevm.linux.undoAsk": "Thao tác này gỡ VM, các ứng dụng kiếm tiền trong đó, hàng rào và mọi thứ CashPilot đã thiết lập cho nó. Thiết lập của các ứng dụng kiếm tiền vẫn được giữ trong CashPilot. Hệ thống của bạn sẽ hỏi mật khẩu quản trị viên.",
   "securevm.linux.proving": "Bộ canh gác đang chứng minh hàng rào. Hàng rào hiện là vững khi một lần chứng minh các quy tắc hiện tại cho kết quả xanh.",
-  "securevm.linux.proofRed": "Không xanh: hàng rào chưa được chứng minh. Nếu có gì tới được máy tính này hay mạng của bạn, VM vẫn bị ngắt cho đến khi bạn nhấn Khởi động.",
+  "securevm.linux.proofRed": "Không xanh: hàng rào chưa được chứng minh. Trạng thái hàng rào trên trang này cho biết VM hiện có đang bị ngắt hay không.",
   "securevm.linux.guestReports": "VM khách báo cáo",
   "securevm.linux.guestReportsWhy": "Chính VM báo cáo các đích bị chặn. Điều đó chứng minh các quy tắc trên một VM chưa bị xâm nhập. Bộ canh gác trên máy tính này tự đọc các quy tắc và so sánh chúng ở mỗi lượt kiểm tra.",
   "securevm.linux.redInCI": "chạy trong CI ở mỗi thay đổi của hàng rào",

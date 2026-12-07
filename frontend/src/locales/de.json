@@ -2375,7 +2375,7 @@
   "securevm.linux.unfinishedWhy": "Die Einrichtung oder das Entfernen der Secure VM hat vor dem Ende angehalten. Entferne die Secure VM; danach kannst du sie erneut installieren.",
   "securevm.linux.undoAsk": "Das entfernt die VM, die Verdienst-Apps darin, die Sperre und alles, was CashPilot dafür eingerichtet hat. Die Einstellungen deiner Verdienst-Apps bleiben in CashPilot. Dein System fragt nach deinem Administratorpasswort.",
   "securevm.linux.proving": "Der Wächter beweist die Sperre gerade. Die Sperre zeigt „hält“, sobald ein Beweis der aktuellen Regeln grün ist.",
-  "securevm.linux.proofRed": "Nicht grün: Die Sperre ist nicht bewiesen. Wenn etwas diesen Computer oder dein Netzwerk erreicht hat, bleibt die VM getrennt, bis du auf „Starten“ klickst.",
+  "securevm.linux.proofRed": "Nicht grün: Die Sperre ist nicht bewiesen. Der Sperrstatus auf dieser Seite zeigt, ob die VM gerade getrennt ist.",
   "securevm.linux.guestReports": "das Gastsystem meldet",
   "securevm.linux.guestReportsWhy": "Die VM selbst meldet die blockierten Ziele. Das beweist die Regeln auf einer VM, die nicht kompromittiert ist. Der Wächter auf diesem Computer liest die Regeln selbst und vergleicht sie bei jedem Durchlauf.",
   "securevm.linux.redInCI": "läuft in CI bei jeder Änderung an der Sperre",

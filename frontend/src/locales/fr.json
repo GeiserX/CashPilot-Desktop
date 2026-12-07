@@ -2375,7 +2375,7 @@
   "securevm.linux.unfinishedWhy": "La configuration ou la suppression de la Secure VM s'est arrêtée avant la fin. Supprimez la Secure VM ; vous pourrez l'installer de nouveau ensuite.",
   "securevm.linux.undoAsk": "Cela supprime la VM, les apps de gains qu'elle contient, la barrière et tout ce que CashPilot a mis en place pour elle. Les réglages de vos apps de gains restent dans CashPilot. Votre système vous demande votre mot de passe administrateur.",
   "securevm.linux.proving": "Le gardien est en train de prouver la barrière. La barrière s'affiche comme tenue dès qu'une preuve des règles actuelles est verte.",
-  "securevm.linux.proofRed": "Pas vert : la barrière n'est pas prouvée. Si quelque chose a atteint cet ordinateur ou votre réseau, la VM reste coupée jusqu'à ce que vous cliquiez sur Démarrer.",
+  "securevm.linux.proofRed": "Pas vert : la barrière n'est pas prouvée. L'état de la barrière sur cette page indique si la VM est coupée en ce moment.",
   "securevm.linux.guestReports": "rapporté par l'invité",
   "securevm.linux.guestReportsWhy": "La VM elle-même rapporte les cibles bloquées. Cela prouve les règles sur une VM qui n'est pas compromise. Le gardien sur cet ordinateur lit les règles elles-mêmes et les compare à chaque passage.",
   "securevm.linux.redInCI": "s'exécute dans la CI à chaque modification de la barrière",

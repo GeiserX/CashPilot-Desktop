@@ -2375,7 +2375,7 @@
   "securevm.linux.unfinishedWhy": "Secure VM'in kurulumu veya kaldırılması bitmeden durdu. Secure VM'i kaldırın; ardından yeniden kurabilirsiniz.",
   "securevm.linux.undoAsk": "Bu işlem VM'i, içindeki kazanç uygulamalarını, bariyeri ve CashPilot'un onun için kurduğu her şeyi kaldırır. Kazanç uygulamalarınızın ayarları CashPilot'ta kalır. Sisteminiz yönetici parolanızı sorar.",
   "securevm.linux.proving": "Bekçi şimdi bariyeri kanıtlıyor. Geçerli kuralların bir kanıtı yeşil olduğunda bariyer sağlam olarak görünür.",
-  "securevm.linux.proofRed": "Yeşil değil: bariyer kanıtlanmadı. Bu bilgisayara veya ağınıza bir şey ulaştıysa, Başlat'a basana kadar VM ağdan kesik kalır.",
+  "securevm.linux.proofRed": "Yeşil değil: bariyer kanıtlanmadı. Bu sayfadaki bariyer durumu, VM'in şu anda ağdan kesik olup olmadığını gösterir.",
   "securevm.linux.guestReports": "konuk bildiriyor",
   "securevm.linux.guestReportsWhy": "Engellenen hedefleri VM'in kendisi bildirir. Bu, ele geçirilmemiş bir VM'de kuralları kanıtlar. Bu bilgisayardaki bekçi kuralların kendisini okur ve onları her geçişte karşılaştırır.",
   "securevm.linux.redInCI": "bariyerdeki her değişiklikte CI'da çalışır",

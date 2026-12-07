@@ -2375,7 +2375,7 @@
   "securevm.linux.unfinishedWhy": "Penyiapan atau penghapusan Secure VM berhenti sebelum selesai. Hapus Secure VM; setelah itu Anda dapat memasangnya lagi.",
   "securevm.linux.undoAsk": "Ini menghapus VM, aplikasi penghasil di dalamnya, pagar, dan semua yang disiapkan CashPilot untuknya. Pengaturan aplikasi penghasil Anda tetap tersimpan di CashPilot. Sistem Anda meminta kata sandi administrator Anda.",
   "securevm.linux.proving": "Penjaga sedang membuktikan pagar. Pagar tertulis bertahan setelah pembuktian aturan saat ini hijau.",
-  "securevm.linux.proofRed": "Tidak hijau: pagar belum dibuktikan. Jika ada yang sampai ke komputer ini atau jaringan Anda, VM tetap terputus sampai Anda menekan Mulai.",
+  "securevm.linux.proofRed": "Tidak hijau: pagar belum dibuktikan. Status pagar di halaman ini menunjukkan apakah VM sedang terputus.",
   "securevm.linux.guestReports": "laporan guest",
   "securevm.linux.guestReportsWhy": "VM itu sendiri melaporkan target yang diblokir. Itu membuktikan aturan pada VM yang tidak disusupi. Penjaga di komputer ini membaca aturannya sendiri dan membandingkannya di setiap putaran.",
   "securevm.linux.redInCI": "berjalan di CI pada setiap perubahan pagar",

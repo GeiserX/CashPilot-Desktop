@@ -2375,7 +2375,7 @@
   "securevm.linux.unfinishedWhy": "Huminto ang setup o ang pag-alis ng Secure VM bago ito natapos. Alisin ang Secure VM; maaari mo itong i-install ulit pagkatapos noon.",
   "securevm.linux.undoAsk": "Aalisin nito ang VM, ang mga earner app sa loob nito, ang bakod, at lahat ng inihanda ng CashPilot para dito. Mananatili sa CashPilot ang mga setting ng mga earner app mo. Hihingin ng system mo ang password ng administrator mo.",
   "securevm.linux.proving": "Pinatutunayan ngayon ng bantay ang bakod. Ipapakitang buo ang bakod kapag berde na ang isang patunay ng kasalukuyang mga rule.",
-  "securevm.linux.proofRed": "Hindi berde: hindi napatunayan ang bakod. Kung may nakarating sa computer na ito o sa network mo, mananatiling putol ang VM hanggang pindutin mo ang Simulan.",
+  "securevm.linux.proofRed": "Hindi berde: hindi napatunayan ang bakod. Ipinapakita ng estado ng bakod sa page na ito kung putol ang VM ngayon.",
   "securevm.linux.guestReports": "iniuulat ng guest",
   "securevm.linux.guestReportsWhy": "Ang VM mismo ang nag-uulat ng mga na-block na target. Pinatutunayan nito ang mga rule sa VM na hindi na-compromise. Binabasa ng bantay sa computer na ito ang mismong mga rule at ikinukumpara ang mga ito sa bawat pagsusuri.",
   "securevm.linux.redInCI": "tumatakbo sa CI sa bawat pagbabago sa bakod",
