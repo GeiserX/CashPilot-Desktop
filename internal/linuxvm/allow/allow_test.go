@@ -381,11 +381,17 @@ func TestReadGate(t *testing.T) {
 			return write(t, `{"install_id":7,"owner_uid":`+me+`,"phase":"ready"}`)
 		}, true, ""},
 	}
+	owned := map[string]bool{"installing": true, "ready": true, "removing": true, "unknown phase": true, "no phase": true, "removed": true,
+		"a bad install_id": true, "an install_id that is not a string": true}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			st := allow.ReadGate(c.path(t), uid)
 			if st.Closed != c.closed || st.InstallID != c.id {
 				t.Errorf("ReadGate = %+v; want closed %v, install_id %q", st, c.closed, c.id)
+			}
+			// Owned only when owner_uid is an integer equal to this uid.
+			if want := owned[c.name]; st.Owned != want {
+				t.Errorf("ReadGate = %+v; want owned %v", st, want)
 			}
 		})
 	}

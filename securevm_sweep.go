@@ -175,7 +175,8 @@ type sweepGate int
 
 const (
 	// sweepGateUnread is a read that failed, or a closed gate that names no
-	// install: no removal runs, and the loop goes on.
+	// install or no owner of this user: no removal runs, and the loop goes
+	// on.
 	sweepGateUnread sweepGate = iota
 	// sweepGateClosed names this install with the gate closed, in phase
 	// installing or ready.
@@ -190,11 +191,15 @@ const (
 // ready read as closed: once Undo starts, the gate still refuses host starts,
 // but a host copy is no longer the sweep's to take. A second Undo writes
 // phase removing under the same install_id, and a host copy the user
-// deployed after the first one is the user's.
+// deployed after the first one is the user's. A closed gate whose
+// install.json names no owner_uid of this user is unread: the file cannot be
+// trusted, so no removal runs and no watch starts a sweep.
 func readSweepGate(st allow.GateState, installID string) sweepGate {
 	switch {
 	case !st.Closed:
 		return sweepGateOver
+	case !st.Owned:
+		return sweepGateUnread
 	case st.InstallID == "":
 		return sweepGateUnread
 	case st.InstallID != installID:

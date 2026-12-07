@@ -152,7 +152,11 @@ func (g *gate) check(req *http.Request) error {
 	if !st.Closed {
 		return nil
 	}
-	notifyInstall(st.InstallID)
+	if st.Owned {
+		// Only an install.json this user owns starts the sweep; the gate
+		// refuses all the same.
+		notifyInstall(st.InstallID)
+	}
 	if create {
 		// An unnamed create passes: its start meets the inspect below.
 		if name := req.URL.Query().Get("name"); name != "" {

@@ -480,6 +480,27 @@ func TestGateReportsANewInstallOnce(t *testing.T) {
 	}
 }
 
+// An install.json that names no owner_uid still closes the gate, but it
+// cannot be trusted, so it never starts the sweep.
+func TestGateWithNoOwnerNeverReportsTheInstall(t *testing.T) {
+	f := newGateFixture(t)
+	seen := make(chan string, 4)
+	SetSecureVMInstallSeen(func(id string) { seen <- id })
+	t.Cleanup(func() { SetSecureVMInstallSeen(nil) })
+	id := randomHex(t, 16)
+	if err := os.WriteFile(f.install, []byte(`{"schema":1,"install_id":"`+id+`","phase":"ready"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.p.Start(context.Background(), "repocket"); !errors.Is(err, ErrInSecureVM) {
+		t.Fatalf("start = %v, want refused", err)
+	}
+	select {
+	case got := <-seen:
+		t.Fatalf("the hook ran for %s", got)
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
 // allow.Ours is runtime's IsDesktopContainer, and the label names agree.
 func TestAllowOursIsDesktopContainer(t *testing.T) {
 	if allow.LabelManaged != LabelManaged || allow.LabelService != LabelService || allow.LabelRuntime != LabelRuntime || allow.DesktopRuntime != desktopRuntime {
