@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"net"
 	"os"
@@ -363,6 +364,37 @@ func TestRemoveHostCopyEngineChanged(t *testing.T) {
 	}
 	if err := RemoveHostCopy(ctx, c.Engine, c.Addr, c.ID); err != nil {
 		t.Fatalf("a copy already gone on the same engine: %v", err)
+	}
+}
+
+// The list of the resolved engine reads the engine resolved() dialled. When
+// DOCKER_HOST or the context moved to another engine in between, the list
+// fails rather than read that other engine and miss the copy on the first.
+// ResolvedEngine names the engine the same way a copy's Addr does, so the
+// sweep can tell when the manager's removal would reach another engine.
+func TestHostCopyListEngineChanged(t *testing.T) {
+	home := hostCopyEnv(t)
+	sockA, sockB := filepath.Join(home, "a", "docker.sock"), filepath.Join(home, "b", "docker.sock")
+	a, _ := unixDocker(t, sockA), unixDocker(t, sockB)
+	a.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:2.6.0", Labels: desktopLabels, State: "running"})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	t.Setenv("DOCKER_HOST", "unix://"+sockA)
+	if got, err := ResolvedEngine(); err != nil || got != "unix://"+sockA {
+		t.Fatalf("ResolvedEngine = %q, %v", got, err)
+	}
+	// The control: the engine resolved() dialled is still the resolved one.
+	l := &hostCopyLister{seen: map[string]bool{}}
+	if err := l.list(ctx, "", "unix://"+sockA); err != nil || len(l.scan.Copies) != 1 || l.scan.Copies[0].Addr != "unix://"+sockA {
+		t.Fatalf("copies %+v, %v", l.scan.Copies, err)
+	}
+	t.Setenv("DOCKER_HOST", "unix://"+sockB)
+	if got, err := ResolvedEngine(); err != nil || got == "unix://"+sockA {
+		t.Fatalf("ResolvedEngine = %q, %v after the move", got, err)
+	}
+	l = &hostCopyLister{seen: map[string]bool{}}
+	if err := l.list(ctx, "", "unix://"+sockA); !errors.Is(err, errEngineChanged) || len(l.scan.Copies) != 0 {
+		t.Fatalf("a list of another engine: %v, copies %+v", err, l.scan.Copies)
 	}
 }
 

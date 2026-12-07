@@ -229,6 +229,17 @@ func inspectImage(ctx context.Context, cli *client.Client, id string) (image str
 	return image, false, nil
 }
 
+// ResolvedEngine is the address of the engine Desktop resolves now, as a
+// host copy of that engine carries it in HostCopy.Addr. It dials nothing.
+func ResolvedEngine() (string, error) {
+	cli, err := dockerClient()
+	if err != nil {
+		return "", err
+	}
+	defer cli.Close()
+	return cli.DaemonHost(), nil
+}
+
 // errEngineChanged is the engine Desktop resolves moving to another address
 // between a list and what follows it.
 var errEngineChanged = errors.New("the Docker engine changed during the list")

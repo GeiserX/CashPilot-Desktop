@@ -30,7 +30,9 @@ import (
 // still run it at once. Then the store adds the second record to the first,
 // so the line that says what Desktop removed stays. A sweep that fails keeps
 // what it removed in a record that is not done, and runs again at most once
-// a minute; the retry adds to that record. Before each removal it reads
+// a minute; the retry adds to that record. The slugs whose removal through
+// the services it still owes go in the record too, so the other process or
+// a later start takes them on, done or not. Before each removal it reads
 // install.json again, and stops without a record once that no longer names
 // this install closed: Undo finished, and a host copy made after it is the
 // user's.
@@ -43,6 +45,10 @@ const sweepTimeout = 2 * time.Minute
 
 // errSweepInstallGone stops a sweep whose install is no longer closed.
 var errSweepInstallGone = errors.New("the Secure VM install is no longer the one the sweep started for")
+
+// errSweepEngineMoved is the engine Desktop resolves no longer being the one
+// the list read, around a removal through the services.
+var errSweepEngineMoved = errors.New("the Docker engine changed since the list")
 
 type sweepStore interface {
 	RecordSecureVMSweep(store.SecureVMSweep) error
@@ -57,6 +63,9 @@ type hostCopySweeper struct {
 	// removeID removes one container on one engine; addr is the address the
 	// list dialled.
 	removeID func(ctx context.Context, engine, addr, id string) error
+	// resolved is the address of the engine Desktop resolves now
+	// (runtime.ResolvedEngine); nil checks nothing.
+	resolved func() (string, error)
 	store    sweepStore
 	now      func() time.Time
 	// closed reports that root's install.json still names installID with
@@ -68,7 +77,8 @@ type hostCopySweeper struct {
 	lastTry map[string]time.Time
 	// pending is, by install, what failed runs removed and the slugs whose
 	// manager removal is still owed. It keeps them in this process when a
-	// record write fails, and goes once a finished record is written.
+	// record write fails, and goes once a finished record is written. The
+	// record keeps the owed slugs for every process.
 	pending map[string]sweepPending
 }
 
@@ -92,6 +102,7 @@ func (a *App) wireSecureVMSweep() {
 	a.secureVMSweeper = newHostCopySweeper(runtime.ListHostCopies,
 		func(ctx context.Context, slug string) error { return a.services.Remove(ctx, slug, false, false) },
 		runtime.RemoveHostCopy, a.store)
+	a.secureVMSweeper.resolved = runtime.ResolvedEngine
 	a.secureVMSweeper.closed = func(installID string) bool {
 		st := allow.ReadGate(allow.InstallFile, os.Getuid())
 		return st.Closed && st.InstallID == installID
@@ -110,48 +121,65 @@ func (s *hostCopySweeper) trigger(installID string) {
 
 // seen is the engine's InstallSeen: what the sweep of installID did, as
 // lines for Changes, once it finished; until then nothing, after it starts
-// the sweep.
+// the sweep. A finished sweep that still owes a slug runs again too.
 func (s *hostCopySweeper) seen(installID string) []string {
 	if rec, ok, err := s.store.GetSecureVMSweep(installID); err == nil && ok && rec.Done {
+		if len(rec.Owed) > 0 || s.owes(installID) {
+			s.trigger(installID)
+		}
 		return sweepLines(rec)
 	}
 	s.trigger(installID)
 	return nil
 }
 
-// sweep runs once per install. It reports whether it ran. A run that fails
-// records what it removed, not done, so a later read runs it again, at most
-// once a minute, and that run adds to the record. A run stopped because the
-// install is no longer closed records nothing.
+// owes reports a slug this process still owes the services for installID.
+func (s *hostCopySweeper) owes(installID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.pending[installID].slugs) > 0
+}
+
+// sweep runs once per install, and again while a slug is owed. It reports
+// whether it ran. A run that fails records what it removed and what it
+// owes, not done, so a later read runs it again, at most once a minute, and
+// that run adds to the record. A run stopped because the install is no
+// longer closed records nothing.
 func (s *hostCopySweeper) sweep(ctx context.Context, installID string) (bool, error) {
 	if !s.claim(installID) {
 		return false, nil
 	}
 	defer s.release(installID)
-	if rec, ok, err := s.store.GetSecureVMSweep(installID); err != nil || ok && rec.Done {
+	prev, ok, err := s.store.GetSecureVMSweep(installID)
+	if err != nil {
 		return false, err
+	}
+	s.mu.Lock()
+	p := s.pending[installID]
+	s.mu.Unlock()
+	owed := slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(p.slugs), prev.Owed...))))
+	if ok && prev.Done && len(owed) == 0 {
+		return false, nil
 	}
 	var keep func() bool
 	if s.closed != nil {
 		keep = func() bool { return s.closed(installID) }
 	}
-	s.mu.Lock()
-	p := s.pending[installID]
-	s.mu.Unlock()
-	run, err := s.removeOurs(ctx, keep, p.slugs)
+	run, err := s.removeOurs(ctx, keep, owed)
 	if errors.Is(err, errSweepInstallGone) {
 		return true, err
 	}
 	removed := slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(p.removed), run.removed...))))
 	if err != nil {
 		s.setPending(installID, sweepPending{removed: removed, slugs: run.owed})
-		if len(removed) > 0 {
-			err = errors.Join(err, s.store.RecordSecureVMSweep(store.SecureVMSweep{InstallID: installID, Removed: removed}))
+		if len(removed) > 0 || len(run.owed) > 0 || len(run.settled) > 0 {
+			err = errors.Join(err, s.store.RecordSecureVMSweep(store.SecureVMSweep{InstallID: installID, Removed: removed,
+				Owed: run.owed, Settled: run.settled}))
 		}
 		return true, err
 	}
 	rec := store.SecureVMSweep{InstallID: installID, Removed: removed, Others: linuxvm.OtherCopyCommands(run.left),
-		Skipped: run.left.Skipped, Done: true}
+		Skipped: run.left.Skipped, Done: true, Settled: run.settled}
 	if err := s.store.RecordSecureVMSweep(rec); err != nil {
 		s.setPending(installID, sweepPending{removed: removed})
 		return true, err
@@ -188,22 +216,27 @@ func (s *hostCopySweeper) release(installID string) {
 }
 
 // sweepRun is what removeOurs did: the names it removed, the slugs whose
-// manager removal is still owed, and the second list without Desktop's
-// copies.
+// manager removal is still owed, the slugs whose manager removal it
+// finished, and the second list without Desktop's copies.
 type sweepRun struct {
 	removed []string
 	owed    []string
+	settled []string
 	left    allow.Scan
 }
 
 // removeOurs removes every host copy Desktop made, on every engine, and
 // keeps their settings. Services on the engine Desktop resolves go the way
 // the Remove button takes them, so the dashboard drops them too; owed are
-// slugs an earlier run still owes that removal. A second list then finds
-// what is left, and each copy of Desktop's left there is removed by ID. A
-// slug whose manager removal failed is tried again once its copy went by
-// ID, so its deployment row goes too. A name counts as removed only once
-// its removal succeeded. The second list's other copies are never touched.
+// slugs an earlier run still owes that removal. The manager resolves the
+// engine again, and a "no such container" there clears the row, so a slug
+// whose copies the first list read goes to it only while the engine Desktop
+// resolves is that list's, and its copies count as removed only when it
+// still is once the manager returns. A second list then finds what is left,
+// and each copy of Desktop's left there is removed by ID. A slug whose
+// manager removal failed is tried again once its copy went by ID, so its
+// deployment row goes too. A name counts as removed only once its removal
+// succeeded. The second list's other copies are never touched.
 // keep, when set, runs before each removal: once it says no, removeOurs
 // stops at once with errSweepInstallGone.
 func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, owed []string) (sweepRun, error) {
@@ -220,36 +253,66 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, owed
 		return run, err
 	}
 	names := map[string][]string{}
+	// addr is the address the first list dialled for the resolved engine.
+	addr := ""
 	for _, c := range scan.Copies {
 		if c.Ours && c.Engine == "" {
 			names[c.Slug] = append(names[c.Slug], c.Name)
 			todo[c.Slug] = true
+			addr = c.Addr
 		}
 	}
+	// pinned fails when the engine Desktop resolves is not the one the first
+	// list read the copies of slug on.
+	pinned := func(slug string) error {
+		if s.resolved == nil || len(names[slug]) == 0 {
+			return nil
+		}
+		now, err := s.resolved()
+		if err != nil {
+			return err
+		}
+		if now != addr {
+			return fmt.Errorf("%s: %w", addr, errSweepEngineMoved)
+		}
+		return nil
+	}
+	var errs []error
 	slugErrs := map[string]error{}
 	removeSlug := func(slug string) error {
 		if gone() {
 			return errSweepInstallGone
 		}
-		if err := s.removeSlug(ctx, slug); err != nil {
+		err := pinned(slug)
+		if err == nil {
+			err = s.removeSlug(ctx, slug)
+		}
+		if err != nil {
 			slugErrs[slug] = fmt.Errorf("%s: %w", slug, err)
 			return nil
 		}
 		delete(slugErrs, slug)
 		delete(todo, slug)
+		run.settled = append(run.settled, slug)
+		if err := pinned(slug); err != nil {
+			// The manager may have taken another engine's "no such
+			// container" for a removal: the copies may still be there.
+			errs = append(errs, fmt.Errorf("%s: %w", slug, err))
+			return nil
+		}
 		run.removed = append(run.removed, names[slug]...)
 		return nil
 	}
 	for _, slug := range owing() {
 		if err := removeSlug(slug); err != nil {
+			run.owed = owing()
 			return run, err
 		}
 	}
-	var errs []error
 	after, err := s.list(ctx)
 	if err != nil {
 		run.owed = owing()
-		return run, errors.Join(append(orderedErrs(slugErrs), err)...)
+		return run, errors.Join(append(append(orderedErrs(slugErrs), errs...), err)...)
 	}
 	run.left = allow.Scan{Skipped: after.Skipped}
 	stays := map[string]bool{}
