@@ -2224,3 +2224,109 @@ func TestSweepSupersededEntrySettlesOnlyOnceAListReadItsEngineClean(t *testing.T
 		t.Fatalf("run 2: ids %q, record %+v, left %+v", l.ids, rec, l.copies)
 	}
 }
+
+// A process that stops after a copy only the second list read went by ID,
+// and before its row did, leaves the row to the next process: the copy's
+// entry is in the record before the copy goes. The next process finds no
+// copy, replays the entry, and the manager's "no such container" clears the
+// row.
+func TestSweepRowOutlivesNoProcessThatStopsAfterALateCopyWent(t *testing.T) {
+	late := allow.HostCopy{Addr: oursHere.Addr, ID: "h1", Name: "cashpilot-honeygain", Slug: "honeygain", Ours: true}
+	l := newSweepLab(t)
+	l.deploy("honeygain")
+	l.onList = func(n int) {
+		if n == 2 {
+			l.copies = append(l.copies, late)
+		}
+	}
+	l.onID = func(string) { goruntime.Goexit() }
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		_, _ = l.sweep()
+	}()
+	<-stopped
+	l.onList, l.onID = nil, nil
+	if !l.row("honeygain") || len(l.copies) != 0 {
+		t.Fatalf("row %v, left %+v", l.row("honeygain"), l.copies)
+	}
+	next := l.process()
+	sweepAll(t, l, next, next)
+	settledAll(t, l)
+	if l.row("honeygain") {
+		t.Fatal("the row of a copy that is gone stayed")
+	}
+}
+
+// owingFailsFor is a store whose write of owed entries fails when one of
+// them is of slug.
+type owingFailsFor struct {
+	*store.Store
+	slug string
+}
+
+func (o owingFailsFor) OweSecureVMSweep(installID string, owed []store.SweepOwed) error {
+	if slices.ContainsFunc(owed, func(e store.SweepOwed) bool { return e.Slug == o.slug }) {
+		return errors.New("database is locked")
+	}
+	return o.Store.OweSecureVMSweep(installID, owed)
+}
+
+// A copy only the second list read stays when its entry cannot be written
+// into the record: no removal by ID and none through the services, its row
+// stays, and the run fails, so the record is not done and the next run takes
+// it on.
+func TestSweepKeepsALateCopyWhoseEntryCannotBeOwed(t *testing.T) {
+	late := allow.HostCopy{Addr: oursHere.Addr, ID: "h1", Name: "cashpilot-honeygain", Slug: "honeygain", Ours: true}
+	l := newSweepLab(t)
+	l.copies = []allow.HostCopy{oursHere}
+	l.deploy("repocket")
+	g := l.deploy("honeygain")
+	l.onList = func(n int) {
+		if n == 2 {
+			l.copies = append(l.copies, late)
+		}
+	}
+	l.s.store = owingFailsFor{l.st, "honeygain"}
+	if _, err := l.sweep(); err == nil {
+		t.Fatal("no error")
+	}
+	if !slices.Equal(l.copies, []allow.HostCopy{late}) || slices.Contains(l.slugs, "honeygain") || l.gen("honeygain") != g {
+		t.Fatalf("left %+v, manager calls %q, row %q (was %q)", l.copies, l.slugs, l.gen("honeygain"), g)
+	}
+	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); rec.Done {
+		t.Fatalf("record %+v", rec)
+	}
+}
+
+// The sweeper wireSecureVMSweep builds starts its watch: with no gated
+// request and no status read, an install.json that names this install
+// ready starts the sweep, which settles the entry the record owes. The
+// watch reads the same file as the sweep's own checks.
+func TestSecureVMSweepWiringStartsTheWatch(t *testing.T) {
+	l := newSweepLab(t)
+	g := l.deploy("repocket")
+	if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID, Done: true,
+		Owed: []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr, Gen: g}}}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "install.json")
+	body := fmt.Sprintf(`{"install_id":%q,"owner_uid":%d,"phase":"ready"}`, sweepID, os.Getuid())
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { runtime.SetSecureVMInstallSeen(nil) })
+	a := &App{}
+	a.startSecureVMSweep(l.s, path, func() bool { <-l.done; return false })
+	if a.secureVMSweeper != l.s {
+		t.Fatal("the sweeper is not the app's")
+	}
+	waitUntil(t, "the watch starts the sweep", func() bool {
+		rec, _, _ := l.st.GetSecureVMSweep(sweepID)
+		return len(rec.Owed) == 0 && idle(l.s)
+	})
+	settledAll(t, l)
+	if l.row("repocket") {
+		t.Fatal("the row stayed")
+	}
+}

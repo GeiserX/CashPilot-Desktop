@@ -135,17 +135,10 @@ func (a *App) wireSecureVMSweep(ctx context.Context) {
 	if goos() != "linux" || a.store == nil || a.services == nil {
 		return
 	}
-	a.secureVMSweeper = newHostCopySweeper(runtime.ListHostCopies, a.services.RemoveOnEngine, runtime.RemoveHostCopy, a.store)
-	a.secureVMSweeper.resolved = runtime.ResolvedEngine
-	a.secureVMSweeper.canon = runtime.CanonicalEngine
-	a.secureVMSweeper.gate = func(installID string) sweepGate {
-		return readSweepGate(allow.ReadGate(allow.InstallFile, os.Getuid()), installID)
-	}
-	a.secureVMSweeper.install = func() string {
-		return sweepInstall(allow.ReadGate(allow.InstallFile, os.Getuid()))
-	}
-	runtime.SetSecureVMInstallSeen(a.secureVMSweeper.trigger)
-	go a.secureVMSweeper.watch(func() bool {
+	s := newHostCopySweeper(runtime.ListHostCopies, a.services.RemoveOnEngine, runtime.RemoveHostCopy, a.store)
+	s.resolved = runtime.ResolvedEngine
+	s.canon = runtime.CanonicalEngine
+	a.startSecureVMSweep(s, allow.InstallFile, func() bool {
 		select {
 		case <-time.After(sweepRetry):
 			return true
@@ -153,6 +146,21 @@ func (a *App) wireSecureVMSweep(ctx context.Context) {
 			return false
 		}
 	})
+}
+
+// startSecureVMSweep makes s this process's sweeper over the install.json
+// at path: the gate's first read of an install starts its sweep, and so
+// does a watch of path now and after each wait, until wait reports false.
+func (a *App) startSecureVMSweep(s *hostCopySweeper, path string, wait func() bool) {
+	s.gate = func(installID string) sweepGate {
+		return readSweepGate(allow.ReadGate(path, os.Getuid()), installID)
+	}
+	s.install = func() string {
+		return sweepInstall(allow.ReadGate(path, os.Getuid()))
+	}
+	a.secureVMSweeper = s
+	runtime.SetSecureVMInstallSeen(s.trigger)
+	go s.watch(wait)
 }
 
 // sweepGate is what install.json says of the install a sweep runs for.
