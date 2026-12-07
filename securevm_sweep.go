@@ -274,7 +274,9 @@ type sweepRun struct {
 // goes to the manager unpinned. A second list then finds what is left, and
 // each copy of Desktop's left there is removed by ID. A slug whose manager
 // removal failed is tried again once its copy went by ID, so its deployment
-// row goes too. A name counts as removed only once its removal succeeded.
+// row goes too. When the second list read the slug's engine and no copy of
+// Desktop's of it is left there, that retry goes to the engine Desktop
+// resolves now, pinned to it: the first engine holds nothing to come back. A name counts as removed only once its removal succeeded.
 // The second list's other copies are never touched.
 // keep, when set, runs before each removal: once it says no, removeOurs
 // stops at once with errSweepInstallGone.
@@ -351,8 +353,11 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, owed
 		run.owed = owing()
 		return run, errors.Join(append(append(orderedErrs(slugErrs), errs...), err)...)
 	}
-	run.left = allow.Scan{Skipped: after.Skipped}
+	run.left = allow.Scan{Skipped: after.Skipped, Read: after.Read}
 	stays := map[string]bool{}
+	// kept are slug and address of each copy of Desktop's still there.
+	type at struct{ slug, addr string }
+	kept := map[at]bool{}
 	for _, c := range after.Copies {
 		if !c.Ours {
 			run.left.Copies = append(run.left.Copies, c)
@@ -364,12 +369,26 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, owed
 		}
 		if err := s.removeID(ctx, c.Engine, c.Addr, c.ID); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", c.Name, err))
+			kept[at{c.Slug, c.Addr}] = true
 			if c.Engine == "" {
 				stays[c.Slug] = true
 			}
 			continue
 		}
 		run.removed = append(run.removed, c.Name)
+	}
+	// A slug owed on an engine the second list read, with no copy of
+	// Desktop's left there, goes to the engine Desktop resolves now: its
+	// copies on the first engine are gone, so a "no such container" on the
+	// resolved one is the answer. An engine no list read keeps the slug.
+	if s.resolved != nil {
+		if now, err := s.resolved(); err == nil {
+			for slug := range slugErrs {
+				if addr := todo[slug]; addr != "" && addr != now && slices.Contains(after.Read, addr) && !kept[at{slug, addr}] {
+					todo[slug] = now
+				}
+			}
+		}
 	}
 	for _, slug := range slices.Sorted(maps.Keys(slugErrs)) {
 		if stays[slug] {

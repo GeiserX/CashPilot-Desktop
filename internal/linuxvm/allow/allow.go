@@ -163,8 +163,10 @@ type HostCopy struct {
 }
 
 // Scan is the host copies on every engine Desktop can open, and the sockets
-// it may not open, which it skipped.
+// it may not open, which it skipped. Read are the addresses of the engines
+// the list read, as HostCopy.Addr names them, empty ones too.
 type Scan struct {
 	Copies  []HostCopy
 	Skipped []string
+	Read    []string
 }

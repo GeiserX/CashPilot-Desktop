@@ -33,8 +33,8 @@ const hostCopyListTimeout = 5 * time.Second
 const hostCopyDialTimeout = 2 * time.Second
 
 // ListHostCopies lists the host copies of the allowlisted earners on every
-// engine Desktop can open. A socket this account may not open is skipped and
-// named in Skipped: Desktop could never have started an earner there. An
+// engine Desktop can open, and names in Read each engine it read, empty or
+// not. A socket this account may not open is skipped and named in Skipped: Desktop could never have started an earner there. An
 // ssh context is skipped the same way, because Desktop refuses to use it. A
 // list that fails, or a socket nobody listens on, fails the whole call,
 // naming the engine: a copy there cannot be ruled out.
@@ -167,6 +167,7 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", addr, err)
 	}
+	l.scan.Read = append(l.scan.Read, addr)
 	for _, c := range res.Items {
 		name := c.ID
 		if len(c.Names) > 0 {
