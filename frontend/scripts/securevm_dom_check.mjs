@@ -16,13 +16,23 @@ function secureVMScenario(scenario) {
     // An installed Linux VM: Remove the Secure VM reads its plan.
     platform: "linux", available: true, installed: true, noScreen: true, adminCommand: "",
     network: "connected", fence: "held", fraction: -1, cost: { memoryGb: 6, cores: 2, diskGb: 100, downloadGb: 8 }, apps: [],
+  } : scenario === "undo-plan-after-place" ? {
+    // An installed Linux VM with one earner on this computer, which can go
+    // into the VM.
+    platform: "linux", available: true, installed: true, noScreen: true, adminCommand: "",
+    network: "connected", fence: "held", fraction: -1, cost: { memoryGb: 6, cores: 2, diskGb: 100, downloadGb: 8 },
+    apps: [{ slug: "fixture", name: "Fixture earner", placement: "host", canVm: true, installed: "unknown", running: "unknown", signedIn: "unknown", layers: [] }],
   } : {
     platform: "windows", available: true, installed: false, needsMedia: true, mediaEditable: true,
     network: "absent", fence: "unproven", fraction: -1, cost: { memoryGb: 6, cores: 2, diskGb: 100, downloadGb: 8 },
   };
   const media = [];
-  // The plans the page asked for, each settled by hand.
+  // The plans the page asked for, each settled by hand, and whether the
+  // placement had settled when the page asked.
   const plans = [];
+  // The placements the page sent, each settled by hand.
+  const places = [];
+  let placeSettled = false;
   let installs = 0;
   let selectedISO = "C:\\first.iso";
   window.runtime = { EventsOnMultiple() {} };
@@ -30,7 +40,8 @@ function secureVMScenario(scenario) {
     GetAppState: () => state,
     SecureVMStatus: () => ({ ...status }),
     SecureVMPickISO: () => selectedISO,
-    SecureVMUndoPlan: () => new Promise((resolve, reject) => plans.push({ resolve, reject })),
+    SecureVMUndoPlan: () => new Promise((resolve, reject) => plans.push({ resolve, reject, afterPlace: placeSettled })),
+    SecureVMPlace: () => new Promise((resolve) => places.push(() => { placeSettled = true; resolve(); })),
     SecureVMUndo: () => ({ removed: [], kept: [], left: [] }),
     SecureVMSetMedia: (...args) => { media.push(args); status.needsMedia = false; },
     SecureVMInstall: () => {
@@ -93,6 +104,25 @@ function secureVMScenario(scenario) {
       await ticks();
       return [shown, !!action("undo-cancel"), toasts() - before];
     }
+    if (scenario === "undo-plan-after-place") {
+      // Into the VM, then Remove the Secure VM at once, while the placement
+      // runs. A plan read before the placement settled lists no earner; the
+      // question must read it again once it settles, and keep Yes off until
+      // then.
+      const earners = () => Array.from(document.querySelectorAll("[data-securevm-undo-earners] li")).map((li) => li.textContent);
+      const ticks = () => new Promise((resolve) => setTimeout(resolve, 400));
+      const place = () => q('[data-securevm-place="vm"][data-slug="fixture"]');
+      await until(() => place() && !place().disabled && action("undo-ask"), "Into the VM");
+      place().click();
+      action("undo-ask").click();
+      await ticks();
+      const yesOffWhilePlacing = !!action("undo")?.disabled;
+      places[0]();
+      await ticks();
+      for (const p of plans) p.resolve({ earners: p.afterPlace ? ["Fixture earner"] : [], kept: [] });
+      await ticks();
+      return [yesOffWhilePlacing, plans.map((p) => p.afterPlace), earners(), !!action("undo")?.disabled];
+    }
     if (scenario === "copy-focus") {
       // Focus the command's Copy, then let the page's own poll redraw the
       // slot: the new button must have the focus.
@@ -148,6 +178,7 @@ const expected = {
   "cancelled-install": [["C:\\first.iso", "pro", "first-fixture-key"], ["C:\\replacement.iso", "home", "second-fixture-key"]],
   "copy-focus": true,
   "undo-plan-order": [["New earner"], false, 0],
+  "undo-plan-after-place": [true, [true], ["Fixture earner"], false],
 };
 let failed = false;
 for (const [scenario, wanted] of Object.entries(expected)) {
