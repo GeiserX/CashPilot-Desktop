@@ -104,7 +104,7 @@ func TestAssessRealCatalogEntries(t *testing.T) {
 			slug:    "storj",
 			arch:    "x86_64",
 			verdict: CheckYourself,
-			says:    "same /24 subnet share data allocation",
+			says:    "same public /24 subnet as one node for incoming data",
 		},
 		{
 			name:    "a bandwidth floor is stated as earning less, not as a failure",
