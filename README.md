@@ -83,6 +83,19 @@ CashPilot bundles a catalog of 64 services, 40 active and 24 in beta in six grou
 | [cashpilot-mcp](https://github.com/GeiserX/cashpilot-mcp) | MCP server | Gives your AI agent your earnings, your fleet and control of your earners |
 | [cashpilot-ha](https://github.com/GeiserX/cashpilot-ha) | Home Assistant | Earnings and service status sensors for your smart home |
 
+## Support CashPilot
+
+**Disclosure.** The links below are affiliate links. The maintainer may earn a commission if you sign up or buy through them, at no extra cost to you.
+
+- [20% off your first Hostinger VPS plan](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB) with code `ZETQINFOOMAB`. Most bandwidth-sharing apps need a residential IP address. A VPS typically has a data center IP.
+- [$20 in starter credit on Railway](https://railway.com?referralCode=QfZlHJ).
+- [Single-board computers and sensors from Seeed Studio](https://www.seeedstudio.com/?ref=z9chjIn).
+- [Mining hardware from FreshMiners](https://freshminers.com/?ref=35).
+
+See the [CashPilot referral directory](https://cashpilot.club/referrals/) and the [GeiserX referral directory](https://geiserx.github.io/referrals/).
+
+A GitHub star helps others find the project. You can also support it through [GitHub Sponsors](https://github.com/sponsors/geiserx), [Patreon](https://www.patreon.com/geiser), or [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).
+
 ## License
 
 [GPL-3.0-or-later](LICENSE). Sergio Fernandez, 2026.
