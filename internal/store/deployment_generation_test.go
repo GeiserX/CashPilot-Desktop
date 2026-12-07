@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -119,12 +120,22 @@ func TestRecordDeploymentGivesANewGeneration(t *testing.T) {
 	if err := s.SetInstances("repocket", 2); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RecordDeployment(Deployment{Slug: "repocket", ContainerID: "c2", Status: "running"}); err != nil {
+	// The same container ID: only RecordDeployment's own rule gives the
+	// row a new generation, never the change of container.
+	if err := s.RecordDeployment(Deployment{Slug: "repocket", ContainerID: "c1", Status: "running"}); err != nil {
 		t.Fatal(err)
 	}
 	dep, _, _ := s.GetDeployment("repocket")
-	if dep.Generation == "" || dep.Generation == first || dep.ContainerID != "c2" || dep.Instances != 2 {
+	if dep.Generation == "" || dep.Generation == first || dep.ContainerID != "c1" || dep.Instances != 2 {
 		t.Fatalf("a deploy over the row: %+v, the first generation %q", dep, first)
+	}
+	second := dep.Generation
+	if err := s.RecordDeployment(Deployment{Slug: "repocket", ContainerID: "c2", Status: "running"}); err != nil {
+		t.Fatal(err)
+	}
+	dep, _, _ = s.GetDeployment("repocket")
+	if dep.Generation == "" || dep.Generation == second || dep.ContainerID != "c2" || dep.Instances != 2 {
+		t.Fatalf("a deploy of another container: %+v, the generation before %q", dep, second)
 	}
 }
 
@@ -205,5 +216,68 @@ func TestDeploymentsMigrateTheGenerationColumn(t *testing.T) {
 	defer s.Close()
 	if gen(t, s, "repocket") != a || gen(t, s, "iproyal") != b {
 		t.Fatal("a later Open changed the generations")
+	}
+}
+
+// The window and the --daemon helper can open the same store at once, the
+// first time after an update that adds columns. Both find a column missing
+// and add it; the one whose ALTER comes second finds it there and opens
+// all the same.
+func TestOpenConcurrentAddsMissingColumns(t *testing.T) {
+	for round := 0; round < 20; round++ {
+		dir := t.TempDir()
+		s, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.UpsertDeployment(Deployment{Slug: "repocket", ContainerID: "c1", Status: "running"}); err != nil {
+			t.Fatal(err)
+		}
+		_ = s.Close()
+		raw, err := sql.Open("sqlite", filepath.Join(dir, "cashpilot-desktop.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range []string{
+			`ALTER TABLE deployments DROP COLUMN generation`,
+			`ALTER TABLE proxied_copies DROP COLUMN tripped`,
+			`ALTER TABLE securevm_sweeps DROP COLUMN owed`,
+		} {
+			if _, err := raw.Exec(q); err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
+		}
+		_ = raw.Close()
+		start := make(chan struct{})
+		errs := make(chan error, 6)
+		var wg sync.WaitGroup
+		for range 6 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				s, err := Open(dir)
+				if err == nil {
+					err = s.Close()
+				}
+				errs <- err
+			}()
+		}
+		close(start)
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil {
+				t.Fatalf("round %d: Open = %v", round, err)
+			}
+		}
+		s, err = Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gen(t, s, "repocket") == "" {
+			t.Fatalf("round %d: the row has no generation", round)
+		}
+		_ = s.Close()
 	}
 }

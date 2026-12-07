@@ -304,3 +304,52 @@ func TestSecureVMSweepsMigrateTheOwedColumn(t *testing.T) {
 		t.Fatalf("owed %+v", got.Owed)
 	}
 }
+
+// A securevm_sweeps table made before both done and owed gets both on
+// Open. Its rows read as not done and owing nothing, and every write works.
+func TestMigrateAddsSweepColumnsToAnOldTable(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	raw, err := sql.Open("sqlite", filepath.Join(dir, "cashpilot-desktop.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, id := strings.Repeat("0123456789abcdef", 2), strings.Repeat("fedcba9876543210", 2)
+	for _, q := range []string{
+		`DROP TABLE securevm_sweeps`,
+		`CREATE TABLE securevm_sweeps (install_id TEXT PRIMARY KEY, swept_at INTEGER NOT NULL, removed TEXT NOT NULL DEFAULT '[]',
+			others TEXT NOT NULL DEFAULT '[]', skipped TEXT NOT NULL DEFAULT '[]')`,
+		`INSERT INTO securevm_sweeps (install_id, swept_at, removed) VALUES ('` + old + `', 1, '["cashpilot-repocket"]')`,
+	} {
+		if _, err := raw.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	_ = raw.Close()
+	s, err = Open(dir)
+	if err != nil {
+		t.Fatalf("reopening a table without done and owed: %v", err)
+	}
+	defer s.Close()
+	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Done: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok, err := s.GetSecureVMSweep(id); err != nil || !ok || !got.Done {
+		t.Fatalf("a new record: %+v %v %v", got, ok, err)
+	}
+	got, ok, err := s.GetSecureVMSweep(old)
+	if err != nil || !ok || got.Done || len(got.Owed) != 0 || !slices.Equal(got.Removed, []string{"cashpilot-repocket"}) {
+		t.Fatalf("the old row: %+v %v %v", got, ok, err)
+	}
+	owes := []SweepOwed{{Slug: "repocket", Addr: "unix:///var/run/docker.sock"}}
+	if err := s.OweSecureVMSweep(old, owes); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := s.GetSecureVMSweep(old); !slices.Equal(got.Owed, owes) {
+		t.Fatalf("owed %+v", got.Owed)
+	}
+}
