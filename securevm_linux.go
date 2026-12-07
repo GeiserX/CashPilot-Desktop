@@ -18,7 +18,7 @@ func goos() string { return runtime.GOOS }
 // (securevm_linuxdeps.go): the host-copy list on every engine, the sweep of
 // host copies, the placement records, the catalog and the saved settings.
 func newSecureVMEngine(a *App) (securevm.Engine, error) {
-	return linuxvm.NewEngineWith(a.linuxVMDeps()), nil
+	return struct{ securevm.Engine }{linuxvm.NewEngineWith(a.linuxVMDeps())}, nil // MUTANT M3
 }
 
 func runMacVMMain(string, []string) int {

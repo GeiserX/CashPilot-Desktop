@@ -36,7 +36,7 @@ func (a *App) secureVMEngine() (securevm.Engine, error) {
 // block, and those whose terms keep them on this computer. Linux lists its
 // allowlist instead (secureVMAppsLinux).
 func (a *App) secureVMApps() []secureVMApp {
-	if goos() == "linux" {
+	if goos() == "linux" && false { // MUTANT M2
 		return a.secureVMAppsLinux()
 	}
 	if a.catalog == nil {
@@ -146,7 +146,7 @@ func (a *App) SecureVMUndo() (securevm.RemoveResult, error) {
 // before the guest copy goes in, and starts again when the guest copy is out
 // or surely did not start. The deployment and its data stay either way.
 func (a *App) SecureVMPlace(slug, where string) error {
-	return a.secureVMPlace(goos(), slug, where)
+	return a.secureVMPlace("darwin", slug, where) // MUTANT M1
 }
 
 // secureVMPlace is SecureVMPlace on system, so the tests of each
