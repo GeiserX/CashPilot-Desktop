@@ -93,7 +93,8 @@ type Deps struct {
 
 // workerCache is Desktop's last call to the worker. It lives at most
 // WorkerFresh, and only while the boot, the install, gen, the guest and the
-// tap are what they were.
+// tap are what they were. When two calls overlap, the reading of the call
+// that started last stays, whichever ends first.
 type workerCache struct {
 	key       string
 	at        time.Time
@@ -365,7 +366,9 @@ func (e *Engine) askWorker(ctx context.Context, r *Readings) {
 			cancel()
 		}
 		e.mu.Lock()
-		e.cache = c
+		if cur := e.cache; cur.key != key || !cur.at.After(c.at) {
+			e.cache = c
+		}
 		e.mu.Unlock()
 	}
 	r.Worker, r.WorkerErr, r.WorkerAge = c.status, c.err, now.Sub(c.at)
@@ -571,9 +574,10 @@ func (e *Engine) simple(ctx context.Context, action, verb string) error {
 }
 
 // Undo runs the wrapper's remove and reports what it removed, kept and left.
-// Its result counts only after an exit of 0 or 1: remove's own stdout first,
-// then a remove.json that is not the one there before this Undo (an older
-// one stays until the next boot); then the last stderr line.
+// Its result counts only after an exit of 0 or 1: remove's own stdout; when
+// that is there but does not parse, a remove.json that is not the one there
+// before this Undo (an older one stays until the next boot). An empty stdout
+// is no result of this run's. Then the last stderr line.
 func (e *Engine) Undo(ctx context.Context, progress securevm.Progress) (securevm.RemoveResult, error) {
 	p, end, err := e.begin("undo", progress)
 	if err != nil {
@@ -591,12 +595,17 @@ func (e *Engine) Undo(ctx context.Context, progress securevm.Progress) (securevm
 	if err != nil {
 		// The page shows the sudo line when pkexec could not ask: keep what
 		// was noted, so the result of that line shows once the user runs it.
+		// The baseline and the finished state (what end writes) go out under
+		// one lock, so a Status read can never take that line's result
+		// before this error is written over it.
 		e.mu.Lock()
 		if e.admin == SudoCommand(VerbRemove) {
 			e.removeBefore = &before
 		}
+		e.busy, e.step, e.fraction = "", "", -1
+		e.lastErr = err.Error()
 		e.mu.Unlock()
-		return securevm.RemoveResult{}, end(err)
+		return securevm.RemoveResult{}, err
 	}
 	if code == 0 || code == 1 {
 		if res, ok := e.removeResult(before, stdout); ok {
@@ -635,9 +644,18 @@ func pageRemoval(res RemoveJSON) securevm.RemoveResult {
 }
 
 // removeResult is this run's result: remove --json's stdout, which only this
-// run printed, or else a remove.json whose identity changed since before.
+// run printed. With --json every message goes to stderr (:4150) and die
+// writes only there, so an empty stdout means this run printed no result,
+// and a remove.json found then is another run's. remove.json counts only
+// when stdout is there but does not parse: this run reached
+// desktop_remove_result, which writes the file just before it prints
+// (:4129, :4134), and then only when its identity changed since before.
 func (e *Engine) removeResult(before fileID, stdout []byte) (RemoveJSON, bool) {
-	if res, err := ParseRemove(bytes.TrimSpace(stdout)); err == nil {
+	out := bytes.TrimSpace(stdout)
+	if len(out) == 0 {
+		return RemoveJSON{}, false
+	}
+	if res, err := ParseRemove(out); err == nil {
 		return res, true
 	}
 	res, _, ok := e.removeFile(before)
