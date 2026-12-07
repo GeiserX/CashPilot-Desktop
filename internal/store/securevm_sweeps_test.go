@@ -123,3 +123,101 @@ func TestSecureVMSweepDoneMerges(t *testing.T) {
 		t.Fatal("a later record cleared done")
 	}
 }
+
+// What a sweep still owes the services stays in the record until a removal
+// of that slug succeeds, in whichever process: a finished record of another
+// process that owes nothing never clears it, and a record that settles it
+// does, even while it adds another.
+func TestSecureVMSweepOwedMerges(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	id := strings.Repeat("0123456789abcdef", 2)
+	owed := func() []string {
+		t.Helper()
+		got, ok, err := s.GetSecureVMSweep(id)
+		if err != nil || !ok {
+			t.Fatalf("no record: %v", err)
+		}
+		return got.Owed
+	}
+	// The helper's run took the copy by ID; its manager removal failed.
+	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Removed: []string{"cashpilot-repocket"}, Owed: []string{"repocket"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := owed(); !slices.Equal(got, []string{"repocket"}) {
+		t.Fatalf("owed %q", got)
+	}
+	// The window's run found nothing left and owes nothing.
+	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Done: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := owed(); !slices.Equal(got, []string{"repocket"}) {
+		t.Fatalf("a finished record that owes nothing cleared %q", got)
+	}
+	// A run settles repocket and fails on iproyal.
+	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Owed: []string{"iproyal"}, Settled: []string{"repocket"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := owed(); !slices.Equal(got, []string{"iproyal"}) {
+		t.Fatalf("owed %q after repocket was settled", got)
+	}
+	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Done: true, Settled: []string{"iproyal"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := owed(); len(got) != 0 {
+		t.Fatalf("owed %q after every slug was settled", got)
+	}
+	// A first record that owes and settles the same slug owes nothing.
+	other := strings.Repeat("ab", 16)
+	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: other, Owed: []string{"repocket"}, Settled: []string{"repocket"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := s.GetSecureVMSweep(other); len(got.Owed) != 0 {
+		t.Fatalf("owed %q", got.Owed)
+	}
+}
+
+// A securevm_sweeps table made before the owed column gets it on Open, and
+// its rows read as owing nothing.
+func TestSecureVMSweepsMigrateTheOwedColumn(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	raw, err := sql.Open("sqlite", filepath.Join(dir, "cashpilot-desktop.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := strings.Repeat("0123456789abcdef", 2)
+	for _, q := range []string{
+		`DROP TABLE securevm_sweeps`,
+		`CREATE TABLE securevm_sweeps (install_id TEXT PRIMARY KEY, swept_at INTEGER NOT NULL, removed TEXT NOT NULL DEFAULT '[]',
+			others TEXT NOT NULL DEFAULT '[]', skipped TEXT NOT NULL DEFAULT '[]', done INTEGER NOT NULL DEFAULT 0)`,
+		`INSERT INTO securevm_sweeps (install_id, swept_at, removed, done) VALUES ('` + id + `', 1, '["cashpilot-repocket"]', 1)`,
+	} {
+		if _, err := raw.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	_ = raw.Close()
+	s, err = Open(dir)
+	if err != nil {
+		t.Fatalf("reopening a table without owed: %v", err)
+	}
+	defer s.Close()
+	got, ok, err := s.GetSecureVMSweep(id)
+	if err != nil || !ok || !got.Done || len(got.Owed) != 0 || !slices.Equal(got.Removed, []string{"cashpilot-repocket"}) {
+		t.Fatalf("the old row: %+v %v %v", got, ok, err)
+	}
+	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Owed: []string{"repocket"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := s.GetSecureVMSweep(id); !slices.Equal(got.Owed, []string{"repocket"}) {
+		t.Fatalf("owed %q", got.Owed)
+	}
+}

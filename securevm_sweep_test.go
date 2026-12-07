@@ -17,7 +17,10 @@ import (
 
 // sweepLab is a sweeper over fake engines and a real store. copies are the
 // copies on every engine; removeSlug takes a service's copies off the
-// resolved engine ("") only, as the manager does.
+// resolved engine ("") only, as the manager does. at is the address the
+// resolved engine has now: the list reads only its copies of the resolved
+// engine, the manager reaches only it, and a removal by ID pinned to
+// another address fails, as runtime.RemoveHostCopy does.
 type sweepLab struct {
 	t       *testing.T
 	st      *store.Store
@@ -42,6 +45,10 @@ type sweepLab struct {
 	rows map[string]bool
 	// onList runs inside list n, before it answers.
 	onList func(n int)
+	// onSlug runs inside each removeSlug, before the manager resolves.
+	onSlug func(slug string)
+	// at is the resolved engine's address now; "" is oursHere.Addr.
+	at string
 	// gateClosed is what the sweep's closed check answers.
 	gateClosed bool
 	now        time.Time
@@ -55,29 +62,51 @@ func newSweepLab(t *testing.T) *sweepLab {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	l := &sweepLab{t: t, st: st, now: time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC), rows: map[string]bool{}, gateClosed: true}
-	l.s = newHostCopySweeper(l.list, l.removeSlug, l.removeID, st)
-	l.s.now = func() time.Time { l.mu.Lock(); defer l.mu.Unlock(); return l.now }
-	l.s.closed = func(id string) bool { l.mu.Lock(); defer l.mu.Unlock(); return l.gateClosed && id == sweepID }
+	l.s = l.process()
 	return l
+}
+
+// process is one more Desktop process's sweeper over the lab's engines and
+// store, as the window and the --daemon helper each have, or a restart.
+func (l *sweepLab) process() *hostCopySweeper {
+	s := newHostCopySweeper(l.list, l.removeSlug, l.removeID, l.st)
+	s.now = func() time.Time { l.mu.Lock(); defer l.mu.Unlock(); return l.now }
+	s.closed = func(id string) bool { l.mu.Lock(); defer l.mu.Unlock(); return l.gateClosed && id == sweepID }
+	s.resolved = func() (string, error) { l.mu.Lock(); defer l.mu.Unlock(); return l.resolvedAt(), nil }
+	return s
+}
+
+// resolvedAt is the resolved engine's address; the caller holds l.mu.
+func (l *sweepLab) resolvedAt() string {
+	if l.at == "" {
+		return oursHere.Addr
+	}
+	return l.at
 }
 
 func (l *sweepLab) list(context.Context) (allow.Scan, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.lists++
+	// The engine this list reads; onList can move it for what follows.
+	at := l.resolvedAt()
 	if l.onList != nil {
 		l.onList(l.lists)
 	}
 	if l.listErr != nil && (l.listErrAt == 0 || l.listErrAt == l.lists) {
 		return allow.Scan{}, l.listErr
 	}
-	return allow.Scan{Copies: slices.Clone(l.copies), Skipped: l.skipped}, nil
+	copies := slices.DeleteFunc(slices.Clone(l.copies), func(c allow.HostCopy) bool { return c.Engine == "" && c.Addr != at })
+	return allow.Scan{Copies: copies, Skipped: l.skipped}, nil
 }
 
 func (l *sweepLab) removeSlug(_ context.Context, slug string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.slugs = append(l.slugs, slug)
+	if l.onSlug != nil {
+		l.onSlug(slug)
+	}
 	if l.slugErr != nil {
 		return l.slugErr
 	}
@@ -85,7 +114,8 @@ func (l *sweepLab) removeSlug(_ context.Context, slug string) error {
 		l.slugErrOnce = nil
 		return err
 	}
-	l.copies = slices.DeleteFunc(l.copies, func(c allow.HostCopy) bool { return c.Engine == "" && c.Slug == slug && c.Ours })
+	at := l.resolvedAt()
+	l.copies = slices.DeleteFunc(l.copies, func(c allow.HostCopy) bool { return c.Engine == "" && c.Addr == at && c.Slug == slug && c.Ours })
 	delete(l.rows, slug)
 	return nil
 }
@@ -98,7 +128,10 @@ func (l *sweepLab) removeID(_ context.Context, engine, addr, id string) error {
 	if l.idErr != nil {
 		return l.idErr
 	}
-	l.copies = slices.DeleteFunc(l.copies, func(c allow.HostCopy) bool { return c.Engine == engine && c.ID == id })
+	if engine == "" && addr != l.resolvedAt() {
+		return errors.New("the Docker engine changed during the list")
+	}
+	l.copies = slices.DeleteFunc(l.copies, func(c allow.HostCopy) bool { return c.Engine == engine && c.Addr == addr && c.ID == id })
 	return nil
 }
 
@@ -341,6 +374,132 @@ func TestSweepRemovesByIDThenClearsTheRow(t *testing.T) {
 	if !ok || !rec.Done || !slices.Equal(rec.Removed, []string{"cashpilot-repocket"}) {
 		t.Fatalf("record %+v, %v", rec, ok)
 	}
+}
+
+// The manager resolves the engine again, and a "no such container" there
+// clears the deployment row. When the resolved engine changed since the
+// list, Desktop's copy stays on the first engine. It never counts as
+// removed: the sweep fails, and runs again once that engine is the resolved
+// one again.
+func TestSweepManagerRemovalPinnedToTheListedEngine(t *testing.T) {
+	// Another engine, reached over tcp, so no list reads the first one.
+	const elsewhere = "tcp://198.51.100.7:2376"
+	check := func(t *testing.T, l *sweepLab) {
+		t.Helper()
+		if _, err := l.sweep(); err == nil {
+			t.Fatal("no error")
+		}
+		if !slices.Equal(l.copies, []allow.HostCopy{oursHere}) {
+			t.Fatalf("left %+v", l.copies)
+		}
+		if rec, ok, _ := l.st.GetSecureVMSweep(sweepID); ok && (rec.Done || slices.Contains(rec.Removed, oursHere.Name)) {
+			t.Fatalf("a copy still on its engine was recorded as removed: %+v", rec)
+		}
+		if lines := l.s.seen(sweepID); lines != nil {
+			t.Fatalf("seen answers %q", lines)
+		}
+		waitSweepIdle(t, l)
+		l.mu.Lock()
+		l.at, l.onList, l.onSlug = "", nil, nil
+		l.now = l.now.Add(sweepRetry + time.Second)
+		l.mu.Unlock()
+		if ran, err := l.sweep(); !ran || err != nil {
+			t.Fatalf("retry = %v, %v", ran, err)
+		}
+		rec, ok, _ := l.st.GetSecureVMSweep(sweepID)
+		if !ok || !rec.Done || !slices.Equal(rec.Removed, []string{oursHere.Name}) || len(l.copies) != 0 || l.rows["repocket"] {
+			t.Fatalf("record %+v, %v; left %+v, rows %v", rec, ok, l.copies, l.rows)
+		}
+	}
+	t.Run("while the manager resolves", func(t *testing.T) {
+		l := newSweepLab(t)
+		l.copies = []allow.HostCopy{oursHere}
+		l.rows["repocket"] = true
+		l.onSlug = func(string) { l.at = elsewhere }
+		check(t, l)
+	})
+	t.Run("before the manager is asked", func(t *testing.T) {
+		l := newSweepLab(t)
+		l.copies = []allow.HostCopy{oursHere}
+		l.rows["repocket"] = true
+		l.onList = func(n int) {
+			if n == 1 {
+				l.at = elsewhere
+			}
+		}
+		check(t, l)
+		// The manager was never sent to the other engine: its first call
+		// came once the listed engine was back.
+		if !slices.Equal(l.slugs, []string{"repocket"}) {
+			t.Fatalf("manager %q", l.slugs)
+		}
+	})
+}
+
+// The slug a run still owes the services is in the record, so another
+// Desktop process, or this one after a restart, removes it, even once a
+// record that owes nothing says the sweep finished. The deployment row
+// then goes, and the dashboard drops the card of a container that is gone.
+func TestSweepOwedSlugOutlivesTheProcess(t *testing.T) {
+	failHelper := func(t *testing.T) *sweepLab {
+		t.Helper()
+		l := newSweepLab(t)
+		l.copies = []allow.HostCopy{oursHere}
+		l.rows["repocket"] = true
+		l.slugErr = errors.New("still starting")
+		// The helper's run: the copy goes by ID, the manager fails twice.
+		if _, err := l.sweep(); err == nil {
+			t.Fatal("no error")
+		}
+		rec, ok, _ := l.st.GetSecureVMSweep(sweepID)
+		if !ok || rec.Done || !slices.Equal(rec.Owed, []string{"repocket"}) || !l.rows["repocket"] || len(l.copies) != 0 {
+			t.Fatalf("record %+v, %v; rows %v, left %+v", rec, ok, l.rows, l.copies)
+		}
+		l.slugErr = nil
+		return l
+	}
+	settled := func(t *testing.T, l *sweepLab) {
+		t.Helper()
+		rec, ok, _ := l.st.GetSecureVMSweep(sweepID)
+		if l.rows["repocket"] || !ok || !rec.Done || len(rec.Owed) != 0 || !slices.Equal(rec.Removed, []string{oursHere.Name}) {
+			t.Fatalf("rows %v; record %+v, %v", l.rows, rec, ok)
+		}
+	}
+	t.Run("the window's run", func(t *testing.T) {
+		l := failHelper(t)
+		if ran, err := l.process().sweep(context.Background(), sweepID); !ran || err != nil {
+			t.Fatalf("the window's sweep = %v, %v", ran, err)
+		}
+		settled(t, l)
+	})
+	t.Run("a restart after a finished record of another process", func(t *testing.T) {
+		l := failHelper(t)
+		// The window had nothing left to remove and owed nothing.
+		if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID, Done: true}); err != nil {
+			t.Fatal(err)
+		}
+		w := l.process()
+		want := []string{i18n.T("go.linuxvm.sweptOurs", "names", oursHere.Name)}
+		if lines := w.seen(sweepID); !slices.Equal(lines, want) {
+			t.Fatalf("lines %q", lines)
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			l.mu.Lock()
+			row := l.rows["repocket"]
+			l.mu.Unlock()
+			if !row {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("no process removed the owed slug")
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		l.s = w
+		waitSweepIdle(t, l)
+		settled(t, l)
+	})
 }
 
 // A sweep still running when Undo finishes and a host deploy follows never

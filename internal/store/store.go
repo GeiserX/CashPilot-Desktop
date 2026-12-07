@@ -1345,6 +1345,15 @@ func (s *Store) migrate() error {
 	if _, err = s.execWrite(securevmSweepsDDL); err != nil {
 		return err
 	}
+	// What a sweep still owes the services (securevm_sweeps.go); a table made
+	// before it has none.
+	if has, err := s.columnExists("securevm_sweeps", "owed"); err != nil {
+		return err
+	} else if !has {
+		if _, err := s.execWrite(`ALTER TABLE securevm_sweeps ADD COLUMN owed TEXT NOT NULL DEFAULT '[]'`); err != nil {
+			return err
+		}
+	}
 	if _, err = s.execWrite(securevmPlacementsDDL); err != nil {
 		return err
 	}
