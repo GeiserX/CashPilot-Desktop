@@ -301,7 +301,7 @@ func TestRemoveHostCopy(t *testing.T) {
 	there := colima.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:1", State: "running"})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := RemoveHostCopy(ctx, colima.Host(), there); err != nil {
+	if err := RemoveHostCopy(ctx, colima.Host(), colima.Host(), there); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := colima.Container(there); ok {
@@ -310,7 +310,7 @@ func TestRemoveHostCopy(t *testing.T) {
 	if _, ok := resolved.Container(here); !ok {
 		t.Fatal("the resolved engine's copy went too")
 	}
-	if err := RemoveHostCopy(ctx, "", here); err != nil {
+	if err := RemoveHostCopy(ctx, "", resolved.Host(), here); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := resolved.Container(here); ok {
@@ -321,8 +321,48 @@ func TestRemoveHostCopy(t *testing.T) {
 			t.Fatalf("removed with %s", c)
 		}
 	}
-	if err := RemoveHostCopy(ctx, "", here); err != nil {
+	if err := RemoveHostCopy(ctx, "", resolved.Host(), here); err != nil {
 		t.Fatalf("a copy already gone: %v", err)
+	}
+}
+
+// A copy of the resolved engine carries the address the list dialled. When
+// DOCKER_HOST or the context moved to another engine since, the remove
+// fails rather than take that engine's NotFound for a removal, and the copy
+// stays. On the same engine, a copy already gone counts as removed.
+func TestRemoveHostCopyEngineChanged(t *testing.T) {
+	home := hostCopyEnv(t)
+	sockA, sockB := filepath.Join(home, "a", "docker.sock"), filepath.Join(home, "b", "docker.sock")
+	a, b := unixDocker(t, sockA), unixDocker(t, sockB)
+	id := a.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:2.6.0", Labels: desktopLabels, State: "running"})
+	_ = b
+	t.Setenv("DOCKER_HOST", "unix://"+sockA)
+	scan, err := listHostCopies(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(scan.Copies) != 1 || scan.Copies[0].Engine != "" || scan.Copies[0].Addr != "unix://"+sockA {
+		t.Fatalf("copies %+v", scan.Copies)
+	}
+	c := scan.Copies[0]
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	t.Setenv("DOCKER_HOST", "unix://"+sockB)
+	if err := RemoveHostCopy(ctx, c.Engine, c.Addr, c.ID); err == nil {
+		t.Fatal("a remove on another engine counted as removed")
+	}
+	if _, ok := a.Container(id); !ok {
+		t.Fatal("the copy went")
+	}
+	t.Setenv("DOCKER_HOST", "unix://"+sockA)
+	if err := RemoveHostCopy(ctx, c.Engine, c.Addr, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := a.Container(id); ok {
+		t.Fatal("the copy is still there")
+	}
+	if err := RemoveHostCopy(ctx, c.Engine, c.Addr, c.ID); err != nil {
+		t.Fatalf("a copy already gone on the same engine: %v", err)
 	}
 }
 
@@ -439,6 +479,29 @@ func TestHostCopiesNamedSocketMissingFailsClosed(t *testing.T) {
 			t.Fatalf("no engine at all: %v, %q", err, copyKeys(scan))
 		}
 	})
+	// With nothing named, the resolved engine is dockerhost.DefaultSocket,
+	// never the SDK's own default: no test reads this computer's engine.
+	t.Run("default socket is the resolved engine", func(t *testing.T) {
+		hostCopyEnv(t)
+		cli, err := dockerClient()
+		if err != nil {
+			t.Fatal(err)
+		}
+		host := cli.DaemonHost()
+		cli.Close()
+		if host != "unix://"+dockerhost.DefaultSocket {
+			t.Fatalf("the client dials %s, want %s", host, "unix://"+dockerhost.DefaultSocket)
+		}
+		d := unixDocker(t, dockerhost.DefaultSocket)
+		d.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:2.6.0", Labels: desktopLabels, State: "running"})
+		scan, err := listHostCopies(t)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{" cashpilot-repocket repocket running ours"}; !slices.Equal(copyKeys(scan), want) {
+			t.Fatalf("copies %q, want %q", copyKeys(scan), want)
+		}
+	})
 	// A socket file a crashed runtime left in the home folder is only a
 	// guess, so it is not named. Nobody listens on it, but the engine that
 	// made it starts its copies again when it starts, so the list fails
@@ -542,7 +605,7 @@ func TestHostCopiesSocketIgnoresEnvTLS(t *testing.T) {
 	if got := copyKeys(l.scan); !slices.Equal(got, []string{"unix://" + sock + " cashpilot-repocket repocket running other"}) {
 		t.Fatalf("copies %q", got)
 	}
-	if err := RemoveHostCopy(ctx, "unix://"+sock, id); err != nil {
+	if err := RemoveHostCopy(ctx, "unix://"+sock, "unix://"+sock, id); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := d.Container(id); ok {

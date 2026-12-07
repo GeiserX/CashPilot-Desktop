@@ -151,10 +151,13 @@ type HostCopy struct {
 	// Engine is the engine's address ("unix:///var/run/docker.sock"), or ""
 	// for the engine Desktop resolves for its own work.
 	Engine string
-	ID     string
-	Name   string
-	Slug   string
-	State  string
+	// Addr is the address the list dialled: Engine, or the resolved
+	// engine's own at the time of the list.
+	Addr  string
+	ID    string
+	Name  string
+	Slug  string
+	State string
 	// Ours is a container Desktop made (Ours), which Desktop may remove.
 	Ours bool
 }

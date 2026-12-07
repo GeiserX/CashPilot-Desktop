@@ -1165,3 +1165,218 @@ func TestAppsGateClosedOnUnfinished(t *testing.T) {
 		}
 	}
 }
+
+// A removal that failed keeps the record removing, and the guest may still
+// run the earner. That record counts as an expected earner, as deploying
+// and placed do: a proof that saw no earner never reads held over it, and
+// no new deploy goes out on such a proof. Once a checked read says absent,
+// the record goes and the same proof reads held again.
+func TestRemovingRecordCountsAsAnEarner(t *testing.T) {
+	l := newPlaceLab(t)
+	s := statusFixture(t)
+	s.Proof.Earners = intp(0)
+	l.writeJSON(StatusFile, s)
+	l.worker.list = []Container{}
+	l.put("iproyal", store.PlacementPlaced)
+	l.worker.remove = func(string) (RemoveReply, error) {
+		return RemoveReply{Status: 200, ProxiedError: "a deploy through proxy 2 ran during this removal"}, nil
+	}
+	if err := l.place("iproyal", securevm.Host); err == nil {
+		t.Fatal("a proxied error took the earner out")
+	}
+	if rec, _ := l.record("iproyal"); rec.State != store.PlacementRemoving {
+		t.Fatalf("record %+v", rec)
+	}
+	if st := Map(l.e.read(context.Background())); st.Fence == securevm.FenceHeld {
+		t.Fatalf("a removing record over a proof of no earner reads held (%s)", st.Reason)
+	}
+	l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
+		return workerapi.DeployResult{Status: "deployed", ContainerID: guestID(5)}, nil
+	}
+	err := l.place("packetstream", securevm.VM)
+	if err == nil || !strings.HasPrefix(err.Error(), i18n.T("go.linuxvm.placeNeedsHeld")) || len(l.worker.deploys) != 0 {
+		t.Fatalf("Place = %v after %d deploys", err, len(l.worker.deploys))
+	}
+	// Take out again: the DELETE is done and the guest says absent.
+	l.worker.remove = func(string) (RemoveReply, error) { return RemoveReply{Status: 200, Removed: true}, nil }
+	if err := l.place("iproyal", securevm.Host); err != nil {
+		t.Fatal(err)
+	}
+	if rec, ok := l.record("iproyal"); ok {
+		t.Fatalf("the record stayed: %+v", rec)
+	}
+	if st := Map(l.e.read(context.Background())); st.Fence != securevm.FenceHeld {
+		t.Fatalf("no record and a proof of no earner reads %s (%s)", st.Fence, st.Reason)
+	}
+}
+
+// faultyPlacements is the lab's store with a clear that can fail and a Get
+// that can answer a row of another install.
+type faultyPlacements struct {
+	*store.Store
+	clearErr error
+	getRow   *store.SecureVMPlacement
+}
+
+func (f faultyPlacements) ClearSecureVMPlacements(keep string) (int64, error) {
+	if f.clearErr != nil {
+		return 0, f.clearErr
+	}
+	return f.Store.ClearSecureVMPlacements(keep)
+}
+
+func (f faultyPlacements) GetSecureVMPlacement(slug string) (store.SecureVMPlacement, bool, error) {
+	if f.getRow != nil && f.getRow.Slug == slug {
+		return *f.getRow, true, nil
+	}
+	return f.Store.GetSecureVMPlacement(slug)
+}
+
+// A record of another install is never this install's placement. When the
+// records cannot be cleared, Into the VM refuses; when a row of another
+// install still reads back, it is no record, so the earner is deployed.
+func TestPlaceIgnoresAnotherInstallsRecord(t *testing.T) {
+	other := strings.Repeat("cd", 16)
+	deployed := func(l *placeLab) {
+		l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
+			return workerapi.DeployResult{Status: "deployed", ContainerID: guestID(6)}, nil
+		}
+	}
+	t.Run("the clear fails", func(t *testing.T) {
+		l := newPlaceLab(t)
+		deployed(l)
+		if err := l.st.UpsertSecureVMPlacement(store.SecureVMPlacement{Slug: "iproyal", State: store.PlacementPlaced, InstallID: other}); err != nil {
+			t.Fatal(err)
+		}
+		l.e.d.Placements = faultyPlacements{Store: l.st, clearErr: errors.New("database is locked")}
+		if err := l.place("iproyal", securevm.VM); err == nil || len(l.worker.deploys) != 0 {
+			t.Fatalf("Place = %v after %d deploys", err, len(l.worker.deploys))
+		}
+	})
+	t.Run("a row of another install reads back", func(t *testing.T) {
+		l := newPlaceLab(t)
+		deployed(l)
+		l.e.d.Placements = faultyPlacements{Store: l.st, getRow: &store.SecureVMPlacement{Slug: "iproyal", State: store.PlacementPlaced, InstallID: other}}
+		if err := l.place("iproyal", securevm.VM); err != nil || len(l.worker.deploys) != 1 {
+			t.Fatalf("Place = %v after %d deploys", err, len(l.worker.deploys))
+		}
+		rec, ok, err := l.st.GetSecureVMPlacement("iproyal")
+		if err != nil || !ok || rec.State != store.PlacementPlaced || rec.InstallID != fixtureInstallID {
+			t.Fatalf("record %+v, %v, %v", rec, ok, err)
+		}
+	})
+}
+
+// The Undo dialog lists the last listing only while it is this install's
+// and that install is not removed. A listing of an earlier install, kept in
+// the engine across Undo and a new install, is never this VM's earners.
+func TestUndoPlanDropsAnotherInstallsListing(t *testing.T) {
+	ctx := context.Background()
+	earners := func(l *placeLab) []string {
+		t.Helper()
+		plan, err := l.e.UndoPlan(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return plan.Earners
+	}
+	l := newPlaceLab(t)
+	l.worker.list = []Container{{Slug: "repocket", Name: "cashpilot-repocket", ContainerID: "0123456789ab"}}
+	if got := earners(l); !slices.Equal(got, []string{"Repocket"}) {
+		t.Fatalf("control: earners %q", got)
+	}
+	// The VM stopped: the last listing of this install still counts.
+	s := statusFixture(t)
+	s.Stopped = true
+	l.writeJSON(StatusFile, s)
+	if got := earners(l); !slices.Equal(got, []string{"Repocket"}) {
+		t.Fatalf("a stopped VM: earners %q", got)
+	}
+	// Another install, not yet finished.
+	in := installFixture(t)
+	in.InstallID, in.Phase = strings.Repeat("cd", 16), PhaseInstalling
+	l.writeJSON(InstallFile, in)
+	if got := earners(l); len(got) != 0 {
+		t.Fatalf("another install lists %q", got)
+	}
+	// Another install, ready, with its VM stopped.
+	in.Phase = PhaseReady
+	l.writeJSON(InstallFile, in)
+	if got := earners(l); len(got) != 0 {
+		t.Fatalf("another ready install lists %q", got)
+	}
+	// This install, removed.
+	in = installFixture(t)
+	in.Phase = PhaseRemoved
+	l.writeJSON(InstallFile, in)
+	if got := earners(l); len(got) != 0 {
+		t.Fatalf("a removed install lists %q", got)
+	}
+}
+
+// After Out of the VM, the worker's listing can still show the removed
+// container for up to 600 s. The page shows the earner as running nowhere
+// all the same, and the fence counts no earner for it. A container with
+// another id, as a late deploy makes, still shows and is adopted.
+func TestOutOfTheVMShowsRunningNowhereWithAStaleListing(t *testing.T) {
+	gone := guestID(7)
+	setup := func(t *testing.T) *placeLab {
+		l := newPlaceLab(t)
+		s := statusFixture(t)
+		s.Proof.Earners = intp(0)
+		l.writeJSON(StatusFile, s)
+		if err := l.st.UpsertSecureVMPlacement(store.SecureVMPlacement{Slug: "iproyal", State: store.PlacementPlaced, InstallID: fixtureInstallID, ContainerID: gone}); err != nil {
+			t.Fatal(err)
+		}
+		l.worker.list = []Container{{Slug: "iproyal", Name: "cashpilot-iproyal", Status: "running", ContainerID: gone[:12]}}
+		l.worker.remove = func(string) (RemoveReply, error) { return RemoveReply{Status: 200, Removed: true}, nil }
+		if err := l.place("iproyal", securevm.Host); err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	nowhere := func(t *testing.T, l *placeLab, when string) {
+		t.Helper()
+		st := l.status()
+		row := appRow(t, st, "iproyal")
+		if row.Placement == securevm.VM || row.Installed != securevm.No || row.Running != securevm.No {
+			t.Fatalf("%s: row %+v", when, row)
+		}
+		if st.Fence != securevm.FenceHeld {
+			t.Fatalf("%s: fence %s (%s)", when, st.Fence, st.Reason)
+		}
+	}
+	t.Run("the removed id stays hidden", func(t *testing.T) {
+		l := setup(t)
+		nowhere(t, l, "cached listing")
+		l.now = l.now.Add(WorkerFresh + time.Second)
+		nowhere(t, l, "the worker's stale listing")
+		if plan, _ := l.e.UndoPlan(context.Background()); len(plan.Earners) != 0 {
+			t.Fatalf("Undo lists %q", plan.Earners)
+		}
+	})
+	t.Run("another id shows and is adopted", func(t *testing.T) {
+		l := setup(t)
+		late := guestID(12)
+		l.worker.list = []Container{{Slug: "iproyal", Name: "cashpilot-iproyal", Status: "running", ContainerID: late[:12]}}
+		l.worker.state = present(late)
+		l.now = l.now.Add(WorkerFresh + time.Second)
+		if row := appRow(t, l.status(), "iproyal"); row.Placement != securevm.VM || row.Running != securevm.Yes {
+			t.Fatalf("a late deploy's container: row %+v", row)
+		}
+		if rec, ok := l.record("iproyal"); !ok || rec.State != store.PlacementPlaced || rec.ContainerID != late {
+			t.Fatalf("record %+v, %v", rec, ok)
+		}
+	})
+	t.Run("the note goes once a listing drops the id", func(t *testing.T) {
+		l := setup(t)
+		l.worker.list = []Container{}
+		l.now = l.now.Add(WorkerFresh + time.Second)
+		nowhere(t, l, "a listing without it")
+		l.worker.list = []Container{{Slug: "iproyal", Name: "cashpilot-iproyal", Status: "running", ContainerID: gone[:12]}}
+		l.now = l.now.Add(WorkerFresh + time.Second)
+		if row := appRow(t, l.status(), "iproyal"); row.Placement != securevm.VM {
+			t.Fatalf("the id came back but the row reads %+v", row)
+		}
+	})
+}

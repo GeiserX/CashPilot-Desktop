@@ -37,7 +37,7 @@ import (
 
 // ErrInSecureVM is the gate's refusal. errors.Is finds it through the
 // client's "error during connect" wrapping.
-var ErrInSecureVM = errors.New("runs in this computer's Secure VM")
+var ErrInSecureVM = errors.New("can run only in this computer's Secure VM")
 
 // InSecureVMError is the gate's refusal of one container, in the user's words.
 type InSecureVMError struct{ Name string }

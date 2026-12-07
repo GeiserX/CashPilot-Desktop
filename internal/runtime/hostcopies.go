@@ -157,6 +157,10 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string) error {
 		return fmt.Errorf("%s: %w", addr, err)
 	}
 	defer cli.Close()
+	if engine == "" && cli.DaemonHost() != addr {
+		// The engine Desktop resolves moved since resolved() dialled it.
+		return fmt.Errorf("%s: %w", addr, errEngineChanged)
+	}
 	lctx, cancel := context.WithTimeout(ctx, hostCopyListTimeout)
 	defer cancel()
 	res, err := cli.ContainerList(lctx, client.ContainerListOptions{All: true})
@@ -186,7 +190,7 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string) error {
 			continue
 		}
 		l.scan.Copies = append(l.scan.Copies, allow.HostCopy{
-			Engine: engine, ID: c.ID, Name: name, Slug: slug, State: string(c.State),
+			Engine: engine, Addr: addr, ID: c.ID, Name: name, Slug: slug, State: string(c.State),
 			Ours: IsDesktopContainer(c.Labels),
 		})
 	}
@@ -225,10 +229,17 @@ func inspectImage(ctx context.Context, cli *client.Client, id string) (image str
 	return image, false, nil
 }
 
+// errEngineChanged is the engine Desktop resolves moving to another address
+// between a list and what follows it.
+var errEngineChanged = errors.New("the Docker engine changed during the list")
+
 // RemoveHostCopy removes the container id on engine ("" is the engine
-// Desktop resolves), forced and without its volumes. A container that is
-// already gone counts as removed. A remove is never gated.
-func RemoveHostCopy(ctx context.Context, engine, id string) error {
+// Desktop resolves), forced and without its volumes. addr is the address
+// the list dialled (HostCopy.Addr): for the resolved engine, a remove fails
+// when that engine is another one now. A container that is already gone
+// counts as removed, only on the engine that listed it. A remove is never
+// gated.
+func RemoveHostCopy(ctx context.Context, engine, addr, id string) error {
 	var cli *client.Client
 	var err error
 	if engine == "" {
@@ -240,6 +251,9 @@ func RemoveHostCopy(ctx context.Context, engine, id string) error {
 		return err
 	}
 	defer cli.Close()
+	if engine == "" && cli.DaemonHost() != addr {
+		return fmt.Errorf("%s: %w", addr, errEngineChanged)
+	}
 	_, err = cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true})
 	if cerrdefs.IsNotFound(err) {
 		return nil

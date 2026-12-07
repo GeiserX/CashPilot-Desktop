@@ -1432,6 +1432,12 @@ func dockerClient(host ...string) (*client.Client, error) {
 		return nil, &SSHContextError{Context: ep.Context}
 	}
 	if ep.Host == "" {
+		if os.Getenv("DOCKER_HOST") == "" && goruntime.GOOS != "windows" {
+			// The client's default socket is dockerhost.DefaultSocket, the
+			// same path as the SDK's own default, and the one address every
+			// reader here agrees on.
+			opts = append(opts, client.WithHost("unix://"+dockerhost.DefaultSocket))
+		}
 		return g.bind(client.NewClientWithOpts(opts...))
 	}
 	if ep.TLS != nil {

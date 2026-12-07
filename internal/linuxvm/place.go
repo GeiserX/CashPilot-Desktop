@@ -84,7 +84,7 @@ func (e *Engine) placeVM(ctx context.Context, slug string, p securevm.Progress) 
 	if !st.Installed || in == nil {
 		return errors.New(strings.TrimSpace(i18n.T("go.linuxvm.placeNeedsHeld") + " " + st.Reason))
 	}
-	rec, has, err := e.d.Placements.GetSecureVMPlacement(slug)
+	rec, has, err := e.ownRecord(r, slug)
 	if err != nil {
 		return err
 	}
@@ -187,6 +187,7 @@ func (e *Engine) placeVM(ctx context.Context, slug string, p securevm.Progress) 
 	p(i18n.T("go.linuxvm.app.placing"), -1)
 	res, derr := w.DeployChecked(ctx, slug, spec, workerapi.DeployTimeout(svc.Docker.StopTimeout))
 	if derr == nil {
+		e.forgetGone(slug)
 		return e.d.Placements.UpsertSecureVMPlacement(store.SecureVMPlacement{
 			Slug: slug, State: store.PlacementPlaced, InstallID: in.InstallID, SentAt: sent, ContainerID: res.ContainerID})
 	}
@@ -241,7 +242,7 @@ func (e *Engine) placeHost(ctx context.Context, slug string, p securevm.Progress
 	if in == nil || in.Phase != PhaseReady || !Map(r).Installed {
 		return errors.New(i18n.T("go.linuxvm.notInstalled"))
 	}
-	rec, has, err := e.d.Placements.GetSecureVMPlacement(slug)
+	rec, has, err := e.ownRecord(r, slug)
 	if err != nil {
 		return err
 	}
@@ -291,7 +292,26 @@ func (e *Engine) placeHost(ctx context.Context, slug string, p securevm.Progress
 	if !state.Checked || state.Exists {
 		return errors.Join(rerr, errors.New(i18n.T("go.linuxvm.stillInVM")))
 	}
-	return e.d.Placements.DeleteSecureVMPlacement(slug)
+	if err := e.d.Placements.DeleteSecureVMPlacement(slug); err != nil {
+		return err
+	}
+	// The listing may show this container for up to 600 s more.
+	e.noteGone(in.InstallID, slug, container)
+	return nil
+}
+
+// ownRecord is slug's record of this install. Records that could not be
+// read or cleared refuse, as the fence counts them; a row of another
+// install is no record, so it never passes as this install's placement.
+func (e *Engine) ownRecord(r Readings, slug string) (store.SecureVMPlacement, bool, error) {
+	if r.RecordsErr != nil {
+		return store.SecureVMPlacement{}, false, r.RecordsErr
+	}
+	rec, has, err := e.d.Placements.GetSecureVMPlacement(slug)
+	if err != nil || !has || r.Install == nil || rec.InstallID != r.Install.InstallID {
+		return store.SecureVMPlacement{}, false, err
+	}
+	return rec, true, nil
 }
 
 // needsHeld refuses a deploy unless the VM is installed, its fence is held
@@ -303,10 +323,17 @@ func needsHeld(st securevm.Status) error {
 	return nil
 }
 
+// countsAsEarner is whether a record in state means the guest may run its
+// earner: deploying, placed, and removing, which stays until a checked read
+// says absent and deletes it.
+func countsAsEarner(state string) bool {
+	return state == store.PlacementDeploying || state == store.PlacementPlaced || state == store.PlacementRemoving
+}
+
 // recordCounted is 1 when readRecords counted rec in r.Records.
 func recordCounted(r Readings, rec store.SecureVMPlacement) int {
 	for _, p := range r.Placements {
-		if p.Slug == rec.Slug && (p.State == store.PlacementDeploying || p.State == store.PlacementPlaced) {
+		if p.Slug == rec.Slug && countsAsEarner(p.State) {
 			return 1
 		}
 	}
@@ -379,6 +406,8 @@ func (e *Engine) reconcile(ctx context.Context, w Worker, installID string, list
 // apply: all of them when install.json is gone or reads removed or another
 // user's, and those of another install otherwise. An install.json that
 // cannot be read keeps them. It fills Records, Placements and RecordsErr.
+// A removing record counts in Records until a checked absent read deletes
+// it: a removal that failed may leave the earner running.
 func (e *Engine) readRecords(r *Readings) {
 	r.Placements, r.Records, r.RecordsErr = nil, 0, nil
 	if e.d.Placements == nil {
@@ -419,13 +448,14 @@ func (e *Engine) readRecords(r *Readings) {
 			continue
 		}
 		r.Placements = append(r.Placements, rec)
-		if rec.State == store.PlacementDeploying || rec.State == store.PlacementPlaced {
+		if countsAsEarner(rec.State) {
 			r.Records++
 		}
 	}
 }
 
 // clearRecords drops every record: the VM is gone with all its earners.
+// Its callers may hold e.mu; the notes of hidden ids go with the install id.
 func (e *Engine) clearRecords() {
 	if e.d.Placements != nil {
 		_, _ = e.d.Placements.ClearSecureVMPlacements("")
@@ -444,6 +474,8 @@ var dpkgPresent = map[string]bool{"installed": true, "unpacked": true, "half-con
 // UndoPlan is what Undo will delete and keep, read before it runs: the
 // earners in the VM, from the records and the last listing, and a preview
 // of what remove keeps, with the script's desktop_kept rules (:4089-4118).
+// The last listing counts only while it is the current install's and that
+// install is not removed: the engine keeps it across Undo and a new install.
 // The checks need no root. The kept list in remove.json after Undo is the
 // one that counts.
 func (e *Engine) UndoPlan(ctx context.Context) (securevm.UndoPlan, error) {
@@ -470,15 +502,17 @@ func (e *Engine) UndoPlan(ctx context.Context) (securevm.UndoPlan, error) {
 	for _, rec := range r.Placements {
 		add(rec.Slug)
 	}
-	e.mu.Lock()
-	list := e.cache.list
-	e.mu.Unlock()
-	for _, c := range list {
-		add(c.Slug)
-	}
 	in := r.Install
 	if in == nil {
 		return plan, nil
+	}
+	e.mu.Lock()
+	c := e.cache
+	e.mu.Unlock()
+	if in.Phase != PhaseRemoved && c.installID == in.InstallID {
+		for _, listed := range e.hideGone(in.InstallID, c.list, false) {
+			add(listed.Slug)
+		}
 	}
 	l := in.Ledger
 	switch {
