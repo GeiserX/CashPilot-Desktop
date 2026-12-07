@@ -394,6 +394,34 @@ check("RULE 6: the Linux undo question lists what it keeps, with Copy",
 const lxAskEmpty = renderSecureVM(linux(), { now, askUndo: true, undoPlan: { earners: [], kept: null } });
 check("RULE 6: an empty plan lists nothing", !lxAskEmpty.includes("data-securevm-undo-earners") && !lxAskEmpty.includes("data-securevm-undo-kept"), lxAskEmpty);
 check("RULE 6: no plan before the undo question", !renderSecureVM(linux(), { now, undoPlan: lxPlan }).includes("data-securevm-undo-earners"));
+// Undo cannot be confirmed before its question shows what it deletes: while
+// the plan is read, and when it could not be read. Keep it stays.
+const undoYes = (html) => (html.match(/<button[^>]*data-securevm-action="undo"[^>]*>/) || [""])[0];
+const undoNo = (html) => (html.match(/<button[^>]*data-securevm-action="undo-cancel"[^>]*>/) || [""])[0];
+const lxAskLoading = renderSecureVM(linux(), { now, askUndo: true, undoPlan: null });
+check("RULE 6: while the plan is read, the question says so and Yes is off",
+  lxAskLoading.includes("data-securevm-undo-loading") && lxAskLoading.includes(t("securevm.linux.undoPlanLoading")) &&
+  / disabled/.test(undoYes(lxAskLoading)), lxAskLoading);
+const lxAskFailed = renderSecureVM(linux(), { now, askUndo: true, undoPlan: null, undoPlanError: "<i>boom</i>" });
+check("RULE 6: a plan that could not be read says so, escaped, and Yes is off",
+  lxAskFailed.includes("data-securevm-undo-plan-error") && lxAskFailed.includes("&lt;i&gt;boom&lt;/i&gt;") && !lxAskFailed.includes("<i>boom</i>") &&
+  / disabled/.test(undoYes(lxAskFailed)) && !lxAskFailed.includes("data-securevm-undo-loading"), lxAskFailed);
+check("RULE 6: an empty plan read lets Yes through", undoYes(lxAskEmpty) !== "" && !/ disabled/.test(undoYes(lxAskEmpty)), undoYes(lxAskEmpty));
+for (const [name, html] of [["loading", lxAskLoading], ["failed", lxAskFailed], ["read", lxAskEmpty]]) {
+  check(`RULE 6: Keep it is never off (${name})`, undoNo(html) !== "" && !/ disabled/.test(undoNo(html)), undoNo(html));
+}
+// While the Undo question is open, no placement changes the earners it lists.
+const lxAskApps = [app({ slug: "repocket", name: "Repocket", placement: "vm", record: "placed" }), app({ slug: "iproyal", name: "IPRoyal" }),
+  app({ slug: "earnapp", name: "EarnApp", placement: "vm", record: "deploying" })];
+const lxAskRows = renderSecureVM(linux({ apps: lxAskApps }), { now, askUndo: true, undoPlan: lxPlan });
+const placeButtons = (html) => html.match(/<button[^>]*data-securevm-place=[^>]*>/g) || [];
+check("RULE 6: every placement button is off while the Undo question is open",
+  placeButtons(lxAskRows).length >= 4 && placeButtons(lxAskRows).every((b) => / disabled/.test(b)) &&
+  placeButtons(lxAskRows).some((b) => b.includes("data-securevm-try-again")), placeButtons(lxAskRows).join("\n"));
+const lxRowsOpen = renderSecureVM(linux({ apps: lxAskApps }), { now });
+check("RULE 6: the same rows can be placed with no question open",
+  placeButtons(lxRowsOpen).some((b) => b.includes('data-securevm-place="vm" data-slug="iproyal"') && !/ disabled/.test(b)) &&
+  placeButtons(lxRowsOpen).some((b) => b.includes("data-securevm-try-again") && !/ disabled/.test(b)), placeButtons(lxRowsOpen).join("\n"));
 
 if (failures) {
   console.error(`\n${failures} of ${checks} Secure VM render checks failed`);
