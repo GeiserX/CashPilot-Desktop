@@ -648,6 +648,54 @@ func TestSweepNeverReplaysASettledSlug(t *testing.T) {
 	}
 }
 
+// A slug the record already owes stays out of this process's memory when a
+// later record write fails: the record keeps it until a process settles it.
+// So once another process settles it, this one never removes it again.
+func TestSweepNeverReplaysAStoredSlugAfterAFailedWrite(t *testing.T) {
+	l := newSweepLab(t)
+	l.copies = []allow.HostCopy{oursHere}
+	l.rows["repocket"] = true
+	l.slugErr = errors.New("still starting")
+	fs := &failingSweepStore{Store: l.st}
+	l.s.store = fs
+	// 1. The manager fails and the record write succeeds: the record owes it.
+	if _, err := l.sweep(); err == nil {
+		t.Fatal("no error")
+	}
+	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(rec.Owed, []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr}}) {
+		t.Fatalf("record %+v", rec)
+	}
+	// 2. A minute later the manager fails again, and so does the record write.
+	l.now = l.now.Add(sweepRetry + time.Second)
+	fs.fail = 1
+	if _, err := l.sweep(); err == nil {
+		t.Fatal("no error")
+	}
+	if l.s.owes(sweepID) {
+		t.Error("this process keeps a slug the record already owes")
+	}
+	// 3. Another process settles it.
+	l.slugErr = nil
+	if ran, err := l.process().sweep(context.Background(), sweepID); !ran || err != nil {
+		t.Fatalf("the other process's sweep = %v, %v", ran, err)
+	}
+	rec, _, _ := l.st.GetSecureVMSweep(sweepID)
+	if !rec.Done || len(rec.Owed) != 0 || l.rows["repocket"] {
+		t.Fatalf("the other process did not settle it: %+v, rows %v", rec, l.rows)
+	}
+	// 4. The user deploys repocket on this computer again.
+	l.rows["repocket"] = true
+	calls := len(l.slugs)
+	// 5. This process sweeps a minute later.
+	l.now = l.now.Add(sweepRetry + time.Second)
+	if _, err := l.sweep(); err != nil {
+		t.Fatal(err)
+	}
+	if len(l.slugs) != calls || !l.rows["repocket"] {
+		t.Fatalf("the manager removed %q again; row %v", l.slugs[calls:], l.rows["repocket"])
+	}
+}
+
 // A sweep still running when Undo finishes and a host deploy follows never
 // removes that deploy: before each removal it reads that install.json still
 // names this install closed, and stops without a record once it does not.
