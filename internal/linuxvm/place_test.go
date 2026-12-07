@@ -1579,4 +1579,110 @@ func TestOutOfTheVMShowsRunningNowhereWithAStaleListing(t *testing.T) {
 			t.Fatalf("the id came back but the row reads %+v", row)
 		}
 	})
+	// Another poll's listing, newer and without the id, ends the note while
+	// Place's own read still runs. That read's listing, asked for while the
+	// note held, still hides the id, so the fence counts no earner for it
+	// and Place goes on.
+	t.Run("a note another poll ends during Place's read", func(t *testing.T) {
+		l := setup(t)
+		ps := &notedPlacements{Store: l.st}
+		ps.during = func() {
+			l.e.mu.Lock()
+			l.e.pruneGone(fixtureInstallID, []Container{}, l.e.d.Now())
+			l.e.mu.Unlock()
+		}
+		l.e.d.Placements = ps
+		l.now = l.now.Add(WorkerFresh + time.Second)
+		l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
+			return workerapi.DeployResult{Status: "deployed", ContainerID: guestID(14)}, nil
+		}
+		// The second list of records in Place's read is askWorker's, after
+		// its listing.
+		ps.fireAt.Store(2)
+		if err := l.place("iproyal", securevm.VM); err != nil {
+			t.Fatal(err)
+		}
+		if ps.fired.Load() != 1 {
+			t.Fatalf("the other poll ran %d times", ps.fired.Load())
+		}
+	})
+}
+
+// notedPlacements is the lab's store that runs during on the fireAt-th
+// list of records since fireAt was set, as another poll would act then.
+type notedPlacements struct {
+	*store.Store
+	during func()
+	calls  atomic.Int32
+	fireAt atomic.Int32
+	fired  atomic.Int32
+}
+
+func (p *notedPlacements) ListSecureVMPlacements() ([]store.SecureVMPlacement, error) {
+	if at := p.fireAt.Load(); at > 0 && p.calls.Add(1) == at {
+		p.during()
+		p.fired.Add(1)
+	}
+	return p.Store.ListSecureVMPlacements()
+}
+
+// A listing asked for before Out of the VM noted its container, and
+// superseded by a newer listing that still shows it, ends no note. The id
+// stays hidden from the cached listing, from UndoPlan and from fresh
+// listings that still show it.
+func TestASupersededListingKeepsTheNote(t *testing.T) {
+	l := newPlaceLab(t)
+	gone := guestID(7)
+	var mu sync.Mutex
+	now := l.now
+	setNow := func(d time.Duration) { mu.Lock(); now = l.now.Add(d); mu.Unlock() }
+	l.e.d.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	held := &heldListWorker{fakeWorker: l.worker, entered: make(chan struct{}), release: make(chan struct{})}
+	l.e.d.Worker = func(Target, string, int) Worker { return held }
+	done := make(chan Readings, 1)
+	go func() { done <- l.e.read(context.Background()) }()
+	<-held.entered
+	setNow(time.Second)
+	l.worker.list = []Container{{Slug: "iproyal", Name: "cashpilot-iproyal", Status: "running", ContainerID: gone[:12]}}
+	if r := l.e.read(context.Background()); len(r.Listing) != 1 {
+		t.Fatalf("the newer listing reads %+v", r.Listing)
+	}
+	l.e.noteGone(fixtureInstallID, "iproyal", gone)
+	if r := l.e.read(context.Background()); len(r.Listing) != 0 {
+		t.Fatalf("the note does not hide the id: %+v", r.Listing)
+	}
+	close(held.release)
+	if r := <-done; !r.ListingOK || len(r.Listing) != 0 {
+		t.Fatalf("the older listing reads %+v, ok %v", r.Listing, r.ListingOK)
+	}
+	setNow(3 * time.Second)
+	if r := l.e.read(context.Background()); len(r.Listing) != 0 || r.Managed != 0 {
+		t.Fatalf("a superseded listing ended the note: %+v", r.Listing)
+	}
+	if plan, err := l.e.UndoPlan(context.Background()); err != nil || len(plan.Earners) != 0 {
+		t.Fatalf("UndoPlan = %+v, %v", plan, err)
+	}
+	setNow(WorkerFresh + 2*time.Second)
+	if r := l.e.read(context.Background()); !r.ListingOK || len(r.Listing) != 0 {
+		t.Fatalf("a fresh listing that still shows the id reads %+v", r.Listing)
+	}
+}
+
+// heldListWorker is the lab's worker whose first listing waits for the
+// test, after it says the call came in, and then finds nothing.
+type heldListWorker struct {
+	*fakeWorker
+	entered, release chan struct{}
+	once             sync.Once
+}
+
+func (h *heldListWorker) Containers(ctx context.Context) ([]Container, error) {
+	first := false
+	h.once.Do(func() { first = true })
+	if !first {
+		return h.fakeWorker.Containers(ctx)
+	}
+	close(h.entered)
+	<-h.release
+	return []Container{}, nil
 }

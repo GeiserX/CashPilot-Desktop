@@ -375,6 +375,76 @@ func TestTheLaterWorkerCallKeepsTheCache(t *testing.T) {
 	}
 }
 
+// listingHeldWorker is a heldWorker whose listing is list.
+type listingHeldWorker struct {
+	*heldWorker
+	list []Container
+}
+
+func (h listingHeldWorker) Containers(context.Context) ([]Container, error) { return h.list, nil }
+
+// A listing that succeeded reaches UndoPlan even when a later read, which
+// failed, keeps the cache: the cache keeps the later error, and UndoPlan the
+// older listing. A later listing that succeeds, an empty one too, still
+// replaces it.
+func TestAnOlderListingStillReachesUndo(t *testing.T) {
+	failed := errors.New("worker gone")
+	listed := []Container{{Slug: "honeygain", Name: "cashpilot-honeygain", ContainerID: "0123456789ab"}}
+	for _, c := range []struct {
+		name        string
+		later       Worker
+		wantErr     error
+		wantEarners []string
+	}{
+		{"a later failure", &heldWorker{err: failed}, failed, []string{"honeygain"}},
+		{"a later empty listing", listingHeldWorker{&heldWorker{status: WorkerStatus{ClientID: "c-1"}}, []Container{}}, nil, []string{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := newEngineLab(t)
+			l.built()
+			var mu sync.Mutex
+			now := l.now
+			setNow := func(d time.Duration) { mu.Lock(); now = l.now.Add(d); mu.Unlock() }
+			first := listingHeldWorker{&heldWorker{status: WorkerStatus{ClientID: "c-1"}, entered: make(chan struct{}), release: make(chan struct{})}, listed}
+			workers := []Worker{first, c.later}
+			l.e.d.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+			l.e.d.Worker = func(Target, string, int) Worker {
+				mu.Lock()
+				defer mu.Unlock()
+				if len(workers) == 0 {
+					t.Error("a third worker call")
+					return c.later
+				}
+				w := workers[0]
+				workers = workers[1:]
+				return w
+			}
+			done := make(chan Readings, 1)
+			go func() { done <- l.e.read(context.Background()) }()
+			<-first.entered
+			setNow(time.Second)
+			if r := l.e.read(context.Background()); r.WorkerErr != c.wantErr {
+				t.Fatalf("the later call read %v", r.WorkerErr)
+			}
+			close(first.release)
+			if r := <-done; !r.ListingOK || len(r.Listing) != 1 {
+				t.Fatalf("the older call listed %+v, ok %v", r.Listing, r.ListingOK)
+			}
+			setNow(1500 * time.Millisecond)
+			plan, err := l.e.UndoPlan(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(plan.Earners, c.wantEarners) {
+				t.Fatalf("UndoPlan names %q, want %q", plan.Earners, c.wantEarners)
+			}
+			if r := l.e.read(context.Background()); r.WorkerErr != c.wantErr {
+				t.Fatalf("the cache now reads %v", r.WorkerErr)
+			}
+		})
+	}
+}
+
 func TestStatusFromRootsFilesRowByRow(t *testing.T) {
 	t.Run("nothing installed", func(t *testing.T) {
 		l := newEngineLab(t)
