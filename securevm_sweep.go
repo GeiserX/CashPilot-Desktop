@@ -51,9 +51,10 @@ import (
 // another process settled it never removes what the user deployed since.
 // After its first list and before each removal the sweep reads install.json
 // again, and stops once that no longer names this install closed in phase
-// installing or ready: Undo started. The gate stays closed while Undo runs,
-// but a second Undo writes phase removing under the same install_id, and a
-// host copy made after the first one is the user's. Its record then says
+// installing or ready: Undo started, another install is there, or no gate
+// of this user is closed. The gate stays closed while Undo runs, but a
+// second Undo writes phase removing under the same install_id, and a host
+// copy made after the first one is the user's. Its record then says
 // what it removed, settled and still owes, never done. A legacy entry, from
 // before the generation, names no row: it goes to the services as the Remove
 // button does.
