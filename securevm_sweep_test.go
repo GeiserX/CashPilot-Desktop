@@ -171,6 +171,15 @@ var (
 	otherHere = allow.HostCopy{Addr: "unix:///var/run/docker.sock", ID: "c1", Name: "repocket-from-compose", Slug: "repocket"}
 )
 
+// owedOf is what rec owes, each slug with its address only.
+func owedOf(rec store.SecureVMSweep) []store.SweepOwed {
+	var out []store.SweepOwed
+	for _, o := range rec.Owed {
+		out = append(out, store.SweepOwed{Slug: o.Slug, Addr: o.Addr})
+	}
+	return out
+}
+
 func (l *sweepLab) sweep() (bool, error) {
 	l.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -747,23 +756,26 @@ func TestSweepNeverReplaysASettledSlug(t *testing.T) {
 }
 
 // A slug the record already owes stays out of this process's memory when a
-// later record write fails: the record keeps it until a process settles it.
-// So once another process settles it, this one never removes it again.
+// later record write fails, even when that run read its copy again: the
+// record keeps it until a process settles it. So once another process
+// settles it, this one never removes it again.
 func TestSweepNeverReplaysAStoredSlugAfterAFailedWrite(t *testing.T) {
 	l := newSweepLab(t)
 	l.copies = []allow.HostCopy{oursHere}
 	l.rows["repocket"] = true
-	l.slugErr = errors.New("still starting")
+	// The manager and the removal by ID fail, so each run reads the copy.
+	l.slugErr, l.idErr = errors.New("still starting"), errors.New("device busy")
 	fs := &failingSweepStore{Store: l.st}
 	l.s.store = fs
-	// 1. The manager fails and the record write succeeds: the record owes it.
+	// 1. The record write succeeds: the record owes repocket.
 	if _, err := l.sweep(); err == nil {
 		t.Fatal("no error")
 	}
-	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(rec.Owed, []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr}}) {
+	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(owedOf(rec), []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr}}) {
 		t.Fatalf("record %+v", rec)
 	}
-	// 2. A minute later the manager fails again, and so does the record write.
+	// 2. A minute later the run reads the copy again, and its record write
+	// fails.
 	l.now = l.now.Add(sweepRetry + time.Second)
 	fs.fail = 1
 	if _, err := l.sweep(); err == nil {
@@ -773,13 +785,13 @@ func TestSweepNeverReplaysAStoredSlugAfterAFailedWrite(t *testing.T) {
 		t.Error("this process keeps a slug the record already owes")
 	}
 	// 3. Another process settles it.
-	l.slugErr = nil
+	l.slugErr, l.idErr = nil, nil
 	if ran, err := l.process().sweep(context.Background(), sweepID); !ran || err != nil {
 		t.Fatalf("the other process's sweep = %v, %v", ran, err)
 	}
 	rec, _, _ := l.st.GetSecureVMSweep(sweepID)
-	if !rec.Done || len(rec.Owed) != 0 || l.rows["repocket"] {
-		t.Fatalf("the other process did not settle it: %+v, rows %v", rec, l.rows)
+	if !rec.Done || len(rec.Owed) != 0 || l.rows["repocket"] || len(l.copies) != 0 {
+		t.Fatalf("the other process did not settle it: %+v, rows %v, left %+v", rec, l.rows, l.copies)
 	}
 	// 4. The user deploys repocket on this computer again.
 	l.rows["repocket"] = true
@@ -802,33 +814,35 @@ func TestSweepNeverReplaysAStoredSlugAfterAFailedWrite(t *testing.T) {
 func TestSweepOwedSlugKeepsItsEngineWhenTheRetryElsewhereFails(t *testing.T) {
 	// Another engine, reached over tcp, so no list reads it once unset.
 	const elsewhere = "tcp://198.51.100.7:2376"
-	owesA := []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr}}
 	l := newSweepLab(t)
 	l.copies = []allow.HostCopy{oursHere}
 	l.rows["repocket"] = true
-	// 0. The manager and the removal by ID fail: the record owes repocket on
-	// the default socket. The copy there then goes with the docker CLI.
-	l.slugErr, l.idErr = errors.New("still starting"), errors.New("device busy")
-	if _, err := l.sweep(); err == nil {
-		t.Fatal("no error")
+	// 1. The first list reads the copy on the default socket. DOCKER_HOST
+	// then points at the tcp engine, so the manager is not asked there; the
+	// copy then goes with the docker CLI, and the second list, which still
+	// reads the default socket, finds it empty. The retry on the tcp engine
+	// fails once.
+	l.onList = func(n int) {
+		switch n {
+		case 1:
+			l.at, l.others = elsewhere, []string{oursHere.Addr}
+		case 2:
+			l.copies = nil
+		}
 	}
-	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(rec.Owed, owesA) {
-		t.Fatalf("record %+v", rec)
-	}
-	l.slugErr, l.idErr, l.copies = nil, nil, nil
-	// 1. DOCKER_HOST points at the tcp engine; each list still reads the
-	// default socket, empty now. The retry on the tcp engine fails once.
-	l.at, l.others = elsewhere, []string{oursHere.Addr}
 	l.slugErrOnce = errors.New("still starting")
-	l.now = l.now.Add(sweepRetry + time.Second)
 	if _, err := l.sweep(); err == nil {
 		t.Fatal("no error")
 	}
-	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(rec.Owed, owesA) || !l.rows["repocket"] {
+	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(owedOf(rec), []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr}}) || !l.rows["repocket"] {
 		t.Fatalf("record %+v, rows %v; want repocket owed on the engine its copies were read on", rec, l.rows)
+	}
+	if !slices.Equal(l.pins, []string{elsewhere}) {
+		t.Fatalf("manager pinned to %q", l.pins)
 	}
 	// 2. DOCKER_HOST is unset: back on the default socket, and no list reads
 	// the tcp engine. Its "no such container" there clears the row.
+	l.onList = nil
 	l.at, l.others = "", nil
 	l.now = l.now.Add(sweepRetry + time.Second)
 	if ran, err := l.sweep(); !ran || err != nil {
