@@ -18,8 +18,14 @@ let secureVMAskUndo = false;
 
 let secureVMRemoval: SecureVMRemoveResult | null = null;
 
-// Linux: what Undo will delete and keep, read when its question opens.
+// Linux: what Undo will delete and keep, read when its question opens, and
+// why that read failed ("" while it runs).
 let secureVMUndoPlan: SecureVMPlan | null = null;
+let secureVMUndoPlanError = "";
+
+// secureVMUndoGen numbers each Undo question; a plan read for an earlier
+// question, closed or replaced since, never fills the open one.
+let secureVMUndoGen = 0;
 
 let secureVMTimer: number | undefined;
 
@@ -35,7 +41,7 @@ export function renderSecurityView(current: AppState) {
         ${topbar("security", current)}
         <main class="page-content">
           ${pageHead(t("main.security.title"))}
-          <div id="securevm-slot">${renderSecureVM(secureVM, { askUndo: secureVMAskUndo, undoPlan: secureVMUndoPlan, removal: secureVMRemoval, media: secureVMMedia })}</div>
+          <div id="securevm-slot">${renderSecureVM(secureVM, { askUndo: secureVMAskUndo, undoPlan: secureVMUndoPlan, undoPlanError: secureVMUndoPlanError, removal: secureVMRemoval, media: secureVMMedia })}</div>
         </main>
         ${pageFoot()}
       </div>
@@ -89,7 +95,7 @@ async function refreshSecureVM() {
   const selection = focus && active instanceof HTMLInputElement && active.selectionStart !== null && active.selectionEnd !== null
     ? { start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection ?? undefined }
     : undefined;
-  slot.innerHTML = renderSecureVM(secureVM, { askUndo: secureVMAskUndo, undoPlan: secureVMUndoPlan, removal: secureVMRemoval, media: secureVMMedia });
+  slot.innerHTML = renderSecureVM(secureVM, { askUndo: secureVMAskUndo, undoPlan: secureVMUndoPlan, undoPlanError: secureVMUndoPlanError, removal: secureVMRemoval, media: secureVMMedia });
   wireSecureVM();
   if (focus) {
     const el = slot.querySelector<HTMLElement>(focus);
@@ -149,22 +155,38 @@ function wireSecureVM() {
         case "start": runSecureVM(SecureVMStart); break;
         case "stop": runSecureVM(SecureVMStop); break;
         case "screen": runSecureVM(() => SecureVMOpenScreen("")); break;
-        case "undo-ask":
+        case "undo-ask": {
+          const gen = ++secureVMUndoGen;
           secureVMAskUndo = true;
           secureVMUndoPlan = null;
+          secureVMUndoPlanError = "";
           void refreshSecureVM();
           if (secureVM?.platform === "linux") {
             void SecureVMUndoPlan().then((plan) => {
-              if (!secureVMAskUndo) return;
+              if (gen !== secureVMUndoGen || !secureVMAskUndo) return;
               secureVMUndoPlan = plan;
               void refreshSecureVM();
-            }).catch((error) => showErrorToast({scope: "securevm", error: String(error)}));
+            }).catch((error) => {
+              if (gen !== secureVMUndoGen || !secureVMAskUndo) return;
+              secureVMUndoPlanError = String(error);
+              showErrorToast({scope: "securevm", error: String(error)});
+              void refreshSecureVM();
+            });
           }
           break;
-        case "undo-cancel": secureVMAskUndo = false; secureVMUndoPlan = null; void refreshSecureVM(); break;
-        case "undo":
+        }
+        case "undo-cancel":
+          secureVMUndoGen++;
           secureVMAskUndo = false;
           secureVMUndoPlan = null;
+          secureVMUndoPlanError = "";
+          void refreshSecureVM();
+          break;
+        case "undo":
+          secureVMUndoGen++;
+          secureVMAskUndo = false;
+          secureVMUndoPlan = null;
+          secureVMUndoPlanError = "";
           runSecureVM(async () => {
             secureVMRemoval = await SecureVMUndo().catch((error) => {
               showErrorToast({scope: "securevm", error: String(error)});
@@ -189,6 +211,9 @@ function wireSecureVM() {
   wireCopyText(slot, (text) => navigator.clipboard.writeText(text), (error) => showErrorToast({scope: "clipboard", error: String(error)}));
   slot.querySelectorAll<HTMLButtonElement>("[data-securevm-place]").forEach((button) => {
     button.addEventListener("click", () => {
+      // The open Undo question lists the VM's earners: no placement changes
+      // them meanwhile, even from a button drawn before it opened.
+      if (secureVMAskUndo) return;
       const where = button.dataset.securevmPlace === "vm" ? "vm" : "host";
       runSecureVM(() => SecureVMPlace(button.dataset.slug || "", where));
     });
