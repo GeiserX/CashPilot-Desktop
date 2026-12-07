@@ -26,15 +26,17 @@ import (
 // that reads an install.json of this user with a new install_id lists the
 // host copies once more. It removes the ones Desktop made, keeps their
 // settings, and records what it did, which the page shows in Changes. It
-// names the others and leaves them. The window's status read and the gate
-// in the --daemon helper both start it; whichever comes first runs it, and
-// a later run finds the finished record and does nothing. Two processes can
-// still run it at once. Then the store adds the second record to the first,
-// so the line that says what Desktop removed stays. A sweep that fails keeps
+// names the others and leaves them. The window's status read, the gate in
+// the --daemon helper, and each process's watch of install.json at start
+// and each minute all start it; whichever comes first runs it, and a later
+// run finds the finished record and does nothing. Two processes can still
+// run it at once. Then the store adds the second record to the first, so
+// the line that says what Desktop removed stays. A sweep that fails keeps
 // what it removed in a record that is not done. The process that ran it
-// reads the record again each minute for as long as install.json names this
-// install closed, and runs the sweep while the record is not done or owes an
-// entry.
+// reads the record again each minute until install.json names another
+// install or no closed gate of this user (a read that fails stops the
+// removals, not the loop), and runs the sweep while the record is not done
+// or owes an entry.
 //
 // A removal through the services that is still owed goes in the record as
 // an entry: the slug, the address of the engine its copies were last read
@@ -95,6 +97,9 @@ type hostCopySweeper struct {
 	gate func(installID string) sweepGate
 	// pause waits between two runs of the loop, and reports false to end it.
 	pause func() bool
+	// install is the install_id that install.json names with the gate closed
+	// for this user, "" for none.
+	install func() string
 
 	mu      sync.Mutex
 	running map[string]bool
@@ -119,8 +124,9 @@ func newHostCopySweeper(list func(context.Context) (allow.Scan, error), removeSl
 
 // wireSecureVMSweep sets up the sweep on Linux, once the store and the
 // services are there. startCore runs it in every Desktop process, the
-// --daemon helper too, so the gate there can start the sweep.
-func (a *App) wireSecureVMSweep() {
+// --daemon helper too. The gate there can start the sweep, and so can a
+// watch of install.json at start and each minute until ctx ends.
+func (a *App) wireSecureVMSweep(ctx context.Context) {
 	if goos() != "linux" || a.store == nil || a.services == nil {
 		return
 	}
@@ -130,7 +136,21 @@ func (a *App) wireSecureVMSweep() {
 	a.secureVMSweeper.gate = func(installID string) sweepGate {
 		return readSweepGate(allow.ReadGate(allow.InstallFile, os.Getuid()), installID)
 	}
+	a.secureVMSweeper.install = func() string {
+		if st := allow.ReadGate(allow.InstallFile, os.Getuid()); st.Closed {
+			return st.InstallID
+		}
+		return ""
+	}
 	runtime.SetSecureVMInstallSeen(a.secureVMSweeper.trigger)
+	go a.secureVMSweeper.watch(func() bool {
+		select {
+		case <-time.After(sweepRetry):
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	})
 }
 
 // sweepGate is what install.json says of the install a sweep runs for.
@@ -164,9 +184,8 @@ func readSweepGate(st allow.GateState, installID string) sweepGate {
 // this process runs it already. The loop runs the sweep, and again each
 // minute for as long as install.json does not read as over for this
 // install. A run whose record is done and owes nothing reads the record and
-// stops there. So the --daemon helper, which the gate starts once per
-// install, finishes an entry another process writes later, with no window
-// open.
+// stops there. So the --daemon helper finishes an entry another process
+// writes later, with no window open.
 func (s *hostCopySweeper) trigger(installID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -175,6 +194,22 @@ func (s *hostCopySweeper) trigger(installID string) {
 	}
 	s.looping[installID] = true
 	go s.loop(installID)
+}
+
+// watch reads install.json now and again after each wait, and starts the
+// loop of the install it names closed (trigger ignores one already looping).
+// It ends when wait reports false. So a process that sends no gated request,
+// such as a --daemon helper started at login or after an update, still
+// sweeps.
+func (s *hostCopySweeper) watch(wait func() bool) {
+	for {
+		if id := s.install(); id != "" {
+			s.trigger(id)
+		}
+		if !wait() {
+			return
+		}
+	}
 }
 
 func (s *hostCopySweeper) loop(installID string) {
