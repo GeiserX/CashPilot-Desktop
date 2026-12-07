@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -347,7 +348,14 @@ func TestReadGate(t *testing.T) {
 		{"no owner", func(t *testing.T) string { return write(t, `{"phase":"removed"}`) }, true, ""},
 		{"garbage", func(t *testing.T) string { return write(t, "{not json") }, true, ""},
 		{"cut short", func(t *testing.T) string { return write(t, doc(strconv.Itoa(uid+1), "removed", id)[:40]) }, true, ""},
-		{"a file where its folder should be", func(t *testing.T) string { return filepath.Join(write(t, "x"), "install.json") }, true, ""},
+		{"a file where its folder should be", func(t *testing.T) string {
+			// Windows reports this path as missing, not as ENOTDIR. The gate
+			// is on only on Linux (securevm_gate_linux.go).
+			if goruntime.GOOS == "windows" {
+				t.Skip("Windows reads a file in the folder's place as missing")
+			}
+			return filepath.Join(write(t, "x"), "install.json")
+		}, true, ""},
 		{"a JSON array", func(t *testing.T) string { return write(t, "[]") }, true, ""},
 		{"null", func(t *testing.T) string { return write(t, "null") }, true, ""},
 		{"a folder", func(t *testing.T) string {
