@@ -1244,7 +1244,9 @@ func TestInstallShowsTheCommandOnlyWithNoHostCopy(t *testing.T) {
 // that named it, in the config folder Desktop read it from, or by
 // DOCKER_HOST's address with the TLS Desktop used. The terminal's
 // DOCKER_TLS and DOCKER_TLS_VERIFY cannot turn on TLS, or its check, that
-// Desktop did not use. An address a shell would split is quoted.
+// Desktop did not use. TLS without the check names no CA file, so the
+// docker CLI does not open a ca.pem that Desktop never read. An address a
+// shell would split is quoted.
 func TestOtherCopyCommands(t *testing.T) {
 	id := func(c byte) string { return strings.Repeat(string(c), 64) }
 	scan := allow.Scan{Copies: []allow.HostCopy{
@@ -1269,7 +1271,7 @@ func TestOtherCopyCommands(t *testing.T) {
 			"--tlscert '/home/alex/docker certs/cert.pem' --tlskey '/home/alex/docker certs/key.pem' rm -f " + id('7'),
 		"pip: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H tcp://192.0.2.6:2375 rm -f " + id('6'),
 		"pop: docker --config '/home/alex/docker config' --context remote rm -f " + id('5'),
-		"pup: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H tcp://192.0.2.8:2376 --tls --tlscert /home/alex/certs/cert.pem --tlskey /home/alex/certs/key.pem rm -f " + id('8'),
+		"pup: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H tcp://192.0.2.8:2376 --tls --tlscacert '' --tlscert /home/alex/certs/cert.pem --tlskey /home/alex/certs/key.pem rm -f " + id('8'),
 		"repocket-mine: docker -H unix:///var/run/docker.sock rm -f " + id('3'),
 		"repocket-spaced: docker -H 'unix:///home/alex/VM Tools/docker.sock' rm -f " + id('4'),
 	}

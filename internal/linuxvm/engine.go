@@ -941,7 +941,9 @@ func HostCopyNames(scan allow.Scan) (ours, others []string) {
 // Desktop used when DOCKER_HOST named it. That docker -H runs with
 // DOCKER_TLS and DOCKER_TLS_VERIFY unset unless it verifies, so a
 // terminal's own cannot turn on TLS, or its check, that Desktop did not
-// use. An address with a character a shell reads is quoted.
+// use. TLS without the check names an empty CA file, so the CLI does not
+// open a ca.pem that Desktop never read. An address with a character a
+// shell reads is quoted.
 func OtherCopyCommands(scan allow.Scan) []string {
 	var out []string
 	for _, c := range scan.Copies {
@@ -990,7 +992,12 @@ func removeCommand(c allow.HostCopy) string {
 	// set, and checks the engine's certificate with the second.
 	cmd := "env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H " + shellWord(addr)
 	if c.CertPath != "" {
-		cmd += " --tls --tlscert " + file("cert.pem") + " --tlskey " + file("key.pem")
+		// Without --tlscacert the CLI opens ca.pem in the terminal's
+		// DOCKER_CERT_PATH, or in ~/.docker, even when it does not check,
+		// and stops when that file is missing. Desktop reads no CA when it
+		// does not check, so its folder may have none: an empty value
+		// names no CA file.
+		cmd += " --tls --tlscacert '' --tlscert " + file("cert.pem") + " --tlskey " + file("key.pem")
 	}
 	return cmd + rm
 }
