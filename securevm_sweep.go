@@ -305,7 +305,9 @@ type sweepRun struct {
 // a "no such container" there clears the row. An entry without an address
 // goes unpinned. An entry settles when the manager removes its row, or
 // answers that the row is gone or replaced (services.ErrDeploymentSuperseded):
-// nothing is owed for it then. One that fails stays owed with its address.
+// nothing is owed for it then. One the sweep cannot send to its engine
+// settles the same way when the store holds no row of its generation. One
+// that fails stays owed with its address.
 // The names of a slug's copies count as removed once its entry read with
 // them settles by a removal.
 //
@@ -390,6 +392,17 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, carr
 		}
 		return nil
 	}
+	// superseded reports an entry whose row is gone or of another
+	// generation, which the manager would answer before any Docker request.
+	// An entry the sweep cannot send to its engine settles on it: an engine
+	// no list reads any more would keep it owed for ever.
+	superseded := func(o store.SweepOwed) bool {
+		if o.Gen == "" {
+			return false
+		}
+		dep, ok, err := s.store.GetDeployment(o.Slug)
+		return err == nil && (!ok || dep.Generation != o.Gen)
+	}
 	var errs []error
 	failed := map[store.SweepOwed]error{}
 	// try sends o to the manager pinned to addr. Only a removal that ends the
@@ -399,6 +412,9 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, carr
 			return errSweepInstallGone
 		}
 		err := pinned(addr)
+		if err != nil && superseded(o) {
+			err = fmt.Errorf("%s: %w", o.Slug, services.ErrDeploymentSuperseded)
+		}
 		if err == nil {
 			err = s.removeSlug(ctx, o.Slug, addr, o.Gen)
 		}
