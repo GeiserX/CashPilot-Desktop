@@ -127,15 +127,18 @@ func TestSecureVMSweepDoneMerges(t *testing.T) {
 // What a sweep still owes the services stays in the record until a removal
 // of that slug succeeds, in whichever process: a finished record of another
 // process that owes nothing never clears it, and a record that settles it
-// does, even while it adds another.
+// does, whatever address the row holds for it, even while it adds another.
+// Each slug keeps the address of the engine its copies were last read on,
+// and a record that owes a slug the row owes too brings its own address.
 func TestSecureVMSweepOwedMerges(t *testing.T) {
 	s, err := Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
+	const engineA, engineB = "unix:///var/run/docker.sock", "tcp://198.51.100.7:2376"
 	id := strings.Repeat("0123456789abcdef", 2)
-	owed := func() []string {
+	owed := func() []SweepOwed {
 		t.Helper()
 		got, ok, err := s.GetSecureVMSweep(id)
 		if err != nil || !ok {
@@ -144,24 +147,31 @@ func TestSecureVMSweepOwedMerges(t *testing.T) {
 		return got.Owed
 	}
 	// The helper's run took the copy by ID; its manager removal failed.
-	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Removed: []string{"cashpilot-repocket"}, Owed: []string{"repocket"}}); err != nil {
+	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Removed: []string{"cashpilot-repocket"}, Owed: []SweepOwed{{"repocket", engineA}}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := owed(); !slices.Equal(got, []string{"repocket"}) {
+	if got := owed(); !slices.Equal(got, []SweepOwed{{"repocket", engineA}}) {
 		t.Fatalf("owed %q", got)
 	}
 	// The window's run found nothing left and owes nothing.
 	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Done: true}); err != nil {
 		t.Fatal(err)
 	}
-	if got := owed(); !slices.Equal(got, []string{"repocket"}) {
+	if got := owed(); !slices.Equal(got, []SweepOwed{{"repocket", engineA}}) {
 		t.Fatalf("a finished record that owes nothing cleared %q", got)
 	}
-	// A run settles repocket and fails on iproyal.
-	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Owed: []string{"iproyal"}, Settled: []string{"repocket"}}); err != nil {
+	// A run read repocket's copies on another engine: its address wins.
+	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Owed: []SweepOwed{{"repocket", engineB}}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := owed(); !slices.Equal(got, []string{"iproyal"}) {
+	if got := owed(); !slices.Equal(got, []SweepOwed{{"repocket", engineB}}) {
+		t.Fatalf("owed %q, want the record's address", got)
+	}
+	// A run settles repocket and fails on iproyal.
+	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Owed: []SweepOwed{{"iproyal", engineA}}, Settled: []string{"repocket"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := owed(); !slices.Equal(got, []SweepOwed{{"iproyal", engineA}}) {
 		t.Fatalf("owed %q after repocket was settled", got)
 	}
 	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Done: true, Settled: []string{"iproyal"}}); err != nil {
@@ -172,10 +182,36 @@ func TestSecureVMSweepOwedMerges(t *testing.T) {
 	}
 	// A first record that owes and settles the same slug owes nothing.
 	other := strings.Repeat("ab", 16)
-	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: other, Owed: []string{"repocket"}, Settled: []string{"repocket"}}); err != nil {
+	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: other, Owed: []SweepOwed{{"repocket", engineA}}, Settled: []string{"repocket"}}); err != nil {
 		t.Fatal(err)
 	}
 	if got, _, _ := s.GetSecureVMSweep(other); len(got.Owed) != 0 {
+		t.Fatalf("owed %q", got.Owed)
+	}
+}
+
+// A row written before owed slugs had an address holds plain slugs. They
+// read as slugs whose address is not known, a record settles them by slug,
+// and one that owes the same slug brings its address.
+func TestSecureVMSweepOwedPlainSlugs(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	const engineA = "unix:///var/run/docker.sock"
+	id := strings.Repeat("0123456789abcdef", 2)
+	if _, err := s.db.Exec(`INSERT INTO securevm_sweeps (install_id, swept_at, done, owed) VALUES (?, 1, 1, '["honeygain","iproyal","repocket"]')`, id); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := s.GetSecureVMSweep(id)
+	if err != nil || !ok || !slices.Equal(got.Owed, []SweepOwed{{"honeygain", ""}, {"iproyal", ""}, {"repocket", ""}}) {
+		t.Fatalf("the old row: %+v %v %v", got, ok, err)
+	}
+	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Owed: []SweepOwed{{"repocket", engineA}}, Settled: []string{"iproyal"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := s.GetSecureVMSweep(id); !slices.Equal(got.Owed, []SweepOwed{{"honeygain", ""}, {"repocket", engineA}}) {
 		t.Fatalf("owed %q", got.Owed)
 	}
 }
@@ -214,10 +250,11 @@ func TestSecureVMSweepsMigrateTheOwedColumn(t *testing.T) {
 	if err != nil || !ok || !got.Done || len(got.Owed) != 0 || !slices.Equal(got.Removed, []string{"cashpilot-repocket"}) {
 		t.Fatalf("the old row: %+v %v %v", got, ok, err)
 	}
-	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Owed: []string{"repocket"}}); err != nil {
+	owes := []SweepOwed{{"repocket", "unix:///var/run/docker.sock"}}
+	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Owed: owes}); err != nil {
 		t.Fatal(err)
 	}
-	if got, _, _ := s.GetSecureVMSweep(id); !slices.Equal(got.Owed, []string{"repocket"}) {
+	if got, _, _ := s.GetSecureVMSweep(id); !slices.Equal(got.Owed, owes) {
 		t.Fatalf("owed %q", got.Owed)
 	}
 }

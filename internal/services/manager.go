@@ -837,6 +837,15 @@ func (m *Manager) Remove(ctx context.Context, slug string, deleteData, allowCrit
 	return m.markRemoved(slug)
 }
 
+// RemoveOnEngine is Remove with the data kept, pinned to the Docker engine at
+// engine (runtime.OnEngine): every Docker request the removal sends fails
+// with runtime.ErrEngineChanged on a client of another engine, so no
+// container there is touched and the deployment row stays. An empty engine
+// pins nothing, as the Remove button does.
+func (m *Manager) RemoveOnEngine(ctx context.Context, slug, engine string) error {
+	return m.Remove(runtime.OnEngine(ctx, engine), slug, false, false)
+}
+
 // markRemoved records the removal for the reminders: the saved credentials stay,
 // and without the mark they would keep the service in use (store.MarkRemoved).
 // The service is already gone, so a failure is reported, not hidden.

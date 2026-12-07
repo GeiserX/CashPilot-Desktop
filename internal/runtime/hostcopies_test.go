@@ -393,7 +393,7 @@ func TestHostCopyListEngineChanged(t *testing.T) {
 		t.Fatalf("ResolvedEngine = %q, %v after the move", got, err)
 	}
 	l = &hostCopyLister{seen: map[string]bool{}}
-	if err := l.list(ctx, "", "unix://"+sockA); !errors.Is(err, errEngineChanged) || len(l.scan.Copies) != 0 {
+	if err := l.list(ctx, "", "unix://"+sockA); !errors.Is(err, ErrEngineChanged) || len(l.scan.Copies) != 0 {
 		t.Fatalf("a list of another engine: %v, copies %+v", err, l.scan.Copies)
 	}
 }
