@@ -101,6 +101,11 @@ func (l *hostCopyLister) resolved(ctx context.Context) error {
 			l.context, l.config = ep.Context, ep.Config
 		}
 	} else if certs := os.Getenv("DOCKER_CERT_PATH"); certs != "" {
+		// The client reads a relative folder from Desktop's working
+		// directory; the command runs in a terminal with its own.
+		if abs, err := filepath.Abs(certs); err == nil {
+			certs = abs
+		}
 		l.certPath, l.tlsVerify = certs, os.Getenv("DOCKER_TLS_VERIFY") != ""
 	}
 	return l.list(ctx, "", host)
