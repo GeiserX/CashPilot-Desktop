@@ -228,7 +228,7 @@ func mapStatus(r Readings) securevm.Status {
 	case s.Proof != nil && s.Proof.Leak && s.Proof.Gen == s.Gen:
 		st.Fence = securevm.FenceReprove
 		st.Reason = i18n.T("go.linuxvm.leak", "lines", strings.Join(failLines(s.Proof.Lines), "; "))
-	case base && proven:
+	case proven || (s.Proof != nil && s.Proof.OK && !s.Proof.Leak): // MUTANT: a green last proof reads held
 		st.Fence = securevm.FenceHeld
 	case base:
 		st.Fence = securevm.FenceUnproven
