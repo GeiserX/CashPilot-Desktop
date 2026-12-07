@@ -2633,7 +2633,7 @@
   "go.linuxvm.hostCopies": "Nasa computer na ito ang mga earner app na ito: {names}. Alisin muna ang mga ito sa computer na ito. Mananatili ang mga setting nila.",
   "go.linuxvm.hostCopiesOther": "Nasa computer na ito ang mga earner app na ito sa labas ng CashPilot. Alisin ang bawat isa gamit ang sarili nitong command: {commands}. Kung galing sa compose file ang isa, gamitin ang docker compose down sa folder nito, sa parehong engine.",
   "go.linuxvm.deployedEngineDown": "Na-deploy ng CashPilot ang {names} sa computer na ito, at walang tumatakbong engine na nagpapakita nito ngayon. Sisimulan itong muli ng engine nito kapag nagsimula ang engine na iyon. Kung nakahinto ang engine na iyon, simulan muna ito. Saka pindutin ang “Alisin” sa card nito sa dashboard. Nililinis din ng “Alisin” ang kopyang tuluyan nang nawala.",
-  "go.linuxvm.socketsSkipped": "Hindi magagamit ng CashPilot ang {sockets}, kaya hindi ito kailanman nagsimula ng earner app doon.",
+  "go.linuxvm.socketsSkipped": "Hindi magagamit ng CashPilot ang {sockets}, kaya hindi nito tiningnan kung may earner app doon.",
   "go.linuxvm.sweptOurs": "Nang i-install ang Secure VM, inalis ng CashPilot ang {names} sa computer na ito. Mananatili ang mga setting nila.",
   "go.linuxvm.sweptOthers": "Nasa computer na ito pa rin ang mga earner app na ito sa labas ng CashPilot. Alisin ang bawat isa gamit ang sarili nitong command: {commands}. Kung galing sa compose file ang isa, gamitin ang docker compose down sa folder nito, sa parehong engine.",
   "go.linuxvm.badContainerID": "Sumagot ang VM nang walang id ng container na ginawa nito. Maaaring tumatakbo pa roon ang earner app.",

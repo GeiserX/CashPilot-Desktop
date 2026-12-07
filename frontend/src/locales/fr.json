@@ -2633,7 +2633,7 @@
   "go.linuxvm.hostCopies": "Ces apps de gains sont sur cet ordinateur : {names}. Retirez-les d'abord de cet ordinateur. Leurs réglages sont conservés.",
   "go.linuxvm.hostCopiesOther": "Ces apps de gains sont sur cet ordinateur en dehors de CashPilot. Retirez chacune avec sa commande : {commands}. Si l'une vient d'un fichier compose, utilisez docker compose down dans son dossier, sur le même moteur.",
   "go.linuxvm.deployedEngineDown": "CashPilot a déployé {names} sur cet ordinateur, et aucun moteur en marche ne l'affiche maintenant. Son moteur le relance quand ce moteur démarre. Si ce moteur est arrêté, démarrez-le d'abord. Cliquez ensuite sur Supprimer dans sa carte du tableau de bord. Supprimer efface aussi une copie disparue pour de bon.",
-  "go.linuxvm.socketsSkipped": "CashPilot ne peut pas utiliser {sockets}, il n'y a donc jamais démarré d'app de gains.",
+  "go.linuxvm.socketsSkipped": "CashPilot ne peut pas utiliser {sockets}, il n'y a donc pas cherché d'apps de gains.",
   "go.linuxvm.sweptOurs": "Lors de l'installation de la Secure VM, CashPilot a retiré {names} de cet ordinateur. Leurs réglages sont conservés.",
   "go.linuxvm.sweptOthers": "Ces apps de gains sont toujours sur cet ordinateur en dehors de CashPilot. Retirez chacune avec sa commande : {commands}. Si l'une vient d'un fichier compose, utilisez docker compose down dans son dossier, sur le même moteur.",
   "go.linuxvm.badContainerID": "La VM a répondu sans l'identifiant du conteneur qu'elle a créé. L'app de gains y tourne peut-être encore.",

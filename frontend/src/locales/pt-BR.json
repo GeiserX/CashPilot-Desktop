@@ -2633,7 +2633,7 @@
   "go.linuxvm.hostCopies": "Estes apps de renda estão neste computador: {names}. Remova-os deste computador primeiro. As configurações deles continuam.",
   "go.linuxvm.hostCopiesOther": "Estes apps de renda estão neste computador fora do CashPilot. Remova cada um com o comando dele: {commands}. Se algum veio de um arquivo compose, use docker compose down na pasta dele, no mesmo mecanismo.",
   "go.linuxvm.deployedEngineDown": "O CashPilot implantou {names} neste computador, e nenhum mecanismo em execução o mostra agora. O mecanismo dele o inicia de novo quando esse mecanismo iniciar. Se esse mecanismo estiver parado, inicie-o primeiro. Depois clique em Remover no cartão dele no painel. Remover também limpa uma cópia que sumiu de vez.",
-  "go.linuxvm.socketsSkipped": "O CashPilot não consegue usar {sockets}, então nunca iniciou um app de renda ali.",
+  "go.linuxvm.socketsSkipped": "O CashPilot não consegue usar {sockets}, então não procurou apps de renda ali.",
   "go.linuxvm.sweptOurs": "Quando a Secure VM foi instalada, o CashPilot removeu {names} deste computador. As configurações deles continuam.",
   "go.linuxvm.sweptOthers": "Estes apps de renda ainda estão neste computador fora do CashPilot. Remova cada um com o comando dele: {commands}. Se algum veio de um arquivo compose, use docker compose down na pasta dele, no mesmo mecanismo.",
   "go.linuxvm.badContainerID": "A VM respondeu sem o id do contêiner que criou. O app de renda ainda pode estar rodando lá.",

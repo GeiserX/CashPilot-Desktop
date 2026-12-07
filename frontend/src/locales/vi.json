@@ -2633,7 +2633,7 @@
   "go.linuxvm.hostCopies": "Các ứng dụng kiếm tiền này có trên máy tính này: {names}. Hãy gỡ chúng khỏi máy tính này trước. Thiết lập của chúng vẫn được giữ.",
   "go.linuxvm.hostCopiesOther": "Các ứng dụng kiếm tiền này có trên máy tính này bên ngoài CashPilot. Hãy gỡ từng cái bằng lệnh của nó: {commands}. Nếu cái nào đến từ tệp compose, hãy dùng docker compose down trong thư mục của nó, trên cùng engine.",
   "go.linuxvm.deployedEngineDown": "CashPilot đã triển khai {names} trên máy tính này, và hiện không có engine nào đang chạy hiển thị nó. Engine của nó sẽ khởi động lại nó khi engine đó khởi động. Nếu engine đó đang dừng, hãy khởi động nó trước. Sau đó nhấn Gỡ trên thẻ của nó ở bảng điều khiển. Gỡ cũng dọn một bản sao đã mất hẳn.",
-  "go.linuxvm.socketsSkipped": "CashPilot không dùng được {sockets}, nên chưa bao giờ khởi động ứng dụng kiếm tiền nào ở đó.",
+  "go.linuxvm.socketsSkipped": "CashPilot không dùng được {sockets}, nên không kiểm tra ứng dụng kiếm tiền nào ở đó.",
   "go.linuxvm.sweptOurs": "Khi Secure VM được cài, CashPilot đã gỡ {names} khỏi máy tính này. Thiết lập của chúng vẫn được giữ.",
   "go.linuxvm.sweptOthers": "Các ứng dụng kiếm tiền này vẫn có trên máy tính này bên ngoài CashPilot. Hãy gỡ từng cái bằng lệnh của nó: {commands}. Nếu cái nào đến từ tệp compose, hãy dùng docker compose down trong thư mục của nó, trên cùng engine.",
   "go.linuxvm.badContainerID": "VM đã trả lời mà không kèm id của container nó tạo. Ứng dụng kiếm tiền có thể vẫn đang chạy ở đó.",

@@ -2633,7 +2633,7 @@
   "go.linuxvm.hostCopies": "这些收益应用在这台电脑上：{names}。请先从这台电脑上移除它们。它们的设置会保留。",
   "go.linuxvm.hostCopiesOther": "这些收益应用在 CashPilot 之外存在于这台电脑上。请用各自的命令逐个移除：{commands}。如果某个来自 compose 文件，请在同一引擎上于其文件夹中使用 docker compose down。",
   "go.linuxvm.deployedEngineDown": "CashPilot 在这台电脑上部署了 {names}，而现在没有正在运行的引擎显示它。它的引擎启动时会重新启动它。如果那个引擎已停止，请先启动它。然后在仪表板上它的卡片中点击“移除”。“移除”也会清除已永久消失的副本。",
-  "go.linuxvm.socketsSkipped": "CashPilot 无法使用 {sockets}，所以从未在那里启动过收益应用。",
+  "go.linuxvm.socketsSkipped": "CashPilot 无法使用 {sockets}，所以没有检查那里的收益应用。",
   "go.linuxvm.sweptOurs": "安装 Secure VM 时，CashPilot 从这台电脑上移除了 {names}。它们的设置会保留。",
   "go.linuxvm.sweptOthers": "这些收益应用仍在 CashPilot 之外存在于这台电脑上。请用各自的命令逐个移除：{commands}。如果某个来自 compose 文件，请在同一引擎上于其文件夹中使用 docker compose down。",
   "go.linuxvm.badContainerID": "VM 的回应中没有它创建的容器的 id。该收益应用可能仍在那里运行。",

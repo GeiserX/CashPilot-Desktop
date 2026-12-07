@@ -2632,7 +2632,7 @@
   "go.linuxvm.hostCopies": "These earners are on this computer: {names}. Remove them from this computer first. Their settings stay.",
   "go.linuxvm.hostCopiesOther": "These earners are on this computer outside CashPilot. Remove each one with its command: {commands}. If one came from a compose file, use docker compose down in its folder, on the same engine.",
   "go.linuxvm.deployedEngineDown": "CashPilot deployed {names} on this computer, and no running engine shows it now. Its engine starts it again when that engine starts. If that engine is stopped, start it first. Then press Remove on its card on the dashboard. Remove also clears a copy that is gone for good.",
-  "go.linuxvm.socketsSkipped": "CashPilot cannot use {sockets}, so it never started an earner there.",
+  "go.linuxvm.socketsSkipped": "CashPilot cannot use {sockets}, so it did not check them for earners.",
   "go.linuxvm.sweptOurs": "When the Secure VM was installed, CashPilot removed {names} from this computer. Their settings stay.",
   "go.linuxvm.sweptOthers": "These earners are still on this computer outside CashPilot. Remove each one with its command: {commands}. If one came from a compose file, use docker compose down in its folder, on the same engine.",
   "go.linuxvm.badContainerID": "The VM answered without the id of the container it made. The earner may still run there.",
