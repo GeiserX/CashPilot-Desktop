@@ -14,7 +14,7 @@ import (
 // install of the Linux Secure VM (docs/design/secure-linux-vm.md, "Docker
 // itself restarts containers"). The table is forward-only: no later version
 // drops or renames it, and a column it gains comes by a guarded ALTER
-// (Store.migrate).
+// (Store.migrate), as done and owed did.
 const securevmSweepsDDL = `
 	CREATE TABLE IF NOT EXISTS securevm_sweeps (
 		install_id TEXT PRIMARY KEY,

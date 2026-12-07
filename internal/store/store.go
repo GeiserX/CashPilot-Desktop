@@ -1366,14 +1366,8 @@ func (s *Store) migrate() error {
 		// Deployment.Generation.
 		{"deployments", "generation", "ALTER TABLE deployments ADD COLUMN generation TEXT NOT NULL DEFAULT ''"},
 	} {
-		has, err := s.columnExists(col.table, col.name)
-		if err != nil {
+		if err := s.addColumnIfMissing(col.table, col.name, col.ddl); err != nil {
 			return err
-		}
-		if !has {
-			if _, err := s.execWrite(col.ddl); err != nil {
-				return err
-			}
 		}
 	}
 	// A row from before Deployment.Generation, or one an older build inserted,
@@ -1405,12 +1399,8 @@ func (s *Store) migrate() error {
 		{"stopped_by_owner", `ALTER TABLE proxied_copies ADD COLUMN stopped_by_owner INTEGER NOT NULL DEFAULT 0`},
 		{"tripped", `ALTER TABLE proxied_copies ADD COLUMN tripped INTEGER NOT NULL DEFAULT 0`},
 	} {
-		if has, err := s.columnExists("proxied_copies", col.name); err != nil {
+		if err := s.addColumnIfMissing("proxied_copies", col.name, col.ddl); err != nil {
 			return err
-		} else if !has {
-			if _, err := s.execWrite(col.ddl); err != nil {
-				return err
-			}
 		}
 	}
 	if _, err = s.execWrite(routesDDL); err != nil {
@@ -1431,14 +1421,14 @@ func (s *Store) migrate() error {
 	if _, err = s.execWrite(securevmSweepsDDL); err != nil {
 		return err
 	}
-	// What a sweep still owes the services (securevm_sweeps.go); a table made
-	// before it has none.
-	if has, err := s.columnExists("securevm_sweeps", "owed"); err != nil {
+	// Whether a sweep finished, and what it still owes the services
+	// (securevm_sweeps.go); a table made before them has neither. Not done
+	// is the default, so such a record's sweep runs again.
+	if err := s.addColumnIfMissing("securevm_sweeps", "done", `ALTER TABLE securevm_sweeps ADD COLUMN done INTEGER NOT NULL DEFAULT 0`); err != nil {
 		return err
-	} else if !has {
-		if _, err := s.execWrite(`ALTER TABLE securevm_sweeps ADD COLUMN owed TEXT NOT NULL DEFAULT '[]'`); err != nil {
-			return err
-		}
+	}
+	if err := s.addColumnIfMissing("securevm_sweeps", "owed", `ALTER TABLE securevm_sweeps ADD COLUMN owed TEXT NOT NULL DEFAULT '[]'`); err != nil {
+		return err
 	}
 	if _, err = s.execWrite(securevmPlacementsDDL); err != nil {
 		return err
@@ -1464,6 +1454,25 @@ func isSafeSQLIdentifier(s string) bool {
 		}
 	}
 	return true
+}
+
+// addColumnIfMissing runs ddl, an ALTER TABLE that adds column to table,
+// when table has no such column. Two processes can open the same store at
+// once, the window and the --daemon helper, and both can find the column
+// missing. An ALTER that fails is no error when the column is there after
+// all: the other process added it.
+func (s *Store) addColumnIfMissing(table, column, ddl string) error {
+	has, err := s.columnExists(table, column)
+	if err != nil || has {
+		return err
+	}
+	if _, err := s.execWrite(ddl); err != nil {
+		if has, recheck := s.columnExists(table, column); recheck == nil && has {
+			return nil
+		}
+		return err
+	}
+	return nil
 }
 
 // columnExists reports whether table has a column of the given name. Callers pass
