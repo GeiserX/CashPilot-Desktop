@@ -949,6 +949,50 @@ func TestSweepNeverReplaysAStoredSlugAfterAFailedWrite(t *testing.T) {
 	}
 }
 
+// A slug this process keeps in memory, because the record write that
+// carried it failed, gives way to the record's entry once another process
+// wrote one: that entry holds the later read. Otherwise this process would
+// send the slug pinned to the engine it read it on, which is no longer the
+// resolved one, and write that older address back over the newer one.
+func TestSweepMemoryGivesWayToTheRecordsEntry(t *testing.T) {
+	const elsewhere = "tcp://198.51.100.7:2376"
+	l := newSweepLab(t)
+	l.copies = []allow.HostCopy{oursHere}
+	l.rows["repocket"] = true
+	// 1. The manager and the removal by ID fail, and so does the record
+	// write: this process keeps repocket on the default socket in memory.
+	l.slugErr, l.idErr = errors.New("still starting"), errors.New("device busy")
+	fs := &failingSweepStore{Store: l.st, fail: 1}
+	l.s.store = fs
+	if _, err := l.sweep(); err == nil {
+		t.Fatal("no error")
+	}
+	if !l.s.owes(sweepID) {
+		t.Fatal("this process forgot the slug its failed write carried")
+	}
+	// 2. Desktop now resolves the tcp engine, where another process reads a
+	// copy of repocket; its manager fails, the copy goes by ID, and its
+	// record owes repocket there.
+	l.idErr = nil
+	l.at = elsewhere
+	l.copies = []allow.HostCopy{{Addr: elsewhere, ID: "t1", Name: oursHere.Name, Slug: "repocket", Ours: true}}
+	if _, err := l.process().sweep(context.Background(), sweepID); err == nil {
+		t.Fatal("no error")
+	}
+	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(owedOf(rec), []store.SweepOwed{{Slug: "repocket", Addr: elsewhere}}) {
+		t.Fatalf("record %+v", rec)
+	}
+	// 3. A minute later this process takes the record's entry on.
+	l.slugErr = nil
+	l.now = l.now.Add(sweepRetry + time.Second)
+	if ran, err := l.sweep(); !ran || err != nil {
+		t.Fatalf("sweep = %v, %v", ran, err)
+	}
+	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); len(rec.Owed) != 0 || l.rows["repocket"] {
+		t.Fatalf("record %+v, rows %v", rec, l.rows)
+	}
+}
+
 // A retry on the resolved engine that fails leaves the slug owed on the
 // engine its copies were last read on. Only a removal there that succeeds
 // moves it. Otherwise a tcp DOCKER_HOST that no list reads would keep the
