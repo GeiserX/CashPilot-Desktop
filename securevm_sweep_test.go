@@ -1669,7 +1669,11 @@ func TestSweepLoopRunsUntilTheRecordIsDone(t *testing.T) {
 			l.slugErr = err
 			l.now = l.now.Add(sweepRetry + time.Second)
 			l.mu.Unlock()
-			l.tick <- struct{}{}
+			select {
+			case l.tick <- struct{}{}:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the loop ended without another run")
+			}
 			if err != nil {
 				ran(2)
 			}
