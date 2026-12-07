@@ -66,8 +66,10 @@ type sweepLab struct {
 	// others are the addresses each list reads besides the resolved engine's,
 	// as ListHostCopies reads the default socket and the home-folder ones.
 	others []string
-	// gateClosed is what the sweep's closed check answers.
+	// gateClosed is install.json naming sweepID with the gate closed.
 	gateClosed bool
+	// gateUnread is install.json failing to read.
+	gateUnread bool
 	now        time.Time
 	// canon is each process's canon, and how the manager's pin compares
 	// engines; nil compares addresses as they are.
@@ -105,7 +107,17 @@ func newSweepLab(t *testing.T) *sweepLab {
 func (l *sweepLab) process() *hostCopySweeper {
 	s := newHostCopySweeper(l.list, l.removeSlug, l.removeID, l.st)
 	s.now = func() time.Time { l.mu.Lock(); defer l.mu.Unlock(); return l.now }
-	s.closed = func(id string) bool { l.mu.Lock(); defer l.mu.Unlock(); return l.gateClosed && id == sweepID }
+	s.gate = func(id string) sweepGate {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		switch {
+		case l.gateUnread:
+			return sweepGateUnread
+		case l.gateClosed && id == sweepID:
+			return sweepGateClosed
+		}
+		return sweepGateOver
+	}
 	s.resolved = func() (string, error) { l.mu.Lock(); defer l.mu.Unlock(); return l.resolvedAt(), nil }
 	s.canon = l.canon
 	s.pause = func() bool {
@@ -1639,8 +1651,8 @@ func looping(s *hostCopySweeper) bool {
 
 // The process the gate starts once per install, as the --daemon helper with
 // no window, runs a sweep that failed again a minute later, and keeps on
-// until the record is done and owes nothing. Then its loop ends. So does a
-// loop whose install is no longer closed.
+// until the record is done and owes nothing. Its loop goes on, and ends once
+// its install is no longer closed.
 func TestSweepLoopRunsUntilTheRecordIsDone(t *testing.T) {
 	t.Run("a failed sweep", func(t *testing.T) {
 		l := newSweepLab(t)
@@ -1678,8 +1690,21 @@ func TestSweepLoopRunsUntilTheRecordIsDone(t *testing.T) {
 				ran(2)
 			}
 		}
-		waitUntil(t, "the loop's end", func() bool { return !looping(l.s) })
+		waitUntil(t, "the third run", func() bool {
+			rec, _, _ := l.st.GetSecureVMSweep(sweepID)
+			return rec.Done && idle(l.s)
+		})
 		settledAll(t, l)
+		// One more minute reads the done record and lists nothing.
+		l.next()
+		l.mu.Lock()
+		fourth := l.now
+		l.mu.Unlock()
+		waitUntil(t, "the fourth run", func() bool {
+			l.s.mu.Lock()
+			defer l.s.mu.Unlock()
+			return l.s.lastTry[sweepID].Equal(fourth) && !l.s.running[sweepID]
+		})
 		if l.row("repocket") || l.lists != 6 || len(l.slugs) != 5 {
 			t.Fatalf("row %v after %d lists and manager calls %q, want 3 runs", l.row("repocket"), l.lists, l.slugs)
 		}
@@ -1692,7 +1717,10 @@ func TestSweepLoopRunsUntilTheRecordIsDone(t *testing.T) {
 			t.Fatal(err)
 		}
 		l.s.trigger(sweepID)
-		waitUntil(t, "the loop's end", func() bool { return !looping(l.s) })
+		waitUntil(t, "the entry settles", func() bool {
+			rec, _, _ := l.st.GetSecureVMSweep(sweepID)
+			return len(rec.Owed) == 0 && idle(l.s)
+		})
 		settledAll(t, l)
 		if l.row("repocket") {
 			t.Fatal("the row stayed")
@@ -1729,4 +1757,115 @@ func TestSweepEntryFromBeforeTheGenerationGoesAsTheButtonDoes(t *testing.T) {
 		t.Fatalf("row %v, marked %v", l.row("repocket"), l.marked("repocket"))
 	}
 	settledAll(t, l)
+}
+
+// idle reports no sweep of sweepID running in s.
+func idle(s *hostCopySweeper) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.running[sweepID]
+}
+
+// next lets the loop run once more, a minute later, and fails when the loop
+// ended.
+func (l *sweepLab) next() {
+	l.t.Helper()
+	l.mu.Lock()
+	l.now = l.now.Add(sweepRetry + time.Second)
+	l.mu.Unlock()
+	select {
+	case l.tick <- struct{}{}:
+	case <-time.After(5 * time.Second):
+		l.t.Fatal("the loop ended without another run")
+	}
+}
+
+// The loop of the process the gate starts once per install, the --daemon
+// helper with no window, goes on for as long as install.json names this
+// install closed. A record that is done when another process writes an
+// entry into it and exits, or a read of install.json that fails, never ends
+// it: its next run settles what is owed.
+func TestSweepLoopStaysWhileTheInstallIsClosed(t *testing.T) {
+	t.Run("an entry written after the record is done", func(t *testing.T) {
+		l := newSweepLab(t)
+		g := l.deploy("repocket")
+		l.s.trigger(sweepID)
+		waitUntil(t, "the first run", func() bool {
+			rec, ok, _ := l.st.GetSecureVMSweep(sweepID)
+			return ok && rec.Done && idle(l.s)
+		})
+		// The window's sweep read no record before this one. Its manager
+		// call failed after its copy went by ID, it wrote the entry into
+		// the done record, and the window closed.
+		if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID, Done: true,
+			Owed: []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr, Gen: g}}}); err != nil {
+			t.Fatal(err)
+		}
+		l.next()
+		waitUntil(t, "the entry settles", func() bool {
+			rec, _, _ := l.st.GetSecureVMSweep(sweepID)
+			return len(rec.Owed) == 0 && idle(l.s)
+		})
+		settledAll(t, l)
+		if l.row("repocket") {
+			t.Fatal("the row of a copy that is gone stayed")
+		}
+		if !looping(l.s) {
+			t.Fatal("the loop ended while the install is closed")
+		}
+	})
+	t.Run("a read of install.json that fails", func(t *testing.T) {
+		l := newSweepLab(t)
+		l.copies = []allow.HostCopy{oursHere}
+		l.deploy("repocket")
+		l.onList = func(n int) {
+			if n == 1 {
+				l.gateUnread = true
+			}
+		}
+		l.s.trigger(sweepID)
+		waitUntil(t, "the first run", func() bool {
+			l.mu.Lock()
+			lists := l.lists
+			l.mu.Unlock()
+			return lists == 1 && idle(l.s)
+		})
+		if len(l.slugs) != 0 || len(l.ids) != 0 {
+			t.Fatalf("removed %q and %q with install.json unread", l.slugs, l.ids)
+		}
+		l.mu.Lock()
+		l.gateUnread, l.onList = false, nil
+		l.mu.Unlock()
+		l.next()
+		waitUntil(t, "the next run", func() bool {
+			rec, _, _ := l.st.GetSecureVMSweep(sweepID)
+			return rec.Done && idle(l.s)
+		})
+		settledAll(t, l)
+		if l.row("repocket") || len(l.copies) != 0 {
+			t.Fatalf("row %v, left %+v", l.row("repocket"), l.copies)
+		}
+	})
+}
+
+// install.json read as over ends the loop: another install, no install.json,
+// another user's, or phase removed. A read that failed, or a closed gate
+// that names no install, stops the removals and keeps the loop.
+func TestReadSweepGate(t *testing.T) {
+	other := strings.Repeat("fedcba9876543210", 2)
+	for _, c := range []struct {
+		name string
+		st   allow.GateState
+		want sweepGate
+	}{
+		{"this install, closed", allow.GateState{Closed: true, InstallID: sweepID}, sweepGateClosed},
+		{"a read that failed", allow.GateState{Closed: true, Why: "install.json: permission denied"}, sweepGateUnread},
+		{"another install", allow.GateState{Closed: true, InstallID: other}, sweepGateOver},
+		{"not closed", allow.GateState{InstallID: sweepID, Why: "phase removed"}, sweepGateOver},
+		{"no install.json", allow.GateState{Why: "no install.json"}, sweepGateOver},
+	} {
+		if got := readSweepGate(c.st, sweepID); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
 }

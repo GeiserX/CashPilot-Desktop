@@ -31,8 +31,10 @@ import (
 // a later run finds the finished record and does nothing. Two processes can
 // still run it at once. Then the store adds the second record to the first,
 // so the line that says what Desktop removed stays. A sweep that fails keeps
-// what it removed in a record that is not done, and the process that ran it
-// runs it again a minute later, until the record is done and owes nothing.
+// what it removed in a record that is not done. The process that ran it
+// reads the record again each minute for as long as install.json names this
+// install closed, and runs the sweep while the record is not done or owes an
+// entry.
 //
 // A removal through the services that is still owed goes in the record as
 // an entry: the slug, the address of the engine its copies were last read
@@ -89,9 +91,8 @@ type hostCopySweeper struct {
 	canon func(string) string
 	store sweepStore
 	now   func() time.Time
-	// closed reports that root's install.json still names installID with
-	// the gate closed.
-	closed func(installID string) bool
+	// gate is what root's install.json says of installID now.
+	gate func(installID string) sweepGate
 	// pause waits between two runs of the loop, and reports false to end it.
 	pause func() bool
 
@@ -126,18 +127,46 @@ func (a *App) wireSecureVMSweep() {
 	a.secureVMSweeper = newHostCopySweeper(runtime.ListHostCopies, a.services.RemoveOnEngine, runtime.RemoveHostCopy, a.store)
 	a.secureVMSweeper.resolved = runtime.ResolvedEngine
 	a.secureVMSweeper.canon = runtime.CanonicalEngine
-	a.secureVMSweeper.closed = func(installID string) bool {
-		st := allow.ReadGate(allow.InstallFile, os.Getuid())
-		return st.Closed && st.InstallID == installID
+	a.secureVMSweeper.gate = func(installID string) sweepGate {
+		return readSweepGate(allow.ReadGate(allow.InstallFile, os.Getuid()), installID)
 	}
 	runtime.SetSecureVMInstallSeen(a.secureVMSweeper.trigger)
 }
 
+// sweepGate is what install.json says of the install a sweep runs for.
+type sweepGate int
+
+const (
+	// sweepGateUnread is a read that failed, or a closed gate that names no
+	// install: no removal runs, and the loop goes on.
+	sweepGateUnread sweepGate = iota
+	// sweepGateClosed names this install with the gate closed.
+	sweepGateClosed
+	// sweepGateOver names another install, or no closed gate of this user:
+	// the loop ends.
+	sweepGateOver
+)
+
+// readSweepGate is what st says of installID.
+func readSweepGate(st allow.GateState, installID string) sweepGate {
+	switch {
+	case !st.Closed:
+		return sweepGateOver
+	case st.InstallID == installID:
+		return sweepGateClosed
+	case st.InstallID == "":
+		return sweepGateUnread
+	}
+	return sweepGateOver
+}
+
 // trigger starts the loop of installID's sweep in the background, unless
-// this process runs it already. The loop runs the sweep, and again after a
-// minute for as long as the record is not done or still owes an entry, and
-// the install is still closed. So the --daemon helper, which the gate
-// starts once per install, finishes a sweep with no window open.
+// this process runs it already. The loop runs the sweep, and again each
+// minute for as long as install.json does not read as over for this
+// install. A run whose record is done and owes nothing reads the record and
+// stops there. So the --daemon helper, which the gate starts once per
+// install, finishes an entry another process writes later, with no window
+// open.
 func (s *hostCopySweeper) trigger(installID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -156,22 +185,12 @@ func (s *hostCopySweeper) loop(installID string) {
 	}()
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), sweepTimeout)
-		_, err := s.sweep(ctx, installID)
+		_, _ = s.sweep(ctx, installID)
 		cancel()
-		if errors.Is(err, errSweepInstallGone) || s.closed != nil && !s.closed(installID) || s.finished(installID) || !s.pause() {
+		if s.gate != nil && s.gate(installID) == sweepGateOver || !s.pause() {
 			return
 		}
 	}
-}
-
-// finished reports a record that is done and owes nothing, with nothing
-// this process could not record.
-func (s *hostCopySweeper) finished(installID string) bool {
-	rec, ok, err := s.store.GetSecureVMSweep(installID)
-	s.mu.Lock()
-	_, pending := s.pending[installID]
-	s.mu.Unlock()
-	return err == nil && ok && rec.Done && len(rec.Owed) == 0 && !pending
 }
 
 // seen is the engine's InstallSeen: what the sweep of installID did, as
@@ -212,8 +231,8 @@ func (s *hostCopySweeper) sweep(ctx context.Context, installID string) (bool, er
 		return false, nil
 	}
 	var keep func() bool
-	if s.closed != nil {
-		keep = func() bool { return s.closed(installID) }
+	if s.gate != nil {
+		keep = func() bool { return s.gate(installID) == sweepGateClosed }
 	}
 	run, err := s.removeOurs(ctx, keep, carried)
 	removed := slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(p.removed), run.removed...))))
