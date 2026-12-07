@@ -1123,7 +1123,7 @@ func TestInstallShowsTheCommandOnlyWithNoHostCopy(t *testing.T) {
 	ours2 := allow.HostCopy{Engine: "unix:///run/podman/podman.sock", Name: "cashpilot-iproyal", Slug: "iproyal", Ours: true}
 	other := allow.HostCopy{Addr: "unix:///var/run/docker.sock", Name: "repocket-from-compose", Slug: "repocket"}
 	podman := allow.HostCopy{Engine: "unix:///run/podman/podman.sock", Addr: "unix:///run/podman/podman.sock", Name: "cashpilot-honeygain", Slug: "honeygain", State: "exited"}
-	otherCmd := "repocket-from-compose: docker -H unix:///var/run/docker.sock rm -f repocket-from-compose"
+	otherCmd := "repocket-from-compose: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H unix:///var/run/docker.sock rm -f repocket-from-compose"
 	for _, c := range []struct {
 		name       string
 		copies     []allow.HostCopy
@@ -1244,7 +1244,7 @@ func TestInstallShowsTheCommandOnlyWithNoHostCopy(t *testing.T) {
 // that named it, in the config folder Desktop read it from, or by
 // DOCKER_HOST's address with the TLS Desktop used. The terminal's
 // DOCKER_TLS and DOCKER_TLS_VERIFY cannot turn on TLS, or its check, that
-// Desktop did not use. TLS without the check names no CA file, so the
+// Desktop did not use, on a docker socket or over tcp. TLS without the check names no CA file, so the
 // docker CLI does not open a ca.pem that Desktop never read. An address a
 // shell would split is quoted.
 func TestOtherCopyCommands(t *testing.T) {
@@ -1265,15 +1265,15 @@ func TestOtherCopyCommands(t *testing.T) {
 	}}
 	want := []string{
 		"cashpilot-honeygain: podman --url unix:///run/podman/podman.sock rm -f " + id('1'),
-		"earn: docker -H unix:///var/run/docker.sock rm -f earn",
+		"earn: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H unix:///var/run/docker.sock rm -f earn",
 		"hg: podman --url unix:///run/user/1000/podman/podman.sock rm -f " + id('2'),
 		"pep: docker -H tcp://192.0.2.7:2376 --tlsverify --tlscacert '/home/alex/docker certs/ca.pem' " +
 			"--tlscert '/home/alex/docker certs/cert.pem' --tlskey '/home/alex/docker certs/key.pem' rm -f " + id('7'),
 		"pip: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H tcp://192.0.2.6:2375 rm -f " + id('6'),
 		"pop: docker --config '/home/alex/docker config' --context remote rm -f " + id('5'),
 		"pup: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H tcp://192.0.2.8:2376 --tls --tlscacert '' --tlscert /home/alex/certs/cert.pem --tlskey /home/alex/certs/key.pem rm -f " + id('8'),
-		"repocket-mine: docker -H unix:///var/run/docker.sock rm -f " + id('3'),
-		"repocket-spaced: docker -H 'unix:///home/alex/VM Tools/docker.sock' rm -f " + id('4'),
+		"repocket-mine: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H unix:///var/run/docker.sock rm -f " + id('3'),
+		"repocket-spaced: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H 'unix:///home/alex/VM Tools/docker.sock' rm -f " + id('4'),
 	}
 	if got := OtherCopyCommands(scan); !slices.Equal(got, want) {
 		t.Fatalf("commands\n got %q\nwant %q", got, want)
