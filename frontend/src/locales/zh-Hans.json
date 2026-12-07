@@ -2589,6 +2589,8 @@
   "go.linuxvm.stale": "守护程序已有 {age} 没有检查隔离墙。如果一直这样，请重启电脑。",
   "go.linuxvm.stopped": "VM 已停止。",
   "go.linuxvm.leak": "一次证明发现了泄漏，所以 VM 会保持断网，直到你点击“启动”。回应 VM 的内容：{lines}",
+  "go.linuxvm.leakUncut": "一次证明发现了泄漏，而 CashPilot 无法确认 VM 已断网。请在终端中运行 {command}。回应 VM 的内容：{lines}",
+  "go.linuxvm.proofLeak": "证明发现了泄漏。回应 VM 的内容：{lines}",
   "go.linuxvm.checking": "守护程序正在检查新的隔离墙。",
   "go.linuxvm.listingUnread": "CashPilot 无法读取 VM 中的收益应用列表，所以隔离墙仍未证明。",
   "go.linuxvm.cut": "守护程序已让 VM 断网。",

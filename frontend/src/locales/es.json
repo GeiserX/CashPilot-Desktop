@@ -2589,6 +2589,8 @@
   "go.linuxvm.stale": "El guardián no revisa la barrera desde hace {age}. Reinicia el ordenador si sigue así.",
   "go.linuxvm.stopped": "La VM está detenida.",
   "go.linuxvm.leak": "Una comprobación encontró una fuga, así que la VM sigue desconectada hasta que pulses Iniciar. Lo que respondió a la VM: {lines}",
+  "go.linuxvm.leakUncut": "Una comprobación encontró una fuga, y CashPilot no puede confirmar que la VM esté desconectada. Ejecuta {command} en un terminal. Lo que respondió a la VM: {lines}",
+  "go.linuxvm.proofLeak": "La comprobación encontró una fuga. Lo que respondió a la VM: {lines}",
   "go.linuxvm.checking": "El guardián está revisando la nueva barrera.",
   "go.linuxvm.listingUnread": "CashPilot no puede leer la lista de apps de ingresos de la VM, así que la barrera sigue sin comprobar.",
   "go.linuxvm.cut": "El guardián desconectó la VM de la red.",

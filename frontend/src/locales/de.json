@@ -2589,6 +2589,8 @@
   "go.linuxvm.stale": "Der Wächter hat die Sperre seit {age} nicht geprüft. Starte den Computer neu, wenn das so bleibt.",
   "go.linuxvm.stopped": "Die VM ist gestoppt.",
   "go.linuxvm.leak": "Ein Beweis hat ein Leck gefunden, deshalb bleibt das Gastsystem getrennt, bis du auf „Starten“ klickst. Was dem Gastsystem geantwortet hat: {lines}",
+  "go.linuxvm.leakUncut": "Ein Beweis hat ein Leck gefunden, und CashPilot kann nicht bestätigen, dass das Gastsystem getrennt ist. Führe {command} in einem Terminal aus. Was dem Gastsystem geantwortet hat: {lines}",
+  "go.linuxvm.proofLeak": "Der Beweis hat ein Leck gefunden. Was dem Gastsystem geantwortet hat: {lines}",
   "go.linuxvm.checking": "Der Wächter prüft die neue Sperre.",
   "go.linuxvm.listingUnread": "CashPilot kann die Liste der Verdienst-Apps in der VM nicht lesen, deshalb bleibt die Sperre unbewiesen.",
   "go.linuxvm.cut": "Der Wächter hat das Gastsystem vom Netzwerk getrennt.",

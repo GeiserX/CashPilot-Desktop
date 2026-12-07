@@ -2589,6 +2589,8 @@
   "go.linuxvm.stale": "Penjaga belum memeriksa pagar selama {age}. Mulai ulang komputer jika ini berlanjut.",
   "go.linuxvm.stopped": "VM berhenti.",
   "go.linuxvm.leak": "Sebuah pembuktian menemukan kebocoran, jadi guest tetap terputus sampai Anda menekan Mulai. Yang menjawab guest: {lines}",
+  "go.linuxvm.leakUncut": "Sebuah pembuktian menemukan kebocoran, dan CashPilot tidak dapat memastikan guest terputus. Jalankan {command} di terminal. Yang menjawab guest: {lines}",
+  "go.linuxvm.proofLeak": "Pembuktian menemukan kebocoran. Yang menjawab guest: {lines}",
   "go.linuxvm.checking": "Penjaga sedang memeriksa pagar baru.",
   "go.linuxvm.listingUnread": "CashPilot tidak dapat membaca daftar aplikasi penghasil di VM, jadi pagar tetap belum dibuktikan.",
   "go.linuxvm.cut": "Penjaga memutus guest dari jaringan.",

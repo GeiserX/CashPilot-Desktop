@@ -2589,6 +2589,8 @@
   "go.linuxvm.stale": "Il guardiano non controlla la barriera da {age}. Riavvia il computer se continua così.",
   "go.linuxvm.stopped": "La VM è ferma.",
   "go.linuxvm.leak": "Una prova ha trovato una fuga, quindi il guest resta scollegato finché non premi Avvia. Cosa ha risposto al guest: {lines}",
+  "go.linuxvm.leakUncut": "Una prova ha trovato una fuga, e CashPilot non può confermare che il guest sia scollegato. Esegui {command} in un terminale. Cosa ha risposto al guest: {lines}",
+  "go.linuxvm.proofLeak": "La prova ha trovato una fuga. Cosa ha risposto al guest: {lines}",
   "go.linuxvm.checking": "Il guardiano sta controllando la nuova barriera.",
   "go.linuxvm.listingUnread": "CashPilot non riesce a leggere l'elenco delle app di guadagno nella VM, quindi la barriera resta non dimostrata.",
   "go.linuxvm.cut": "Il guardiano ha scollegato il guest dalla rete.",

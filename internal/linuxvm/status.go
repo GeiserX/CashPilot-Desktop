@@ -193,11 +193,20 @@ func Map(r Readings) securevm.Status {
 	pathOK := r.Host != nil && r.HostErr == nil && PathMatches(s.Path, *r.Host)
 	base := s.Guard.State == GuardOK && s.HostRules == RulesOK && s.Tap == TapUp && pathOK
 	earnersSeen := r.Managed == 0 || (s.Proof != nil && s.Proof.Earners != nil && *s.Proof.Earners > 0)
-	proven := s.Proof != nil && s.Proof.OK && !s.Proof.Leak && s.Proof.Gen == s.Gen && r.ListingOK && earnersSeen
+	// st.Proof.Green is ok and no leak, and every line parses: a proof
+	// Desktop cannot read is not held.
+	proven := s.Proof != nil && st.Proof != nil && st.Proof.Green && s.Proof.Gen == s.Gen && r.ListingOK && earnersSeen
 	switch {
 	case s.Proof != nil && s.Proof.Leak && s.Proof.Gen == s.Gen:
-		st.Fence = securevm.FenceReprove
-		st.Reason = i18n.T("go.linuxvm.leak", "lines", strings.Join(failLines(s.Proof.Lines), "; "))
+		// The proof's hold lowers the tap but ignores a failure to
+		// (leak_hold, :776-786). Cut is said only of a tap that reads down,
+		// as for a stopped VM.
+		lines := strings.Join(failLines(s.Proof.Lines), "; ")
+		st.Fence, st.Reason = securevm.FenceReprove, i18n.T("go.linuxvm.leak", "lines", lines)
+		if s.Tap != TapDown {
+			st.Fence = securevm.FenceUnknown
+			st.Reason = i18n.T("go.linuxvm.leakUncut", "lines", lines, "command", "sudo cashpilot-vm stop")
+		}
 	case base && proven:
 		st.Fence = securevm.FenceHeld
 	case base:
@@ -396,7 +405,9 @@ func MapProof(p *ProofJSON) *securevm.Proof {
 	out.Steps = append(out.Steps, steps...)
 	switch {
 	case p.Leak:
-		out.Why = i18n.T("go.linuxvm.leak", "lines", strings.Join(failLines(p.Lines), "; "))
+		// The proof alone cannot see the tap, so it says what answered and
+		// not that the guest is cut off; the fence row says that.
+		out.Why = i18n.T("go.linuxvm.proofLeak", "lines", strings.Join(failLines(p.Lines), "; "))
 	case out.Green:
 		out.Why = i18n.T("go.linuxvm.guestReports")
 	default:

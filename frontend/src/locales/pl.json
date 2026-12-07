@@ -2589,6 +2589,8 @@
   "go.linuxvm.stale": "Strażnik nie sprawdzał bariery od {age}. Uruchom ponownie komputer, jeśli to się utrzyma.",
   "go.linuxvm.stopped": "VM jest zatrzymana.",
   "go.linuxvm.leak": "Sprawdzenie wykryło wyciek, więc system gościa pozostaje odcięty, dopóki nie klikniesz Uruchom. Co odpowiedziało systemowi gościa: {lines}",
+  "go.linuxvm.leakUncut": "Sprawdzenie wykryło wyciek, a CashPilot nie może potwierdzić, że system gościa jest odcięty. Uruchom {command} w terminalu. Co odpowiedziało systemowi gościa: {lines}",
+  "go.linuxvm.proofLeak": "Sprawdzenie wykryło wyciek. Co odpowiedziało systemowi gościa: {lines}",
   "go.linuxvm.checking": "Strażnik sprawdza nową barierę.",
   "go.linuxvm.listingUnread": "CashPilot nie może odczytać listy aplikacji zarobkowych w VM, więc bariera pozostaje niesprawdzona.",
   "go.linuxvm.cut": "Strażnik odciął system gościa od sieci.",
