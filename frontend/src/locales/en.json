@@ -2588,6 +2588,8 @@
   "go.linuxvm.stale": "The guard has not checked the fence for {age}. Restart the computer if this stays.",
   "go.linuxvm.stopped": "The VM is stopped.",
   "go.linuxvm.leak": "A proof found a leak, so the guest stays cut off until you press Start. What answered the guest: {lines}",
+  "go.linuxvm.leakUncut": "A proof found a leak, and CashPilot cannot confirm the guest is cut off. Run {command} in a terminal. What answered the guest: {lines}",
+  "go.linuxvm.proofLeak": "The proof found a leak. What answered the guest: {lines}",
   "go.linuxvm.checking": "The guard is checking the new fence.",
   "go.linuxvm.listingUnread": "CashPilot cannot read the list of earners in the VM, so the fence stays unproven.",
   "go.linuxvm.cut": "The guard cut the guest off the network.",

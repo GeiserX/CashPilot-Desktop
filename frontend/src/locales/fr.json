@@ -2589,6 +2589,8 @@
   "go.linuxvm.stale": "Le gardien n'a pas vérifié la barrière depuis {age}. Redémarrez l'ordinateur si cela persiste.",
   "go.linuxvm.stopped": "La VM est arrêtée.",
   "go.linuxvm.leak": "Une preuve a trouvé une fuite, l'invité reste donc coupé jusqu'à ce que vous cliquiez sur Démarrer. Ce qui a répondu à l'invité : {lines}",
+  "go.linuxvm.leakUncut": "Une preuve a trouvé une fuite, et CashPilot ne peut pas confirmer que l'invité est coupé. Exécutez {command} dans un terminal. Ce qui a répondu à l'invité : {lines}",
+  "go.linuxvm.proofLeak": "La preuve a trouvé une fuite. Ce qui a répondu à l'invité : {lines}",
   "go.linuxvm.checking": "Le gardien vérifie la nouvelle barrière.",
   "go.linuxvm.listingUnread": "CashPilot ne peut pas lire la liste des apps de gains dans la VM, la barrière reste donc non prouvée.",
   "go.linuxvm.cut": "Le gardien a coupé l'invité du réseau.",

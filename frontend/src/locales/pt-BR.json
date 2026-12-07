@@ -2589,6 +2589,8 @@
   "go.linuxvm.stale": "O guardião não verifica a barreira há {age}. Reinicie o computador se isso continuar.",
   "go.linuxvm.stopped": "A VM está parada.",
   "go.linuxvm.leak": "Uma comprovação encontrou um vazamento, então a VM convidada continua desconectada até você clicar em Iniciar. O que respondeu à VM convidada: {lines}",
+  "go.linuxvm.leakUncut": "Uma comprovação encontrou um vazamento, e o CashPilot não consegue confirmar que a VM convidada está desconectada. Execute {command} em um terminal. O que respondeu à VM convidada: {lines}",
+  "go.linuxvm.proofLeak": "A comprovação encontrou um vazamento. O que respondeu à VM convidada: {lines}",
   "go.linuxvm.checking": "O guardião está verificando a nova barreira.",
   "go.linuxvm.listingUnread": "O CashPilot não consegue ler a lista de apps de renda na VM, então a barreira continua não comprovada.",
   "go.linuxvm.cut": "O guardião desconectou a VM convidada da rede.",

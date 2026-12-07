@@ -3,6 +3,7 @@ package linuxvm
 import (
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -48,7 +49,17 @@ func neverHeldFlips() []flip {
 		{"no proof", func(r *Readings) { r.Status.Proof = nil }, ""},
 		{"a proof of another gen", func(r *Readings) { r.Status.Proof.Gen = fixtureGen - 1 }, ""},
 		{"a red proof", func(r *Readings) { r.Status.Proof.OK = false }, ""},
-		{"a leak with ok still set", func(r *Readings) { r.Status.Proof.Leak = true }, securevm.FenceReprove},
+		// Guest text in a proof line can carry a newline, and the next line
+		// then has a head Desktop does not know: a proof it cannot read is
+		// not held.
+		{"a proof line Desktop cannot read", func(r *Readings) {
+			r.Status.Proof.Lines = append(slices.Clone(r.Status.Proof.Lines), "XXXXXXinjected by the guest")
+		}, securevm.FenceUnproven},
+		// The tap reads up, so Desktop cannot say the guest is cut off.
+		{"a leak with ok still set", func(r *Readings) { r.Status.Proof.Leak = true }, securevm.FenceUnknown},
+		{"a leak with ok still set and the tap down", func(r *Readings) {
+			r.Status.Proof.Leak, r.Status.Tap = true, TapDown
+		}, securevm.FenceReprove},
 		// gen moved after the leak, so the leak row does not match: the tap
 		// is down, so the page reads cut, not reprove-needed.
 		{"a leak proof of an older gen with the tap down", func(r *Readings) {
@@ -107,6 +118,23 @@ func TestStatusNeverHeld(t *testing.T) {
 	// The flips must not have changed the fixture itself.
 	if again := Map(heldReadingsFixture(t)); again.Fence != securevm.FenceHeld {
 		t.Fatal("a flip leaked into the fixture")
+	}
+}
+
+// The proof card and the fence row agree on a proof Desktop cannot read: the
+// card shows it broken, and the fence is not held.
+func TestAnUnreadableProofIsNotHeld(t *testing.T) {
+	r := clone(heldReadingsFixture(t))
+	r.Status.Proof.Lines = append(slices.Clone(r.Status.Proof.Lines), "XXXXXXinjected by the guest")
+	st := Map(r)
+	if st.Proof == nil || st.Proof.Green {
+		t.Fatalf("proof card %+v, want not green", st.Proof)
+	}
+	if !slices.ContainsFunc(st.Proof.Steps, func(s securevm.ProofStep) bool { return s.Outcome == securevm.Broken }) {
+		t.Fatalf("proof steps %+v, want a broken step", st.Proof.Steps)
+	}
+	if st.Fence != securevm.FenceUnproven {
+		t.Fatalf("fence %q (reason %q), want unproven", st.Fence, st.Reason)
 	}
 }
 
@@ -317,7 +345,12 @@ func TestNetworkNeedsAllThreeFacts(t *testing.T) {
 			if st.Network != securevm.NetDisconnected {
 				t.Fatalf("network %q, want disconnected", st.Network)
 			}
-			if st.Fence == securevm.FenceHeld && st.Reason != c.why {
+			// None of these facts touches the fence: it stays held, and the
+			// reason is Network's own.
+			if st.Fence != securevm.FenceHeld {
+				t.Fatalf("fence %q (reason %q), want held", st.Fence, st.Reason)
+			}
+			if st.Reason != c.why {
 				t.Fatalf("reason %q, want %q", st.Reason, c.why)
 			}
 		})
@@ -406,12 +439,29 @@ func TestALeakReadsReproveWithTheFailLines(t *testing.T) {
 	r := clone(heldReadingsFixture(t))
 	r.Status.Proof.OK, r.Status.Proof.Leak = false, true
 	r.Status.Proof.Lines = append(r.Status.Proof.Lines, "FAIL  lan-device 192.0.2.20:22 answered the guest (reached)")
+	// The proof's hold lowered the tap: the guest stays cut off until Start.
+	r.Status.Tap = TapDown
 	st := Map(r)
 	if st.Fence != securevm.FenceReprove || st.Reason != i18n.T("go.linuxvm.leak", "lines", "lan-device 192.0.2.20:22 answered the guest (reached)") {
 		t.Fatalf("fence %q reason %q", st.Fence, st.Reason)
 	}
+	// The hold could not lower the tap, or the tap cannot be read: Desktop
+	// cannot say the guest is cut off, so it says how to cut it.
+	for _, tap := range []string{TapUp, TapUnreadable} {
+		r.Status.Tap = tap
+		st := Map(r)
+		want := i18n.T("go.linuxvm.leakUncut", "lines", "lan-device 192.0.2.20:22 answered the guest (reached)", "command", "sudo cashpilot-vm stop")
+		if st.Fence != securevm.FenceUnknown || st.Reason != want {
+			t.Fatalf("a leak with the tap %s reads %q (reason %q), want unknown with %q", tap, st.Fence, st.Reason, want)
+		}
+	}
+	// The proof card cannot see the tap, so it does not say cut off either.
+	if p := MapProof(r.Status.Proof); p.Why != i18n.T("go.linuxvm.proofLeak", "lines", "lan-device 192.0.2.20:22 answered the guest (reached)") {
+		t.Fatalf("the proof card says %q", p.Why)
+	}
 	// Start moves gen past the leak proof: with the tap up again the old
 	// leak no longer matches, and the page reads unproven.
+	r.Status.Tap = TapUp
 	r.Status.Gen++
 	if st := Map(r); st.Fence != securevm.FenceUnproven {
 		t.Fatalf("after Start the old leak reads %q, want unproven", st.Fence)

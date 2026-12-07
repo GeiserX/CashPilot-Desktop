@@ -1193,7 +1193,7 @@ func TestVerifyWaitsForAProofOfTheGenInForce(t *testing.T) {
 		s.Proof.Lines = []string{"FAIL  lan-device 192.0.2.20:22 answered the guest (reached)"}
 		l.writeJSON(StatusFile, s)
 		p, err := l.e.Verify(context.Background(), nil)
-		if err != nil || p.Green || p.Why != i18n.T("go.linuxvm.leak", "lines", "lan-device 192.0.2.20:22 answered the guest (reached)") {
+		if err != nil || p.Green || p.Why != i18n.T("go.linuxvm.proofLeak", "lines", "lan-device 192.0.2.20:22 answered the guest (reached)") {
 			t.Fatalf("Verify = %+v, %v", p, err)
 		}
 	})

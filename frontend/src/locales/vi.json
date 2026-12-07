@@ -2589,6 +2589,8 @@
   "go.linuxvm.stale": "Bộ canh gác chưa kiểm tra hàng rào trong {age}. Hãy khởi động lại máy tính nếu tình trạng này kéo dài.",
   "go.linuxvm.stopped": "VM đã dừng.",
   "go.linuxvm.leak": "Một lần chứng minh đã phát hiện rò rỉ, nên VM khách vẫn bị ngắt cho đến khi bạn nhấn Khởi động. Những gì đã phản hồi VM khách: {lines}",
+  "go.linuxvm.leakUncut": "Một lần chứng minh đã phát hiện rò rỉ, và CashPilot không thể xác nhận VM khách đã bị ngắt. Hãy chạy {command} trong terminal. Những gì đã phản hồi VM khách: {lines}",
+  "go.linuxvm.proofLeak": "Lần chứng minh đã phát hiện rò rỉ. Những gì đã phản hồi VM khách: {lines}",
   "go.linuxvm.checking": "Bộ canh gác đang kiểm tra hàng rào mới.",
   "go.linuxvm.listingUnread": "CashPilot không đọc được danh sách ứng dụng kiếm tiền trong VM, nên hàng rào vẫn chưa được chứng minh.",
   "go.linuxvm.cut": "Bộ canh gác đã ngắt VM khách khỏi mạng.",

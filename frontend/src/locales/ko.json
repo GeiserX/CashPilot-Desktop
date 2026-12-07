@@ -2589,6 +2589,8 @@
   "go.linuxvm.stale": "감시자가 {age} 동안 차단벽을 확인하지 않았습니다. 계속 이 상태라면 컴퓨터를 재시작하세요.",
   "go.linuxvm.stopped": "VM이 중지되었습니다.",
   "go.linuxvm.leak": "증명에서 유출이 발견되어, 시작을 누를 때까지 게스트는 차단된 상태로 있습니다. 게스트에 응답한 것: {lines}",
+  "go.linuxvm.leakUncut": "증명에서 유출이 발견되었지만, CashPilot은 게스트가 차단되었는지 확인할 수 없습니다. 터미널에서 {command}을(를) 실행하세요. 게스트에 응답한 것: {lines}",
+  "go.linuxvm.proofLeak": "증명에서 유출이 발견되었습니다. 게스트에 응답한 것: {lines}",
   "go.linuxvm.checking": "감시자가 새 차단벽을 확인하는 중입니다.",
   "go.linuxvm.listingUnread": "CashPilot이 VM 안의 수익 앱 목록을 읽지 못해서 차단벽은 증명되지 않은 상태로 있습니다.",
   "go.linuxvm.cut": "감시자가 게스트를 네트워크에서 차단했습니다.",

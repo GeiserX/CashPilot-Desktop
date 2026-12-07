@@ -2589,6 +2589,8 @@
   "go.linuxvm.stale": "Bekçi bariyeri {age} süredir denetlemedi. Bu sürerse bilgisayarı yeniden başlatın.",
   "go.linuxvm.stopped": "VM durduruldu.",
   "go.linuxvm.leak": "Bir kanıt sızıntı buldu, bu yüzden Başlat'a basana kadar konuk ağdan kesik kalır. Konuğa yanıt veren: {lines}",
+  "go.linuxvm.leakUncut": "Bir kanıt sızıntı buldu ve CashPilot konuğun ağdan kesik olduğunu doğrulayamıyor. Bir terminalde {command} komutunu çalıştırın. Konuğa yanıt veren: {lines}",
+  "go.linuxvm.proofLeak": "Kanıt sızıntı buldu. Konuğa yanıt veren: {lines}",
   "go.linuxvm.checking": "Bekçi yeni bariyeri denetliyor.",
   "go.linuxvm.listingUnread": "CashPilot VM'deki kazanç uygulamalarının listesini okuyamıyor, bu yüzden bariyer kanıtlanmamış kalır.",
   "go.linuxvm.cut": "Bekçi konuğu ağdan kesti.",

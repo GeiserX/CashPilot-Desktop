@@ -2589,6 +2589,8 @@
   "go.linuxvm.stale": "De bewaker heeft de afscherming al {age} niet gecontroleerd. Start de computer opnieuw op als dit zo blijft.",
   "go.linuxvm.stopped": "De VM is gestopt.",
   "go.linuxvm.leak": "Een bewijs heeft een lek gevonden, dus de gast blijft afgesloten tot je op Starten klikt. Wat de gast antwoordde: {lines}",
+  "go.linuxvm.leakUncut": "Een bewijs heeft een lek gevonden, en CashPilot kan niet bevestigen dat de gast is afgesloten. Voer {command} uit in een terminal. Wat de gast antwoordde: {lines}",
+  "go.linuxvm.proofLeak": "Het bewijs heeft een lek gevonden. Wat de gast antwoordde: {lines}",
   "go.linuxvm.checking": "De bewaker controleert de nieuwe afscherming.",
   "go.linuxvm.listingUnread": "CashPilot kan de lijst met verdien-apps in de VM niet lezen, dus blijft de afscherming onbewezen.",
   "go.linuxvm.cut": "De bewaker heeft de gast afgesloten van het netwerk.",

@@ -2589,6 +2589,8 @@
   "go.linuxvm.stale": "Hindi pa sinusuri ng bantay ang bakod sa loob ng {age}. I-restart ang computer kung ganito pa rin.",
   "go.linuxvm.stopped": "Nakahinto ang VM.",
   "go.linuxvm.leak": "May nakitang tagas ang isang patunay, kaya mananatiling putol ang guest hanggang pindutin mo ang Simulan. Ang sumagot sa guest: {lines}",
+  "go.linuxvm.leakUncut": "May nakitang tagas ang isang patunay, at hindi makumpirma ng CashPilot na putol ang guest. Patakbuhin ang {command} sa terminal. Ang sumagot sa guest: {lines}",
+  "go.linuxvm.proofLeak": "May nakitang tagas ang patunay. Ang sumagot sa guest: {lines}",
   "go.linuxvm.checking": "Sinusuri ng bantay ang bagong bakod.",
   "go.linuxvm.listingUnread": "Hindi mabasa ng CashPilot ang listahan ng mga earner app sa VM, kaya mananatiling hindi napatunayan ang bakod.",
   "go.linuxvm.cut": "Pinutol ng bantay ang guest sa network.",

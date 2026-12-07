@@ -2589,6 +2589,8 @@
   "go.linuxvm.stale": "ガードは {age} の間フェンスを確認していません。この状態が続く場合はコンピュータを再起動してください。",
   "go.linuxvm.stopped": "VM は停止しています。",
   "go.linuxvm.leak": "証明で漏えいが見つかったため、「開始」を押すまでゲストは切断されたままです。ゲストに応答したもの：{lines}",
+  "go.linuxvm.leakUncut": "証明で漏えいが見つかりましたが、CashPilot はゲストが切断されていることを確認できません。ターミナルで {command} を実行してください。ゲストに応答したもの：{lines}",
+  "go.linuxvm.proofLeak": "証明で漏えいが見つかりました。ゲストに応答したもの：{lines}",
   "go.linuxvm.checking": "ガードが新しいフェンスを確認しています。",
   "go.linuxvm.listingUnread": "CashPilot は VM 内の収益アプリの一覧を読み取れないため、フェンスは未証明のままです。",
   "go.linuxvm.cut": "ガードがゲストをネットワークから切断しました。",
