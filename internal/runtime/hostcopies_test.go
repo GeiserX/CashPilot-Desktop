@@ -890,3 +890,54 @@ func TestHostCopiesContextSwitchDuringResolve(t *testing.T) {
 		t.Fatalf("copies %+v, %v", scan.Copies, err)
 	}
 }
+
+// A socket reached through one of Podman's paths is Podman's, whatever its
+// own name after symlinks: its copies carry Podman, so the command that
+// removes one uses podman. The same socket read first through a docker path
+// keeps docker.
+func TestHostCopiesPodmanLinkStaysPodman(t *testing.T) {
+	pop := harness.Container{Name: "pop", Image: "docker.io/proxyrack/pop:latest", State: "running"}
+	setup := func(t *testing.T) (home, sock, link string) {
+		home = hostCopyEnv(t)
+		t.Setenv("XDG_RUNTIME_DIR", home)
+		sock, link = filepath.Join(home, "api.sock"), filepath.Join(home, "podman", "podman.sock")
+		unixDocker(t, sock).Seed(pop)
+		if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(sock, link); err != nil {
+			t.Fatal(err)
+		}
+		return home, sock, link
+	}
+	check := func(t *testing.T, sock string, podman bool) {
+		t.Helper()
+		scan, err := listHostCopies(t)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(scan.Copies) != 1 || scan.Copies[0].Addr != "unix://"+sock || scan.Copies[0].Podman != podman {
+			t.Fatalf("copies %+v, want one on %s with Podman %v", scan.Copies, sock, podman)
+		}
+	}
+	t.Run("Podman's path", func(t *testing.T) {
+		_, sock, _ := setup(t)
+		check(t, sock, true)
+	})
+	t.Run("Podman's path as DOCKER_HOST", func(t *testing.T) {
+		_, sock, link := setup(t)
+		t.Setenv("DOCKER_HOST", "unix://"+link)
+		check(t, sock, true)
+	})
+	t.Run("a docker path read first", func(t *testing.T) {
+		home, sock, _ := setup(t)
+		other := filepath.Join(home, ".docker", "run", "docker.sock")
+		if err := os.MkdirAll(filepath.Dir(other), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(sock, other); err != nil {
+			t.Fatal(err)
+		}
+		check(t, sock, false)
+	})
+}

@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -46,8 +47,16 @@ func ListHostCopies(ctx context.Context) (allow.Scan, error) {
 		return allow.Scan{}, err
 	}
 	home, _ := os.UserHomeDir()
-	paths := append([]string{dockerhost.DefaultSocket}, dockerhost.FallbackCandidates(home)...)
-	for _, path := range append(paths, dockerhost.PodmanCandidates()...) {
+	for _, path := range append([]string{dockerhost.DefaultSocket}, dockerhost.FallbackCandidates(home)...) {
+		if err := l.socket(ctx, path, "unix://"+path); err != nil {
+			return allow.Scan{}, err
+		}
+	}
+	// A socket read through one of Podman's paths is Podman's, whatever
+	// its own name after symlinks. One read before through another path
+	// keeps what that read found.
+	l.podman = true
+	for _, path := range dockerhost.PodmanCandidates() {
 		if err := l.socket(ctx, path, "unix://"+path); err != nil {
 			return allow.Scan{}, err
 		}
@@ -64,6 +73,9 @@ type hostCopyLister struct {
 	// (allow.HostCopy).
 	context, config, certPath string
 	tlsVerify                 bool
+	// podman is set while the list reads a socket through one of Podman's
+	// paths, so its copies carry HostCopy.Podman.
+	podman bool
 }
 
 // resolveEndpoint is dockerhost.Resolve; tests change the context store
@@ -93,6 +105,8 @@ func (l *hostCopyLister) resolved(ctx context.Context) error {
 		// is no engine. A socket file that nobody listens on fails the list
 		// wherever it is (socketAt).
 		named := os.Getenv("DOCKER_HOST") != "" || ep.Named
+		l.podman = slices.Contains(dockerhost.PodmanCandidates(), path)
+		defer func() { l.podman = false }()
 		return l.socketAt(ctx, path, "", named)
 	}
 	// The command that removes a copy here names this engine the way Desktop
@@ -228,6 +242,7 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string) error {
 		l.scan.Copies = append(l.scan.Copies, allow.HostCopy{
 			Engine: engine, Addr: addr, ID: c.ID, Name: name, Slug: slug, State: string(c.State),
 			Ours: IsDesktopContainer(c.Labels), Context: how.Context, Config: how.Config, CertPath: how.CertPath, TLSVerify: how.TLSVerify,
+			Podman: l.podman && strings.HasPrefix(addr, "unix://"),
 		})
 	}
 	return nil

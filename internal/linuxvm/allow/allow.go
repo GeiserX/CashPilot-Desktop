@@ -172,6 +172,10 @@ type HostCopy struct {
 	// every other engine.
 	CertPath  string
 	TLSVerify bool
+	// Podman is a copy the list read through one of Podman's socket paths,
+	// whatever the socket's own name after symlinks. Its removal command
+	// uses podman.
+	Podman bool
 }
 
 // Scan is the host copies on every engine Desktop can open, and the sockets
