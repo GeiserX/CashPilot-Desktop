@@ -1314,6 +1314,79 @@ func TestUndoPlanDropsAnotherInstallsListing(t *testing.T) {
 	}
 }
 
+// A worker read that fails keeps the last listing that succeeded, so the
+// Undo dialog still names the earners it showed. A listing that succeeds
+// replaces it, an empty one too.
+func TestUndoPlanKeepsLastListingWhenRefreshFails(t *testing.T) {
+	ctx := context.Background()
+	earners := func(l *placeLab) []string {
+		t.Helper()
+		plan, err := l.e.UndoPlan(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return plan.Earners
+	}
+	l := newPlaceLab(t)
+	l.worker.list = []Container{{Slug: "repocket", Name: "cashpilot-repocket", ContainerID: "0123456789ab"}}
+	if got := earners(l); !slices.Equal(got, []string{"Repocket"}) {
+		t.Fatalf("control: earners %q", got)
+	}
+	l.worker.statusErr = errors.New("the worker did not answer")
+	l.now = l.now.Add(WorkerFresh + time.Second)
+	if got := earners(l); !slices.Equal(got, []string{"Repocket"}) {
+		t.Fatalf("a status read that failed: earners %q", got)
+	}
+	l.worker.statusErr, l.worker.listErr = nil, errors.New("the listing did not answer")
+	l.now = l.now.Add(WorkerFresh + time.Second)
+	if got := earners(l); !slices.Equal(got, []string{"Repocket"}) {
+		t.Fatalf("a listing that failed: earners %q", got)
+	}
+	l.worker.listErr, l.worker.list = nil, nil
+	l.now = l.now.Add(WorkerFresh + time.Second)
+	if got := earners(l); len(got) != 0 {
+		t.Fatalf("an empty listing: earners %q", got)
+	}
+}
+
+// Records that cannot be read make the Undo plan an error, so the page
+// keeps Yes off rather than show a list with no earners.
+func TestUndoPlanRecordsUnreadable(t *testing.T) {
+	ctx := context.Background()
+	t.Run("the list fails", func(t *testing.T) {
+		l := newPlaceLab(t)
+		l.put("iproyal", store.PlacementPlaced)
+		l.e.d.Placements = unlistablePlacements{Store: l.st}
+		if plan, err := l.e.UndoPlan(ctx); err == nil {
+			t.Fatalf("UndoPlan = %+v with no error", plan)
+		}
+	})
+	t.Run("the clear of another install's rows fails", func(t *testing.T) {
+		l := newPlaceLab(t)
+		l.put("iproyal", store.PlacementPlaced)
+		if err := l.st.UpsertSecureVMPlacement(store.SecureVMPlacement{Slug: "repocket", State: store.PlacementPlaced, InstallID: strings.Repeat("cd", 16)}); err != nil {
+			t.Fatal(err)
+		}
+		l.e.d.Placements = faultyPlacements{Store: l.st, clearErr: errors.New("database is locked")}
+		if plan, err := l.e.UndoPlan(ctx); err == nil {
+			t.Fatalf("UndoPlan = %+v with no error", plan)
+		}
+	})
+	t.Run("no records", func(t *testing.T) {
+		l := newPlaceLab(t)
+		if plan, err := l.e.UndoPlan(ctx); err != nil || len(plan.Earners) != 0 {
+			t.Fatalf("UndoPlan = %+v, %v", plan, err)
+		}
+	})
+}
+
+// unlistablePlacements is the lab's store whose list of records fails.
+type unlistablePlacements struct{ *store.Store }
+
+func (unlistablePlacements) ListSecureVMPlacements() ([]store.SecureVMPlacement, error) {
+	return nil, errors.New("database is locked")
+}
+
 // After Out of the VM, the worker's listing can still show the removed
 // container for up to 600 s. The page shows the earner as running nowhere
 // all the same, and the fence counts no earner for it. A container with
@@ -1353,6 +1426,24 @@ func TestOutOfTheVMShowsRunningNowhereWithAStaleListing(t *testing.T) {
 		nowhere(t, l, "the worker's stale listing")
 		if plan, _ := l.e.UndoPlan(context.Background()); len(plan.Earners) != 0 {
 			t.Fatalf("Undo lists %q", plan.Earners)
+		}
+	})
+	// A fresh listing read while the note holds still keeps the container
+	// in the cache. Into the VM again with the same id then reads running
+	// in the VM at once, from that cached listing.
+	t.Run("a fresh listing during the note, then a redeploy with the same id", func(t *testing.T) {
+		l := setup(t)
+		l.now = l.now.Add(WorkerFresh + time.Second)
+		nowhere(t, l, "a fresh listing during the note")
+		l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
+			return workerapi.DeployResult{Status: "deployed", ContainerID: gone}, nil
+		}
+		if err := l.place("iproyal", securevm.VM); err != nil {
+			t.Fatal(err)
+		}
+		l.worker.state = present(gone)
+		if row := appRow(t, l.status(), "iproyal"); row.Placement != securevm.VM || row.Running != securevm.Yes {
+			t.Fatalf("cached listing: row %+v", row)
 		}
 	})
 	t.Run("another id shows and is adopted", func(t *testing.T) {
