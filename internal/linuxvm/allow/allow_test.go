@@ -390,3 +390,26 @@ func TestReadGate(t *testing.T) {
 		})
 	}
 }
+
+// ReadGate reports the phase install.json names, whatever the gate reads of
+// it: the gate stays closed while Undo runs, and the sweep reads the phase
+// to stop once Undo starts.
+func TestReadGatePhase(t *testing.T) {
+	me := strconv.Itoa(os.Getuid())
+	id := strings.Repeat("0a", 16)
+	for body, want := range map[string]allow.GateState{
+		`{"install_id":"` + id + `","owner_uid":` + me + `,"phase":"removing"}`: {Closed: true, InstallID: id, Phase: "removing"},
+		`{"install_id":"` + id + `","owner_uid":` + me + `,"phase":"ready"}`:    {Closed: true, InstallID: id, Phase: "ready"},
+		`{"install_id":"` + id + `","owner_uid":` + me + `,"phase":"removed"}`:  {InstallID: id, Phase: "removed"},
+		`{"install_id":"` + id + `","owner_uid":` + me + `,"phase":7}`:          {Closed: true, InstallID: id},
+	} {
+		path := filepath.Join(t.TempDir(), "install.json")
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		st := allow.ReadGate(path, os.Getuid())
+		if st.Closed != want.Closed || st.InstallID != want.InstallID || st.Phase != want.Phase {
+			t.Errorf("%s: ReadGate = %+v, want %+v", body, st, want)
+		}
+	}
+}
