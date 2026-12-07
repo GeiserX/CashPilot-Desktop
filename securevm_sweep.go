@@ -38,23 +38,25 @@ import (
 // than installing and ready (a read that fails stops the removals, not the
 // loop), and runs the sweep while the record is not done or owes an entry.
 //
-// A removal through the services that is still owed goes in the record as
-// an entry: the slug, the address of the engine its copies were last read
-// on, and the generation of the deployment row the sweep read with them.
-// Any process takes it on, done or not. The services remove that row only
+// A removal through the services that is still owed goes in the record as an
+// entry: the slug, the address of the engine its copies were last read on,
+// and the generation of the deployment row the sweep read with them. Any
+// process takes it on, done or not. The services remove that row only
 // (services.Manager.RemoveOnEngine): a row another process removed, or
 // deployed again, since the entry was read answers
-// services.ErrDeploymentSuperseded and is left as it is, and the entry
-// settles. So an entry a process replays from its memory or from a record
-// it read before another process settled it never removes what the user
-// deployed since. After its first list and before each removal the sweep
-// reads install.json again, and stops once that no longer names this
-// install closed in phase installing or ready: Undo started. The gate stays
-// closed while Undo runs, but a second Undo writes phase removing under the
-// same install_id, and a host copy made after the first one is the user's.
-// Its record then says what it removed, settled and still owes,
-// never done. A legacy entry, from before the generation, names no row: it
-// goes to the services as the Remove button does.
+// services.ErrDeploymentSuperseded and is left as it is. The entry then
+// settles once the second list of the same run read its engine and found no
+// copy of Desktop's of its slug there, and stays owed until then. So an
+// entry a process replays from its memory or from a record it read before
+// another process settled it never removes what the user deployed since.
+// After its first list and before each removal the sweep reads install.json
+// again, and stops once that no longer names this install closed in phase
+// installing or ready: Undo started. The gate stays closed while Undo runs,
+// but a second Undo writes phase removing under the same install_id, and a
+// host copy made after the first one is the user's. Its record then says
+// what it removed, settled and still owes, never done. A legacy entry, from
+// before the generation, names no row: it goes to the services as the Remove
+// button does.
 
 // sweepRetry is how long a sweep that failed waits before it runs again.
 const sweepRetry = 60 * time.Second
@@ -351,20 +353,22 @@ type sweepRun struct {
 //
 // Its entries are the ones carried, which a record or this process still
 // owes, and one for each slug whose copies the first list reads on the
-// resolved engine, with that list's address and the generation of the
-// slug's deployment row as the store holds it then. A slug with no row has
-// no entry: its copies go by ID below. Each entry goes to the manager
+// resolved engine, with that list's address and the generation of the slug's
+// deployment row as the store holds it then. A slug with no row has no
+// entry: its copies go by ID below. Each entry goes to the manager
 // (removeSlug), pinned to its address, and only while the engine Desktop
-// resolves is at that address: the manager resolves the engine again, and
-// a "no such container" there clears the row. An entry without an address
-// goes unpinned. An entry settles when the manager removes its row, or
-// answers that the row is gone or replaced (services.ErrDeploymentSuperseded):
-// nothing is owed for it then. One the sweep cannot send to its engine
-// stays owed with its address when the store holds no row of its
+// resolves is at that address: the manager resolves the engine again, and a
+// "no such container" there clears the row. An entry without an address goes
+// unpinned. An entry settles when the manager removes its row. One the
+// manager answers is gone or replaced (services.ErrDeploymentSuperseded)
+// settles only once the second list read its engine and found no copy of
+// Desktop's of its slug there: its copy may still run until then. The
+// manager is not asked again in that run. One the sweep cannot send to its
+// engine stays owed with its address when the store holds no row of its
 // generation, and that is no failure: only a list that reads its engine
-// shows its copies gone. One that fails stays owed with its address.
-// The names of a slug's copies count as removed once its entry read with
-// them settles by a removal.
+// shows its copies gone. One that fails stays owed with its address. The
+// names of a slug's copies count as removed once its entry read with them
+// settles by a removal.
 //
 // A second list then finds what is left, and each copy of Desktop's there
 // goes by ID. A copy on the resolved engine of a slug no entry still owes
@@ -471,8 +475,20 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 	}
 	var errs []error
 	failed := map[store.SweepOwed]error{}
-	// try sends o to the manager pinned to addr. Only a removal that ends the
-	// row it names settles o; one that fails leaves it owed.
+	// clean reports o's engine read by the second list with no copy of
+	// Desktop's of o's slug left there; nil until that list ran.
+	var clean func(o store.SweepOwed) bool
+	// replaced are the entries the manager answered superseded before clean
+	// could say: a generation never comes back, so the answer holds.
+	replaced := map[store.SweepOwed]bool{}
+	settle := func(o store.SweepOwed) {
+		delete(failed, o)
+		todo = slices.DeleteFunc(todo, func(e store.SweepOwed) bool { return e == o })
+		run.settled = append(run.settled, o)
+	}
+	// try sends o to the manager pinned to addr. A removal that ends the row
+	// it names settles o, and so does an answer that the row is gone or
+	// replaced once clean holds for o; one that fails leaves it owed.
 	try := func(o store.SweepOwed, addr string) error {
 		if gone() {
 			return errSweepInstallGone
@@ -491,13 +507,18 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 				run.removed = append(run.removed, names[o.Slug]...)
 			}
 		case errors.Is(err, services.ErrDeploymentSuperseded):
+			// The row is gone or replaced, but its copy may still run on o's
+			// engine until a list reads that engine without it.
+			if clean == nil || !clean(o) {
+				delete(failed, o)
+				replaced[o] = true
+				return nil
+			}
 		default:
 			failed[o] = fmt.Errorf("%s: %w", o.Slug, err)
 			return nil
 		}
-		delete(failed, o)
-		todo = slices.DeleteFunc(todo, func(e store.SweepOwed) bool { return e == o })
-		run.settled = append(run.settled, o)
+		settle(o)
 		return nil
 	}
 	for _, o := range slices.SortedFunc(slices.Values(todo), compareOwed) {
@@ -557,7 +578,13 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 	// copies on the first engine are gone, so a "no such container" on the
 	// resolved one is the answer. An engine no list read keeps the entry.
 	// Only that one attempt goes there: when it fails, the entry stays owed
-	// on the engine its copies were last read on.
+	// on the engine its copies were last read on. An entry the manager
+	// answered superseded above settles here when its engine reads clean,
+	// and stays owed otherwise.
+	clean = func(o store.SweepOwed) bool {
+		from := s.engine(o.Addr)
+		return listed[from] && !kept[place{o.Slug, from}]
+	}
 	now := ""
 	if s.resolved != nil {
 		if addr, err := s.resolved(); err == nil {
@@ -566,6 +593,12 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 	}
 	for _, o := range slices.SortedFunc(slices.Values(todo), compareOwed) {
 		if stays[o.Slug] {
+			continue
+		}
+		if replaced[o] {
+			if clean(o) {
+				settle(o)
+			}
 			continue
 		}
 		addr := o.Addr
