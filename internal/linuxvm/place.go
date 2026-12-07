@@ -519,13 +519,21 @@ func (e *Engine) UndoPlan(ctx context.Context) (securevm.UndoPlan, error) {
 	if in == nil {
 		return plan, nil
 	}
+	// lastList is filtered with the notes under the same lock: a read that
+	// stores a newer listing and ends a note comes before both or after
+	// both.
+	var listed []Container
 	e.mu.Lock()
-	list, listInstall := e.lastList, e.lastListInstall
+	if in.Phase != PhaseRemoved && e.lastListInstall == in.InstallID {
+		listed = e.hideGoneLocked(in.InstallID, e.lastList)
+	}
+	hook := e.afterUndoList
 	e.mu.Unlock()
-	if in.Phase != PhaseRemoved && listInstall == in.InstallID {
-		for _, listed := range e.hideGone(in.InstallID, list) {
-			add(listed.Slug)
-		}
+	if hook != nil {
+		hook()
+	}
+	for _, c := range listed {
+		add(c.Slug)
 	}
 	l := in.Ledger
 	switch {

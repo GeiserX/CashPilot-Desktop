@@ -1668,6 +1668,59 @@ func TestASupersededListingKeepsTheNote(t *testing.T) {
 	}
 }
 
+// A read served from the cache filters the cached listing with the notes
+// as they were when it took that listing. Another read that stores a newer
+// listing and ends the note in between does not bring the removed
+// container back into this read's facts.
+func TestACachedReadKeepsTheNoteOfItsListing(t *testing.T) {
+	l := newPlaceLab(t)
+	gone := guestID(7)
+	l.worker.list = []Container{{Slug: "iproyal", Name: "cashpilot-iproyal", Status: "running", ContainerID: gone[:12]}}
+	if r := l.e.read(context.Background()); len(r.Listing) != 1 || r.Managed != 1 {
+		t.Fatalf("control: the listing reads %+v, managed %d", r.Listing, r.Managed)
+	}
+	l.e.noteGone(fixtureInstallID, "iproyal", gone)
+	l.worker.list = []Container{}
+	l.e.afterCacheRead = func() {
+		l.e.afterCacheRead = nil
+		l.now = l.now.Add(WorkerFresh + time.Second)
+		if r := l.e.read(context.Background()); !r.ListingOK || len(r.Listing) != 0 {
+			t.Errorf("the newer listing reads %+v, ok %v", r.Listing, r.ListingOK)
+		}
+	}
+	if r := l.e.read(context.Background()); !r.ListingOK || len(r.Listing) != 0 || r.Managed != 0 {
+		t.Fatalf("the cached read brought the removed container back: %+v, managed %d", r.Listing, r.Managed)
+	}
+}
+
+// UndoPlan filters lastList with the notes as they were when it took that
+// listing. A read that stores a newer listing and ends the note in between
+// does not put the removed earner back in the plan.
+func TestUndoPlanKeepsTheNoteOfItsListing(t *testing.T) {
+	l := newPlaceLab(t)
+	gone := guestID(7)
+	l.worker.list = []Container{{Slug: "iproyal", Name: "cashpilot-iproyal", Status: "running", ContainerID: gone[:12]}}
+	if plan, err := l.e.UndoPlan(context.Background()); err != nil || !slices.Equal(plan.Earners, []string{"IPRoyal Pawns"}) {
+		t.Fatalf("control: UndoPlan = %+v, %v", plan, err)
+	}
+	l.e.noteGone(fixtureInstallID, "iproyal", gone)
+	l.e.afterUndoList = func() {
+		l.e.afterUndoList = nil
+		// What a read does with a newer listing that no longer shows it.
+		l.e.mu.Lock()
+		defer l.e.mu.Unlock()
+		at := l.now.Add(time.Second)
+		l.e.lastList, l.e.lastListAt = []Container{}, at
+		l.e.pruneGone(fixtureInstallID, l.e.lastList, at)
+		if len(l.e.gone) != 0 {
+			t.Errorf("the newer listing kept the note %+v", l.e.gone)
+		}
+	}
+	if plan, err := l.e.UndoPlan(context.Background()); err != nil || len(plan.Earners) != 0 {
+		t.Fatalf("UndoPlan = %+v, %v", plan, err)
+	}
+}
+
 // heldListWorker is the lab's worker whose first listing waits for the
 // test, after it says the call came in, and then finds nothing.
 type heldListWorker struct {
