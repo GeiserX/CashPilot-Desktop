@@ -2375,7 +2375,7 @@
   "securevm.linux.unfinishedWhy": "Konfiguracja lub usuwanie Secure VM zatrzymało się przed końcem. Usuń Secure VM; potem możesz zainstalować ją ponownie.",
   "securevm.linux.undoAsk": "To usuwa VM, aplikacje zarobkowe w niej, barierę oraz wszystko, co CashPilot dla niej przygotował. Ustawienia twoich aplikacji zarobkowych zostają w CashPilot. System poprosi o hasło administratora.",
   "securevm.linux.proving": "Strażnik właśnie sprawdza barierę. Bariera pokaże stan „Bariera działa”, gdy sprawdzenie obecnych reguł da zielony wynik.",
-  "securevm.linux.proofRed": "Nie zielono: bariera nie jest sprawdzona. Jeśli coś dotarło do tego komputera lub twojej sieci, VM pozostaje odcięta, dopóki nie klikniesz Uruchom.",
+  "securevm.linux.proofRed": "Nie zielono: bariera nie została potwierdzona. Stan bariery na tej stronie pokazuje, czy VM jest teraz odcięta.",
   "securevm.linux.guestReports": "system gościa zgłasza",
   "securevm.linux.guestReportsWhy": "Zablokowane cele zgłasza sama VM. To dowodzi działania reguł na VM, która nie jest przejęta. Strażnik na tym komputerze odczytuje same reguły i porównuje je przy każdym przebiegu.",
   "securevm.linux.redInCI": "uruchamiane w CI przy każdej zmianie bariery",

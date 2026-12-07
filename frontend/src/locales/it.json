@@ -2375,7 +2375,7 @@
   "securevm.linux.unfinishedWhy": "La configurazione o la rimozione della Secure VM si è fermata prima di finire. Rimuovi la Secure VM; dopo potrai installarla di nuovo.",
   "securevm.linux.undoAsk": "Questo rimuove la VM, le app di guadagno al suo interno, la barriera e tutto ciò che CashPilot ha preparato per lei. Le impostazioni delle tue app di guadagno restano in CashPilot. Il sistema ti chiede la password di amministratore.",
   "securevm.linux.proving": "Il guardiano sta dimostrando la barriera. La barriera risulta integra quando una prova delle regole attuali è verde.",
-  "securevm.linux.proofRed": "Non verde: la barriera non è dimostrata. Se qualcosa ha raggiunto questo computer o la tua rete, la VM resta scollegata finché non premi Avvia.",
+  "securevm.linux.proofRed": "Non verde: la barriera non è dimostrata. Lo stato della barriera in questa pagina indica se la VM è scollegata ora.",
   "securevm.linux.guestReports": "riferito dal guest",
   "securevm.linux.guestReportsWhy": "È la VM stessa a riferire i bersagli bloccati. Questo dimostra le regole su una VM non compromessa. Il guardiano su questo computer legge direttamente le regole e le confronta a ogni passaggio.",
   "securevm.linux.redInCI": "gira in CI a ogni modifica della barriera",

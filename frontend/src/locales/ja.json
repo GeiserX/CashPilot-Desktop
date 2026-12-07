@@ -2375,7 +2375,7 @@
   "securevm.linux.unfinishedWhy": "Secure VM の設定または削除が、終わる前に止まりました。Secure VM を削除してください。その後、もう一度インストールできます。",
   "securevm.linux.undoAsk": "VM、その中の収益アプリ、フェンス、そして CashPilot が VM のために設定したすべてを削除します。収益アプリの設定は CashPilot に残ります。システムが管理者パスワードを求めます。",
   "securevm.linux.proving": "ガードが今フェンスを証明しています。現在のルールの証明がグリーンになると、フェンスは「有効」と表示されます。",
-  "securevm.linux.proofRed": "グリーンではありません：フェンスは証明されていません。このコンピュータやネットワークに何かが届いた場合、「開始」を押すまで VM は切断されたままです。",
+  "securevm.linux.proofRed": "グリーンではありません：フェンスは証明されていません。VM が今切断されているかどうかは、このページのフェンスの状態に表示されます。",
   "securevm.linux.guestReports": "ゲストの報告",
   "securevm.linux.guestReportsWhy": "ブロックされた宛先は VM 自身が報告します。これにより、侵害されていない VM 上のルールが証明されます。このコンピュータ上のガードは、ルールそのものを読み取り、確認のたびに比較します。",
   "securevm.linux.redInCI": "フェンスが変更されるたびに CI で実行されます",

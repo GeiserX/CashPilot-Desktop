@@ -2375,7 +2375,7 @@
   "securevm.linux.unfinishedWhy": "La configuración o la eliminación de la Secure VM se detuvo antes de terminar. Quita la Secure VM; después podrás volver a instalarla.",
   "securevm.linux.undoAsk": "Esto quita la VM, las apps de ingresos que tiene dentro, la barrera y todo lo que CashPilot preparó para ella. Los ajustes de tus apps de ingresos se quedan en CashPilot. Tu sistema te pide la contraseña de administrador.",
   "securevm.linux.proving": "El guardián está comprobando la barrera ahora. La barrera aparece como intacta cuando sale verde una comprobación de las reglas actuales.",
-  "securevm.linux.proofRed": "No está en verde: la barrera no está comprobada. Si algo llegó a este ordenador o a tu red, la VM sigue desconectada hasta que pulses Iniciar.",
+  "securevm.linux.proofRed": "No está en verde: la barrera no está comprobada. El estado de la barrera en esta página indica si la VM está desconectada ahora.",
   "securevm.linux.guestReports": "según la VM",
   "securevm.linux.guestReportsWhy": "La propia VM informa de los destinos bloqueados. Eso comprueba las reglas en una VM que no está comprometida. El guardián de este ordenador lee las propias reglas y las compara en cada pasada.",
   "securevm.linux.redInCI": "se ejecuta en CI con cada cambio de la barrera",

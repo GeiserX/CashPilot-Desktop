@@ -2376,7 +2376,7 @@
   "securevm.linux.unfinishedWhy": "The setup or the removal of the Secure VM stopped before it ended. Remove the Secure VM; you can install it again after that.",
   "securevm.linux.undoAsk": "This removes the VM, the earners in it, the fence and everything CashPilot set up for it. Your earners' settings stay in CashPilot. Your system asks for your administrator password.",
   "securevm.linux.proving": "The guard is proving the fence now. The fence reads held once a proof of the current rules is green.",
-  "securevm.linux.proofRed": "Not green: the fence is not proven. If anything reached this computer or your network, the VM stays cut off until you press Start.",
+  "securevm.linux.proofRed": "Not green: the fence is not proven. The fence state on this page says whether the VM is cut off now.",
   "securevm.linux.guestReports": "the guest reports",
   "securevm.linux.guestReportsWhy": "The VM itself reports the blocked targets. That proves the rules on a VM that is not compromised. The guard on this computer reads the rules themselves and compares them on every pass.",
   "securevm.linux.redInCI": "runs in CI on every change to the fence",

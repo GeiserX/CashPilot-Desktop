@@ -2375,7 +2375,7 @@
   "securevm.linux.unfinishedWhy": "Het instellen of het verwijderen van de Secure VM stopte voordat het klaar was. Verwijder de Secure VM; daarna kun je hem opnieuw installeren.",
   "securevm.linux.undoAsk": "Dit verwijdert de VM, de verdien-apps erin, de afscherming en alles wat CashPilot ervoor heeft ingesteld. De instellingen van je verdien-apps blijven in CashPilot. Je systeem vraagt om je beheerderswachtwoord.",
   "securevm.linux.proving": "De bewaker bewijst de afscherming nu. De afscherming staat op houdt stand zodra een bewijs van de huidige regels groen is.",
-  "securevm.linux.proofRed": "Niet groen: de afscherming is niet bewezen. Als iets deze computer of je netwerk heeft bereikt, blijft de VM afgesloten tot je op Starten klikt.",
+  "securevm.linux.proofRed": "Niet groen: de afscherming is niet bewezen. De status van de afscherming op deze pagina laat zien of de VM nu is afgesloten.",
   "securevm.linux.guestReports": "de gast meldt",
   "securevm.linux.guestReportsWhy": "De VM meldt zelf de geblokkeerde doelen. Dat bewijst de regels op een VM die niet gecompromitteerd is. De bewaker op deze computer leest de regels zelf en vergelijkt ze bij elke ronde.",
   "securevm.linux.redInCI": "draait in CI bij elke wijziging van de afscherming",

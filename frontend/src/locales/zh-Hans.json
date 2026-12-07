@@ -2375,7 +2375,7 @@
   "securevm.linux.unfinishedWhy": "Secure VM 的设置或移除在完成前停止了。请移除 Secure VM；之后可以重新安装。",
   "securevm.linux.undoAsk": "这会移除 VM、其中的收益应用、隔离墙，以及 CashPilot 为它设置的一切。你的收益应用设置会保留在 CashPilot 中。你的系统会询问你的管理员密码。",
   "securevm.linux.proving": "守护程序正在证明隔离墙。当前规则的证明为绿色后，隔离墙才会显示为有效。",
-  "securevm.linux.proofRed": "不是绿色：隔离墙尚未证明。如果有任何内容到达了这台电脑或你的网络，VM 会保持断网，直到你点击“启动”。",
+  "securevm.linux.proofRed": "不是绿色：隔离墙尚未证明。本页上的隔离墙状态会显示 VM 现在是否已断网。",
   "securevm.linux.guestReports": "由 VM 自己报告",
   "securevm.linux.guestReportsWhy": "被拦截的目标由 VM 自己报告。在 VM 未被入侵的情况下，这能证明这些规则。这台电脑上的守护程序会直接读取规则本身，并在每次检查时进行比对。",
   "securevm.linux.redInCI": "每次更改隔离墙时都会在 CI 中运行",
