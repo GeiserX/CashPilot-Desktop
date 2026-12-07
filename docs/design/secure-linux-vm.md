@@ -510,20 +510,20 @@ The release lab is planned and not built yet. It is not in either repository. Be
 - **`TestKeyNeverInArgv`.** Every root call's argv is `[pkexec, wrapper, verb]` only, and the key and its path never appear.
 - **`TestEmbeddedScriptMatchesPin`.** One flipped byte fails it. `GOOS=linux go vet ./...` fails on the old build tag, because `newSecureVMEngine` would be defined twice.
 
-**Desktop lab CI** (a new job, `linuxvm-lab`, on `ubuntu-latest` with `/dev/kvm` and `-tags linuxvmlab`, on PRs that touch `internal/linuxvm`, the gate, placement or the pin). As in CashPilot's `cashpilot-vm-e2e.yml`, a first step adds a udev rule so that QEMU can open `/dev/kvm`. A green CashPilot run takes about 40 minutes, so the job gets a 90-minute timeout.
+**Desktop lab CI** (a new job, `linuxvm-lab`, on `ubuntu-latest` with `/dev/kvm` and `-tags linuxvmlab`, on PRs that touch `internal/linuxvm`, the gate, placement, `internal/securevm`, `internal/workerapi` or the pin). As in CashPilot's `cashpilot-vm-e2e.yml`, a first step adds a udev rule so that QEMU can open `/dev/kvm`. A green CashPilot run takes about 40 minutes. `go test` runs with `-timeout 100m`, and the steps stop 20 minutes before it, so a slow or hung run still prints its diagnostics and removes the VM before the timeout panics the binary and skips every cleanup. The job gets a 115-minute timeout, above `go test`'s with room for setup and the build. A type-check of the lab file runs in the ordinary CI on every PR.
 
 1. With a host `repocket` running, Install shows no command. After Desktop removes it, a Go test builds the exact install command the page prints and runs it with `sudo -n`.
 2. `engine.Status` reaches Installed with Fence held.
 3. Place `repocket` with dummy settings. The guest shows the container.
 4. A host `Deploy` of `repocket` gets `ErrInSecureVM`, and so does a host `Deploy` from a second `CASHPILOT_DESKTOP_DATA_DIR`.
-5. The wrong-route test. A policy rule sends `VN_IP` through a dummy link while `VH_IP` stays on `cpvm-host`. The VM client still gets 200, and a counter on the dummy stays at 0. The control: a client without the device binding sends on the dummy.
+5. The wrong-route test. A policy rule sends this user's packets to `VN_IP` through a dummy link while `VH_IP` stays on `cpvm-host`. The VM client still gets 200, and a counter on the dummy stays at 0. The control: a client without the device binding sends on the dummy.
 6. Place `host`. `DeployState` says absent and the record is gone.
 7. Break the fence in the namespace. Status must leave held within 150 s. This step proves the job can fail.
-8. Undo. `Left` is empty, the records are cleared, and a host `Deploy` of `repocket` works again.
+8. Place `repocket` in the VM again, so a record is there. Undo. `Left` is empty, the records are cleared, and a host `Deploy` of `repocket` works again.
 
 The job needs no GUI and no listener. It drives the engine directly.
 
-Two choices in the lab (`securevm_linuxlab_test.go`, `.github/workflows/linuxvm-lab.yml`) differ from the product on purpose. A runner has no polkit agent, so the engine's `Run` and `LookPath` deps run the same wrapper argv with `sudo -n` in place of `pkexec`. In step 5, the dummy route is a default route in a table of its own, because `net_conflict` reads a `/32` for `VN_IP` in any table as an overlap and keeps the guest cut off. The rule is still a change of network, so the 200 is awaited after the guard connects the guest again, and the counter covers every try.
+Two choices in the lab (`securevm_linuxlab_test.go`, `.github/workflows/linuxvm-lab.yml`) differ from the product on purpose. A runner has no polkit agent, so the engine's `Run` and `LookPath` deps run the same wrapper argv with `sudo -n` in place of `pkexec`. In step 5, the dummy route is a default route in a table of its own, because `net_conflict` reads a `/32` for `VN_IP` in any table as an overlap and keeps the guest cut off. The rule matches only the runner user's uid (`uidrange`). The namespace's and the guest's traffic leave masqueraded to `VN_IP`, so a rule for every packet to `VN_IP` would send their replies out the dummy too, the guard's egress lookup with them, and the guard would keep the guest cut. Forwarded packets, root's guard and the reverse-path check look routes up as uid 0 and stay on main. The rule is still a change of network, so the step waits for root to show it (gen moves or the guest is cut), and the 200 is awaited after the guard connects the guest again. The counter covers every try. The removal is a change of network as well, so step 6 waits for root to show it before it reads connected.
 
 ## The order of the work
 

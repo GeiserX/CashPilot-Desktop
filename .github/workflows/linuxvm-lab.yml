@@ -13,6 +13,10 @@ on:
       - internal/runtime/securevm_gate*.go
       - internal/runtime/hostcopies*.go
       - internal/store/securevm_*.go
+      # The Fence, Status and Placement types the engine and the lab read,
+      # and the worker protocol Place speaks to the pinned worker.
+      - internal/securevm/**
+      - internal/workerapi/**
       - securevm_linux*.go
       - securevm_sweep.go
       - app_securevm.go
@@ -35,8 +39,11 @@ jobs:
     runs-on: ubuntu-latest
     # A green CashPilot KVM run takes about 40 minutes, most of it the
     # guest's first boot and the proofs; a hung step must not hold the
-    # runner for six hours.
-    timeout-minutes: 90
+    # runner for six hours. go test's -timeout (100m) panics the binary and
+    # skips every Cleanup, so the steps stop 20 minutes before it and the
+    # diagnostics and the removal still run. The job's limit is above it,
+    # with room for checkout, setup and the build, so go test ends first.
+    timeout-minutes: 115
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,4 +70,4 @@ jobs:
       - name: Install, place, break and undo through the engine
         env:
           CASHPILOT_LINUXVM_LAB: '1'
-        run: go test -tags linuxvmlab -run '^TestLinuxVMLab$' -count=1 -v -timeout 85m .
+        run: go test -tags linuxvmlab -run '^TestLinuxVMLab$' -count=1 -v -timeout 100m .
