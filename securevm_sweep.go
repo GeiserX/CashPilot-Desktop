@@ -34,9 +34,9 @@ import (
 // the line that says what Desktop removed stays. A sweep that fails keeps
 // what it removed in a record that is not done. The process that ran it
 // reads the record again each minute until install.json names another
-// install or no closed gate of this user (a read that fails stops the
-// removals, not the loop), and runs the sweep while the record is not done
-// or owes an entry.
+// install, no closed gate of this user, or this install in a phase other
+// than installing and ready (a read that fails stops the removals, not the
+// loop), and runs the sweep while the record is not done or owes an entry.
 //
 // A removal through the services that is still owed goes in the record as
 // an entry: the slug, the address of the engine its copies were last read
@@ -49,8 +49,10 @@ import (
 // it read before another process settled it never removes what the user
 // deployed since. After its first list and before each removal the sweep
 // reads install.json again, and stops once that no longer names this
-// install closed: Undo finished, and a host copy made after it is the
-// user's. Its record then says what it removed, settled and still owes,
+// install closed in phase installing or ready: Undo started. The gate stays
+// closed while Undo runs, but a second Undo writes phase removing under the
+// same install_id, and a host copy made after the first one is the user's.
+// Its record then says what it removed, settled and still owes,
 // never done. A legacy entry, from before the generation, names no row: it
 // goes to the services as the Remove button does.
 
@@ -212,7 +214,8 @@ func (s *hostCopySweeper) trigger(installID string) {
 }
 
 // watch reads install.json now and again after each wait, and starts the
-// loop of the install it names closed (trigger ignores one already looping).
+// loop of the install it names closed in phase installing or ready (trigger
+// ignores one already looping).
 // It ends when wait reports false. So a process that sends no gated request,
 // such as a --daemon helper started at login or after an update, still
 // sweeps.
