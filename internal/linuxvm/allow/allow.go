@@ -160,6 +160,14 @@ type HostCopy struct {
 	State string
 	// Ours is a container Desktop made (Ours), which Desktop may remove.
 	Ours bool
+	// Context is the Docker context that named the resolved engine when
+	// DOCKER_HOST did not; "" on every other engine.
+	Context string
+	// CertPath is DOCKER_CERT_PATH when DOCKER_HOST named the resolved
+	// engine, and TLSVerify is whether DOCKER_TLS_VERIFY was set: the TLS
+	// Desktop spoke to it with. "" and false on every other engine.
+	CertPath  string
+	TLSVerify bool
 }
 
 // Scan is the host copies on every engine Desktop can open, and the sockets
