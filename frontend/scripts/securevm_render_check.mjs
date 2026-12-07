@@ -307,6 +307,25 @@ const lxSudoDone = renderSecureVM(linux({ installed: false, network: "absent", f
 check("RULE 4: a removal the status carries shows, kept commands with Copy",
   lxSudoDone.includes("data-securevm-removal") && lxSudoDone.includes("<li>the guest</li>") &&
   lxSudoDone.includes('data-copy-text="sudo sysctl -w net.ipv4.ip_forward=0"') && lxSudoDone.includes("data-securevm-clean"), lxSudoDone);
+// The poll redraws the slot every few seconds: each Copy button carries a
+// data-securevm-* name, so keyboard focus comes back to the same one.
+check("RULE 6: the administrator command's Copy keeps focus across a redraw",
+  lxInstall.includes('data-securevm-copy="admin"') && lxSudo.includes('data-securevm-copy="admin"'), lxSudo);
+check("RULE 6: a kept item's Copy keeps focus across a redraw",
+  lxKept.includes('data-securevm-copy="sudo apt-get remove qemu-system-x86"') &&
+  lxSudoDone.includes('data-securevm-copy="sudo sysctl -w net.ipv4.ip_forward=0"'), lxSudoDone);
+// A failed refresh on Linux: the freshness line, Network's facts and the
+// guard's words of the last reading no longer hold.
+const lxStale = unreadSecureVM(linux({ checked: "Checked 12 s ago.", guardWords: "the path check failed", hint: "a hint of the last reading", netChecks: [
+  { id: "worker", state: "yes", detail: "" }, { id: "docker", state: "yes", detail: "" }, { id: "internet", state: "yes", detail: "" },
+] }));
+const lxUnread = renderSecureVM(lxStale, { now });
+check("RULE 2: a failed refresh drops the freshness line", !lxUnread.includes("data-securevm-checked") && !lxUnread.includes("Checked 12 s ago."), lxUnread);
+check("RULE 2: a failed refresh shows Network's facts as unknown, never yes",
+  !/data-securevm-net-check="[^"]*" data-state="yes"/.test(lxUnread) &&
+  (lxUnread.match(/data-securevm-net-check="[^"]*" data-state="unknown"/g) || []).length === 3, lxUnread);
+check("RULE 2: a failed refresh drops the guard's words and the hint of the last reading",
+  !lxUnread.includes("data-securevm-guard-words") && !lxUnread.includes("data-securevm-hint"), lxUnread);
 const lxBoth = renderSecureVM(linux({ installed: false, network: "absent", fence: "unproven", removal: sudoRemoval }), { now, removal: { removed: ["Undo's own"], kept: [], left: [] } });
 check("RULE 4: Undo's own result wins over the status's", lxBoth.includes("<li>Undo&#039;s own</li>") && !lxBoth.includes("<li>the guest</li>"), lxBoth);
 check("RULE 6: macOS kept items stay plain text", !clean.includes("data-copy-text") && clean.includes("<li>/Library/Preferences/x.plist: it was there before</li>"), clean);

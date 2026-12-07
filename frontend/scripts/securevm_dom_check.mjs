@@ -8,7 +8,11 @@ import { pathToFileURL } from "node:url";
 
 function secureVMScenario(scenario) {
   const state = { config: { firstRunComplete: true }, services: [], deployments: [], runtime: { available: true } };
-  const status = {
+  const status = scenario === "copy-focus" ? {
+    // Linux before the first install: the command to run, with Copy.
+    platform: "linux", available: true, installed: false, noScreen: true, adminCommand: "sudo sh -c 'echo fixture'",
+    network: "absent", fence: "unproven", fraction: -1, cost: { memoryGb: 6, cores: 2, diskGb: 100, downloadGb: 8 },
+  } : {
     platform: "windows", available: true, installed: false, needsMedia: true, mediaEditable: true,
     network: "absent", fence: "unproven", fraction: -1, cost: { memoryGb: 6, cores: 2, diskGb: 100, downloadGb: 8 },
   };
@@ -39,8 +43,8 @@ function secureVMScenario(scenario) {
     key().value = value;
     key().dispatchEvent(new Event("input", { bubbles: true }));
   };
-  async function until(predicate, label) {
-    for (let i = 0; i < 100; i++) {
+  async function until(predicate, label, tries = 100) {
+    for (let i = 0; i < tries; i++) {
       if (predicate()) return;
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
@@ -50,6 +54,16 @@ function secureVMScenario(scenario) {
   async function exercise() {
     await until(() => q('[data-view="security"]'), "Security navigation");
     q('[data-view="security"]').click();
+    if (scenario === "copy-focus") {
+      // Focus the command's Copy, then let the page's own poll redraw the
+      // slot: the new button must have the focus.
+      const copy = () => q("[data-securevm-admin-command] button");
+      await until(copy, "the administrator command's Copy");
+      const previous = copy();
+      previous.focus();
+      await until(() => copy() && copy() !== previous, "a redraw of the slot", 800);
+      return document.activeElement === copy();
+    }
     await until(key, "Windows media controls");
     action("pick-iso").click();
     await until(() => q("[data-securevm-iso]")?.textContent === selectedISO, "first ISO");
@@ -93,6 +107,7 @@ const bundle = readFileSync(join("dist", asset), "utf8");
 const expected = {
   selection: [true, 2, 7, "backward"],
   "cancelled-install": [["C:\\first.iso", "pro", "first-fixture-key"], ["C:\\replacement.iso", "home", "second-fixture-key"]],
+  "copy-focus": true,
 };
 let failed = false;
 for (const [scenario, wanted] of Object.entries(expected)) {
