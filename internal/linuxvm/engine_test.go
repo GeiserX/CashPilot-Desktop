@@ -1254,11 +1254,11 @@ func TestOtherCopyCommands(t *testing.T) {
 		{Engine: "unix:///run/user/1000/podman/podman.sock", Addr: "unix:///run/user/1000/podman/podman.sock", ID: id('2'), Name: "hg", Slug: "honeygain"},
 		{Addr: "unix:///var/run/docker.sock", ID: id('3'), Name: "repocket-mine", Slug: "repocket"},
 		{Addr: "unix:///var/run/docker.sock", ID: id('3'), Name: "repocket-mine", Slug: "repocket"},
-		{Engine: "unix:///home/alex/VM Tools/docker.sock", Addr: "unix:///home/alex/VM Tools/docker.sock", ID: id('4'), Name: "repocket-spaced", Slug: "repocket"},
-		{Addr: "tcp://192.0.2.5:2376", Context: "remote", Config: "/home/alex/docker config", ID: id('5'), Name: "pop", Slug: "proxyrack"},
+		{Engine: "unix:///home/user/VM Tools/docker.sock", Addr: "unix:///home/user/VM Tools/docker.sock", ID: id('4'), Name: "repocket-spaced", Slug: "repocket"},
+		{Addr: "tcp://192.0.2.5:2376", Context: "remote", Config: "/home/user/docker config", ID: id('5'), Name: "pop", Slug: "proxyrack"},
 		{Addr: "tcp://192.0.2.6:2375", ID: id('6'), Name: "pip", Slug: "proxyrack"},
-		{Addr: "tcp://192.0.2.7:2376", CertPath: "/home/alex/docker certs", TLSVerify: true, ID: id('7'), Name: "pep", Slug: "proxyrack"},
-		{Addr: "tcp://192.0.2.8:2376", CertPath: "/home/alex/certs", ID: id('8'), Name: "pup", Slug: "proxyrack"},
+		{Addr: "tcp://192.0.2.7:2376", CertPath: "/home/user/docker certs", TLSVerify: true, ID: id('7'), Name: "pep", Slug: "proxyrack"},
+		{Addr: "tcp://192.0.2.8:2376", CertPath: "/home/user/certs", ID: id('8'), Name: "pup", Slug: "proxyrack"},
 		// A scan made by hand, with no ID, names the container.
 		{Addr: "unix:///var/run/docker.sock", Name: "earn", Slug: "earnfm"},
 		{Name: "cashpilot-repocket", Slug: "repocket", Ours: true},
@@ -1267,13 +1267,13 @@ func TestOtherCopyCommands(t *testing.T) {
 		"cashpilot-honeygain: podman --url unix:///run/podman/podman.sock rm -f " + id('1'),
 		"earn: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H unix:///var/run/docker.sock rm -f earn",
 		"hg: podman --url unix:///run/user/1000/podman/podman.sock rm -f " + id('2'),
-		"pep: docker -H tcp://192.0.2.7:2376 --tlsverify --tlscacert '/home/alex/docker certs/ca.pem' " +
-			"--tlscert '/home/alex/docker certs/cert.pem' --tlskey '/home/alex/docker certs/key.pem' rm -f " + id('7'),
+		"pep: docker -H tcp://192.0.2.7:2376 --tlsverify --tlscacert '/home/user/docker certs/ca.pem' " +
+			"--tlscert '/home/user/docker certs/cert.pem' --tlskey '/home/user/docker certs/key.pem' rm -f " + id('7'),
 		"pip: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H tcp://192.0.2.6:2375 rm -f " + id('6'),
-		"pop: docker --config '/home/alex/docker config' --context remote rm -f " + id('5'),
-		"pup: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H tcp://192.0.2.8:2376 --tls --tlscacert '' --tlscert /home/alex/certs/cert.pem --tlskey /home/alex/certs/key.pem rm -f " + id('8'),
+		"pop: docker --config '/home/user/docker config' --context remote rm -f " + id('5'),
+		"pup: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H tcp://192.0.2.8:2376 --tls --tlscacert '' --tlscert /home/user/certs/cert.pem --tlskey /home/user/certs/key.pem rm -f " + id('8'),
 		"repocket-mine: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H unix:///var/run/docker.sock rm -f " + id('3'),
-		"repocket-spaced: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H 'unix:///home/alex/VM Tools/docker.sock' rm -f " + id('4'),
+		"repocket-spaced: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H 'unix:///home/user/VM Tools/docker.sock' rm -f " + id('4'),
 	}
 	if got := OtherCopyCommands(scan); !slices.Equal(got, want) {
 		t.Fatalf("commands\n got %q\nwant %q", got, want)
