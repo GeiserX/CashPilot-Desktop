@@ -34,10 +34,13 @@ type Engine struct {
 	busy string
 	// placing is the slug a Place into the VM works on while busy is
 	// "place"; "" otherwise. Its deploying row is in flight, not stuck.
-	placing  string
-	step     string
-	fraction float64
-	lastErr  string
+	placing string
+	// placeWatches each collect the slug of every Place into the VM that
+	// runs while it is open (watchPlacing).
+	placeWatches map[*[]string]struct{}
+	step         string
+	fraction     float64
+	lastErr      string
 	// admin is the command the page shows for the user to run as root: the
 	// install command, or a sudo line when pkexec cannot ask. It stays until
 	// the next action.
@@ -294,6 +297,11 @@ func (e *Engine) beginPlacing(action, placing string, progress securevm.Progress
 		return nil, nil, errors.New(i18n.T("go.macvm.busy", "action", e.busy))
 	}
 	e.busy, e.placing, e.step, e.fraction, e.lastErr, e.admin = action, placing, "", -1, "", ""
+	if placing != "" {
+		for w := range e.placeWatches {
+			*w = append(*w, placing)
+		}
+	}
 	e.removeBefore, e.removal = nil, nil
 	e.oursPending, e.hostNote = false, ""
 	p := func(step string, fraction float64) {
@@ -314,6 +322,28 @@ func (e *Engine) beginPlacing(action, placing string, progress securevm.Progress
 		return err
 	}
 	return p, end, nil
+}
+
+// watchPlacing collects the slug of every Place into the VM that runs from
+// now until stop: the one that runs now and each one that begins. stop
+// returns them.
+func (e *Engine) watchPlacing() (stop func() []string) {
+	w := new([]string)
+	e.mu.Lock()
+	if e.placing != "" {
+		*w = append(*w, e.placing)
+	}
+	if e.placeWatches == nil {
+		e.placeWatches = map[*[]string]struct{}{}
+	}
+	e.placeWatches[w] = struct{}{}
+	e.mu.Unlock()
+	return func() []string {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		delete(e.placeWatches, w)
+		return *w
+	}
 }
 
 func (e *Engine) setAdmin(cmd string) {

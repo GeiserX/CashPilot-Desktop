@@ -481,7 +481,9 @@ var dpkgPresent = map[string]bool{"installed": true, "unpacked": true, "half-con
 // need no root. The kept list in remove.json after Undo is the one that
 // counts.
 func (e *Engine) UndoPlan(ctx context.Context) (securevm.UndoPlan, error) {
+	stop := e.watchPlacing()
 	r := e.read(ctx)
+	placing := stop()
 	if r.RecordsErr != nil {
 		return securevm.UndoPlan{}, r.RecordsErr
 	}
@@ -507,10 +509,11 @@ func (e *Engine) UndoPlan(ctx context.Context) (securevm.UndoPlan, error) {
 	for _, rec := range r.Placements {
 		add(rec.Slug)
 	}
-	// A Place into the VM that runs now may write its record after this
-	// read: its earner goes with the VM too.
-	if r.Placing != "" {
-		add(r.Placing)
+	// A Place into the VM that runs at any time during this read may write
+	// its record after the read listed the records: its earner goes with the
+	// VM too. One that ended before the read began wrote its record before.
+	for _, slug := range placing {
+		add(slug)
 	}
 	in := r.Install
 	if in == nil {
