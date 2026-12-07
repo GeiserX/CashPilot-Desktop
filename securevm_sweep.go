@@ -238,11 +238,6 @@ func (s *hostCopySweeper) engine(addr string) string {
 	return s.canon(addr)
 }
 
-// owesSlug reports that owed holds slug.
-func owesSlug(owed []store.SweepOwed, slug string) bool {
-	return slices.ContainsFunc(owed, func(o store.SweepOwed) bool { return o.Slug == slug })
-}
-
 func (s *hostCopySweeper) setPending(installID string, p sweepPending) {
 	s.mu.Lock()
 	s.pending[installID] = p
