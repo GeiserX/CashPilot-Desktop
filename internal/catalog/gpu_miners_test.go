@@ -15,17 +15,18 @@ import (
 // The GPU miners are the web files byte for byte: SRBMiner-Multi at
 // GeiserX/CashPilot 6111922 (#843), KRig for Pearl on Kryptex Pool at 9b13204 (#841)
 // KRig for Quantus on Kryptex Pool, and SRBMiner-Multi for Ravencoin, Ergo, Xelis
-// and Quai on Kryptex Pool. If a web entry changes, vendor it with
+// and Quai on Kryptex Pool. #1163 changed only their rating blocks, not what they
+// run. If a web entry changes, vendor it with
 // catalogsync, check the tests below still describe it, and update its sum in the
 // same PR.
 var gpuMinerWebSHA256 = map[string]string{
-	"srbminer-multi":    "b34d0e7f87920017eb3052e65d07c51912bf3dfca93b704502cb563766c4f5b4",
-	"kryptex-pearl":     "c2f6590c05062c5ed63c4476572edf9abc050bc4c94dad11a089af5670f5b231",
-	"kryptex-quantus":   "1b3b2e796407258c11f048e446688c6cbbabe1600aa6f6eb8edaed19a22590b0",
-	"kryptex-ravencoin": "5884c05e3c2663655aae0c8742768e70bb518493035df8ca20caa91db56802b2",
-	"kryptex-ergo":      "c78835445840380c78150daae4515a5bb5df762f3449c74f7535a7acb403dfd8",
-	"kryptex-xelis":     "905936f97abaac9f4a147093e09da48c3ee91abbd26699f59b0e694de2ab13ee",
-	"kryptex-quai":      "9ff636065369b742d26d75f35e8af5ff793ae7dfa525fdc20df855170af0baca",
+	"srbminer-multi":    "c2f6019d7a4b2ee49b38f79c827021b37d181f6f84b8d19b2870634d7c328046",
+	"kryptex-pearl":     "77853b36ddfd50676e257900869b95f094504eb619cb994b9fae451550ffb3f3",
+	"kryptex-quantus":   "0aed44f70a17bdeaf80e3e57b5dcc24b98789b432985a71460b8e73225cfa30c",
+	"kryptex-ravencoin": "4aa63cdcdc80e8bd2ebf82cf305e604035e9476840b0dac28ff4b199b70030a2",
+	"kryptex-ergo":      "0f9cc3779c5d8cbd8c394ace71c735b9dd9459e6bacf27ac5193e9f5edb0ff4e",
+	"kryptex-xelis":     "0db2464b49eb0405b884f465b8a6bcb50dbfea3b00a3e269fe20b0dacd8f99e8",
+	"kryptex-quai":      "50c42c42c96fa173f5f42bcb0d14eacf354fb28b84bc05b3d48869af436b85e3",
 }
 
 func TestGPUMinersAreTheWebFiles(t *testing.T) {

@@ -14,10 +14,12 @@ import (
 // repository after GeiserX/CashPilot #907, which moved the referral split under
 // referral.bonus. #850 before it made the CPU cap wrapper (#847) hold on x86 hosts
 // with no L3 of at least 2048K in sysfs, in the entry #844 created. #1046 then kept
-// the cap under an affinity or cpuset limit. If the web entry changes, vendor it with
+// the cap under an affinity or cpuset limit. #1163 changed only its rating block
+// (verdicts, notes and cons), not the command or the referral. If the web entry
+// changes, vendor it with
 // catalogsync, check the referral tests below still describe it, and update this sum
 // in the same PR.
-const unMineableWebSHA256 = "4f81ed1f120281891bab1c444d3e863a19239bac026a0efb28a4d25f3b3c831e"
+const unMineableWebSHA256 = "ec1d15a1d6a05c1dad90755c9275d11185587cd2045543f6d9cf92da3adc7983"
 
 // unMineableReferral is CashPilot's unMineable referral code. unMineable reads it
 // from the "#code" after the worker name, so every worker must carry it.
@@ -30,7 +32,7 @@ func TestUnMineableIsTheWebEntry(t *testing.T) {
 	}
 	sum := sha256.Sum256(raw)
 	if got := hex.EncodeToString(sum[:]); got != unMineableWebSHA256 {
-		t.Fatalf("services/mining/unmineable.yml is not the web file after #1046 (sha256 %s, want %s). "+
+		t.Fatalf("services/mining/unmineable.yml is not the web file after #1163 (sha256 %s, want %s). "+
 			"Vendor it with catalogsync and check the referral code before updating the sum", got, unMineableWebSHA256)
 	}
 }
