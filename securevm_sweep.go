@@ -66,6 +66,11 @@ var errSweepInstallGone = errors.New("the Secure VM install is no longer the one
 // slug's copies were last read on, before a removal through the services.
 var errSweepEngineMoved = errors.New("the Docker engine changed since the list")
 
+// errSweepReadLate is a copy of Desktop's on the resolved engine that only
+// the second list read: no record owes its slug yet, so it stays for the
+// next run.
+var errSweepReadLate = errors.New("the first list did not read this copy; the next sweep removes it")
+
 type sweepStore interface {
 	RecordSecureVMSweep(store.SecureVMSweep) error
 	GetSecureVMSweep(installID string) (store.SecureVMSweep, bool, error)
@@ -297,8 +302,11 @@ type sweepRun struct {
 // it resolves another one. The slug then stays owed with its address. A
 // slug whose address is not known goes to the manager unpinned. A second
 // list then finds what is left, and each copy of Desktop's left there is
-// removed by ID. A slug whose manager removal failed is tried again once its
-// copy went by ID, so its deployment row goes too. When the second list read the slug's engine and no copy of
+// removed by ID, except, when owe is set, a copy on the resolved engine of a
+// slug this run neither wrote nor owes: no record owes that slug, so it
+// stays for the next run, and the run fails. A slug whose manager removal
+// failed is tried again once its copy went by ID, so its deployment row
+// goes too. When the second list read the slug's engine and no copy of
 // Desktop's of it is left there, that retry goes to the engine Desktop
 // resolves now, pinned to it: the first engine holds nothing to come back. A
 // slug whose retry there fails stays owed with the address it had. A name
@@ -443,6 +451,11 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, inst
 	for _, c := range after.Copies {
 		if !c.Ours {
 			run.left.Copies = append(run.left.Copies, c)
+			continue
+		}
+		_, wrote := read[c.Slug]
+		if _, owed := todo[c.Slug]; owe != nil && c.Engine == "" && !wrote && !owed {
+			errs = append(errs, fmt.Errorf("%s: %w", c.Name, errSweepReadLate))
 			continue
 		}
 		if gone() {

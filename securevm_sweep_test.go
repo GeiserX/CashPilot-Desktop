@@ -1461,6 +1461,36 @@ func TestSweepKeepsOwingASlugReadAgainAfterASettleItCouldNotRecord(t *testing.T)
 	}
 }
 
+// A copy of Desktop's on the resolved engine that only the second list
+// reads stays for the next run, whose first list reads it: no record owes
+// its slug, so a removal by ID now would leave its deployment row behind
+// for good.
+func TestSweepLeavesACopyOnlyTheSecondListRead(t *testing.T) {
+	late := allow.HostCopy{Addr: oursHere.Addr, ID: "h1", Name: "cashpilot-honeygain", Slug: "honeygain", Ours: true}
+	l := newSweepLab(t)
+	l.copies = []allow.HostCopy{oursHere}
+	l.rows["repocket"], l.rows["honeygain"] = true, true
+	l.onList = func(n int) {
+		if n == 2 {
+			l.copies = append(l.copies, late)
+		}
+	}
+	_, _ = l.sweep()
+	if !l.rows["honeygain"] {
+		t.Fatal("a row went with no copy read")
+	}
+	l.onList = nil
+	for range 2 {
+		l.now = l.now.Add(sweepRetry + time.Second)
+		if _, err := l.sweep(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !rec.Done || len(rec.Owed) != 0 || l.rows["honeygain"] || l.rows["repocket"] || len(l.copies) != 0 {
+		t.Fatalf("record %+v, rows %v, left %+v", rec, l.rows, l.copies)
+	}
+}
+
 // A sweep still running when Undo finishes and a host deploy follows never
 // removes that deploy: before each write and each removal it reads that
 // install.json still names this install closed, and stops once it does not.
