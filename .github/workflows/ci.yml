@@ -68,6 +68,14 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      # The Linux Secure VM lab (linuxvm-lab.yml) runs only on PRs that touch
+      # its paths, and it is the only job that builds the lab file. This
+      # type-checks it on every PR; the test itself skips without
+      # CASHPILOT_LINUXVM_LAB=1.
+      - name: Vet (Linux Secure VM lab build)
+        if: runner.os == 'Linux'
+        run: go vet -tags linuxvmlab .
+
       # Formatting is a property of the source, not of the platform, so it is
       # checked once rather than three times.
       - name: Formatting
