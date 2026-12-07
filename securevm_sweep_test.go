@@ -840,6 +840,75 @@ func TestSweepOwedSlugKeepsItsEngineWhenTheRetryElsewhereFails(t *testing.T) {
 	}
 }
 
+// hookSweepStore runs afterGet once, after the first record read.
+type hookSweepStore struct {
+	*store.Store
+	afterGet func()
+}
+
+func (h *hookSweepStore) GetSecureVMSweep(installID string) (store.SecureVMSweep, bool, error) {
+	rec, ok, err := h.Store.GetSecureVMSweep(installID)
+	if f := h.afterGet; f != nil {
+		h.afterGet = nil
+		f()
+	}
+	return rec, ok, err
+}
+
+// A run's record write brings back no slug it only carried from the
+// record: once another process settled that slug after this run read the
+// record, the write leaves it settled. Otherwise a later sweep would
+// remove through the manager an earner the user deployed again since.
+func TestSweepWriteNeverBringsBackASlugAnotherProcessSettled(t *testing.T) {
+	l := newSweepLab(t)
+	l.copies = []allow.HostCopy{oursHere}
+	l.rows["repocket"] = true
+	transient := errors.New("still starting")
+	// The first process takes the copy by ID; the manager fails.
+	l.slugErr = transient
+	if _, err := l.sweep(); err == nil {
+		t.Fatal("no error")
+	}
+	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(rec.Owed, []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr}}) {
+		t.Fatalf("record %+v", rec)
+	}
+	l.slugErr = nil
+	l.now = l.now.Add(sweepRetry + time.Second)
+	// Process X reads the record; then process Y settles repocket, and X's
+	// manager fails.
+	x := l.process()
+	x.store = &hookSweepStore{Store: l.st, afterGet: func() {
+		if ran, err := l.process().sweep(context.Background(), sweepID); !ran || err != nil {
+			t.Errorf("Y's sweep = %v, %v", ran, err)
+		}
+		l.mu.Lock()
+		l.slugErr = transient
+		l.mu.Unlock()
+	}}
+	if _, err := x.sweep(context.Background(), sweepID); err == nil {
+		t.Fatal("no error")
+	}
+	rec, _, _ := l.st.GetSecureVMSweep(sweepID)
+	if !rec.Done || len(rec.Owed) != 0 || l.rows["repocket"] {
+		t.Fatalf("after X's write: record %+v, rows %v", rec, l.rows)
+	}
+	// The user deploys repocket again; a minute later every process sweeps.
+	l.mu.Lock()
+	l.rows["repocket"] = true
+	l.slugErr = nil
+	l.now = l.now.Add(sweepRetry + time.Second)
+	calls := len(l.slugs)
+	l.mu.Unlock()
+	for _, s := range []*hostCopySweeper{x, l.s, l.process()} {
+		if _, err := s.sweep(context.Background(), sweepID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(l.slugs) != calls || !l.rows["repocket"] {
+		t.Fatalf("the manager removed %q again; row %v", l.slugs[calls:], l.rows["repocket"])
+	}
+}
+
 // A sweep still running when Undo finishes and a host deploy follows never
 // removes that deploy: before each removal it reads that install.json still
 // names this install closed, and stops without a record once it does not.
