@@ -1135,7 +1135,7 @@ func TestInstallShowsTheCommandOnlyWithNoHostCopy(t *testing.T) {
 		{"both", []allow.HostCopy{other, ours}, i18n.T("go.linuxvm.hostCopies", "names", "cashpilot-repocket") + " " + i18n.T("go.linuxvm.hostCopiesOther", "commands", otherCmd), true},
 		// A stopped copy refuses too, and its command names its engine.
 		{"a stopped copy on Podman", []allow.HostCopy{podman}, i18n.T("go.linuxvm.hostCopiesOther", "commands",
-			"cashpilot-honeygain: docker -H unix:///run/podman/podman.sock rm -f cashpilot-honeygain"), false},
+			"cashpilot-honeygain: podman --url unix:///run/podman/podman.sock rm -f cashpilot-honeygain"), false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			l := newEngineLab(t)
@@ -1237,24 +1237,42 @@ func TestInstallShowsTheCommandOnlyWithNoHostCopy(t *testing.T) {
 }
 
 // Each copy made outside CashPilot gets the command that removes it from
-// its own engine: docker rm -f alone targets the CLI's default engine.
+// the engine the list read, by its container ID, which no later container
+// takes. The command names that engine, so a terminal whose DOCKER_HOST or
+// context differs from Desktop's cannot send it to another one: a socket by
+// -H, Podman's by podman --url, the resolved engine over tcp by the context
+// that named it or by DOCKER_HOST's address with the TLS Desktop used. An
+// address a shell would split is quoted.
 func TestOtherCopyCommands(t *testing.T) {
+	id := func(c byte) string { return strings.Repeat(string(c), 64) }
 	scan := allow.Scan{Copies: []allow.HostCopy{
-		{Engine: "unix:///run/podman/podman.sock", Addr: "unix:///run/podman/podman.sock", Name: "cashpilot-honeygain", Slug: "honeygain"},
-		{Addr: "unix:///var/run/docker.sock", Name: "repocket-mine", Slug: "repocket"},
-		{Addr: "unix:///var/run/docker.sock", Name: "repocket-mine", Slug: "repocket"},
-		// The resolved engine over tcp or a TLS context: the CLI reads the
-		// same DOCKER_HOST or context.
-		{Addr: "tcp://192.0.2.5:2376", Name: "pop", Slug: "proxyrack"},
+		{Engine: "unix:///run/podman/podman.sock", Addr: "unix:///run/podman/podman.sock", ID: id('1'), Name: "cashpilot-honeygain", Slug: "honeygain"},
+		{Engine: "unix:///run/user/1000/podman/podman.sock", Addr: "unix:///run/user/1000/podman/podman.sock", ID: id('2'), Name: "hg", Slug: "honeygain"},
+		{Addr: "unix:///var/run/docker.sock", ID: id('3'), Name: "repocket-mine", Slug: "repocket"},
+		{Addr: "unix:///var/run/docker.sock", ID: id('3'), Name: "repocket-mine", Slug: "repocket"},
+		{Engine: "unix:///home/alex/VM Tools/docker.sock", Addr: "unix:///home/alex/VM Tools/docker.sock", ID: id('4'), Name: "repocket-spaced", Slug: "repocket"},
+		{Addr: "tcp://192.0.2.5:2376", Context: "remote", ID: id('5'), Name: "pop", Slug: "proxyrack"},
+		{Addr: "tcp://192.0.2.6:2375", ID: id('6'), Name: "pip", Slug: "proxyrack"},
+		{Addr: "tcp://192.0.2.7:2376", CertPath: "/home/alex/docker certs", TLSVerify: true, ID: id('7'), Name: "pep", Slug: "proxyrack"},
+		{Addr: "tcp://192.0.2.8:2376", CertPath: "/home/alex/certs", ID: id('8'), Name: "pup", Slug: "proxyrack"},
+		// A scan made by hand, with no ID, names the container.
+		{Addr: "unix:///var/run/docker.sock", Name: "earn", Slug: "earnfm"},
 		{Name: "cashpilot-repocket", Slug: "repocket", Ours: true},
 	}}
 	want := []string{
-		"cashpilot-honeygain: docker -H unix:///run/podman/podman.sock rm -f cashpilot-honeygain",
-		"pop: docker rm -f pop",
-		"repocket-mine: docker -H unix:///var/run/docker.sock rm -f repocket-mine",
+		"cashpilot-honeygain: podman --url unix:///run/podman/podman.sock rm -f " + id('1'),
+		"earn: docker -H unix:///var/run/docker.sock rm -f earn",
+		"hg: podman --url unix:///run/user/1000/podman/podman.sock rm -f " + id('2'),
+		"pep: docker -H tcp://192.0.2.7:2376 --tlsverify --tlscacert '/home/alex/docker certs/ca.pem' " +
+			"--tlscert '/home/alex/docker certs/cert.pem' --tlskey '/home/alex/docker certs/key.pem' rm -f " + id('7'),
+		"pip: docker -H tcp://192.0.2.6:2375 rm -f " + id('6'),
+		"pop: docker --context remote rm -f " + id('5'),
+		"pup: docker -H tcp://192.0.2.8:2376 --tls --tlscert /home/alex/certs/cert.pem --tlskey /home/alex/certs/key.pem rm -f " + id('8'),
+		"repocket-mine: docker -H unix:///var/run/docker.sock rm -f " + id('3'),
+		"repocket-spaced: docker -H 'unix:///home/alex/VM Tools/docker.sock' rm -f " + id('4'),
 	}
 	if got := OtherCopyCommands(scan); !slices.Equal(got, want) {
-		t.Fatalf("commands %q\nwant %q", got, want)
+		t.Fatalf("commands\n got %q\nwant %q", got, want)
 	}
 }
 

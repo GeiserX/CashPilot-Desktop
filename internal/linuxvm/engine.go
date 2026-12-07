@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	goruntime "runtime"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/dockerhost"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
@@ -884,27 +886,74 @@ func HostCopyNames(scan allow.Scan) (ours, others []string) {
 }
 
 // OtherCopyCommands are the copies made outside CashPilot, each as
-// "<name>: <command>" with the command that removes it from its own engine,
-// sorted and once. A copy on a unix socket gets docker -H with that socket,
-// since docker rm -f alone targets the CLI's default engine. A copy of the
-// resolved engine over tcp or a TLS context gets plain docker rm -f: the CLI
-// reads the same DOCKER_HOST or context.
+// "<name>: <command>" with the command that removes it, sorted and once.
+// The command removes the listed container by its ID, which no later
+// container takes, and names the engine the list read, so a terminal whose
+// DOCKER_HOST or context differs from Desktop's still reaches that engine.
+// A copy on a unix socket gets docker -H with that socket, or podman --url
+// on a podman.sock. A copy of the resolved engine over tcp gets docker
+// --context with the context that named it, or docker -H with the address
+// and the TLS files Desktop used when DOCKER_HOST named it. An address with
+// a character a shell reads is quoted.
 func OtherCopyCommands(scan allow.Scan) []string {
 	var out []string
 	for _, c := range scan.Copies {
 		if c.Ours {
 			continue
 		}
-		addr := c.Addr
-		if addr == "" {
-			addr = c.Engine
-		}
-		cmd := "docker rm -f " + c.Name
-		if strings.HasPrefix(addr, "unix://") {
-			cmd = "docker -H " + addr + " rm -f " + c.Name
-		}
-		out = append(out, c.Name+": "+cmd)
+		out = append(out, c.Name+": "+removeCommand(c))
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// removeCommand is the command that removes copy c from its engine.
+func removeCommand(c allow.HostCopy) string {
+	target := c.ID
+	if target == "" {
+		target = c.Name
+	}
+	rm := " rm -f " + shellWord(target)
+	addr := c.Addr
+	if addr == "" {
+		addr = c.Engine
+	}
+	if sock, ok := strings.CutPrefix(addr, "unix://"); ok {
+		if isPodmanSocket(sock) {
+			return "podman --url " + shellWord(addr) + rm
+		}
+		return "docker -H " + shellWord(addr) + rm
+	}
+	if c.Context != "" {
+		return "docker --context " + shellWord(c.Context) + rm
+	}
+	if addr == "" {
+		return "docker" + rm
+	}
+	cmd := "docker -H " + shellWord(addr)
+	if c.CertPath != "" {
+		file := func(base string) string { return shellWord(path.Join(c.CertPath, base)) }
+		if c.TLSVerify {
+			cmd += " --tlsverify --tlscacert " + file("ca.pem")
+		} else {
+			cmd += " --tls"
+		}
+		cmd += " --tlscert " + file("cert.pem") + " --tlskey " + file("key.pem")
+	}
+	return cmd + rm
+}
+
+// isPodmanSocket reports a socket Podman serves: one of Podman's own paths,
+// or any socket named podman.sock.
+func isPodmanSocket(sock string) bool {
+	return path.Base(sock) == "podman.sock" || slices.Contains(dockerhost.PodmanCandidates(), sock)
+}
+
+// shellWord is s as one shell word: unchanged when every character is one
+// a shell reads as itself, single-quoted otherwise.
+func shellWord(s string) string {
+	if s != "" && strings.Trim(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/._:@%+=,-") == "" {
+		return s
+	}
+	return shQuote(s)
 }

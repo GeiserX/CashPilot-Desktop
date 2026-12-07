@@ -57,6 +57,11 @@ type hostCopyLister struct {
 	scan allow.Scan
 	// seen are the sockets already read, by their path after symlinks.
 	seen map[string]bool
+	// context, certPath and tlsVerify say how Desktop reached the resolved
+	// engine over tcp, for the command that removes a copy there
+	// (allow.HostCopy).
+	context, certPath string
+	tlsVerify         bool
 }
 
 // resolved reads the engine Desktop resolves for its own work, through the
@@ -83,6 +88,17 @@ func (l *hostCopyLister) resolved(ctx context.Context) error {
 		// wherever it is (socketAt).
 		named := os.Getenv("DOCKER_HOST") != "" || ep.Named
 		return l.socketAt(ctx, path, "", named)
+	}
+	// The command that removes a copy here names this engine the way Desktop
+	// reached it: by the context that named it, or by DOCKER_HOST's address
+	// with DOCKER_CERT_PATH's TLS. A terminal's own DOCKER_HOST or context
+	// then cannot send it to another engine.
+	if os.Getenv("DOCKER_HOST") == "" {
+		if ep.Named {
+			l.context = ep.Context
+		}
+	} else if certs := os.Getenv("DOCKER_CERT_PATH"); certs != "" {
+		l.certPath, l.tlsVerify = certs, os.Getenv("DOCKER_TLS_VERIFY") != ""
 	}
 	return l.list(ctx, "", host)
 }
@@ -168,6 +184,10 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string) error {
 		return fmt.Errorf("%s: %w", addr, err)
 	}
 	l.scan.Read = append(l.scan.Read, addr)
+	var how allow.HostCopy
+	if engine == "" && !strings.HasPrefix(addr, "unix://") {
+		how = allow.HostCopy{Context: l.context, CertPath: l.certPath, TLSVerify: l.tlsVerify}
+	}
 	for _, c := range res.Items {
 		name := c.ID
 		if len(c.Names) > 0 {
@@ -192,7 +212,7 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string) error {
 		}
 		l.scan.Copies = append(l.scan.Copies, allow.HostCopy{
 			Engine: engine, Addr: addr, ID: c.ID, Name: name, Slug: slug, State: string(c.State),
-			Ours: IsDesktopContainer(c.Labels),
+			Ours: IsDesktopContainer(c.Labels), Context: how.Context, CertPath: how.CertPath, TLSVerify: how.TLSVerify,
 		})
 	}
 	return nil

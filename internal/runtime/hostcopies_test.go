@@ -657,3 +657,75 @@ func TestHostCopiesSocketIgnoresEnvTLS(t *testing.T) {
 		t.Fatal("the copy is still there")
 	}
 }
+
+// A copy of the resolved engine over tcp carries how Desktop reached that
+// engine, so the command the page shows names it: the context that named
+// it, or DOCKER_HOST's address with DOCKER_CERT_PATH's TLS. DOCKER_HOST wins
+// over a context, as it does for Desktop. A copy on a socket carries
+// neither.
+func TestHostCopiesCarryHowTheResolvedEngineWasReached(t *testing.T) {
+	type how struct {
+		Context, CertPath string
+		TLSVerify         bool
+	}
+	pop := harness.Container{Name: "pop", Image: "docker.io/proxyrack/pop:latest"}
+	check := func(t *testing.T, sock string, want how) {
+		t.Helper()
+		scan, err := listHostCopies(t)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(scan.Copies) != 2 {
+			t.Fatalf("copies %+v", scan.Copies)
+		}
+		for _, c := range scan.Copies {
+			got := how{c.Context, c.CertPath, c.TLSVerify}
+			switch {
+			case c.Addr == "unix://"+sock && got != how{}:
+				t.Fatalf("the copy on the socket carries %+v", got)
+			case c.Addr != "unix://"+sock && got != want:
+				t.Fatalf("the copy on %s carries %+v, want %+v", c.Addr, got, want)
+			}
+		}
+	}
+	t.Run("context", func(t *testing.T) {
+		home := hostCopyEnv(t)
+		d := harness.NewDocker()
+		t.Cleanup(d.Close)
+		d.SetListAll(true)
+		d.Seed(pop)
+		writeContext(t, home, "remote", d.Host(), true)
+		sock := filepath.Join(home, ".colima", "default", "docker.sock")
+		unixDocker(t, sock).Seed(pop)
+		check(t, sock, how{Context: "remote"})
+	})
+	t.Run("DOCKER_HOST over a context", func(t *testing.T) {
+		home := hostCopyEnv(t)
+		d := harness.NewDocker()
+		t.Cleanup(d.Close)
+		d.SetListAll(true)
+		d.Seed(pop)
+		writeContext(t, home, "remote", "tcp://192.0.2.5:2376", true)
+		t.Setenv("DOCKER_HOST", d.Host())
+		sock := filepath.Join(home, ".colima", "default", "docker.sock")
+		unixDocker(t, sock).Seed(pop)
+		check(t, sock, how{})
+	})
+	t.Run("DOCKER_HOST with TLS", func(t *testing.T) {
+		home := hostCopyEnv(t)
+		d := harness.NewDockerTLS()
+		t.Cleanup(d.Close)
+		d.SetListAll(true)
+		d.Seed(pop)
+		certs := filepath.Join(home, "certs")
+		if err := os.MkdirAll(certs, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writeDockerCerts(t, certs)
+		t.Setenv("DOCKER_HOST", d.Host())
+		t.Setenv("DOCKER_CERT_PATH", certs)
+		sock := filepath.Join(home, ".colima", "default", "docker.sock")
+		unixDocker(t, sock).Seed(pop)
+		check(t, sock, how{CertPath: certs})
+	})
+}
