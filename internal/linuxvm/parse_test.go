@@ -65,14 +65,41 @@ func TestInstallJSONIsReadStrictly(t *testing.T) {
 		"owner as text":    func(s string) string { return strings.Replace(s, `"owner_uid": 1000`, `"owner_uid": "1000"`, 1) },
 		"no pkgs":          func(s string) string { return strings.Replace(s, `"pkgs": ["qemu-system-x86", "qemu-utils"],`, ``, 1) },
 		"short script sha": func(s string) string { return strings.Replace(s, ScriptSHA256, ScriptSHA256[:63], 1) },
-		"over the cap": func(s string) string {
-			return strings.Replace(s, `"step": "ready",`, `"step": "ready", "pad": "`+strings.Repeat("x", maxFileBytes)+`",`, 1)
-		},
 	}
 	for name, edit := range bad {
 		t.Run(name, func(t *testing.T) {
 			if _, err := ParseInstall([]byte(edit(installJSONFixture(t)))); err == nil {
 				t.Fatal("accepted")
+			}
+		})
+	}
+}
+
+// The size cap is exact: trailing whitespace is valid JSON, so a file padded
+// to the cap parses and one byte more is refused by the cap alone.
+func TestRootJSONCapIsExact(t *testing.T) {
+	status, err := json.Marshal(statusFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name  string
+		doc   string
+		parse func([]byte) error
+	}{
+		{"install.json", installJSONFixture(t), func(b []byte) error { _, err := ParseInstall(b); return err }},
+		{"status.json", string(status), func(b []byte) error { _, err := ParseStatus(b); return err }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			atCap := c.doc + strings.Repeat(" ", maxFileBytes-len(c.doc))
+			if len(atCap) != maxFileBytes {
+				t.Fatalf("padded to %d bytes, want %d", len(atCap), maxFileBytes)
+			}
+			if err := c.parse([]byte(atCap)); err != nil {
+				t.Fatalf("a file at the cap is refused: %v", err)
+			}
+			if err := c.parse([]byte(atCap + " ")); err == nil || !strings.Contains(err.Error(), "over") {
+				t.Fatalf("one byte over the cap: %v", err)
 			}
 		})
 	}

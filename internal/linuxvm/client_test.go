@@ -212,6 +212,11 @@ func TestReadKeyRefusesAnythingButTheKeyRootMade(t *testing.T) {
 		if err := os.WriteFile(p, []byte(content), mode); err != nil {
 			t.Fatal(err)
 		}
+		// WriteFile's mode passes through the umask; Chmod does not, so a
+		// group or world bit the case needs survives umask 077.
+		if err := os.Chmod(p, mode); err != nil {
+			t.Fatal(err)
+		}
 		return p
 	}
 	for name, p := range map[string]string{
