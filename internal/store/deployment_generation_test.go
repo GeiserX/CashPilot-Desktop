@@ -19,8 +19,8 @@ func gen(t *testing.T, s *Store, slug string) string {
 	return dep.Generation
 }
 
-// A row gets its generation when it is inserted. The refresh, a stop and a
-// start write the row again and keep it; a removal followed by a deploy
+// UpsertDeployment gives a row its generation when it inserts it. The
+// refresh, a stop and a start write the row again with it and keep it; a removal followed by a deploy
 // gives the new row another one. A write that brings back a row removed
 // since, with the old row's generation in hand, starts a new one too.
 func TestDeploymentGenerationIsSetOnInsertOnly(t *testing.T) {
@@ -67,6 +67,34 @@ func TestDeploymentGenerationIsSetOnInsertOnly(t *testing.T) {
 	}
 	if got := gen(t, s, "repocket"); got == "" || got == second || got == first {
 		t.Fatalf("a row written back after its removal kept generation %q", got)
+	}
+}
+
+// A deploy or a restore writes its row with RecordDeployment: a new
+// generation each time, over a row that is there too, while the custom
+// image, the copy count and the wallet address stay.
+func TestRecordDeploymentGivesANewGeneration(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.RecordDeployment(Deployment{Slug: "repocket", ContainerID: "c1", Status: "running"}); err != nil {
+		t.Fatal(err)
+	}
+	first := gen(t, s, "repocket")
+	if first == "" {
+		t.Fatal("a recorded row has no generation")
+	}
+	if err := s.SetInstances("repocket", 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordDeployment(Deployment{Slug: "repocket", ContainerID: "c2", Status: "running"}); err != nil {
+		t.Fatal(err)
+	}
+	dep, _, _ := s.GetDeployment("repocket")
+	if dep.Generation == "" || dep.Generation == first || dep.ContainerID != "c2" || dep.Instances != 2 {
+		t.Fatalf("a deploy over the row: %+v, the first generation %q", dep, first)
 	}
 }
 

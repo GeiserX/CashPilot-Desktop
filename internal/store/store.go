@@ -55,11 +55,11 @@ type Deployment struct {
 	WalletAddress string `json:"walletAddress"`
 	CreatedAt     string `json:"createdAt"`
 	UpdatedAt     string `json:"updatedAt"`
-	// Generation names this deployment of the slug: UpsertDeployment sets a new
-	// one when it inserts the row and never changes it on an update, so the
-	// refresh, a stop, a start or a redeploy over the row keep it, and a
-	// removal followed by a deploy gives the next row another one. A removal
-	// that read a row removes only that row (DeleteDeploymentGeneration).
+	// Generation names this deployment of the slug. Each deploy or restore
+	// gives the row a new one (RecordDeployment), over a row that is there
+	// too. The refresh, a stop and a start keep it (UpsertDeployment), and
+	// give a new one only when they insert the row. A removal that read a
+	// row removes only that row (DeleteDeploymentGeneration).
 	Generation string `json:"-"`
 }
 
@@ -416,14 +416,33 @@ func (s *Store) ListServiceDetails() map[string]string {
 	return out
 }
 
+// UpsertDeployment writes what Desktop reads of a deployment: its status and
+// stats after a refresh, a stop or a start. A row that is there keeps its
+// generation. A new row gets a new one, whatever dep carries: a stop that
+// writes back a row another process removed since starts a row of its own.
 func (s *Store) UpsertDeployment(dep Deployment) error {
+	return s.writeDeployment(dep, false)
+}
+
+// RecordDeployment writes the row of a container a deploy or a restore just
+// made. It always gives the row a new generation, over a row that is there
+// too: a removal that read the row before this deploy removes nothing of it
+// (DeleteDeploymentGeneration).
+func (s *Store) RecordDeployment(dep Deployment) error {
+	return s.writeDeployment(dep, true)
+}
+
+// writeDeployment is UpsertDeployment, and RecordDeployment with renew.
+func (s *Store) writeDeployment(dep Deployment, renew bool) error {
 	now := time.Now().UTC()
 	if dep.CreatedAt == "" {
 		dep.CreatedAt = now.Format(time.RFC3339Nano)
 	}
 	dep.UpdatedAt = now.Format(time.RFC3339Nano)
-	// A new row gets a new generation, whatever dep carries: a stop that
-	// writes back a row another process removed since starts a row of its own.
+	generation := "generation"
+	if renew {
+		generation = "excluded.generation"
+	}
 	_, err := s.execWrite(`
 		INSERT INTO deployments(slug, container_id, name, image, status, runtime, cpu_percent, memory_mb, created_at, updated_at, generation)
 		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -435,7 +454,8 @@ func (s *Store) UpsertDeployment(dep Deployment) error {
 			runtime=excluded.runtime,
 			cpu_percent=excluded.cpu_percent,
 			memory_mb=excluded.memory_mb,
-			updated_at=excluded.updated_at
+			updated_at=excluded.updated_at,
+			generation=`+generation+`
 	`, dep.Slug, dep.ContainerID, dep.Name, dep.Image, dep.Status, dep.Runtime, dep.CPUPercent, dep.MemoryMB, dep.CreatedAt, dep.UpdatedAt, newGeneration())
 	return err
 }
@@ -477,7 +497,7 @@ func (s *Store) DeleteDeployment(slug string) error {
 
 // DeleteDeploymentGeneration deletes slug's row only while it is generation
 // gen, and reports whether it deleted one. A row another process removed,
-// or removed and deployed again, since gen was read stays as it is.
+// or deployed again, since gen was read stays as it is.
 func (s *Store) DeleteDeploymentGeneration(slug, gen string) (bool, error) {
 	res, err := s.execWrite(`DELETE FROM deployments WHERE slug = ? AND generation = ?`, slug, gen)
 	if err != nil {
