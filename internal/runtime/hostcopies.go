@@ -59,11 +59,11 @@ type hostCopyLister struct {
 	scan allow.Scan
 	// seen are the sockets already read, by their path after symlinks.
 	seen map[string]bool
-	// context, certPath and tlsVerify say how Desktop reached the resolved
-	// engine over tcp, for the command that removes a copy there
+	// context, config, certPath and tlsVerify say how Desktop reached the
+	// resolved engine over tcp, for the command that removes a copy there
 	// (allow.HostCopy).
-	context, certPath string
-	tlsVerify         bool
+	context, config, certPath string
+	tlsVerify                 bool
 }
 
 // resolved reads the engine Desktop resolves for its own work, through the
@@ -92,12 +92,13 @@ func (l *hostCopyLister) resolved(ctx context.Context) error {
 		return l.socketAt(ctx, path, "", named)
 	}
 	// The command that removes a copy here names this engine the way Desktop
-	// reached it: by the context that named it, or by DOCKER_HOST's address
-	// with DOCKER_CERT_PATH's TLS. A terminal's own DOCKER_HOST or context
-	// then cannot send it to another engine.
+	// reached it: by the context that named it, in the config folder Desktop
+	// read it from, or by DOCKER_HOST's address with DOCKER_CERT_PATH's TLS.
+	// A terminal's own DOCKER_HOST, DOCKER_CONFIG or context then cannot
+	// send it to another engine.
 	if os.Getenv("DOCKER_HOST") == "" {
 		if ep.Named {
-			l.context = ep.Context
+			l.context, l.config = ep.Context, ep.Config
 		}
 	} else if certs := os.Getenv("DOCKER_CERT_PATH"); certs != "" {
 		l.certPath, l.tlsVerify = certs, os.Getenv("DOCKER_TLS_VERIFY") != ""
@@ -185,7 +186,7 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string) error {
 	l.scan.Read = append(l.scan.Read, addr)
 	var how allow.HostCopy
 	if engine == "" && !strings.HasPrefix(addr, "unix://") {
-		how = allow.HostCopy{Context: l.context, CertPath: l.certPath, TLSVerify: l.tlsVerify}
+		how = allow.HostCopy{Context: l.context, Config: l.config, CertPath: l.certPath, TLSVerify: l.tlsVerify}
 	}
 	for _, c := range res.Items {
 		name := c.ID
@@ -211,7 +212,7 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string) error {
 		}
 		l.scan.Copies = append(l.scan.Copies, allow.HostCopy{
 			Engine: engine, Addr: addr, ID: c.ID, Name: name, Slug: slug, State: string(c.State),
-			Ours: IsDesktopContainer(c.Labels), Context: how.Context, CertPath: how.CertPath, TLSVerify: how.TLSVerify,
+			Ours: IsDesktopContainer(c.Labels), Context: how.Context, Config: how.Config, CertPath: how.CertPath, TLSVerify: how.TLSVerify,
 		})
 	}
 	return nil

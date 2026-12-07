@@ -936,9 +936,12 @@ func HostCopyNames(scan allow.Scan) (ours, others []string) {
 // DOCKER_HOST or context differs from Desktop's still reaches that engine.
 // A copy on a unix socket gets docker -H with that socket, or podman --url
 // on a podman.sock. A copy of the resolved engine over tcp gets docker
-// --context with the context that named it, or docker -H with the address
-// and the TLS files Desktop used when DOCKER_HOST named it. An address with
-// a character a shell reads is quoted.
+// --config and --context with the context that named it and the config
+// folder that holds it, or docker -H with the address and the TLS files
+// Desktop used when DOCKER_HOST named it. That docker -H runs with
+// DOCKER_TLS and DOCKER_TLS_VERIFY unset unless it verifies, so a
+// terminal's own cannot turn on TLS, or its check, that Desktop did not
+// use. An address with a character a shell reads is quoted.
 func OtherCopyCommands(scan allow.Scan) []string {
 	var out []string
 	for _, c := range scan.Copies {
@@ -969,20 +972,25 @@ func removeCommand(c allow.HostCopy) string {
 		return "docker -H " + shellWord(addr) + rm
 	}
 	if c.Context != "" {
-		return "docker --context " + shellWord(c.Context) + rm
+		cmd := "docker"
+		if c.Config != "" {
+			cmd += " --config " + shellWord(c.Config)
+		}
+		return cmd + " --context " + shellWord(c.Context) + rm
 	}
 	if addr == "" {
 		return "docker" + rm
 	}
-	cmd := "docker -H " + shellWord(addr)
+	file := func(base string) string { return shellWord(path.Join(c.CertPath, base)) }
+	if c.CertPath != "" && c.TLSVerify {
+		return "docker -H " + shellWord(addr) + " --tlsverify --tlscacert " + file("ca.pem") +
+			" --tlscert " + file("cert.pem") + " --tlskey " + file("key.pem") + rm
+	}
+	// The docker CLI turns TLS on when DOCKER_TLS or DOCKER_TLS_VERIFY is
+	// set, and checks the engine's certificate with the second.
+	cmd := "env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H " + shellWord(addr)
 	if c.CertPath != "" {
-		file := func(base string) string { return shellWord(path.Join(c.CertPath, base)) }
-		if c.TLSVerify {
-			cmd += " --tlsverify --tlscacert " + file("ca.pem")
-		} else {
-			cmd += " --tls"
-		}
-		cmd += " --tlscert " + file("cert.pem") + " --tlskey " + file("key.pem")
+		cmd += " --tls --tlscert " + file("cert.pem") + " --tlskey " + file("key.pem")
 	}
 	return cmd + rm
 }

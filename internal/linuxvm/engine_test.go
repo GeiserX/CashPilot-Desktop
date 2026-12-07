@@ -1241,8 +1241,10 @@ func TestInstallShowsTheCommandOnlyWithNoHostCopy(t *testing.T) {
 // takes. The command names that engine, so a terminal whose DOCKER_HOST or
 // context differs from Desktop's cannot send it to another one: a socket by
 // -H, Podman's by podman --url, the resolved engine over tcp by the context
-// that named it or by DOCKER_HOST's address with the TLS Desktop used. An
-// address a shell would split is quoted.
+// that named it, in the config folder Desktop read it from, or by
+// DOCKER_HOST's address with the TLS Desktop used. The terminal's
+// DOCKER_TLS and DOCKER_TLS_VERIFY cannot turn on TLS, or its check, that
+// Desktop did not use. An address a shell would split is quoted.
 func TestOtherCopyCommands(t *testing.T) {
 	id := func(c byte) string { return strings.Repeat(string(c), 64) }
 	scan := allow.Scan{Copies: []allow.HostCopy{
@@ -1251,7 +1253,7 @@ func TestOtherCopyCommands(t *testing.T) {
 		{Addr: "unix:///var/run/docker.sock", ID: id('3'), Name: "repocket-mine", Slug: "repocket"},
 		{Addr: "unix:///var/run/docker.sock", ID: id('3'), Name: "repocket-mine", Slug: "repocket"},
 		{Engine: "unix:///home/alex/VM Tools/docker.sock", Addr: "unix:///home/alex/VM Tools/docker.sock", ID: id('4'), Name: "repocket-spaced", Slug: "repocket"},
-		{Addr: "tcp://192.0.2.5:2376", Context: "remote", ID: id('5'), Name: "pop", Slug: "proxyrack"},
+		{Addr: "tcp://192.0.2.5:2376", Context: "remote", Config: "/home/alex/docker config", ID: id('5'), Name: "pop", Slug: "proxyrack"},
 		{Addr: "tcp://192.0.2.6:2375", ID: id('6'), Name: "pip", Slug: "proxyrack"},
 		{Addr: "tcp://192.0.2.7:2376", CertPath: "/home/alex/docker certs", TLSVerify: true, ID: id('7'), Name: "pep", Slug: "proxyrack"},
 		{Addr: "tcp://192.0.2.8:2376", CertPath: "/home/alex/certs", ID: id('8'), Name: "pup", Slug: "proxyrack"},
@@ -1265,9 +1267,9 @@ func TestOtherCopyCommands(t *testing.T) {
 		"hg: podman --url unix:///run/user/1000/podman/podman.sock rm -f " + id('2'),
 		"pep: docker -H tcp://192.0.2.7:2376 --tlsverify --tlscacert '/home/alex/docker certs/ca.pem' " +
 			"--tlscert '/home/alex/docker certs/cert.pem' --tlskey '/home/alex/docker certs/key.pem' rm -f " + id('7'),
-		"pip: docker -H tcp://192.0.2.6:2375 rm -f " + id('6'),
-		"pop: docker --context remote rm -f " + id('5'),
-		"pup: docker -H tcp://192.0.2.8:2376 --tls --tlscert /home/alex/certs/cert.pem --tlskey /home/alex/certs/key.pem rm -f " + id('8'),
+		"pip: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H tcp://192.0.2.6:2375 rm -f " + id('6'),
+		"pop: docker --config '/home/alex/docker config' --context remote rm -f " + id('5'),
+		"pup: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H tcp://192.0.2.8:2376 --tls --tlscert /home/alex/certs/cert.pem --tlskey /home/alex/certs/key.pem rm -f " + id('8'),
 		"repocket-mine: docker -H unix:///var/run/docker.sock rm -f " + id('3'),
 		"repocket-spaced: docker -H 'unix:///home/alex/VM Tools/docker.sock' rm -f " + id('4'),
 	}
