@@ -747,7 +747,55 @@ func (m *Manager) PlanRemoval(ctx context.Context, slug string) (runtime.Removal
 // deploy saves its copy record before the copy starts, and a removal in between
 // would take the record and leave the new copy running with none.
 func (m *Manager) Remove(ctx context.Context, slug string, deleteData, allowCritical bool) error {
+	return m.remove(ctx, slug, deleteData, allowCritical, "")
+}
+
+// ErrDeploymentSuperseded is a removal of a deployment row that is gone, or
+// replaced by a later deploy of the slug, since the caller read it. The
+// removal touched nothing: there is nothing left of the row it read.
+var ErrDeploymentSuperseded = errors.New("the deployment was removed, or removed and deployed again, since it was read")
+
+// RemoveOnEngine is Remove with the data kept, of the deployment row whose
+// Generation is gen, pinned to the Docker engine at engine
+// (runtime.OnEngine).
+//
+// Under the service's deploy lock it reads the row again. With no row, or a
+// row of another generation, it returns ErrDeploymentSuperseded and touches
+// nothing: no container, no event, no removal mark. Otherwise it removes as
+// Remove does, with two differences. The service's own container goes by
+// the ID the row names, not by its name, so a container a later deploy made
+// under the same name is never the one removed; a row with no ID goes by
+// name. Copies 2 and up and proxied copies still go by their names, as Remove
+// takes them: a removal and a deploy of the slug in another process, between
+// the row read and those steps, can lose its copies and proxied copies. The
+// deploy lock holds only within this process. And the row goes only while it is still generation gen
+// (store.DeleteDeploymentGeneration): when another process removed it, or
+// removed it and deployed again, in between, the new row stays, and the
+// removal returns ErrDeploymentSuperseded with no event and no mark. An
+// empty gen reads no row and deletes the row whatever it is, as Remove does.
+//
+// Every Docker request the removal sends fails with runtime.ErrEngineChanged
+// on a client of another engine, so no container there is touched and the
+// deployment row stays. An empty engine pins nothing, as the Remove button
+// does.
+func (m *Manager) RemoveOnEngine(ctx context.Context, slug, engine, gen string) error {
+	return m.remove(runtime.OnEngine(ctx, engine), slug, false, false, gen)
+}
+
+// remove is Remove, and RemoveOnEngine when gen is set.
+func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCritical bool, gen string) error {
 	defer m.lockDeploy(slug)()
+	containerID := ""
+	if gen != "" {
+		dep, ok, err := m.store.GetDeployment(slug)
+		if err != nil {
+			return err
+		}
+		if !ok || dep.Generation != gen {
+			return fmt.Errorf("%s: %w", slug, ErrDeploymentSuperseded)
+		}
+		containerID = dep.ContainerID
+	}
 	if id, ok := m.Route(slug); ok {
 		// No container of its own: its copy is the service. Its volumes stay, as a
 		// proxied copy's do (docs/proxies.md): the plan the UI asks with reads the
@@ -765,6 +813,7 @@ func (m *Manager) Remove(ctx context.Context, slug string, deleteData, allowCrit
 		AllowCritical: allowCritical,
 		Critical:      m.criticalTargets(slug),
 		StopTimeout:   m.stopTimeout(slug),
+		ContainerID:   containerID,
 	}
 	provider := m.providerForSlug(slug)
 	// A delete the critical-data check refuses must cost nothing, so it is asked
@@ -823,8 +872,14 @@ func (m *Manager) Remove(ctx context.Context, slug string, deleteData, allowCrit
 		gone = true
 	}
 	m.setCopies(slug, nil)
-	if err := m.store.DeleteDeployment(slug); err != nil {
+	if gen == "" {
+		if err := m.store.DeleteDeployment(slug); err != nil {
+			return err
+		}
+	} else if deleted, err := m.store.DeleteDeploymentGeneration(slug, gen); err != nil {
 		return err
+	} else if !deleted {
+		return fmt.Errorf("%s: %w", slug, ErrDeploymentSuperseded)
 	}
 	detail := "container removed, stored data kept"
 	switch {
@@ -835,15 +890,6 @@ func (m *Manager) Remove(ctx context.Context, slug string, deleteData, allowCrit
 	}
 	m.store.RecordEvent(slug, "removed", detail)
 	return m.markRemoved(slug)
-}
-
-// RemoveOnEngine is Remove with the data kept, pinned to the Docker engine at
-// engine (runtime.OnEngine): every Docker request the removal sends fails
-// with runtime.ErrEngineChanged on a client of another engine, so no
-// container there is touched and the deployment row stays. An empty engine
-// pins nothing, as the Remove button does.
-func (m *Manager) RemoveOnEngine(ctx context.Context, slug, engine string) error {
-	return m.Remove(runtime.OnEngine(ctx, engine), slug, false, false)
 }
 
 // markRemoved records the removal for the reminders: the saved credentials stay,

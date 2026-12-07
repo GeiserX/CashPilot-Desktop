@@ -140,7 +140,7 @@ func (a *App) wireSecureVMSweep() {
 	}
 	a.secureVMSweeper = newHostCopySweeper(runtime.ListHostCopies,
 		func(ctx context.Context, slug, engine string) error {
-			return a.services.RemoveOnEngine(ctx, slug, engine)
+			return a.services.RemoveOnEngine(ctx, slug, engine, "")
 		},
 		runtime.RemoveHostCopy, a.store)
 	a.secureVMSweeper.resolved = runtime.ResolvedEngine
