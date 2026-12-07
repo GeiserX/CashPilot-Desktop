@@ -126,9 +126,17 @@ func TestMoney4bandJSONLandsOnCatalogFields(t *testing.T) {
 			t.Errorf("%s state = %s (%s), want ready", s, rs[s].State, rs[s].Reason)
 		}
 	}
-	// JSON is what the user typed; only a shell or Compose would expand a $.
-	if got := rs["iproyal"].Env["IPROYALPAWNS_PASSWORD"]; got != "fake-pass-$iproyal" {
-		t.Errorf("iproyal password = %q", got)
+	if got := rs["bitping"].Env["BITPING_EMAIL"]; got != "bp@example.com" {
+		t.Errorf("bitping email = %q", got)
+	}
+}
+
+// JSON is what the user typed; only a shell or Compose would expand a $.
+func TestMoney4bandJSONKeepsADollarAsTyped(t *testing.T) {
+	f := fixtures(t, "money4band/user-config.json")[0]
+	f.Content = strings.Replace(f.Content, `"password": "fake-pass-honeygain"`, `"password": "fake-pass-$dollar"`, 1)
+	if got := rows(preview(t, []File{f}, "auto", nil))["honeygain"].Env["HONEYGAIN_PASSWORD"]; got != "fake-pass-$dollar" {
+		t.Errorf("honeygain password = %q", got)
 	}
 }
 
@@ -148,11 +156,16 @@ func TestMoney4bandMysteriumWarnsOfTheNewIdentity(t *testing.T) {
 
 func TestUnusableAndRetiredServicesAreRefusedWithAReason(t *testing.T) {
 	rs := rows(preview(t, fixtures(t, "money4band/user-config.json"), "auto", nil))
-	want := map[string]string{"proxybase": RowUnusable, "grass": RowUnusable, "peer2profit": RowNotDeployable}
+	// IPRoyal Pawns is dead in the catalog since Pawns.app stopped bandwidth sharing.
+	want := map[string]string{"proxybase": RowUnusable, "grass": RowUnusable, "peer2profit": RowNotDeployable, "iproyal": RowNotDeployable}
 	for slug, state := range want {
 		if rs[slug].State != state || rs[slug].Selected || rs[slug].Reason == "" {
 			t.Errorf("%s = %s selected=%v reason=%q, want %s unticked with a reason", slug, rs[slug].State, rs[slug].Selected, rs[slug].Reason, state)
 		}
+	}
+	// A retired row carries none of the file's values.
+	if ip := rs["iproyal"]; len(ip.Fields) != 0 || len(ip.Env) != 0 {
+		t.Errorf("iproyal fields = %+v env = %v, want none", ip.Fields, ip.Env)
 	}
 }
 
@@ -204,9 +217,11 @@ func TestMoney4bandV3Aliases(t *testing.T) {
 		t.Errorf("rows = %+v", rs)
 	}
 	// A command substitution is never imported.
-	ip := rs["iproyal"]
-	if field(t, ip, "IPROYALPAWNS_PASSWORD").State != FieldRetype || ip.Env["IPROYALPAWNS_PASSWORD"] != "" || ip.State != RowMissingFields {
-		t.Errorf("iproyal = %+v", ip)
+	f := fixtures(t, "money4band/v3.env")[0]
+	f.Content = strings.Replace(f.Content, "BITPING_PASSWD=fake-pass-bitping", "BITPING_PASSWD=fake-pass-$(whoami)", 1)
+	bp := rows(preview(t, []File{f}, "auto", nil))["bitping"]
+	if field(t, bp, "BITPING_PASSWORD").State != FieldRetype || bp.Env["BITPING_PASSWORD"] != "" || bp.State != RowMissingFields {
+		t.Errorf("bitping = %+v", bp)
 	}
 	// money4band 3.x's .env.template always holds MYSTNODE_DASHBOARD_PORT=4449.
 	if _, ok := rs["mysterium"]; ok {
@@ -287,7 +302,6 @@ func TestCashFactoryEnvMapsWithItsOwnKeyNames(t *testing.T) {
 		{"earnfm", "EARNFM_TOKEN", "fake-token-earnfm"},
 		{"repocket", "RP_EMAIL", "rp@example.com"},
 		{"traffmonetizer", "TRAFFMONETIZER_TOKEN", "fake-token-traffmonetizer"},
-		{"iproyal", "IPROYALPAWNS_PASSWORD", "fake-pass-iproyal"},
 	}
 	for _, c := range checks {
 		if got := rs[c.slug].Env[c.key]; got != c.want {
@@ -314,8 +328,8 @@ func TestInternetIncomePropertiesAndStateFilesMap(t *testing.T) {
 		t.Errorf("mysterium = %s", rs["mysterium"].State)
 	}
 	// Single quotes keep a literal dollar.
-	if got := rs["iproyal"].Env["IPROYALPAWNS_PASSWORD"]; got != "fake-pass-$dollar" {
-		t.Errorf("iproyal password = %q", got)
+	if got := rs["traffmonetizer"].Env["TRAFFMONETIZER_TOKEN"]; got != "fake-token-$dollar" {
+		t.Errorf("traffmonetizer token = %q", got)
 	}
 	// An unquoted variable is marked for retyping.
 	hg := rs["honeygain"]

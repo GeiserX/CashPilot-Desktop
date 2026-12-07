@@ -2,7 +2,7 @@
 
 > Some catalog links are affiliate/referral links -- see [Disclosure](#disclosure).
 
-CashPilot bundles a catalog of 64 passive-income services, 40 active and 24 in beta, across multiple categories (the catalog also carries 11 retired entries, which the app hides and refuses to deploy). A representative selection is shown below.
+CashPilot bundles a catalog of 63 passive-income services, 39 active and 24 in beta, across multiple categories (the catalog also carries 12 retired entries, which the app hides and refuses to deploy). A representative selection is shown below.
 
 ## Before you start: how bandwidth-sharing works
 
@@ -26,7 +26,6 @@ Services CashPilot can deploy and manage automatically via Docker containers.
 | [EarnApp](https://earnapp.com/i/TSMD9wSm) | ✅ | ❌ | Unlimited | Undocumented \* | PayPal, Gift Cards, Wise |
 | [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014) | ✅ | ❌ | 10 | 1 | PayPal, Crypto |
 | [IdlePay](https://idlepay.io/?ref=5896D60E) | ✅ | ✅ | Unlimited | 1 | Crypto (USDT) \*\*\*\*\* |
-| [IPRoyal Pawns](https://pawns.app?r=19266874) | ✅ | ❌ | Unlimited | 1 | PayPal, Crypto, Bank Transfer |
 | [Kryptex Pool (Monero)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ \*\*\*\* | Undocumented | Undocumented | BTC, USDT or gift cards from your Kryptex balance |
 | [Kryptex Pool (Tari RandomX)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ \*\*\*\* | Undocumented | Undocumented | BTC from your Kryptex balance |
 | [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE) | ✅ | ✅ | Unlimited | Unlimited | Crypto (MYST) |
@@ -103,7 +102,7 @@ GPU-intensive computing services. Requires compatible hardware.
 | [Kryptex Pool (Ravencoin)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Beta |
 | [Kryptex Pool (Tari Cuckaroo29)](https://pool.kryptex.com/?ref=2444cca8) | — | ✅ | N/A | BTC balance in your Kryptex account | Beta |
 | [Kryptex Pool (Xelis)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Beta |
-| [Nosana](https://nosana.io) | ✅ | ✅ | 50GB | Crypto (NOS) | Active |
+| [Nosana](https://nosana.com) | ✅ | ✅ | 50GB | Crypto (NOS) | Active |
 | [Salad](https://salad.io) | ✅ | ✅ | N/A | PayPal, Gift Cards | Active |
 | [SRBMiner-Multi (GPU mining)](https://github.com/doktor83/SRBMiner-Multi/releases) | ✅ | ✅ (NVIDIA) | N/A | Crypto (PRL, ZANO or RVN), paid by your pool | Beta |
 | [Vast.ai](https://cloud.vast.ai/?ref_id=452772) | ✅ | ✅ | 100GB | Wise, PayPal, Stripe | Active |
