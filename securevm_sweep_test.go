@@ -2173,3 +2173,54 @@ func TestSweepNeverActsOnceUndoStarted(t *testing.T) {
 	waitUntil(t, "the loop ends", func() bool { return !looping(l.s) })
 	check()
 }
+
+// An owed entry the manager answers superseded settles only once the
+// second list of the same run read its engine and found no copy of
+// Desktop's of its slug there. The record is done and owes repocket on a
+// tcp engine, whose row the user removed while another engine was the
+// resolved one; the copy still runs on tcp, and tcp is the resolved engine
+// again. Right after the manager answers, the user moves to the default
+// socket, before the second list. The entry stays owed, and once tcp is the
+// resolved engine again the copy goes by ID and the entry settles.
+func TestSweepSupersededEntrySettlesOnlyOnceAListReadItsEngineClean(t *testing.T) {
+	tcp := "tcp://198.51.100.7:2376"
+	there := allow.HostCopy{Addr: tcp, ID: "t1", Name: "cashpilot-repocket", Slug: "repocket", Ours: true}
+	l := newSweepLab(t)
+	l.at = tcp
+	l.copies = []allow.HostCopy{there}
+	g := l.deploy("repocket")
+	if err := l.st.DeleteDeployment("repocket"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID, Done: true,
+		Owed: []store.SweepOwed{{Slug: "repocket", Addr: tcp, Gen: g}}}); err != nil {
+		t.Fatal(err)
+	}
+	moved := false
+	l.s.removeSlug = func(ctx context.Context, slug, engine, gen string) error {
+		err := l.removeSlug(ctx, slug, engine, gen)
+		l.mu.Lock()
+		if !moved {
+			moved, l.at = true, ""
+		}
+		l.mu.Unlock()
+		return err
+	}
+	if ran, err := l.sweep(); !ran || err != nil {
+		t.Fatalf("run 1 = %v, %v", ran, err)
+	}
+	rec, _, _ := l.st.GetSecureVMSweep(sweepID)
+	if !slices.Equal(rec.Owed, []store.SweepOwed{{Slug: "repocket", Addr: tcp, Gen: g}}) || len(l.copies) != 1 {
+		t.Fatalf("run 1: record %+v, left %+v", rec, l.copies)
+	}
+	l.at = tcp
+	l.now = l.now.Add(sweepRetry + time.Second)
+	if ran, err := l.sweep(); !ran || err != nil {
+		t.Fatalf("run 2 = %v, %v", ran, err)
+	}
+	settledAll(t, l)
+	rec, _, _ = l.st.GetSecureVMSweep(sweepID)
+	if len(l.copies) != 0 || !slices.Equal(l.ids, []string{" t1"}) || !slices.Equal(rec.Removed, []string{there.Name}) {
+		t.Fatalf("run 2: ids %q, record %+v, left %+v", l.ids, rec, l.copies)
+	}
+}
