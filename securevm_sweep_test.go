@@ -1998,3 +1998,61 @@ func TestSweepCopyOnAStoppedEngineGoesOnceItStartsAgain(t *testing.T) {
 		t.Fatalf("run 2: ids %q, manager calls %q, left %+v", l.ids, l.slugs, l.copies)
 	}
 }
+
+// A --daemon helper that sends no gated request, as after a reboot, after
+// an update, or while nothing is down, still sweeps: its watch reads
+// install.json at start and again after each wait, and starts the sweep of
+// the install it names closed. A done record that owes an entry settles
+// with no Docker request at all.
+func TestSweepWatchStartsTheSweepWithNoGatedRequest(t *testing.T) {
+	l := newSweepLab(t)
+	g := l.deploy("repocket")
+	if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID, Done: true,
+		Owed: []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr, Gen: g}}}); err != nil {
+		t.Fatal(err)
+	}
+	l.gateClosed = false
+	reads := make(chan struct{}, 8)
+	l.s.install = func() string {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		reads <- struct{}{}
+		if l.gateClosed {
+			return sweepID
+		}
+		return ""
+	}
+	wake := make(chan struct{})
+	go l.s.watch(func() bool {
+		select {
+		case <-wake:
+			return true
+		case <-l.done:
+			return false
+		}
+	})
+	select {
+	case <-reads:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the watch never read install.json")
+	}
+	if looping(l.s) || l.lists != 0 {
+		t.Fatalf("a sweep started with no closed gate: %d lists", l.lists)
+	}
+	l.mu.Lock()
+	l.gateClosed = true
+	l.mu.Unlock()
+	select {
+	case wake <- struct{}{}:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the watch ended")
+	}
+	waitUntil(t, "the entry settles", func() bool {
+		rec, _, _ := l.st.GetSecureVMSweep(sweepID)
+		return len(rec.Owed) == 0 && idle(l.s)
+	})
+	settledAll(t, l)
+	if l.row("repocket") {
+		t.Fatal("the row stayed")
+	}
+}

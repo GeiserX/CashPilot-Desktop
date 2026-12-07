@@ -303,7 +303,7 @@ func (a *App) startCore(ctx context.Context) error {
 	a.services = services.NewManager(a.runtime, a.catalog, a.store)
 	a.services.Register(runtime.NativeRuntimeKind, a.native)
 	a.loadCustom()
-	a.wireSecureVMSweep()
+	a.wireSecureVMSweep(ctx)
 	// Exchange rates power the earnings summary and persist USD rates on each
 	// collected reading. Kick a best-effort initial fetch and a periodic refresh;
 	// a failed fetch must never fail Startup (the summary is stale-graceful and
