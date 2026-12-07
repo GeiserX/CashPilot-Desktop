@@ -309,6 +309,11 @@ func TestLinuxDepsSeeComposeHostCopy(t *testing.T) {
 // DOCKER_HOST's, which lists every container as Docker does.
 func linuxDepsDocker(t *testing.T) *harness.Docker {
 	t.Helper()
+	// The Linux host-copy list reads unix sockets, as the runtime's own
+	// host-copy tests do (hostcopies_test.go is !windows).
+	if goos() == "windows" {
+		t.Skip("the Linux host-copy list reads unix sockets")
+	}
 	home, err := os.MkdirTemp("/tmp", "cplx")
 	if err != nil {
 		t.Fatal(err)
