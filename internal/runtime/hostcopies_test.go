@@ -667,13 +667,13 @@ func TestHostCopiesSocketIgnoresEnvTLS(t *testing.T) {
 
 // A copy of the resolved engine over tcp carries how Desktop reached that
 // engine, so the command the page shows names it: the context that named
-// it, or DOCKER_HOST's address with DOCKER_CERT_PATH's TLS. DOCKER_HOST wins
-// over a context, as it does for Desktop. A copy on a socket carries
-// neither.
+// it with the config folder that holds it, or DOCKER_HOST's address with
+// DOCKER_CERT_PATH's TLS. DOCKER_HOST wins over a context, as it does for
+// Desktop. A copy on a socket carries neither.
 func TestHostCopiesCarryHowTheResolvedEngineWasReached(t *testing.T) {
 	type how struct {
-		Context, CertPath string
-		TLSVerify         bool
+		Context, Config, CertPath string
+		TLSVerify                 bool
 	}
 	pop := harness.Container{Name: "pop", Image: "docker.io/proxyrack/pop:latest"}
 	check := func(t *testing.T, sock string, want how) {
@@ -686,7 +686,7 @@ func TestHostCopiesCarryHowTheResolvedEngineWasReached(t *testing.T) {
 			t.Fatalf("copies %+v", scan.Copies)
 		}
 		for _, c := range scan.Copies {
-			got := how{c.Context, c.CertPath, c.TLSVerify}
+			got := how{c.Context, c.Config, c.CertPath, c.TLSVerify}
 			switch {
 			case c.Addr == "unix://"+sock && got != how{}:
 				t.Fatalf("the copy on the socket carries %+v", got)
@@ -704,7 +704,20 @@ func TestHostCopiesCarryHowTheResolvedEngineWasReached(t *testing.T) {
 		writeContext(t, home, "remote", d.Host(), true)
 		sock := filepath.Join(home, ".colima", "default", "docker.sock")
 		unixDocker(t, sock).Seed(pop)
-		check(t, sock, how{Context: "remote"})
+		check(t, sock, how{Context: "remote", Config: filepath.Join(home, ".docker")})
+	})
+	t.Run("context in DOCKER_CONFIG", func(t *testing.T) {
+		home := hostCopyEnv(t)
+		d := harness.NewDocker()
+		t.Cleanup(d.Close)
+		d.SetListAll(true)
+		d.Seed(pop)
+		other := filepath.Join(home, "other")
+		writeContext(t, other, "remote", d.Host(), true)
+		t.Setenv("DOCKER_CONFIG", filepath.Join(other, ".docker"))
+		sock := filepath.Join(home, ".colima", "default", "docker.sock")
+		unixDocker(t, sock).Seed(pop)
+		check(t, sock, how{Context: "remote", Config: filepath.Join(other, ".docker")})
 	})
 	t.Run("DOCKER_HOST over a context", func(t *testing.T) {
 		home := hostCopyEnv(t)

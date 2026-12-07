@@ -160,12 +160,16 @@ type HostCopy struct {
 	State string
 	// Ours is a container Desktop made (Ours), which Desktop may remove.
 	Ours bool
-	// Context is the Docker context that named the resolved engine when
-	// DOCKER_HOST did not; "" on every other engine.
+	// Context is the Docker context that named the resolved engine over
+	// tcp when DOCKER_HOST did not, and Config is the Docker CLI config
+	// folder whose context store holds it. Both are "" on a unix socket and
+	// on every other engine.
 	Context string
+	Config  string
 	// CertPath is DOCKER_CERT_PATH when DOCKER_HOST named the resolved
-	// engine, and TLSVerify is whether DOCKER_TLS_VERIFY was set: the TLS
-	// Desktop spoke to it with. "" and false on every other engine.
+	// engine over tcp, and TLSVerify is whether DOCKER_TLS_VERIFY was set:
+	// the TLS Desktop spoke to it with. "" and false on a unix socket and on
+	// every other engine.
 	CertPath  string
 	TLSVerify bool
 }

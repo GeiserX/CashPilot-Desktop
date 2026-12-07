@@ -34,6 +34,10 @@ type Endpoint struct {
 	// Named is true when a context names Host. A Host found in the home
 	// folder is only a guess, and Named stays false.
 	Named bool
+	// Config is the CLI config folder whose context store holds the context
+	// that names Host, as an absolute path when one can be made; "" unless
+	// Named.
+	Config string
 }
 
 // TLS is a context's TLS settings, as the docker CLI keeps them.
@@ -152,7 +156,10 @@ func contextEndpoint(configDir, name string) (Endpoint, bool) {
 	case strings.HasPrefix(host, "ssh://"):
 		return Endpoint{Context: name, SSH: host}, true
 	}
-	ep := Endpoint{Host: host, Context: name, Named: true}
+	ep := Endpoint{Host: host, Context: name, Named: true, Config: configDir}
+	if abs, err := filepath.Abs(configDir); err == nil {
+		ep.Config = abs
+	}
 	if strings.HasPrefix(host, "tcp://") {
 		dir := filepath.Join(configDir, "contexts", "tls", id, "docker")
 		file := func(base string) string {
