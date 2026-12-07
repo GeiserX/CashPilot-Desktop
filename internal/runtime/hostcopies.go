@@ -301,11 +301,18 @@ var ErrEngineChanged = errors.New("the Docker engine changed during the list")
 // the list dialled (HostCopy.Addr): for the resolved engine, a remove fails
 // when that engine is another one now, and goes to addr's socket itself
 // rather than through a link. A container that is already gone counts as
-// removed, only on the engine that listed it. A remove is never gated.
+// removed, only on the engine that listed it. A saved socket path is the
+// real one the list read; when it resolves elsewhere now, a link took its
+// place, and the remove fails with ErrEngineChanged before it sends
+// anything, so another engine's NotFound never counts as removed. A fresh
+// list then reads the engine again. A remove is never gated.
 func RemoveHostCopy(ctx context.Context, engine, addr, id string) error {
 	at := engine
 	if engine == "" {
-		at = CanonicalEngine(addr)
+		at = addr
+	}
+	if CanonicalEngine(at) != at {
+		return fmt.Errorf("%s: %w", at, ErrEngineChanged)
 	}
 	cli, err := clientOn(engine, at)
 	if err != nil {

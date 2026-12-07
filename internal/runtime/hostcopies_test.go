@@ -941,3 +941,41 @@ func TestHostCopiesPodmanLinkStaysPodman(t *testing.T) {
 		check(t, sock, false)
 	})
 }
+
+// A copy carries its socket's real path. When a link to another engine
+// takes that path's place before the remove, the remove fails rather than
+// take the other engine's NotFound for a removal, for the resolved engine
+// and for an engine named by address alike, and the copy stays.
+func TestRemoveHostCopyRelinkedSocket(t *testing.T) {
+	home := hostCopyEnv(t)
+	sockA, sockB := filepath.Join(home, "a", "docker.sock"), filepath.Join(home, "b", "docker.sock")
+	a, _ := unixDocker(t, sockA), unixDocker(t, sockB)
+	id := a.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:2.6.0", Labels: desktopLabels, State: "running"})
+	t.Setenv("DOCKER_HOST", "unix://"+sockA)
+	scan, err := listHostCopies(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(scan.Copies) != 1 || scan.Copies[0].Addr != "unix://"+sockA {
+		t.Fatalf("copies %+v", scan.Copies)
+	}
+	c := scan.Copies[0]
+	// Engine A keeps listening on its moved socket.
+	if err := os.Rename(sockA, sockA+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(sockB, sockA); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DOCKER_HOST", "unix://"+sockB)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for _, engine := range []string{"", c.Addr} {
+		if err := RemoveHostCopy(ctx, engine, c.Addr, c.ID); !errors.Is(err, ErrEngineChanged) {
+			t.Fatalf("engine %q: a remove through the link read %v", engine, err)
+		}
+		if _, ok := a.Container(id); !ok {
+			t.Fatalf("engine %q: the copy went", engine)
+		}
+	}
+}
