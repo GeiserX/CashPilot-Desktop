@@ -1067,6 +1067,75 @@ func TestSweepWriteNeverBringsBackASlugAnotherProcessSettled(t *testing.T) {
 	}
 }
 
+// A run that settles a slug the record owes, and then fails to write the
+// record, keeps what it settled. The record still owes that slug, yet
+// neither another process nor this one a minute later removes it again
+// through the manager: the user may have deployed that earner again since.
+// This process's next record write settles it. The run may have carried
+// the slug from the record, or read its copy again.
+func TestSweepNeverRemovesAgainASlugItSettledBeforeAFailedWrite(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		// idErr keeps the copy through the first run, so the second reads it.
+		idErr error
+		// failAfter fails the second run's second list, after the settle.
+		failAfter bool
+	}{
+		{"it carried the slug", nil, false},
+		{"it read the slug's copy", errors.New("device busy"), false},
+		{"it carried the slug and then failed", nil, true},
+		{"it read the slug's copy and then failed", errors.New("device busy"), true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := newSweepLab(t)
+			l.copies = []allow.HostCopy{oursHere}
+			l.rows["repocket"] = true
+			l.slugErr, l.idErr = errors.New("still starting"), c.idErr
+			fs := &failingSweepStore{Store: l.st}
+			l.s.store = fs
+			// 1. The manager fails: the record owes repocket.
+			if _, err := l.sweep(); err == nil {
+				t.Fatal("no error")
+			}
+			if rec, _, _ := l.st.GetSecureVMSweep(sweepID); rec.Done || !slices.Equal(owedOf(rec), []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr}}) {
+				t.Fatalf("record %+v", rec)
+			}
+			// 2. A minute later the manager settles it, and the record write
+			// fails.
+			l.slugErr, l.idErr = nil, nil
+			l.now = l.now.Add(sweepRetry + time.Second)
+			fs.fail = 1
+			if c.failAfter {
+				l.listErr, l.listErrAt = errors.New("the engine went away"), l.lists+2
+			}
+			if _, err := l.sweep(); err == nil || !strings.Contains(err.Error(), "database is locked") {
+				t.Fatalf("the failed record write went unreported: %v", err)
+			}
+			l.listErr = nil
+			if l.rows["repocket"] || len(l.copies) != 0 {
+				t.Fatalf("the manager did not settle repocket: rows %v, left %+v", l.rows, l.copies)
+			}
+			// 3. The user deploys repocket on this computer again.
+			l.rows["repocket"] = true
+			calls := len(l.slugs)
+			// 4. Another process sweeps, and this one a minute later.
+			if _, err := l.process().sweep(context.Background(), sweepID); err != nil {
+				t.Fatalf("the other process's sweep: %v", err)
+			}
+			l.now = l.now.Add(sweepRetry + time.Second)
+			if _, err := l.sweep(); err != nil {
+				t.Fatal(err)
+			}
+			if len(l.slugs) != calls || !l.rows["repocket"] {
+				t.Fatalf("the manager removed %q again; row %v", l.slugs[calls:], l.rows["repocket"])
+			}
+			if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !rec.Done || len(rec.Owed) != 0 {
+				t.Fatalf("record %+v", rec)
+			}
+		})
+	}
+}
+
 // A slug carried from the record goes to the manager only once this run
 // claimed it in the record. When another process settled it after this run
 // read the record, and the user deployed the earner again, this run leaves
