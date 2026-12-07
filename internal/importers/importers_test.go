@@ -295,7 +295,14 @@ func TestPartlyFilledServiceComesInToBeCompleted(t *testing.T) {
 // --- CashFactory ---
 
 func TestCashFactoryEnvMapsWithItsOwnKeyNames(t *testing.T) {
-	rs := rows(preview(t, fixtures(t, "cashfactory/.env.sample"), "auto", nil))
+	f := fixtures(t, "cashfactory/.env.sample")
+	// An inline comment is not part of the value. IPRoyal Pawns carries one in the
+	// file, but it is retired, so a live service gets it here.
+	f[0].Content = strings.Replace(f[0].Content, "HONEYGAIN_PASSWD=fake-pass-honeygain\n", "HONEYGAIN_PASSWD=fake-pass-honeygain # inline comment\n", 1)
+	if !strings.Contains(f[0].Content, "fake-pass-honeygain # inline comment") {
+		t.Fatal("the fixture no longer has the Honeygain password line this test comments")
+	}
+	rs := rows(preview(t, f, "auto", nil))
 	checks := []struct{ slug, key, want string }{
 		{"earnapp", "EARNAPP_UUID", "sdk-node-0123456789abcdef0123456789abcdef"},
 		{"honeygain", "HONEYGAIN_PASSWORD", "fake-pass-honeygain"},
@@ -318,7 +325,13 @@ func TestCashFactoryEnvMapsWithItsOwnKeyNames(t *testing.T) {
 var iiFiles = []string{"internetincome/properties.conf", "internetincome/earnapp.txt", "internetincome/proxyrack.txt"}
 
 func TestInternetIncomePropertiesAndStateFilesMap(t *testing.T) {
-	p := preview(t, fixtures(t, iiFiles...), "auto", nil)
+	f := fixtures(t, iiFiles...)
+	// The file's literal dollar sits on retired IPRoyal Pawns, so a live service gets one.
+	f[0].Content = strings.Replace(f[0].Content, "TRAFFMONETIZER_TOKEN='fake-token-traffmonetizer'", "TRAFFMONETIZER_TOKEN='fake-token-$dollar'", 1)
+	if !strings.Contains(f[0].Content, "'fake-token-$dollar'") {
+		t.Fatal("the fixture no longer has the Traffmonetizer token line this test quotes")
+	}
+	p := preview(t, f, "auto", nil)
 	rs := rows(p)
 	eqEnv(t, "earnapp", rs["earnapp"].Env, map[string]string{"EARNAPP_UUID": "sdk-node-0123456789abcdef0123456789abcdef"})
 	eqEnv(t, "proxyrack", rs["proxyrack"].Env, map[string]string{"API_KEY": "fake-key-proxyrack", "UUID": "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789"})
