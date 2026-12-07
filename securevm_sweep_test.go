@@ -2371,3 +2371,42 @@ func TestWireSecureVMSweepOnLinuxOnly(t *testing.T) {
 		t.Fatalf("install %q", got)
 	}
 }
+
+// A record owes repocket's entry of an older row, on the default socket.
+// The first list reads a tcp engine, and the second reads the socket, where
+// a copy of the newer row runs. The older entry does not stand for the
+// newer row: that copy gets an entry of its own before it goes, and the
+// manager's "no such container" then clears the newer row, so no card is
+// left for a container that is gone.
+func TestSweepLateCopyOfANewerGenerationClearsItsRow(t *testing.T) {
+	l := newSweepLab(t)
+	g1 := l.deploy("repocket")
+	if err := l.st.DeleteDeployment("repocket"); err != nil {
+		t.Fatal(err)
+	}
+	g2 := l.deploy("repocket")
+	if g1 == g2 {
+		t.Fatalf("control: one generation %q", g1)
+	}
+	if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID, Done: true,
+		Owed: []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr, Gen: g1}}}); err != nil {
+		t.Fatal(err)
+	}
+	l.copies = []allow.HostCopy{oursHere}
+	l.at = "tcp://198.51.100.7:2376"
+	l.onList = func(n int) {
+		if n == 1 {
+			l.at = ""
+		}
+	}
+	if ran, err := l.sweep(); !ran || err != nil {
+		t.Fatalf("sweep = %v, %v", ran, err)
+	}
+	if len(l.copies) != 0 {
+		t.Fatalf("left %+v", l.copies)
+	}
+	if l.row("repocket") {
+		t.Fatalf("the row of generation %s stayed with its copy gone", l.gen("repocket"))
+	}
+	settledAll(t, l)
+}

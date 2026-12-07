@@ -394,8 +394,9 @@ type sweepRun struct {
 // settles by a removal.
 //
 // A second list then finds what is left, and each copy of Desktop's there
-// goes by ID. A copy on the resolved engine of a slug no entry still owes
-// there gets an entry from its row as it is then, before it goes. An entry
+// goes by ID. A copy on the resolved engine gets an entry from its row as
+// it is then, before it goes, unless that entry, with the row's generation,
+// is already owed there. An entry
 // still owed is tried again after that, so its deployment row goes too,
 // unless a copy of its slug on the resolved engine stayed. When the second
 // list read the entry's engine and no copy of Desktop's of the slug is left
@@ -573,8 +574,16 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		addr := s.engine(c.Addr)
 		var late store.SweepOwed
 		var owe bool
-		if c.Engine == "" && !slices.ContainsFunc(todo, func(o store.SweepOwed) bool { return o.Slug == c.Slug && s.engine(o.Addr) == addr }) {
-			if late, owe, err = entry(c.Slug, addr); err == nil && owe && ahead != nil {
+		if c.Engine == "" {
+			// The row as it is now: an entry of an older generation owed
+			// here does not stand for it.
+			late, owe, err = entry(c.Slug, addr)
+			if err == nil && owe && slices.ContainsFunc(todo, func(o store.SweepOwed) bool {
+				return o.Slug == late.Slug && o.Gen == late.Gen && s.engine(o.Addr) == addr
+			}) {
+				owe = false
+			}
+			if err == nil && owe && ahead != nil {
 				err = ahead([]store.SweepOwed{late})
 			}
 			if err != nil {
