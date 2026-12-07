@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +21,7 @@ type onEngineRig struct {
 	a, b  *harness.Docker
 	m     *Manager
 	st    *store.Store
+	dir   string
 	addrA string
 }
 
@@ -35,14 +38,46 @@ func newOnEngineRig(t *testing.T) *onEngineRig {
 		t.Fatal(err)
 	}
 	r.addrA = addr
-	r.a.Seed(harness.Container{Name: "cashpilot-example", Image: "example/image:1.0.0", State: "running",
-		Labels: map[string]string{runtime.LabelManaged: "true", runtime.LabelRuntime: "existing-docker", runtime.LabelService: "example"}})
-	r.st = newTestStore(t)
-	if err := r.st.UpsertDeployment(store.Deployment{Slug: "example", Name: "cashpilot-example"}); err != nil {
+	id := r.a.Seed(exampleContainer())
+	r.dir, r.st = newTestStoreInDir(t)
+	if err := r.st.UpsertDeployment(store.Deployment{Slug: "example", ContainerID: id, Name: "cashpilot-example"}); err != nil {
 		t.Fatal(err)
 	}
 	r.m = NewManager(runtime.NewDockerProvider(), newRemovalCatalog(t), r.st)
 	return r
+}
+
+// exampleContainer is the service's container as Desktop makes it.
+func exampleContainer() harness.Container {
+	return harness.Container{Name: "cashpilot-example", Image: "example/image:1.0.0", State: "running",
+		Labels: map[string]string{runtime.LabelManaged: "true", runtime.LabelRuntime: "existing-docker", runtime.LabelService: "example"}}
+}
+
+// gen is the generation of the service's row, "" without one.
+func (r *onEngineRig) gen(t *testing.T) string {
+	t.Helper()
+	dep, ok, err := r.st.GetDeployment("example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		return ""
+	}
+	return dep.Generation
+}
+
+// redeploy is another Desktop process removing the service and deploying
+// it again: a new container under the same name, and a new row.
+func (r *onEngineRig) redeploy(t *testing.T) string {
+	t.Helper()
+	if err := r.st.DeleteDeployment("example"); err != nil {
+		t.Error(err)
+	}
+	id := r.a.Seed(exampleContainer())
+	if err := r.st.UpsertDeployment(store.Deployment{Slug: "example", ContainerID: id, Name: "cashpilot-example"}); err != nil {
+		t.Error(err)
+	}
+	return id
 }
 
 // moveTo points DOCKER_HOST at d. t.Setenv in newOnEngineRig restores it.
@@ -98,7 +133,7 @@ func TestRemoveOnEngineRefusesAnotherEngine(t *testing.T) {
 			c.move(t, r)
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			err := r.m.RemoveOnEngine(ctx, "example", r.addrA)
+			err := r.m.RemoveOnEngine(ctx, "example", r.addrA, r.gen(t))
 			if !errors.Is(err, runtime.ErrEngineChanged) {
 				t.Fatalf("RemoveOnEngine = %v, want the engine-changed refusal", err)
 			}
@@ -117,7 +152,7 @@ func TestRemoveOnEngineRefusesAnotherEngine(t *testing.T) {
 		r := newOnEngineRig(t)
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		if err := r.m.RemoveOnEngine(ctx, "example", r.addrA); err != nil {
+		if err := r.m.RemoveOnEngine(ctx, "example", r.addrA, r.gen(t)); err != nil {
 			t.Fatal(err)
 		}
 		if _, ok := r.a.Container("cashpilot-example"); ok || r.row(t) || !r.removed(t) {
@@ -131,11 +166,148 @@ func TestRemoveOnEngineRefusesAnotherEngine(t *testing.T) {
 		moveTo(t, r.b)
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		if err := r.m.RemoveOnEngine(ctx, "example", ""); err != nil {
+		if err := r.m.RemoveOnEngine(ctx, "example", "", r.gen(t)); err != nil {
 			t.Fatal(err)
 		}
 		if r.row(t) {
 			t.Fatal("the row stayed")
 		}
 	})
+}
+
+// A removal of a row that is gone, or of another generation, touches
+// nothing: no Docker request, no event, no removal mark, and the row and
+// the container stay as they are.
+func TestRemoveOnEngineLeavesASupersededRow(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		before func(t *testing.T, r *onEngineRig)
+	}{
+		{"no row", func(t *testing.T, r *onEngineRig) {
+			if err := r.st.DeleteDeployment("example"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"another generation", func(t *testing.T, r *onEngineRig) { r.redeploy(t) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newOnEngineRig(t)
+			read := r.gen(t)
+			c.before(t, r)
+			now := r.gen(t)
+			r.a.ResetCalls()
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			err := r.m.RemoveOnEngine(ctx, "example", r.addrA, read)
+			if !errors.Is(err, ErrDeploymentSuperseded) {
+				t.Fatalf("RemoveOnEngine = %v, want ErrDeploymentSuperseded", err)
+			}
+			if calls := r.a.Calls(); len(calls) != 0 {
+				t.Fatalf("the engine was asked %q", calls)
+			}
+			if h := historyOf(t, r.dir, "example"); len(h) != 0 {
+				t.Fatalf("events %q", h)
+			}
+			if r.removed(t) || r.gen(t) != now {
+				t.Fatalf("marked %v, row %q (was %q)", r.removed(t), r.gen(t), now)
+			}
+			if _, ok := r.a.Container("cashpilot-example"); !ok {
+				t.Fatal("the container went")
+			}
+		})
+	}
+}
+
+// Another process removes the service and deploys it again while a removal
+// of the first row runs, after its row read: before the proxied copies, or
+// just before the service's own container goes. The removal takes only the
+// first container, by its ID, and leaves the new container, the new row,
+// and the removal mark alone, with no "removed" event.
+func TestRemoveOnEngineKeepsARedeployMadeDuringTheRemoval(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		at   func(r *onEngineRig, old string) []string
+	}{
+		{"before the proxied copies", func(*onEngineRig, string) []string { return []string{"GET /containers/json"} }},
+		// The removal by ID and the one by name.
+		{"before the container goes", func(_ *onEngineRig, old string) []string {
+			return []string{"DELETE /containers/" + old, "DELETE /containers/cashpilot-example"}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newOnEngineRig(t)
+			read := r.gen(t)
+			old, _ := r.a.Container("cashpilot-example")
+			var redeployed string
+			for _, call := range c.at(r, old.ID) {
+				r.a.BeforeCall(call, func() {
+					if redeployed == "" {
+						redeployed = r.redeploy(t)
+					}
+				})
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			err := r.m.RemoveOnEngine(ctx, "example", r.addrA, read)
+			if !errors.Is(err, ErrDeploymentSuperseded) {
+				t.Fatalf("RemoveOnEngine = %v, want ErrDeploymentSuperseded", err)
+			}
+			if redeployed == "" {
+				t.Fatal("the redeploy never ran")
+			}
+			if now, ok := r.a.Container("cashpilot-example"); !ok || now.ID != redeployed || now.State != "running" {
+				t.Fatalf("the redeployed container: %+v, %v", now, ok)
+			}
+			if dep, ok, _ := r.st.GetDeployment("example"); !ok || dep.ContainerID != redeployed || dep.Generation == read {
+				t.Fatalf("the redeployed row: %+v, %v", dep, ok)
+			}
+			if r.removed(t) || slices.ContainsFunc(historyOf(t, r.dir, "example"), func(e string) bool { return strings.HasPrefix(e, "removed:") }) {
+				t.Fatalf("marked %v, events %q", r.removed(t), historyOf(t, r.dir, "example"))
+			}
+		})
+	}
+}
+
+// The Remove button reads no generation and names no container: it removes
+// whatever holds the service's name, with the row whatever it is, and marks
+// the service removed, as before. That holds for a row with no container ID,
+// a row whose ID is another container's, and no row at all.
+func TestRemoveButtonGoesByName(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		row  func(t *testing.T, r *onEngineRig)
+	}{
+		{"its row", func(*testing.T, *onEngineRig) {}},
+		{"a row with no container ID", func(t *testing.T, r *onEngineRig) {
+			if err := r.st.UpsertDeployment(store.Deployment{Slug: "example", Name: "cashpilot-example"}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a row naming another container", func(t *testing.T, r *onEngineRig) {
+			if err := r.st.UpsertDeployment(store.Deployment{Slug: "example", ContainerID: "elsewhere", Name: "cashpilot-example"}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"no row", func(t *testing.T, r *onEngineRig) {
+			if err := r.st.DeleteDeployment("example"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newOnEngineRig(t)
+			c.row(t, r)
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			if err := r.m.Remove(ctx, "example", false, false); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := r.a.Container("cashpilot-example"); ok || r.row(t) || !r.removed(t) {
+				t.Fatalf("container left %v, row %v, marked %v", ok, r.row(t), r.removed(t))
+			}
+			if h := historyOf(t, r.dir, "example"); !slices.Equal(h, []string{"removed: container removed, stored data kept"}) {
+				t.Fatalf("events %q", h)
+			}
+		})
+	}
 }
