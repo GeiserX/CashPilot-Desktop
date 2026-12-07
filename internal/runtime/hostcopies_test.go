@@ -854,3 +854,39 @@ func TestHostCopiesNameASocketByItsRealPath(t *testing.T) {
 		t.Fatal("the copy on the engine the link names now went")
 	}
 }
+
+// The current context moves from one tcp engine to another between the
+// lister's own resolution and its client's. The list fails rather than read
+// the second engine and name its copies by the first one's context.
+func TestHostCopiesContextSwitchDuringResolve(t *testing.T) {
+	home := hostCopyEnv(t)
+	work, lab := harness.NewDocker(), harness.NewDocker()
+	t.Cleanup(work.Close)
+	t.Cleanup(lab.Close)
+	work.SetListAll(true)
+	lab.SetListAll(true)
+	lab.Seed(harness.Container{Name: "pop", Image: "docker.io/proxyrack/pop:latest", State: "running"})
+	writeContext(t, home, "lab", lab.Host(), false)
+	writeContext(t, home, "work", work.Host(), true)
+	saved := resolveEndpoint
+	t.Cleanup(func() { resolveEndpoint = saved })
+	resolveEndpoint = func() dockerhost.Endpoint {
+		ep := saved()
+		cfg := `{"auths":{},"currentContext":"lab"}`
+		if err := os.WriteFile(filepath.Join(home, ".docker", "config.json"), []byte(cfg), 0o644); err != nil {
+			t.Error(err)
+		}
+		return ep
+	}
+	scan, err := listHostCopies(t)
+	if !errors.Is(err, ErrEngineChanged) || len(scan.Copies) != 0 {
+		t.Fatalf("copies %+v, %v", scan.Copies, err)
+	}
+	// The control: without the move, the list reads lab's copy by lab's
+	// context.
+	resolveEndpoint = saved
+	scan, err = listHostCopies(t)
+	if err != nil || len(scan.Copies) != 1 || scan.Copies[0].Addr != lab.Host() || scan.Copies[0].Context != "lab" {
+		t.Fatalf("copies %+v, %v", scan.Copies, err)
+	}
+}

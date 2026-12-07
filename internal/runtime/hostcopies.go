@@ -66,10 +66,14 @@ type hostCopyLister struct {
 	tlsVerify                 bool
 }
 
+// resolveEndpoint is dockerhost.Resolve; tests change the context store
+// right after it.
+var resolveEndpoint = dockerhost.Resolve
+
 // resolved reads the engine Desktop resolves for its own work, through the
 // same client, so DOCKER_HOST and a TLS context behave as they do there.
 func (l *hostCopyLister) resolved(ctx context.Context) error {
-	ep := dockerhost.Resolve()
+	ep := resolveEndpoint()
 	if ep.SSH != "" {
 		l.scan.Skipped = append(l.scan.Skipped, ep.SSH)
 		return nil
@@ -97,6 +101,12 @@ func (l *hostCopyLister) resolved(ctx context.Context) error {
 	// A terminal's own DOCKER_HOST, DOCKER_CONFIG or context then cannot
 	// send it to another engine.
 	if os.Getenv("DOCKER_HOST") == "" {
+		// The client resolved the engine again. When the context moved in
+		// between, its address and the context read first name two
+		// engines, and a command built from them would miss the copies.
+		if host != ep.Host {
+			return fmt.Errorf("%s: %w", host, ErrEngineChanged)
+		}
 		if ep.Named {
 			l.context, l.config = ep.Context, ep.Config
 		}
