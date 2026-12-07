@@ -1368,6 +1368,32 @@ func TestOutOfTheVMShowsRunningNowhereWithAStaleListing(t *testing.T) {
 			t.Fatalf("record %+v, %v", rec, ok)
 		}
 	})
+	// Into the VM again while the worker's listing still shows the removed
+	// container: the deploy that succeeded ends the note, so the row reads
+	// running in the VM at once, not nowhere for up to 600 s. With the same
+	// id, a note left behind would hide the earner for good, since every
+	// fresh listing would show that id.
+	for name, id := range map[string]string{"a redeploy ends the note": guestID(13), "a redeploy with the same id ends the note": gone} {
+		t.Run(name, func(t *testing.T) {
+			l := setup(t)
+			l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
+				return workerapi.DeployResult{Status: "deployed", ContainerID: id}, nil
+			}
+			if err := l.place("iproyal", securevm.VM); err != nil {
+				t.Fatal(err)
+			}
+			l.worker.state = present(id)
+			for _, when := range []string{"cached listing", "the worker's stale listing"} {
+				if row := appRow(t, l.status(), "iproyal"); row.Placement != securevm.VM || row.Running != securevm.Yes {
+					t.Fatalf("%s: row %+v", when, row)
+				}
+				l.now = l.now.Add(WorkerFresh + time.Second)
+			}
+			if rec, ok := l.record("iproyal"); !ok || rec.State != store.PlacementPlaced || rec.ContainerID != id {
+				t.Fatalf("record %+v, %v", rec, ok)
+			}
+		})
+	}
 	t.Run("the note goes once a listing drops the id", func(t *testing.T) {
 		l := setup(t)
 		l.worker.list = []Container{}
