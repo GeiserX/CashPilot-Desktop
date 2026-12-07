@@ -1352,7 +1352,7 @@ func TestSweepStaleEntryFromTheRecordNeverRemovesARedeploy(t *testing.T) {
 }
 
 // A process reads a record that owes repocket. Another process settles it,
-// and this process then fails on it, as the engine moved, and writes the
+// and this process then fails on it, as the manager fails, and writes the
 // entry back in its record. The user deploys the earner again; every
 // process sweeps later. The entry names the first row: each manager answer
 // says it is gone, the entry settles, and the user's deploy stays.
@@ -1364,18 +1364,18 @@ func TestSweepEntryWrittenBackAfterASettleNeverRemovesARedeploy(t *testing.T) {
 			t.Errorf("Y's sweep = %v, %v", ran, err)
 		}
 		l.mu.Lock()
-		l.at = "tcp://198.51.100.7:2376"
+		l.slugErr = errors.New("still starting")
 		l.copies = append(l.copies, oursThere)
 		l.mu.Unlock()
 	}}
 	if _, err := x.sweep(context.Background(), sweepID); err == nil {
 		t.Fatal("no error")
 	}
-	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Contains(rec.Removed, oursThere.Name) || l.row("repocket") {
+	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Contains(rec.Removed, oursThere.Name) || len(rec.Owed) == 0 || l.row("repocket") {
 		t.Fatalf("after X's write: record %+v, row %v", rec, l.row("repocket"))
 	}
 	l.mu.Lock()
-	l.at = ""
+	l.slugErr = nil
 	l.mu.Unlock()
 	g := l.deploy("repocket")
 	sweepAll(t, l, x, l.s, l.process())
@@ -1867,5 +1867,50 @@ func TestReadSweepGate(t *testing.T) {
 		if got := readSweepGate(c.st, sweepID); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// An entry owed on an engine no list reads any more, such as the default
+// socket once DOCKER_HOST names a tcp engine, settles in one run once its
+// row is gone or replaced: the manager would answer that before any Docker
+// request, so the run never needs that engine to be the resolved one.
+func TestSweepEntryOnAnUnreadEngineSettlesOnceItsRowIsGone(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		after func(t *testing.T, l *sweepLab)
+	}{
+		{"removed", func(t *testing.T, l *sweepLab) {
+			if err := l.m.Remove(context.Background(), "repocket", false, false); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"deployed again", func(t *testing.T, l *sweepLab) {
+			if err := l.st.DeleteDeployment("repocket"); err != nil {
+				t.Fatal(err)
+			}
+			l.deploy("repocket")
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := newSweepLab(t)
+			g := l.deploy("repocket")
+			if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID,
+				Owed: []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr, Gen: g}}}); err != nil {
+				t.Fatal(err)
+			}
+			l.at = "tcp://198.51.100.7:2376"
+			c.after(t, l)
+			now := l.gen("repocket")
+			if ran, err := l.sweep(); !ran || err != nil {
+				t.Fatalf("sweep = %v, %v", ran, err)
+			}
+			settledAll(t, l)
+			if len(l.slugs) != 0 {
+				t.Fatalf("manager calls %q", l.slugs)
+			}
+			if l.gen("repocket") != now {
+				t.Fatalf("row %q, want %q", l.gen("repocket"), now)
+			}
+		})
 	}
 }
