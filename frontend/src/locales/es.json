@@ -2633,7 +2633,7 @@
   "go.linuxvm.hostCopies": "Estas apps de ingresos están en este ordenador: {names}. Primero quítalas de este ordenador. Sus ajustes se conservan.",
   "go.linuxvm.hostCopiesOther": "Estas apps de ingresos están en este ordenador fuera de CashPilot. Quita cada una con su comando: {commands}. Si una vino de un archivo compose, usa docker compose down en su carpeta, en el mismo motor.",
   "go.linuxvm.deployedEngineDown": "CashPilot desplegó {names} en este ordenador, y ahora ningún motor en marcha lo muestra. Su motor lo vuelve a iniciar cuando ese motor arranca. Si ese motor está detenido, inícialo primero. Después pulsa Quitar en su tarjeta del panel. Quitar también borra una copia que ya no existe.",
-  "go.linuxvm.socketsSkipped": "CashPilot no puede usar {sockets}, así que nunca inició ahí una app de ingresos.",
+  "go.linuxvm.socketsSkipped": "CashPilot no puede usar {sockets}, así que no buscó ahí apps de ingresos.",
   "go.linuxvm.sweptOurs": "Al instalarse la Secure VM, CashPilot quitó {names} de este ordenador. Sus ajustes se conservan.",
   "go.linuxvm.sweptOthers": "Estas apps de ingresos siguen en este ordenador fuera de CashPilot. Quita cada una con su comando: {commands}. Si una vino de un archivo compose, usa docker compose down en su carpeta, en el mismo motor.",
   "go.linuxvm.badContainerID": "La VM respondió sin el id del contenedor que creó. Puede que la app de ingresos siga ejecutándose ahí.",

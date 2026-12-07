@@ -2633,7 +2633,7 @@
   "go.linuxvm.hostCopies": "Na tym komputerze są te aplikacje zarobkowe: {names}. Najpierw usuń je z tego komputera. Ich ustawienia zostaną zachowane.",
   "go.linuxvm.hostCopiesOther": "Na tym komputerze są te aplikacje zarobkowe spoza CashPilot. Usuń każdą jej własnym poleceniem: {commands}. Jeśli któraś pochodzi z pliku compose, użyj docker compose down w jej folderze, na tym samym silniku.",
   "go.linuxvm.deployedEngineDown": "CashPilot wdrożył {names} na tym komputerze, a żaden działający silnik teraz jej nie pokazuje. Jej silnik uruchomi ją ponownie, gdy sam się uruchomi. Jeśli ten silnik jest zatrzymany, najpierw go uruchom. Potem kliknij Usuń na jej karcie w panelu. Usuń czyści też kopię, która zniknęła na dobre.",
-  "go.linuxvm.socketsSkipped": "CashPilot nie może użyć {sockets}, więc nigdy nie uruchomił tam aplikacji zarobkowej.",
+  "go.linuxvm.socketsSkipped": "CashPilot nie może użyć {sockets}, więc nie sprawdził tam aplikacji zarobkowych.",
   "go.linuxvm.sweptOurs": "Podczas instalacji Secure VM CashPilot usunął {names} z tego komputera. Ich ustawienia zostają.",
   "go.linuxvm.sweptOthers": "Na tym komputerze nadal są te aplikacje zarobkowe spoza CashPilot. Usuń każdą jej własnym poleceniem: {commands}. Jeśli któraś pochodzi z pliku compose, użyj docker compose down w jej folderze, na tym samym silniku.",
   "go.linuxvm.badContainerID": "VM odpowiedziała bez identyfikatora kontenera, który utworzyła. Aplikacja zarobkowa może tam nadal działać.",

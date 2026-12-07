@@ -2633,7 +2633,7 @@
   "go.linuxvm.hostCopies": "Deze verdien-apps staan op deze computer: {names}. Verwijder ze eerst van deze computer. Hun instellingen blijven bewaard.",
   "go.linuxvm.hostCopiesOther": "Deze verdien-apps staan op deze computer buiten CashPilot. Verwijder elk met het eigen commando: {commands}. Kwam er een uit een compose-bestand, gebruik dan docker compose down in de map ervan, op dezelfde engine.",
   "go.linuxvm.deployedEngineDown": "CashPilot heeft {names} op deze computer uitgerold, en geen draaiende engine toont het nu. Zijn engine start het weer wanneer die engine start. Als die engine gestopt is, start hem dan eerst. Klik daarna op Verwijderen op de kaart ervan op het dashboard. Verwijderen ruimt ook een kopie op die voorgoed weg is.",
-  "go.linuxvm.socketsSkipped": "CashPilot kan {sockets} niet gebruiken, dus heeft het daar nooit een verdien-app gestart.",
+  "go.linuxvm.socketsSkipped": "CashPilot kan {sockets} niet gebruiken, dus heeft het daar niet naar verdien-apps gekeken.",
   "go.linuxvm.sweptOurs": "Toen de Secure VM werd geïnstalleerd, heeft CashPilot {names} van deze computer verwijderd. Hun instellingen blijven bewaard.",
   "go.linuxvm.sweptOthers": "Deze verdien-apps staan nog op deze computer buiten CashPilot. Verwijder elk met het eigen commando: {commands}. Kwam er een uit een compose-bestand, gebruik dan docker compose down in de map ervan, op dezelfde engine.",
   "go.linuxvm.badContainerID": "De VM antwoordde zonder de id van de container die hij maakte. De verdien-app draait daar misschien nog.",

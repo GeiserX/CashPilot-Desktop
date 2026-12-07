@@ -2633,7 +2633,7 @@
   "go.linuxvm.hostCopies": "Aplikasi penghasil ini ada di komputer ini: {names}. Hapus dulu dari komputer ini. Pengaturannya tetap tersimpan.",
   "go.linuxvm.hostCopiesOther": "Aplikasi penghasil ini ada di komputer ini di luar CashPilot. Hapus masing-masing dengan perintahnya: {commands}. Jika ada yang berasal dari file compose, gunakan docker compose down di foldernya, pada mesin yang sama.",
   "go.linuxvm.deployedEngineDown": "CashPilot menerapkan {names} di komputer ini, dan sekarang tidak ada mesin berjalan yang menampilkannya. Mesinnya memulainya lagi saat mesin itu dimulai. Jika mesin itu berhenti, mulai mesin itu dulu. Lalu tekan Hapus pada kartunya di dasbor. Hapus juga membersihkan salinan yang sudah hilang untuk selamanya.",
-  "go.linuxvm.socketsSkipped": "CashPilot tidak dapat memakai {sockets}, jadi tidak pernah memulai aplikasi penghasil di sana.",
+  "go.linuxvm.socketsSkipped": "CashPilot tidak dapat memakai {sockets}, jadi tidak memeriksa aplikasi penghasil di sana.",
   "go.linuxvm.sweptOurs": "Saat Secure VM dipasang, CashPilot menghapus {names} dari komputer ini. Pengaturannya tetap tersimpan.",
   "go.linuxvm.sweptOthers": "Aplikasi penghasil ini masih ada di komputer ini di luar CashPilot. Hapus masing-masing dengan perintahnya: {commands}. Jika ada yang berasal dari file compose, gunakan docker compose down di foldernya, pada mesin yang sama.",
   "go.linuxvm.badContainerID": "VM menjawab tanpa id kontainer yang dibuatnya. Aplikasi penghasil itu mungkin masih berjalan di sana.",

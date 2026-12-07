@@ -2633,7 +2633,7 @@
   "go.linuxvm.hostCopies": "次の収益アプリがこのコンピュータにあります：{names}。先にこのコンピュータから削除してください。設定は残ります。",
   "go.linuxvm.hostCopiesOther": "次の収益アプリが CashPilot の外で、このコンピュータにあります。それぞれのコマンドで削除してください：{commands}。compose ファイルから作られたものは、同じエンジンで、そのフォルダの docker compose down を使ってください。",
   "go.linuxvm.deployedEngineDown": "CashPilot はこのコンピュータに {names} をデプロイしましたが、今動いているどのエンジンにも表示されていません。そのエンジンが起動すると、エンジンがこれを再び起動します。そのエンジンが停止している場合は、先に起動してください。その後、ダッシュボードのそのカードで「削除」を押してください。「削除」は、完全になくなったコピーも片付けます。",
-  "go.linuxvm.socketsSkipped": "CashPilot は {sockets} を使えないため、そこで収益アプリを起動したことはありません。",
+  "go.linuxvm.socketsSkipped": "CashPilot は {sockets} を使えないため、そこで収益アプリを確認していません。",
   "go.linuxvm.sweptOurs": "Secure VM のインストール時に、CashPilot はこのコンピュータから {names} を削除しました。設定は残っています。",
   "go.linuxvm.sweptOthers": "次の収益アプリが今も CashPilot の外で、このコンピュータにあります。それぞれのコマンドで削除してください：{commands}。compose ファイルから作られたものは、同じエンジンで、そのフォルダの docker compose down を使ってください。",
   "go.linuxvm.badContainerID": "VM は、作成したコンテナの ID を含めずに応答しました。収益アプリはまだそこで動いている可能性があります。",

@@ -2633,7 +2633,7 @@
   "go.linuxvm.hostCopies": "Bu kazanç uygulamaları bu bilgisayarda bulunuyor: {names}. Önce onları bu bilgisayardan kaldırın. Ayarları kalır.",
   "go.linuxvm.hostCopiesOther": "Bu kazanç uygulamaları bu bilgisayarda CashPilot dışında bulunuyor. Her birini kendi komutuyla kaldırın: {commands}. Biri bir compose dosyasından geldiyse, aynı motorda kendi klasöründe docker compose down kullanın.",
   "go.linuxvm.deployedEngineDown": "CashPilot'un bu bilgisayarda dağıttığı {names} şu anda çalışan hiçbir motorda görünmüyor. Kendi motoru, başladığında onu yeniden başlatır. O motor durmuşsa önce onu başlatın. Ardından panodaki kartında “Kaldır” düğmesine basın. “Kaldır” kalıcı olarak kaybolmuş bir kopyayı da temizler.",
-  "go.linuxvm.socketsSkipped": "CashPilot {sockets} kullanamıyor, bu yüzden orada hiçbir kazanç uygulaması başlatmadı.",
+  "go.linuxvm.socketsSkipped": "CashPilot {sockets} kullanamıyor, bu yüzden orada kazanç uygulaması olup olmadığını denetlemedi.",
   "go.linuxvm.sweptOurs": "Secure VM kurulduğunda CashPilot şunları bu bilgisayardan kaldırdı: {names}. Ayarları kalır.",
   "go.linuxvm.sweptOthers": "Bu kazanç uygulamaları hâlâ bu bilgisayarda CashPilot dışında bulunuyor. Her birini kendi komutuyla kaldırın: {commands}. Biri bir compose dosyasından geldiyse, aynı motorda kendi klasöründe docker compose down kullanın.",
   "go.linuxvm.badContainerID": "VM, oluşturduğu konteynerin ID'si olmadan yanıt verdi. Kazanç uygulaması orada hâlâ çalışıyor olabilir.",

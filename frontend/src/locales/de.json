@@ -2633,7 +2633,7 @@
   "go.linuxvm.hostCopies": "Diese Verdienst-Apps sind auf diesem Computer: {names}. Entferne sie zuerst von diesem Computer. Ihre Einstellungen bleiben erhalten.",
   "go.linuxvm.hostCopiesOther": "Diese Verdienst-Apps sind auf diesem Computer außerhalb von CashPilot. Entferne jede mit ihrem Befehl: {commands}. Stammt eine aus einer Compose-Datei, nutze docker compose down in ihrem Ordner, auf derselben Engine.",
   "go.linuxvm.deployedEngineDown": "CashPilot hat {names} auf diesem Computer bereitgestellt, und keine laufende Engine zeigt es jetzt an. Seine Engine startet es wieder, wenn diese Engine startet. Wenn diese Engine gestoppt ist, starte sie zuerst. Klicke dann auf seiner Karte im Dashboard auf „Entfernen“. „Entfernen“ räumt auch eine Kopie weg, die endgültig verschwunden ist.",
-  "go.linuxvm.socketsSkipped": "CashPilot kann {sockets} nicht nutzen, deshalb hat es dort nie eine Verdienst-App gestartet.",
+  "go.linuxvm.socketsSkipped": "CashPilot kann {sockets} nicht nutzen, deshalb hat es dort nicht nach Verdienst-Apps gesucht.",
   "go.linuxvm.sweptOurs": "Als die Secure VM installiert wurde, hat CashPilot {names} von diesem Computer entfernt. Ihre Einstellungen bleiben erhalten.",
   "go.linuxvm.sweptOthers": "Diese Verdienst-Apps sind noch auf diesem Computer außerhalb von CashPilot. Entferne jede mit ihrem Befehl: {commands}. Stammt eine aus einer Compose-Datei, nutze docker compose down in ihrem Ordner, auf derselben Engine.",
   "go.linuxvm.badContainerID": "Die VM hat ohne die ID des Containers geantwortet, den sie erstellt hat. Die Verdienst-App läuft dort vielleicht noch.",

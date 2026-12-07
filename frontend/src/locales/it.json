@@ -2633,7 +2633,7 @@
   "go.linuxvm.hostCopies": "Queste app di guadagno sono su questo computer: {names}. Prima rimuovile da questo computer. Le loro impostazioni restano.",
   "go.linuxvm.hostCopiesOther": "Queste app di guadagno sono su questo computer fuori da CashPilot. Rimuovi ciascuna con il suo comando: {commands}. Se una viene da un file compose, usa docker compose down nella sua cartella, sullo stesso motore.",
   "go.linuxvm.deployedEngineDown": "CashPilot ha distribuito {names} su questo computer, e ora nessun motore in esecuzione lo mostra. Il suo motore lo riavvia quando quel motore parte. Se quel motore è fermo, avvialo prima. Poi premi Rimuovi sulla sua scheda nella dashboard. Rimuovi elimina anche una copia sparita per sempre.",
-  "go.linuxvm.socketsSkipped": "CashPilot non può usare {sockets}, quindi non vi ha mai avviato un'app di guadagno.",
+  "go.linuxvm.socketsSkipped": "CashPilot non può usare {sockets}, quindi non vi ha cercato app di guadagno.",
   "go.linuxvm.sweptOurs": "Quando è stata installata la Secure VM, CashPilot ha rimosso {names} da questo computer. Le loro impostazioni restano.",
   "go.linuxvm.sweptOthers": "Queste app di guadagno sono ancora su questo computer fuori da CashPilot. Rimuovi ciascuna con il suo comando: {commands}. Se una viene da un file compose, usa docker compose down nella sua cartella, sullo stesso motore.",
   "go.linuxvm.badContainerID": "La VM ha risposto senza l'id del container che ha creato. L'app di guadagno potrebbe girare ancora lì.",
