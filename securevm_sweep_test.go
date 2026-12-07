@@ -2330,3 +2330,41 @@ func TestSecureVMSweepWiringStartsTheWatch(t *testing.T) {
 		t.Fatal("the row stayed")
 	}
 }
+
+// wireSecureVMSweep wires the sweep on Linux only: there the app's sweeper
+// lists and removes through the runtime and the services, and reads the
+// install.json it was given. On any other OS nothing is wired.
+func TestWireSecureVMSweepOnLinuxOnly(t *testing.T) {
+	l := newSweepLab(t)
+	t.Cleanup(func() { runtime.SetSecureVMInstallSeen(nil) })
+	// A file with no owner_uid reads closed and names no install, so the
+	// gate reads unread and the watch starts no sweep.
+	path := filepath.Join(t.TempDir(), "install.json")
+	if err := os.WriteFile(path, []byte(`{}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, goOS := range []string{"darwin", "windows"} {
+		a := &App{store: l.st, services: l.m}
+		a.wireSecureVMSweepOn(ctx, goOS, path)
+		if a.secureVMSweeper != nil {
+			t.Fatalf("%s wired the sweep", goOS)
+		}
+	}
+	a := &App{store: l.st, services: l.m}
+	a.wireSecureVMSweepOn(ctx, "linux", path)
+	s := a.secureVMSweeper
+	if s == nil {
+		t.Fatal("linux wired no sweep")
+	}
+	if s.store != l.st || s.list == nil || s.removeSlug == nil || s.removeID == nil || s.resolved == nil || s.canon == nil {
+		t.Fatal("the sweeper is not wired to the store, the runtime and the services")
+	}
+	if got := s.gate(sweepID); got != sweepGateUnread {
+		t.Fatalf("gate %d, want %d: the sweep does not read the install.json it was given", got, sweepGateUnread)
+	}
+	if got := s.install(); got != "" {
+		t.Fatalf("install %q", got)
+	}
+}

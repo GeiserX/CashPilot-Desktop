@@ -133,13 +133,19 @@ func newHostCopySweeper(list func(context.Context) (allow.Scan, error), removeSl
 // --daemon helper too. The gate there can start the sweep, and so can a
 // watch of install.json at start and each minute until ctx ends.
 func (a *App) wireSecureVMSweep(ctx context.Context) {
-	if goos() != "linux" || a.store == nil || a.services == nil {
+	a.wireSecureVMSweepOn(ctx, goos(), allow.InstallFile)
+}
+
+// wireSecureVMSweepOn is wireSecureVMSweep on the OS named goOS, over the
+// install.json at path.
+func (a *App) wireSecureVMSweepOn(ctx context.Context, goOS, path string) {
+	if goOS != "linux" || a.store == nil || a.services == nil {
 		return
 	}
 	s := newHostCopySweeper(runtime.ListHostCopies, a.services.RemoveOnEngine, runtime.RemoveHostCopy, a.store)
 	s.resolved = runtime.ResolvedEngine
 	s.canon = runtime.CanonicalEngine
-	a.startSecureVMSweep(s, allow.InstallFile, func() bool {
+	a.startSecureVMSweep(s, path, func() bool {
 		select {
 		case <-time.After(sweepRetry):
 			return true
