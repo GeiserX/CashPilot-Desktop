@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1373,6 +1375,61 @@ func TestUndoPlanListsAPlaceInFlight(t *testing.T) {
 	if err != nil || !slices.Equal(plan.Earners, []string{"IPRoyal Pawns"}) {
 		t.Fatalf("UndoPlan during the Place = %+v, %v", plan, err)
 	}
+}
+
+// A Place into the VM that starts after the Undo plan began to read the
+// records, and writes its record and ends before that read is over, is in
+// neither the records the plan read nor the slug placing names at the end.
+// The plan lists it all the same.
+func TestUndoPlanListsAPlaceThatEndsDuringTheRead(t *testing.T) {
+	l := newPlaceLab(t)
+	l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
+		return workerapi.DeployResult{Status: "deployed", ContainerID: guestID(6)}, nil
+	}
+	s := &listThenWait{Store: l.st, listed: make(chan struct{}), release: make(chan struct{})}
+	var once sync.Once
+	release := func() { once.Do(func() { close(s.release) }) }
+	t.Cleanup(release)
+	l.e.d.Placements = s
+	type result struct {
+		plan securevm.UndoPlan
+		err  error
+	}
+	got := make(chan result, 1)
+	go func() {
+		plan, err := l.e.UndoPlan(context.Background())
+		got <- result{plan, err}
+	}()
+	<-s.listed
+	if err := l.place("iproyal", securevm.VM); err != nil {
+		t.Fatal(err)
+	}
+	if rec, ok := l.record("iproyal"); !ok || rec.State != store.PlacementPlaced {
+		t.Fatalf("record after the Place = %+v, %v", rec, ok)
+	}
+	release()
+	r := <-got
+	if r.err != nil || !slices.Equal(r.plan.Earners, []string{"IPRoyal Pawns"}) {
+		t.Fatalf("UndoPlan around the Place = %+v, %v", r.plan, r.err)
+	}
+}
+
+// listThenWait is the lab's store whose first list of records returns its
+// rows only once release closes, so a Place can write its record after
+// that list read the rows. Every later list returns at once.
+type listThenWait struct {
+	*store.Store
+	waited          atomic.Bool
+	listed, release chan struct{}
+}
+
+func (s *listThenWait) ListSecureVMPlacements() ([]store.SecureVMPlacement, error) {
+	recs, err := s.Store.ListSecureVMPlacements()
+	if s.waited.CompareAndSwap(false, true) {
+		close(s.listed)
+		<-s.release
+	}
+	return recs, err
 }
 
 // Records that cannot be read make the Undo plan an error, so the page
