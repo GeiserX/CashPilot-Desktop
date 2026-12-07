@@ -327,7 +327,7 @@ func TestSweepRemovesOursAndNamesOthers(t *testing.T) {
 	}
 	others := []string{
 		"honeygain-mine: podman --url unix:///run/user/1000/podman/podman.sock rm -f e1",
-		"repocket-from-compose: docker -H unix:///var/run/docker.sock rm -f c1",
+		"repocket-from-compose: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H unix:///var/run/docker.sock rm -f c1",
 	}
 	if !slices.Equal(rec.Removed, []string{"cashpilot-iproyal", "cashpilot-repocket", "cashpilot-repocket-2"}) ||
 		!slices.Equal(rec.Others, others) || !slices.Equal(rec.Skipped, l.skipped) || !rec.Done {
