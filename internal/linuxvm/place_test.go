@@ -46,7 +46,7 @@ func present(id string) func(string) (workerapi.DeployTargetState, error) {
 
 // placeLab is an engineLab whose VM is installed with its fence held, with a
 // real store for the records, the real catalog, and saved settings for
-// iproyal.
+// proxybase.
 type placeLab struct {
 	*engineLab
 	st         *store.Store
@@ -70,8 +70,8 @@ func newPlaceLab(t *testing.T) *placeLab {
 	}
 	l.st, l.cat = st, cat
 	// Built at run time: nothing here looks like a credential.
-	l.stored = map[string]string{"IPROYALPAWNS_EMAIL": "earner@example.org", "IPROYALPAWNS_PASSWORD": "pw-" + strconv.Itoa(4242)}
-	l.apps = []AppSpec{{Slug: "iproyal", Name: "IPRoyal Pawns"}, {Slug: "repocket", Name: "Repocket"}}
+	l.stored = map[string]string{"ID": "tok-" + strconv.Itoa(4242)}
+	l.apps = []AppSpec{{Slug: "proxybase", Name: "ProxyBase"}, {Slug: "repocket", Name: "Repocket"}}
 	d := &l.e.d
 	d.Placements = st
 	d.Service = cat.Get
@@ -114,10 +114,10 @@ func TestPlaceIntoTheVM(t *testing.T) {
 	l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
 		return workerapi.DeployResult{Status: "deployed", ContainerID: id}, nil
 	}
-	if err := l.place("iproyal", securevm.VM); err != nil {
+	if err := l.place("proxybase", securevm.VM); err != nil {
 		t.Fatal(err)
 	}
-	rec, ok := l.record("iproyal")
+	rec, ok := l.record("proxybase")
 	if !ok || rec.State != store.PlacementPlaced || rec.ContainerID != id || rec.InstallID != fixtureInstallID || rec.SentAt.IsZero() {
 		t.Fatalf("record %+v, %v", rec, ok)
 	}
@@ -125,7 +125,7 @@ func TestPlaceIntoTheVM(t *testing.T) {
 		t.Fatalf("Place ran %q as root", l.argvs)
 	}
 	// A second Place of a placed earner sends nothing.
-	if err := l.place("iproyal", securevm.VM); err != nil || len(l.worker.deploys) != 1 {
+	if err := l.place("proxybase", securevm.VM); err != nil || len(l.worker.deploys) != 1 {
 		t.Fatalf("a placed earner: %v after %d deploys", err, len(l.worker.deploys))
 	}
 }
@@ -138,7 +138,7 @@ func TestPlaceProgressHasNoRemoveAdvice(t *testing.T) {
 		return workerapi.DeployResult{Status: "deployed", ContainerID: guestID(3)}, nil
 	}
 	var steps []string
-	if err := l.e.Place(context.Background(), "iproyal", securevm.VM, func(step string, _ float64) {
+	if err := l.e.Place(context.Background(), "proxybase", securevm.VM, func(step string, _ float64) {
 		steps = append(steps, step)
 	}); err != nil {
 		t.Fatal(err)
@@ -169,7 +169,7 @@ func TestPlaceRowInFlightIsNotStuck(t *testing.T) {
 		return workerapi.DeployResult{}, &workerapi.Error{Status: 500, Message: "boom"}
 	}
 	var may securevm.MayStillRun
-	if err := l.place("iproyal", securevm.VM); !errors.As(err, &may) {
+	if err := l.place("proxybase", securevm.VM); !errors.As(err, &may) {
 		t.Fatalf("first deploy: %v, want MayStillRun", err)
 	}
 	if len(inFlight) != 1 {
@@ -179,7 +179,7 @@ func TestPlaceRowInFlightIsNotStuck(t *testing.T) {
 	if st.Busy != "place" {
 		t.Fatalf("busy %q during the deploy", st.Busy)
 	}
-	if row := appRow(t, st, "iproyal"); row.Record != store.PlacementDeploying || row.Detail != placing {
+	if row := appRow(t, st, "proxybase"); row.Record != store.PlacementDeploying || row.Detail != placing {
 		t.Fatalf("the row being placed: %+v", row)
 	}
 	if row := appRow(t, st, "repocket"); row.Detail != stuck {
@@ -187,7 +187,7 @@ func TestPlaceRowInFlightIsNotStuck(t *testing.T) {
 	}
 	// MayStillRun left the record deploying, and no Place runs.
 	st = l.status()
-	if row := appRow(t, st, "iproyal"); st.Busy != "" || row.Record != store.PlacementDeploying || row.Detail != stuck {
+	if row := appRow(t, st, "proxybase"); st.Busy != "" || row.Record != store.PlacementDeploying || row.Detail != stuck {
 		t.Fatalf("after MayStillRun: busy %q, row %+v", st.Busy, row)
 	}
 	// Try again's resend is in flight as well.
@@ -196,13 +196,13 @@ func TestPlaceRowInFlightIsNotStuck(t *testing.T) {
 		inFlight = append(inFlight, l.e.Status(context.Background()))
 		return workerapi.DeployResult{Status: "deployed", ContainerID: guestID(3)}, nil
 	}
-	if err := l.place("iproyal", securevm.VM); err != nil {
+	if err := l.place("proxybase", securevm.VM); err != nil {
 		t.Fatalf("Try again: %v", err)
 	}
 	if len(inFlight) != 2 {
 		t.Fatalf("Try again sent no deploy: %d", len(inFlight))
 	}
-	if row := appRow(t, inFlight[1], "iproyal"); row.Record != store.PlacementDeploying || row.Detail != placing {
+	if row := appRow(t, inFlight[1], "proxybase"); row.Record != store.PlacementDeploying || row.Detail != placing {
 		t.Fatalf("Try again's row: %+v", row)
 	}
 }
@@ -215,18 +215,18 @@ func TestPlaceUsesClientIDDeviceNameAmd64(t *testing.T) {
 	l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
 		return workerapi.DeployResult{Status: "deployed", ContainerID: guestID(1)}, nil
 	}
-	if err := l.place("iproyal", securevm.VM); err != nil {
+	if err := l.place("proxybase", securevm.VM); err != nil {
 		t.Fatal(err)
 	}
 	if len(l.worker.deploys) != 1 {
 		t.Fatalf("%d deploys", len(l.worker.deploys))
 	}
-	spec, svc := l.worker.deploys[0], mustService(t, l.cat, "iproyal")
+	spec, svc := l.worker.deploys[0], mustService(t, l.cat, "proxybase")
 	device := "cashpilot-" + workerapi.DeviceName("Desk Top", "c-1", 0)
-	if spec.Env["IPROYALPAWNS_DEVICE_NAME"] != device || spec.Env["IPROYALPAWNS_DEVICE_ID"] != device {
-		t.Fatalf("device %q / %q, want %q", spec.Env["IPROYALPAWNS_DEVICE_NAME"], spec.Env["IPROYALPAWNS_DEVICE_ID"], device)
+	if spec.Env["NAME"] != device {
+		t.Fatalf("device %q, want %q", spec.Env["NAME"], device)
 	}
-	if spec.Env["IPROYALPAWNS_EMAIL"] != l.stored["IPROYALPAWNS_EMAIL"] || spec.Env["IPROYALPAWNS_PASSWORD"] != l.stored["IPROYALPAWNS_PASSWORD"] {
+	if spec.Env["ID"] != l.stored["ID"] {
 		t.Fatal("the stored settings are not in the spec")
 	}
 	if spec.Image != svc.Docker.Image || spec.ExpectedContainer != workerapi.NoContainer || spec.ReplaceExisting {
@@ -283,12 +283,12 @@ func TestPlaceMayStillRun(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			l := newPlaceLab(t)
 			l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) { return workerapi.DeployResult{}, err }
-			perr := l.place("iproyal", securevm.VM)
+			perr := l.place("proxybase", securevm.VM)
 			var may securevm.MayStillRun
 			if !errors.As(perr, &may) || !errors.Is(perr, err) {
 				t.Fatalf("Place = %v, want MayStillRun", perr)
 			}
-			if rec, ok := l.record("iproyal"); !ok || rec.State != store.PlacementDeploying {
+			if rec, ok := l.record("proxybase"); !ok || rec.State != store.PlacementDeploying {
 				t.Fatalf("record %+v, %v; want deploying", rec, ok)
 			}
 		})
@@ -306,12 +306,12 @@ func TestPlaceKnownRefusalDeletes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			l := newPlaceLab(t)
 			l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) { return workerapi.DeployResult{}, err }
-			perr := l.place("iproyal", securevm.VM)
+			perr := l.place("proxybase", securevm.VM)
 			var may securevm.MayStillRun
 			if perr == nil || errors.As(perr, &may) || !errors.Is(perr, err) {
 				t.Fatalf("Place = %v, want the refusal", perr)
 			}
-			if rec, ok := l.record("iproyal"); ok {
+			if rec, ok := l.record("proxybase"); ok {
 				t.Fatalf("the record stayed: %+v", rec)
 			}
 		})
@@ -334,17 +334,17 @@ func TestPlaceRetryRefusalKeepsDeploying(t *testing.T) {
 				return workerapi.DeployResult{}, &workerapi.Error{Status: 500, Message: "boom"}
 			}
 			var may securevm.MayStillRun
-			if err := l.place("iproyal", securevm.VM); !errors.As(err, &may) {
+			if err := l.place("proxybase", securevm.VM); !errors.As(err, &may) {
 				t.Fatalf("first deploy: %v, want MayStillRun", err)
 			}
 			l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
 				return workerapi.DeployResult{}, refusal
 			}
-			err := l.place("iproyal", securevm.VM)
+			err := l.place("proxybase", securevm.VM)
 			if !errors.As(err, &may) || !errors.Is(err, refusal) {
 				t.Fatalf("Try again = %v, want MayStillRun with the refusal", err)
 			}
-			if rec, ok := l.record("iproyal"); !ok || rec.State != store.PlacementDeploying {
+			if rec, ok := l.record("proxybase"); !ok || rec.State != store.PlacementDeploying {
 				t.Fatalf("a retry's refusal deleted the record: %+v, %v", rec, ok)
 			}
 			if len(l.worker.deploys) != 2 {
@@ -353,10 +353,10 @@ func TestPlaceRetryRefusalKeepsDeploying(t *testing.T) {
 			// The earlier deploy finished after all.
 			id := guestID(11)
 			l.worker.state = present(id)
-			if err := l.place("iproyal", securevm.VM); err != nil {
+			if err := l.place("proxybase", securevm.VM); err != nil {
 				t.Fatalf("Try again: %v", err)
 			}
-			if rec, _ := l.record("iproyal"); rec.State != store.PlacementPlaced || rec.ContainerID != id || len(l.worker.deploys) != 2 {
+			if rec, _ := l.record("proxybase"); rec.State != store.PlacementPlaced || rec.ContainerID != id || len(l.worker.deploys) != 2 {
 				t.Fatalf("record %+v after %d deploys", rec, len(l.worker.deploys))
 			}
 		})
@@ -369,7 +369,7 @@ func TestPlaceRetryRefusalKeepsDeploying(t *testing.T) {
 // them matter to a record that only settles.
 func TestTryAgainReadsTheGuestFirst(t *testing.T) {
 	l := newPlaceLab(t)
-	l.put("iproyal", store.PlacementDeploying)
+	l.put("proxybase", store.PlacementDeploying)
 	l.copyErr = errors.New("podman.sock answered 500")
 	l.configured = false
 	s := statusFixture(t)
@@ -380,13 +380,13 @@ func TestTryAgainReadsTheGuestFirst(t *testing.T) {
 	}
 	id := guestID(12)
 	l.worker.state = present(id)
-	if err := l.place("iproyal", securevm.VM); err != nil {
+	if err := l.place("proxybase", securevm.VM); err != nil {
 		t.Fatalf("Try again: %v", err)
 	}
-	if rec, _ := l.record("iproyal"); rec.State != store.PlacementPlaced || rec.ContainerID != id {
+	if rec, _ := l.record("proxybase"); rec.State != store.PlacementPlaced || rec.ContainerID != id {
 		t.Fatalf("record %+v", rec)
 	}
-	if len(l.worker.deploys) != 0 || !slices.Equal(l.worker.stateCalls, []string{"iproyal"}) {
+	if len(l.worker.deploys) != 0 || !slices.Equal(l.worker.stateCalls, []string{"proxybase"}) {
 		t.Fatalf("%d deploys, state reads %q", len(l.worker.deploys), l.worker.stateCalls)
 	}
 }
@@ -403,10 +403,10 @@ func TestPlaceDeploySlowerThanReadTimeout(t *testing.T) {
 		}
 		return workerapi.DeployResult{Status: "deployed", ContainerID: guestID(2)}, nil
 	}
-	if err := l.place("iproyal", securevm.VM); err != nil {
+	if err := l.place("proxybase", securevm.VM); err != nil {
 		t.Fatal(err)
 	}
-	if rec, _ := l.record("iproyal"); rec.State != store.PlacementPlaced {
+	if rec, _ := l.record("proxybase"); rec.State != store.PlacementPlaced {
 		t.Fatalf("record %+v", rec)
 	}
 }
@@ -419,11 +419,11 @@ func TestPlaceRefusesHostCopy(t *testing.T) {
 		err    error
 		want   string
 	}{
-		"ours, running": {copies: allow.Scan{Copies: []allow.HostCopy{{Name: "cashpilot-iproyal", Slug: "iproyal", State: "running", Ours: true}}},
+		"ours, running": {copies: allow.Scan{Copies: []allow.HostCopy{{Name: "cashpilot-proxybase", Slug: "proxybase", State: "running", Ours: true}}},
 			want: i18n.T("go.linuxvm.runsHere")},
-		"ours, exited, a copy": {copies: allow.Scan{Copies: []allow.HostCopy{{Name: "cashpilot-iproyal-2", Slug: "iproyal", State: "exited", Ours: true}}},
+		"ours, exited, a copy": {copies: allow.Scan{Copies: []allow.HostCopy{{Name: "cashpilot-proxybase-2", Slug: "proxybase", State: "exited", Ours: true}}},
 			want: i18n.T("go.linuxvm.runsHere")},
-		"compose labels, no runtime label": {copies: allow.Scan{Copies: []allow.HostCopy{{Engine: "unix:///run/podman/podman.sock", Name: "iproyal-1", Slug: "iproyal", State: "created"}}},
+		"compose labels, no runtime label": {copies: allow.Scan{Copies: []allow.HostCopy{{Engine: "unix:///run/podman/podman.sock", Name: "proxybase-1", Slug: "proxybase", State: "created"}}},
 			want: i18n.T("go.linuxvm.runsHere")},
 		"an unreadable list": {err: errors.New("podman.sock answered 500"),
 			want: i18n.T("go.linuxvm.runsHereUnread", "error", "podman.sock answered 500")},
@@ -432,13 +432,13 @@ func TestPlaceRefusesHostCopy(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			l := newPlaceLab(t)
 			l.copies, l.copyErr = c.copies, c.err
-			if err := l.place("iproyal", securevm.VM); err == nil || err.Error() != c.want {
+			if err := l.place("proxybase", securevm.VM); err == nil || err.Error() != c.want {
 				t.Fatalf("Place = %v, want %q", err, c.want)
 			}
 			if len(l.worker.deploys) != 0 {
 				t.Fatal("a deploy went out")
 			}
-			if _, ok := l.record("iproyal"); ok {
+			if _, ok := l.record("proxybase"); ok {
 				t.Fatal("a record was written")
 			}
 		})
@@ -449,15 +449,15 @@ func TestPlaceRefusesHostCopy(t *testing.T) {
 	l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
 		return workerapi.DeployResult{Status: "deployed", ContainerID: guestID(3)}, nil
 	}
-	if err := l.place("iproyal", securevm.VM); err != nil {
-		t.Fatalf("a copy of repocket refused iproyal: %v", err)
+	if err := l.place("proxybase", securevm.VM); err != nil {
+		t.Fatalf("a copy of repocket refused proxybase: %v", err)
 	}
 }
 
 func TestPlaceNeedsSavedSettings(t *testing.T) {
 	l := newPlaceLab(t)
 	l.configured = false
-	if err := l.place("iproyal", securevm.VM); err == nil || err.Error() != i18n.T("go.linuxvm.saveSettings") {
+	if err := l.place("proxybase", securevm.VM); err == nil || err.Error() != i18n.T("go.linuxvm.saveSettings") {
 		t.Fatalf("Place = %v", err)
 	}
 	if len(l.worker.deploys) != 0 {
@@ -493,7 +493,7 @@ func TestPlaceNeedsHeldAndConnected(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			l := newPlaceLab(t)
 			set(l)
-			err := l.place("iproyal", securevm.VM)
+			err := l.place("proxybase", securevm.VM)
 			if err == nil || !strings.HasPrefix(err.Error(), i18n.T("go.linuxvm.placeNeedsHeld")) {
 				t.Fatalf("Place = %v", err)
 			}
@@ -511,21 +511,21 @@ func TestPlaceRefusesUnrecordedGuestContainer(t *testing.T) {
 	l := newPlaceLab(t)
 	id := guestID(12)
 	l.worker.state = present(id)
-	err := l.place("iproyal", securevm.VM)
+	err := l.place("proxybase", securevm.VM)
 	if err == nil || err.Error() != i18n.T("go.linuxvm.otherInVM", "id", id[:12]) {
 		t.Fatalf("Place = %v", err)
 	}
 	if len(l.worker.deploys) != 0 {
 		t.Fatal("a deploy went out")
 	}
-	if _, ok := l.record("iproyal"); ok {
+	if _, ok := l.record("proxybase"); ok {
 		t.Fatal("a record was written")
 	}
-	l.put("iproyal", store.PlacementDeploying)
-	if err := l.place("iproyal", securevm.VM); err != nil {
+	l.put("proxybase", store.PlacementDeploying)
+	if err := l.place("proxybase", securevm.VM); err != nil {
 		t.Fatalf("Try again: %v", err)
 	}
-	if rec, _ := l.record("iproyal"); rec.State != store.PlacementPlaced || rec.ContainerID != id || len(l.worker.deploys) != 0 {
+	if rec, _ := l.record("proxybase"); rec.State != store.PlacementPlaced || rec.ContainerID != id || len(l.worker.deploys) != 0 {
 		t.Fatalf("Try again: record %+v after %d deploys", rec, len(l.worker.deploys))
 	}
 	// A worker that cannot check, or names no container, is too old, for a
@@ -542,13 +542,13 @@ func TestPlaceRefusesUnrecordedGuestContainer(t *testing.T) {
 		for _, retry := range []bool{false, true} {
 			l := newPlaceLab(t)
 			if retry {
-				l.put("iproyal", store.PlacementDeploying)
+				l.put("proxybase", store.PlacementDeploying)
 			}
 			l.worker.state = func(string) (workerapi.DeployTargetState, error) { return st, nil }
-			if err := l.place("iproyal", securevm.VM); err == nil || err.Error() != i18n.T("go.linuxvm.workerTooOld") || len(l.worker.deploys) != 0 {
+			if err := l.place("proxybase", securevm.VM); err == nil || err.Error() != i18n.T("go.linuxvm.workerTooOld") || len(l.worker.deploys) != 0 {
 				t.Errorf("%s, retry %v: Place = %v after %d deploys", name, retry, err, len(l.worker.deploys))
 			}
-			rec, ok := l.record("iproyal")
+			rec, ok := l.record("proxybase")
 			if retry && (!ok || rec.State != store.PlacementDeploying || rec.ContainerID != "") {
 				t.Errorf("%s, retry: record %+v, %v; want deploying", name, rec, ok)
 			}
@@ -567,8 +567,8 @@ func TestPlaceRefusesOthersAndARemovalUnderWay(t *testing.T) {
 			t.Errorf("%q: Place = %v", slug, err)
 		}
 	}
-	l.put("iproyal", store.PlacementRemoving)
-	if err := l.place("iproyal", securevm.VM); err == nil || err.Error() != i18n.T("go.linuxvm.beingRemoved") {
+	l.put("proxybase", store.PlacementRemoving)
+	if err := l.place("proxybase", securevm.VM); err == nil || err.Error() != i18n.T("go.linuxvm.beingRemoved") {
 		t.Fatalf("Place = %v", err)
 	}
 	if len(l.worker.deploys)+len(l.worker.stateCalls) != 0 {
@@ -579,8 +579,8 @@ func TestPlaceRefusesOthersAndARemovalUnderWay(t *testing.T) {
 // Out of the VM refuses while a deploy may still finish.
 func TestPlaceHostRefusesDeploying(t *testing.T) {
 	l := newPlaceLab(t)
-	l.put("iproyal", store.PlacementDeploying)
-	if err := l.place("iproyal", securevm.Host); err == nil || err.Error() != i18n.T("go.linuxvm.tryAgainFirst") {
+	l.put("proxybase", store.PlacementDeploying)
+	if err := l.place("proxybase", securevm.Host); err == nil || err.Error() != i18n.T("go.linuxvm.tryAgainFirst") {
 		t.Fatalf("Place = %v", err)
 	}
 	if len(l.worker.removes) != 0 {
@@ -591,23 +591,23 @@ func TestPlaceHostRefusesDeploying(t *testing.T) {
 // A DELETE answered 200 with a proxied_error is not done: removing stays.
 func TestRemoveKeepsOnProxiedError(t *testing.T) {
 	l := newPlaceLab(t)
-	l.put("iproyal", store.PlacementPlaced)
+	l.put("proxybase", store.PlacementPlaced)
 	l.worker.remove = func(string) (RemoveReply, error) {
 		return RemoveReply{Status: 200, ProxiedError: "a deploy through proxy 2 ran during this removal"}, nil
 	}
-	err := l.place("iproyal", securevm.Host)
+	err := l.place("proxybase", securevm.Host)
 	if err == nil || err.Error() != i18n.T("go.linuxvm.removeIncomplete", "detail", "a deploy through proxy 2 ran during this removal") {
 		t.Fatalf("Place = %v", err)
 	}
-	if rec, _ := l.record("iproyal"); rec.State != store.PlacementRemoving {
+	if rec, _ := l.record("proxybase"); rec.State != store.PlacementRemoving {
 		t.Fatalf("record %+v", rec)
 	}
 	// Any other failure keeps it too.
 	l.worker.remove = func(string) (RemoveReply, error) { return RemoveReply{Status: 500}, errors.New("answered 500") }
-	if err := l.place("iproyal", securevm.Host); err == nil {
+	if err := l.place("proxybase", securevm.Host); err == nil {
 		t.Fatal("a 500 removed the record")
 	}
-	if rec, _ := l.record("iproyal"); rec.State != store.PlacementRemoving {
+	if rec, _ := l.record("proxybase"); rec.State != store.PlacementRemoving {
 		t.Fatalf("record %+v", rec)
 	}
 }
@@ -621,21 +621,21 @@ func TestRemove404WhileStateShowsKeeps(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			l := newPlaceLab(t)
-			l.put("iproyal", store.PlacementPlaced)
+			l.put("proxybase", store.PlacementPlaced)
 			l.worker.remove = reply
 			l.worker.state = present(guestID(4))
-			if err := l.place("iproyal", securevm.Host); err == nil {
+			if err := l.place("proxybase", securevm.Host); err == nil {
 				t.Fatal("Place took the earner out while the guest still shows it")
 			}
-			if rec, _ := l.record("iproyal"); rec.State != store.PlacementRemoving {
+			if rec, _ := l.record("proxybase"); rec.State != store.PlacementRemoving {
 				t.Fatalf("record %+v", rec)
 			}
 			// An unchecked state read cannot say it is gone either.
 			l.worker.state = func(string) (workerapi.DeployTargetState, error) { return workerapi.DeployTargetState{}, nil }
-			if err := l.place("iproyal", securevm.Host); err == nil {
+			if err := l.place("proxybase", securevm.Host); err == nil {
 				t.Fatal("an unchecked read let the record go")
 			}
-			if _, ok := l.record("iproyal"); !ok {
+			if _, ok := l.record("proxybase"); !ok {
 				t.Fatal("the record went")
 			}
 		})
@@ -651,22 +651,22 @@ func TestRemoveDeletesWhenDoneAndAbsent(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			l := newPlaceLab(t)
-			l.put("iproyal", store.PlacementPlaced)
+			l.put("proxybase", store.PlacementPlaced)
 			l.worker.remove = reply
-			if err := l.place("iproyal", securevm.Host); err != nil {
+			if err := l.place("proxybase", securevm.Host); err != nil {
 				t.Fatal(err)
 			}
-			if rec, ok := l.record("iproyal"); ok {
+			if rec, ok := l.record("proxybase"); ok {
 				t.Fatalf("the record stayed: %+v", rec)
 			}
-			if !slices.Equal(l.worker.removes, []string{"iproyal"}) {
+			if !slices.Equal(l.worker.removes, []string{"proxybase"}) {
 				t.Fatalf("DELETEs %q", l.worker.removes)
 			}
 		})
 	}
 	// With no record and nothing in the guest, there is nothing to remove.
 	l := newPlaceLab(t)
-	if err := l.place("iproyal", securevm.Host); err != nil || len(l.worker.removes) != 0 {
+	if err := l.place("proxybase", securevm.Host); err != nil || len(l.worker.removes) != 0 {
 		t.Fatalf("Place = %v after DELETEs %q", err, l.worker.removes)
 	}
 }
@@ -680,13 +680,13 @@ func TestReconcileNeverDrops(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			l := newPlaceLab(t)
-			l.put("iproyal", store.PlacementPlaced)
+			l.put("proxybase", store.PlacementPlaced)
 			l.put("repocket", store.PlacementDeploying)
 			set(l)
 			l.status()
 			l.now = l.now.Add(WorkerFresh + time.Second)
 			l.status()
-			for slug, want := range map[string]string{"iproyal": store.PlacementPlaced, "repocket": store.PlacementDeploying} {
+			for slug, want := range map[string]string{"proxybase": store.PlacementPlaced, "repocket": store.PlacementDeploying} {
 				if rec, ok := l.record(slug); !ok || rec.State != want {
 					t.Fatalf("%s: record %+v, %v; want %s", slug, rec, ok, want)
 				}
@@ -700,7 +700,7 @@ func TestReconcileNeverDrops(t *testing.T) {
 // most one such read runs per listing.
 func TestReconcileAdoptsOnlyAfterLiveCheck(t *testing.T) {
 	l := newPlaceLab(t)
-	l.worker.list = []Container{{Slug: "iproyal", Name: "cashpilot-iproyal", ContainerID: "0123456789ab", Status: "running"},
+	l.worker.list = []Container{{Slug: "proxybase", Name: "cashpilot-proxybase", ContainerID: "0123456789ab", Status: "running"},
 		{Slug: "repocket", Name: "cashpilot-repocket", ContainerID: "0123456789ac", Status: "running"}}
 	l.status()
 	if len(l.worker.stateCalls) != 1 {
@@ -747,24 +747,24 @@ func TestReconcileAdoptsOnlyAfterLiveCheck(t *testing.T) {
 // nothing.
 func TestReconcilePromotesDeploying(t *testing.T) {
 	l := newPlaceLab(t)
-	l.put("iproyal", store.PlacementDeploying)
-	l.worker.list = []Container{{Slug: "iproyal", Name: "cashpilot-iproyal", ContainerID: "0123456789ab", Status: "running"}}
+	l.put("proxybase", store.PlacementDeploying)
+	l.worker.list = []Container{{Slug: "proxybase", Name: "cashpilot-proxybase", ContainerID: "0123456789ab", Status: "running"}}
 	// The guest says absent: the listing is older than the removal.
 	l.status()
-	if rec, _ := l.record("iproyal"); rec.State != store.PlacementDeploying {
+	if rec, _ := l.record("proxybase"); rec.State != store.PlacementDeploying {
 		t.Fatalf("the listing alone promoted %+v", rec)
 	}
-	if !slices.Equal(l.worker.stateCalls, []string{"iproyal"}) {
-		t.Fatalf("state reads %q, want one for iproyal", l.worker.stateCalls)
+	if !slices.Equal(l.worker.stateCalls, []string{"proxybase"}) {
+		t.Fatalf("state reads %q, want one for proxybase", l.worker.stateCalls)
 	}
 	id := guestID(7)
 	l.worker.state = present(id)
 	l.now = l.now.Add(WorkerFresh + time.Second)
 	st := l.status()
-	if rec, _ := l.record("iproyal"); rec.State != store.PlacementPlaced || rec.ContainerID != id {
+	if rec, _ := l.record("proxybase"); rec.State != store.PlacementPlaced || rec.ContainerID != id {
 		t.Fatalf("record %+v", rec)
 	}
-	if row := appRow(t, st, "iproyal"); row.Placement != securevm.VM || row.Running != securevm.Yes {
+	if row := appRow(t, st, "proxybase"); row.Placement != securevm.VM || row.Running != securevm.Yes {
 		t.Fatalf("row %+v", row)
 	}
 }
@@ -786,7 +786,7 @@ func TestTryAgainWhenTheProofSawNoEarner(t *testing.T) {
 			return workerapi.DeployResult{}, &workerapi.Error{Status: 500, Message: "the pull failed"}
 		}
 		var may securevm.MayStillRun
-		if err := l.place("iproyal", securevm.VM); !errors.As(err, &may) {
+		if err := l.place("proxybase", securevm.VM); !errors.As(err, &may) {
 			t.Fatalf("Place = %v, want MayStillRun", err)
 		}
 		if st := l.status(); st.Fence != securevm.FenceUnproven {
@@ -800,10 +800,10 @@ func TestTryAgainWhenTheProofSawNoEarner(t *testing.T) {
 		l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
 			return workerapi.DeployResult{Status: "deployed", ContainerID: id}, nil
 		}
-		if err := l.place("iproyal", securevm.VM); err != nil {
+		if err := l.place("proxybase", securevm.VM); err != nil {
 			t.Fatalf("Try again: %v", err)
 		}
-		if rec, _ := l.record("iproyal"); rec.State != store.PlacementPlaced || rec.ContainerID != id || len(l.worker.deploys) != 2 {
+		if rec, _ := l.record("proxybase"); rec.State != store.PlacementPlaced || rec.ContainerID != id || len(l.worker.deploys) != 2 {
 			t.Fatalf("record %+v after %d deploys", rec, len(l.worker.deploys))
 		}
 		if spec := l.worker.deploys[1]; spec.ExpectedContainer != workerapi.NoContainer || spec.ReplaceExisting {
@@ -814,10 +814,10 @@ func TestTryAgainWhenTheProofSawNoEarner(t *testing.T) {
 		l := setup(t)
 		id := guestID(9)
 		l.worker.state = present(id)
-		if err := l.place("iproyal", securevm.VM); err != nil {
+		if err := l.place("proxybase", securevm.VM); err != nil {
 			t.Fatalf("Try again: %v", err)
 		}
-		if rec, _ := l.record("iproyal"); rec.State != store.PlacementPlaced || rec.ContainerID != id || len(l.worker.deploys) != 1 {
+		if rec, _ := l.record("proxybase"); rec.State != store.PlacementPlaced || rec.ContainerID != id || len(l.worker.deploys) != 1 {
 			t.Fatalf("record %+v after %d deploys", rec, len(l.worker.deploys))
 		}
 	})
@@ -831,7 +831,7 @@ func TestTryAgainWhenTheProofSawNoEarner(t *testing.T) {
 		l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
 			return workerapi.DeployResult{Status: "deployed", ContainerID: id}, nil
 		}
-		if err := l.place("iproyal", securevm.VM); err != nil {
+		if err := l.place("proxybase", securevm.VM); err != nil {
 			t.Fatalf("Try again: %v", err)
 		}
 		if len(l.worker.deploys) != 2 || l.worker.deploys[1].ExpectedContainer != workerapi.NoContainer {
@@ -853,7 +853,7 @@ func TestTryAgainWhenTheProofSawNoEarner(t *testing.T) {
 			}
 			return absent(slug)
 		}
-		err := l.place("iproyal", securevm.VM)
+		err := l.place("proxybase", securevm.VM)
 		if err == nil || !strings.HasPrefix(err.Error(), i18n.T("go.linuxvm.placeNeedsHeld")) || len(l.worker.deploys) != 1 {
 			t.Fatalf("Try again = %v after %d deploys", err, len(l.worker.deploys))
 		}
@@ -878,7 +878,7 @@ func TestTryAgainWhenTheProofSawNoEarner(t *testing.T) {
 				}
 				return absent(slug)
 			}
-			err := l.place("iproyal", securevm.VM)
+			err := l.place("proxybase", securevm.VM)
 			if err == nil || !strings.HasPrefix(err.Error(), i18n.T("go.linuxvm.placeNeedsHeld")) || len(l.worker.deploys) != 1 {
 				t.Fatalf("Try again = %v after %d deploys", err, len(l.worker.deploys))
 			}
@@ -891,7 +891,7 @@ func TestTryAgainWhenTheProofSawNoEarner(t *testing.T) {
 	t.Run("another record", func(t *testing.T) {
 		l := setup(t)
 		l.put("repocket", store.PlacementPlaced)
-		err := l.place("iproyal", securevm.VM)
+		err := l.place("proxybase", securevm.VM)
 		if err == nil || !strings.HasPrefix(err.Error(), i18n.T("go.linuxvm.placeNeedsHeld")) || len(l.worker.deploys) != 1 {
 			t.Fatalf("Try again = %v after %d deploys", err, len(l.worker.deploys))
 		}
@@ -905,7 +905,7 @@ func TestTryAgainWhenTheProofSawNoEarner(t *testing.T) {
 func TestRecordsClearedOnRemovedGoneOtherInstall(t *testing.T) {
 	other := strings.Repeat("cd", 16)
 	seed := func(l *placeLab) {
-		l.put("iproyal", store.PlacementPlaced)
+		l.put("proxybase", store.PlacementPlaced)
 		if err := l.st.UpsertSecureVMPlacement(store.SecureVMPlacement{Slug: "repocket", State: store.PlacementPlaced, InstallID: other}); err != nil {
 			t.Fatal(err)
 		}
@@ -921,8 +921,8 @@ func TestRecordsClearedOnRemovedGoneOtherInstall(t *testing.T) {
 		l := newPlaceLab(t)
 		seed(l)
 		l.status()
-		if _, ok := l.record("iproyal"); !ok || count(l) != 1 {
-			t.Fatalf("%d records, iproyal %v", count(l), ok)
+		if _, ok := l.record("proxybase"); !ok || count(l) != 1 {
+			t.Fatalf("%d records, proxybase %v", count(l), ok)
 		}
 	})
 	for name, set := range map[string]func(l *placeLab){
@@ -963,7 +963,7 @@ func TestRecordsClearedOnRemovedGoneOtherInstall(t *testing.T) {
 	})
 	t.Run("undo", func(t *testing.T) {
 		l := newPlaceLab(t)
-		l.put("iproyal", store.PlacementPlaced)
+		l.put("proxybase", store.PlacementPlaced)
 		l.next = []run{{stdout: `{"removed": ["the VM"], "kept": [], "left": ["the disk"]}`, exit: 1}}
 		if _, err := l.e.Undo(context.Background(), nil); err == nil {
 			t.Fatal("an Undo that left something succeeded")
@@ -1005,13 +1005,13 @@ func TestUndoPlanKept(t *testing.T) {
 	in := installFixture(t)
 	in.Ledger = Ledger{PkgManager: "apt", Pkgs: []string{"qemu-system-x86", "passt", "nftables", "gone-pkg"}, IPForwardWas: intp(0)}
 	l.writeJSON(InstallFile, in)
-	l.put("iproyal", store.PlacementPlaced)
+	l.put("proxybase", store.PlacementPlaced)
 	l.worker.list = []Container{{Slug: "repocket", Name: "cashpilot-repocket", ContainerID: "0123456789ab"}}
 	plan, err := l.e.UndoPlan(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(plan.Earners, []string{"IPRoyal Pawns", "Repocket"}) {
+	if !slices.Equal(plan.Earners, []string{"ProxyBase", "Repocket"}) {
 		t.Fatalf("earners %q", plan.Earners)
 	}
 	want := []string{
@@ -1099,9 +1099,9 @@ func appRow(t *testing.T, st securevm.Status, slug string) securevm.App {
 // the VM, a deployment here on this computer, else nowhere.
 func TestAppRowsShowWhereEachRuns(t *testing.T) {
 	l := newPlaceLab(t)
-	l.apps = []AppSpec{{Slug: "earnfm", Name: "EarnFM", OnHost: true}, {Slug: "iproyal", Name: "IPRoyal Pawns"},
+	l.apps = []AppSpec{{Slug: "earnfm", Name: "EarnFM", OnHost: true}, {Slug: "proxybase", Name: "ProxyBase"},
 		{Slug: "repocket", Name: "Repocket"}, {Slug: "proxylite", Name: "ProxyLite"}, {Slug: "packetstream", Name: "PacketStream"}}
-	l.put("iproyal", store.PlacementDeploying)
+	l.put("proxybase", store.PlacementDeploying)
 	l.put("packetstream", store.PlacementRemoving)
 	l.worker.list = []Container{{Slug: "repocket", Name: "cashpilot-repocket", ContainerID: "0123456789ab", Status: "exited"}}
 	st := l.status()
@@ -1111,7 +1111,7 @@ func TestAppRowsShowWhereEachRuns(t *testing.T) {
 		installed, runnin securevm.Tri
 	}{
 		"earnfm":       {where: securevm.Host, installed: securevm.No, runnin: securevm.No},
-		"iproyal":      {where: securevm.VM, record: store.PlacementDeploying, detail: i18n.T("go.linuxvm.app.placingStuck"), installed: securevm.No, runnin: securevm.No},
+		"proxybase":    {where: securevm.VM, record: store.PlacementDeploying, detail: i18n.T("go.linuxvm.app.placingStuck"), installed: securevm.No, runnin: securevm.No},
 		"packetstream": {where: securevm.VM, record: store.PlacementRemoving, detail: i18n.T("go.linuxvm.app.removing"), installed: securevm.No, runnin: securevm.No},
 		"repocket":     {where: securevm.VM, installed: securevm.Yes, runnin: securevm.No},
 		"proxylite":    {where: "", installed: securevm.No, runnin: securevm.No},
@@ -1179,14 +1179,14 @@ func TestRemovingRecordCountsAsAnEarner(t *testing.T) {
 	s.Proof.Earners = intp(0)
 	l.writeJSON(StatusFile, s)
 	l.worker.list = []Container{}
-	l.put("iproyal", store.PlacementPlaced)
+	l.put("proxybase", store.PlacementPlaced)
 	l.worker.remove = func(string) (RemoveReply, error) {
 		return RemoveReply{Status: 200, ProxiedError: "a deploy through proxy 2 ran during this removal"}, nil
 	}
-	if err := l.place("iproyal", securevm.Host); err == nil {
+	if err := l.place("proxybase", securevm.Host); err == nil {
 		t.Fatal("a proxied error took the earner out")
 	}
-	if rec, _ := l.record("iproyal"); rec.State != store.PlacementRemoving {
+	if rec, _ := l.record("proxybase"); rec.State != store.PlacementRemoving {
 		t.Fatalf("record %+v", rec)
 	}
 	if st := Map(l.e.read(context.Background())); st.Fence == securevm.FenceHeld {
@@ -1201,10 +1201,10 @@ func TestRemovingRecordCountsAsAnEarner(t *testing.T) {
 	}
 	// Take out again: the DELETE is done and the guest says absent.
 	l.worker.remove = func(string) (RemoveReply, error) { return RemoveReply{Status: 200, Removed: true}, nil }
-	if err := l.place("iproyal", securevm.Host); err != nil {
+	if err := l.place("proxybase", securevm.Host); err != nil {
 		t.Fatal(err)
 	}
-	if rec, ok := l.record("iproyal"); ok {
+	if rec, ok := l.record("proxybase"); ok {
 		t.Fatalf("the record stayed: %+v", rec)
 	}
 	if st := Map(l.e.read(context.Background())); st.Fence != securevm.FenceHeld {
@@ -1247,22 +1247,22 @@ func TestPlaceIgnoresAnotherInstallsRecord(t *testing.T) {
 	t.Run("the clear fails", func(t *testing.T) {
 		l := newPlaceLab(t)
 		deployed(l)
-		if err := l.st.UpsertSecureVMPlacement(store.SecureVMPlacement{Slug: "iproyal", State: store.PlacementPlaced, InstallID: other}); err != nil {
+		if err := l.st.UpsertSecureVMPlacement(store.SecureVMPlacement{Slug: "proxybase", State: store.PlacementPlaced, InstallID: other}); err != nil {
 			t.Fatal(err)
 		}
 		l.e.d.Placements = faultyPlacements{Store: l.st, clearErr: errors.New("database is locked")}
-		if err := l.place("iproyal", securevm.VM); err == nil || len(l.worker.deploys) != 0 {
+		if err := l.place("proxybase", securevm.VM); err == nil || len(l.worker.deploys) != 0 {
 			t.Fatalf("Place = %v after %d deploys", err, len(l.worker.deploys))
 		}
 	})
 	t.Run("a row of another install reads back", func(t *testing.T) {
 		l := newPlaceLab(t)
 		deployed(l)
-		l.e.d.Placements = faultyPlacements{Store: l.st, getRow: &store.SecureVMPlacement{Slug: "iproyal", State: store.PlacementPlaced, InstallID: other}}
-		if err := l.place("iproyal", securevm.VM); err != nil || len(l.worker.deploys) != 1 {
+		l.e.d.Placements = faultyPlacements{Store: l.st, getRow: &store.SecureVMPlacement{Slug: "proxybase", State: store.PlacementPlaced, InstallID: other}}
+		if err := l.place("proxybase", securevm.VM); err != nil || len(l.worker.deploys) != 1 {
 			t.Fatalf("Place = %v after %d deploys", err, len(l.worker.deploys))
 		}
-		rec, ok, err := l.st.GetSecureVMPlacement("iproyal")
+		rec, ok, err := l.st.GetSecureVMPlacement("proxybase")
 		if err != nil || !ok || rec.State != store.PlacementPlaced || rec.InstallID != fixtureInstallID {
 			t.Fatalf("record %+v, %v, %v", rec, ok, err)
 		}
@@ -1365,14 +1365,14 @@ func TestUndoPlanListsAPlaceInFlight(t *testing.T) {
 		return workerapi.DeployResult{Status: "deployed", ContainerID: guestID(5)}, nil
 	}
 	done := make(chan error, 1)
-	go func() { done <- l.place("iproyal", securevm.VM) }()
+	go func() { done <- l.place("proxybase", securevm.VM) }()
 	<-entered
 	plan, err := l.e.UndoPlan(context.Background())
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if err != nil || !slices.Equal(plan.Earners, []string{"IPRoyal Pawns"}) {
+	if err != nil || !slices.Equal(plan.Earners, []string{"ProxyBase"}) {
 		t.Fatalf("UndoPlan during the Place = %+v, %v", plan, err)
 	}
 }
@@ -1401,15 +1401,15 @@ func TestUndoPlanListsAPlaceThatEndsDuringTheRead(t *testing.T) {
 		got <- result{plan, err}
 	}()
 	<-s.listed
-	if err := l.place("iproyal", securevm.VM); err != nil {
+	if err := l.place("proxybase", securevm.VM); err != nil {
 		t.Fatal(err)
 	}
-	if rec, ok := l.record("iproyal"); !ok || rec.State != store.PlacementPlaced {
+	if rec, ok := l.record("proxybase"); !ok || rec.State != store.PlacementPlaced {
 		t.Fatalf("record after the Place = %+v, %v", rec, ok)
 	}
 	release()
 	r := <-got
-	if r.err != nil || !slices.Equal(r.plan.Earners, []string{"IPRoyal Pawns"}) {
+	if r.err != nil || !slices.Equal(r.plan.Earners, []string{"ProxyBase"}) {
 		t.Fatalf("UndoPlan around the Place = %+v, %v", r.plan, r.err)
 	}
 }
@@ -1438,7 +1438,7 @@ func TestUndoPlanRecordsUnreadable(t *testing.T) {
 	ctx := context.Background()
 	t.Run("the list fails", func(t *testing.T) {
 		l := newPlaceLab(t)
-		l.put("iproyal", store.PlacementPlaced)
+		l.put("proxybase", store.PlacementPlaced)
 		l.e.d.Placements = unlistablePlacements{Store: l.st}
 		if plan, err := l.e.UndoPlan(ctx); err == nil {
 			t.Fatalf("UndoPlan = %+v with no error", plan)
@@ -1446,7 +1446,7 @@ func TestUndoPlanRecordsUnreadable(t *testing.T) {
 	})
 	t.Run("the clear of another install's rows fails", func(t *testing.T) {
 		l := newPlaceLab(t)
-		l.put("iproyal", store.PlacementPlaced)
+		l.put("proxybase", store.PlacementPlaced)
 		if err := l.st.UpsertSecureVMPlacement(store.SecureVMPlacement{Slug: "repocket", State: store.PlacementPlaced, InstallID: strings.Repeat("cd", 16)}); err != nil {
 			t.Fatal(err)
 		}
@@ -1481,12 +1481,12 @@ func TestOutOfTheVMShowsRunningNowhereWithAStaleListing(t *testing.T) {
 		s := statusFixture(t)
 		s.Proof.Earners = intp(0)
 		l.writeJSON(StatusFile, s)
-		if err := l.st.UpsertSecureVMPlacement(store.SecureVMPlacement{Slug: "iproyal", State: store.PlacementPlaced, InstallID: fixtureInstallID, ContainerID: gone}); err != nil {
+		if err := l.st.UpsertSecureVMPlacement(store.SecureVMPlacement{Slug: "proxybase", State: store.PlacementPlaced, InstallID: fixtureInstallID, ContainerID: gone}); err != nil {
 			t.Fatal(err)
 		}
-		l.worker.list = []Container{{Slug: "iproyal", Name: "cashpilot-iproyal", Status: "running", ContainerID: gone[:12]}}
+		l.worker.list = []Container{{Slug: "proxybase", Name: "cashpilot-proxybase", Status: "running", ContainerID: gone[:12]}}
 		l.worker.remove = func(string) (RemoveReply, error) { return RemoveReply{Status: 200, Removed: true}, nil }
-		if err := l.place("iproyal", securevm.Host); err != nil {
+		if err := l.place("proxybase", securevm.Host); err != nil {
 			t.Fatal(err)
 		}
 		return l
@@ -1494,7 +1494,7 @@ func TestOutOfTheVMShowsRunningNowhereWithAStaleListing(t *testing.T) {
 	nowhere := func(t *testing.T, l *placeLab, when string) {
 		t.Helper()
 		st := l.status()
-		row := appRow(t, st, "iproyal")
+		row := appRow(t, st, "proxybase")
 		if row.Placement == securevm.VM || row.Installed != securevm.No || row.Running != securevm.No {
 			t.Fatalf("%s: row %+v", when, row)
 		}
@@ -1521,24 +1521,24 @@ func TestOutOfTheVMShowsRunningNowhereWithAStaleListing(t *testing.T) {
 		l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
 			return workerapi.DeployResult{Status: "deployed", ContainerID: gone}, nil
 		}
-		if err := l.place("iproyal", securevm.VM); err != nil {
+		if err := l.place("proxybase", securevm.VM); err != nil {
 			t.Fatal(err)
 		}
 		l.worker.state = present(gone)
-		if row := appRow(t, l.status(), "iproyal"); row.Placement != securevm.VM || row.Running != securevm.Yes {
+		if row := appRow(t, l.status(), "proxybase"); row.Placement != securevm.VM || row.Running != securevm.Yes {
 			t.Fatalf("cached listing: row %+v", row)
 		}
 	})
 	t.Run("another id shows and is adopted", func(t *testing.T) {
 		l := setup(t)
 		late := guestID(12)
-		l.worker.list = []Container{{Slug: "iproyal", Name: "cashpilot-iproyal", Status: "running", ContainerID: late[:12]}}
+		l.worker.list = []Container{{Slug: "proxybase", Name: "cashpilot-proxybase", Status: "running", ContainerID: late[:12]}}
 		l.worker.state = present(late)
 		l.now = l.now.Add(WorkerFresh + time.Second)
-		if row := appRow(t, l.status(), "iproyal"); row.Placement != securevm.VM || row.Running != securevm.Yes {
+		if row := appRow(t, l.status(), "proxybase"); row.Placement != securevm.VM || row.Running != securevm.Yes {
 			t.Fatalf("a late deploy's container: row %+v", row)
 		}
-		if rec, ok := l.record("iproyal"); !ok || rec.State != store.PlacementPlaced || rec.ContainerID != late {
+		if rec, ok := l.record("proxybase"); !ok || rec.State != store.PlacementPlaced || rec.ContainerID != late {
 			t.Fatalf("record %+v, %v", rec, ok)
 		}
 	})
@@ -1553,17 +1553,17 @@ func TestOutOfTheVMShowsRunningNowhereWithAStaleListing(t *testing.T) {
 			l.worker.deploy = func(context.Context, string) (workerapi.DeployResult, error) {
 				return workerapi.DeployResult{Status: "deployed", ContainerID: id}, nil
 			}
-			if err := l.place("iproyal", securevm.VM); err != nil {
+			if err := l.place("proxybase", securevm.VM); err != nil {
 				t.Fatal(err)
 			}
 			l.worker.state = present(id)
 			for _, when := range []string{"cached listing", "the worker's stale listing"} {
-				if row := appRow(t, l.status(), "iproyal"); row.Placement != securevm.VM || row.Running != securevm.Yes {
+				if row := appRow(t, l.status(), "proxybase"); row.Placement != securevm.VM || row.Running != securevm.Yes {
 					t.Fatalf("%s: row %+v", when, row)
 				}
 				l.now = l.now.Add(WorkerFresh + time.Second)
 			}
-			if rec, ok := l.record("iproyal"); !ok || rec.State != store.PlacementPlaced || rec.ContainerID != id {
+			if rec, ok := l.record("proxybase"); !ok || rec.State != store.PlacementPlaced || rec.ContainerID != id {
 				t.Fatalf("record %+v, %v", rec, ok)
 			}
 		})
@@ -1573,9 +1573,9 @@ func TestOutOfTheVMShowsRunningNowhereWithAStaleListing(t *testing.T) {
 		l.worker.list = []Container{}
 		l.now = l.now.Add(WorkerFresh + time.Second)
 		nowhere(t, l, "a listing without it")
-		l.worker.list = []Container{{Slug: "iproyal", Name: "cashpilot-iproyal", Status: "running", ContainerID: gone[:12]}}
+		l.worker.list = []Container{{Slug: "proxybase", Name: "cashpilot-proxybase", Status: "running", ContainerID: gone[:12]}}
 		l.now = l.now.Add(WorkerFresh + time.Second)
-		if row := appRow(t, l.status(), "iproyal"); row.Placement != securevm.VM {
+		if row := appRow(t, l.status(), "proxybase"); row.Placement != securevm.VM {
 			t.Fatalf("the id came back but the row reads %+v", row)
 		}
 	})
@@ -1599,7 +1599,7 @@ func TestOutOfTheVMShowsRunningNowhereWithAStaleListing(t *testing.T) {
 		// The second list of records in Place's read is askWorker's, after
 		// its listing.
 		ps.fireAt.Store(2)
-		if err := l.place("iproyal", securevm.VM); err != nil {
+		if err := l.place("proxybase", securevm.VM); err != nil {
 			t.Fatal(err)
 		}
 		if ps.fired.Load() != 1 {
@@ -1643,11 +1643,11 @@ func TestASupersededListingKeepsTheNote(t *testing.T) {
 	go func() { done <- l.e.read(context.Background()) }()
 	<-held.entered
 	setNow(time.Second)
-	l.worker.list = []Container{{Slug: "iproyal", Name: "cashpilot-iproyal", Status: "running", ContainerID: gone[:12]}}
+	l.worker.list = []Container{{Slug: "proxybase", Name: "cashpilot-proxybase", Status: "running", ContainerID: gone[:12]}}
 	if r := l.e.read(context.Background()); len(r.Listing) != 1 {
 		t.Fatalf("the newer listing reads %+v", r.Listing)
 	}
-	l.e.noteGone(fixtureInstallID, "iproyal", gone)
+	l.e.noteGone(fixtureInstallID, "proxybase", gone)
 	if r := l.e.read(context.Background()); len(r.Listing) != 0 {
 		t.Fatalf("the note does not hide the id: %+v", r.Listing)
 	}
@@ -1675,11 +1675,11 @@ func TestASupersededListingKeepsTheNote(t *testing.T) {
 func TestACachedReadKeepsTheNoteOfItsListing(t *testing.T) {
 	l := newPlaceLab(t)
 	gone := guestID(7)
-	l.worker.list = []Container{{Slug: "iproyal", Name: "cashpilot-iproyal", Status: "running", ContainerID: gone[:12]}}
+	l.worker.list = []Container{{Slug: "proxybase", Name: "cashpilot-proxybase", Status: "running", ContainerID: gone[:12]}}
 	if r := l.e.read(context.Background()); len(r.Listing) != 1 || r.Managed != 1 {
 		t.Fatalf("control: the listing reads %+v, managed %d", r.Listing, r.Managed)
 	}
-	l.e.noteGone(fixtureInstallID, "iproyal", gone)
+	l.e.noteGone(fixtureInstallID, "proxybase", gone)
 	l.worker.list = []Container{}
 	l.e.afterCacheRead = func() {
 		l.e.afterCacheRead = nil
@@ -1699,11 +1699,11 @@ func TestACachedReadKeepsTheNoteOfItsListing(t *testing.T) {
 func TestUndoPlanKeepsTheNoteOfItsListing(t *testing.T) {
 	l := newPlaceLab(t)
 	gone := guestID(7)
-	l.worker.list = []Container{{Slug: "iproyal", Name: "cashpilot-iproyal", Status: "running", ContainerID: gone[:12]}}
-	if plan, err := l.e.UndoPlan(context.Background()); err != nil || !slices.Equal(plan.Earners, []string{"IPRoyal Pawns"}) {
+	l.worker.list = []Container{{Slug: "proxybase", Name: "cashpilot-proxybase", Status: "running", ContainerID: gone[:12]}}
+	if plan, err := l.e.UndoPlan(context.Background()); err != nil || !slices.Equal(plan.Earners, []string{"ProxyBase"}) {
 		t.Fatalf("control: UndoPlan = %+v, %v", plan, err)
 	}
-	l.e.noteGone(fixtureInstallID, "iproyal", gone)
+	l.e.noteGone(fixtureInstallID, "proxybase", gone)
 	l.e.afterUndoList = func() {
 		l.e.afterUndoList = nil
 		// What a read does with a newer listing that no longer shows it.

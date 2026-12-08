@@ -64,7 +64,8 @@ func TestLinuxListsTheAllowlist(t *testing.T) {
 	}
 	// The engine reads the same list.
 	specs := a.linuxVMDeps().Apps()
-	if len(specs) != len(allow.Slugs) || specs[6].Slug != "repocket" || !specs[6].OnHost || specs[0].OnHost {
+	at := slices.IndexFunc(specs, func(s linuxvm.AppSpec) bool { return s.Slug == "repocket" })
+	if len(specs) != len(allow.Slugs) || at < 0 || !specs[at].OnHost || specs[0].OnHost {
 		t.Fatalf("the engine's apps %+v", specs)
 	}
 }
@@ -293,14 +294,14 @@ func TestLinuxStaleDeploymentRowHasAWayOut(t *testing.T) {
 // its earner, which Place refuses (TestPlaceRefusesHostCopy).
 func TestLinuxDepsSeeComposeHostCopy(t *testing.T) {
 	docker := linuxDepsDocker(t)
-	docker.Seed(harness.Container{Name: "iproyal-1", Image: "busybox:1", State: "exited",
-		Labels: map[string]string{"cashpilot.managed": "true", "cashpilot.service": "iproyal", "cashpilot.deployed-by": "compose"}})
+	docker.Seed(harness.Container{Name: "proxybase-1", Image: "busybox:1", State: "exited",
+		Labels: map[string]string{"cashpilot.managed": "true", "cashpilot.service": "proxybase", "cashpilot.deployed-by": "compose"}})
 	docker.Seed(harness.Container{Name: "web", Image: "nginx:1", State: "running"})
 	scan, err := linuxDepsApp(t).linuxVMDeps().HostCopies(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(scan.Copies) != 1 || scan.Copies[0].Slug != "iproyal" || scan.Copies[0].Ours || scan.Copies[0].Name != "iproyal-1" {
+	if len(scan.Copies) != 1 || scan.Copies[0].Slug != "proxybase" || scan.Copies[0].Ours || scan.Copies[0].Name != "proxybase-1" {
 		t.Fatalf("copies %+v", scan.Copies)
 	}
 }
