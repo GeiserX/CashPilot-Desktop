@@ -193,6 +193,8 @@ type Docker struct {
 	infoReads       int
 	// failInfo makes /info answer 403 (FailInfo).
 	failInfo bool
+	// conns counts the connections clients opened (Conns).
+	conns int
 	// execs are the execs made, by ID (docker_exec.go).
 	execs map[string]*execRun
 }
@@ -328,7 +330,30 @@ func newDocker() *Docker {
 	// A dead daemon is simulated by dropping the connection, which the HTTP server
 	// would otherwise report on stderr for every such request.
 	d.srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	d.srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			d.mu.Lock()
+			d.conns++
+			d.mu.Unlock()
+		}
+	}
 	return d
+}
+
+// Conns is the number of connections clients opened to the fake so far.
+func (d *Docker) Conns() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.conns
+}
+
+// Restart drops every connection and comes back giving id on /info, as a
+// daemon that restarts on the listener it was handed (systemd socket
+// activation) does: another engine, if id is another one, on the same
+// address and socket file.
+func (d *Docker) Restart(id string) {
+	d.srv.CloseClientConnections()
+	d.SetEngineID(id, false)
 }
 
 // Host is the value to put in DOCKER_HOST so the app's own client finds this fake

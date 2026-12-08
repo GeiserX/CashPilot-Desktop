@@ -421,7 +421,9 @@ func TestReadGatePhase(t *testing.T) {
 }
 
 // Two reads of an engine are one engine at one address with the same ID, or,
-// when either names no ID, on the same socket file.
+// when neither names an ID, on the same socket file. A missing name is never
+// proof: an ID on one side only, or a read that names nothing to check, is
+// never the same engine.
 func TestEngineRefSame(t *testing.T) {
 	const at = "unix:///var/run/docker.sock"
 	first := allow.EngineRef{Addr: at, Socket: allow.SocketID{Dev: 1, Ino: 7}, Daemon: "engine-a"}
@@ -434,12 +436,34 @@ func TestEngineRefSame(t *testing.T) {
 		{"the engine started again", allow.EngineRef{Addr: at, Socket: allow.SocketID{Dev: 1, Ino: 8}, Daemon: "engine-a"}, true},
 		{"another engine at the path", allow.EngineRef{Addr: at, Socket: allow.SocketID{Dev: 1, Ino: 8}, Daemon: "engine-b"}, false},
 		{"another engine on a socket file of the same inode", allow.EngineRef{Addr: at, Socket: first.Socket, Daemon: "engine-b"}, false},
-		{"no ID, the same socket file", allow.EngineRef{Addr: at, Socket: first.Socket}, true},
-		{"no ID, another socket file", allow.EngineRef{Addr: at, Socket: allow.SocketID{Dev: 1, Ino: 8}}, false},
+		{"an ID on one side only, the same socket file", allow.EngineRef{Addr: at, Socket: first.Socket}, false},
+		{"an ID on one side only, another socket file", allow.EngineRef{Addr: at, Socket: allow.SocketID{Dev: 1, Ino: 8}}, false},
 		{"another address", allow.EngineRef{Addr: "unix:///run/user/1000/docker.sock", Socket: first.Socket, Daemon: "engine-a"}, false},
 	} {
 		if got := first.Same(c.then); got != c.same || c.then.Same(first) != c.same {
 			t.Errorf("%s: Same = %v, want %v", c.name, got, c.same)
+		}
+	}
+	const tcp = "tcp://198.51.100.7:2376"
+	podman := allow.EngineRef{Addr: at, Socket: first.Socket}
+	for _, c := range []struct {
+		name  string
+		r, o  allow.EngineRef
+		same  bool
+		check bool
+	}{
+		{"no ID on either side, the same socket file", podman, podman, true, true},
+		{"no ID on either side, another socket file", podman, allow.EngineRef{Addr: at, Socket: allow.SocketID{Dev: 1, Ino: 8}}, false, true},
+		{"tcp, the same ID", allow.EngineRef{Addr: tcp, Daemon: "engine-a"}, allow.EngineRef{Addr: tcp, Daemon: "engine-a"}, true, true},
+		{"tcp, an ID on one side only", allow.EngineRef{Addr: tcp, Daemon: "engine-a"}, allow.EngineRef{Addr: tcp}, false, true},
+		{"tcp with no ID, itself", allow.EngineRef{Addr: tcp}, allow.EngineRef{Addr: tcp}, false, false},
+		{"a socket never read, itself", allow.EngineRef{Addr: at}, allow.EngineRef{Addr: at}, false, false},
+	} {
+		if got := c.r.Same(c.o); got != c.same || c.o.Same(c.r) != c.same {
+			t.Errorf("%s: Same = %v, want %v", c.name, got, c.same)
+		}
+		if got := c.r.Verifiable(); got != c.check {
+			t.Errorf("%s: Verifiable = %v, want %v", c.name, got, c.check)
 		}
 	}
 }

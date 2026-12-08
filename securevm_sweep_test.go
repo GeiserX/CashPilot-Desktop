@@ -266,12 +266,35 @@ func (l *sweepLab) ref(addr string) allow.EngineRef {
 		sock = allow.SocketID{Dev: 1, Ino: uint64(len(l.sockets) + 1)}
 		l.sockets[addr] = sock
 	}
-	return allow.EngineRef{Addr: addr, Socket: sock, Daemon: l.daemons[addr]}
+	daemon, ok := l.daemons[addr]
+	if !ok {
+		// An engine gives an ID of its own, as Docker does, unless daemons
+		// names another, or none.
+		daemon = "engine " + addr
+	}
+	return allow.EngineRef{Addr: addr, Socket: sock, Daemon: daemon}
 }
 
 // onFile reports a and b as the same address and socket file: what the
 // manager's pin and runtime.RemoveHostCopy compare.
 func onFile(a, b allow.EngineRef) bool { return a.Addr == b.Addr && a.Socket == b.Socket }
+
+// pinPasses reports a request pinned to ref reaching the engine now as a
+// list reads it, as the pin checks it (runtime.OnEngine): the same address;
+// a ref that names something to check, over tcp the ID; on a unix socket
+// the same socket file; and, when ref names an ID, the same ID.
+func pinPasses(ref, now allow.EngineRef) bool {
+	unix := strings.HasPrefix(ref.Addr, "unix://")
+	switch {
+	case ref.Addr != now.Addr:
+		return false
+	case ref.Daemon == "" && (!unix || !ref.Verifiable()):
+		return false
+	case unix && ref.Socket != now.Socket:
+		return false
+	}
+	return ref.Daemon == "" || ref.Daemon == now.Daemon
+}
 
 // entryOn is slug's entry of generation gen on the engine at addr, as a list
 // that read that engine now writes it.
@@ -304,7 +327,7 @@ func (l *sweepLab) removeSlug(ctx context.Context, slug string, ref allow.Engine
 	// The manager's pin: the engine Desktop resolves must be at ref's
 	// address, and its socket file must be ref's.
 	at := l.resolvedAt()
-	if ref.Addr != "" && !onFile(ref, l.ref(at)) {
+	if ref.Addr != "" && !pinPasses(ref, l.ref(at)) {
 		return fmt.Errorf("%s, not %s: %w", at, ref.Addr, runtime.ErrEngineChanged)
 	}
 	if err := l.slugErrOnce; err != nil {
@@ -327,7 +350,7 @@ func (l *sweepLab) removeID(_ context.Context, c allow.HostCopy) error {
 	if l.idErr != nil {
 		return l.idErr
 	}
-	if engine == "" && !onFile(l.ref(l.resolvedAt()), c.Ref()) {
+	if engine == "" && !onFile(l.ref(l.resolvedAt()), c.Ref()) || !pinPasses(c.Ref(), l.ref(c.Addr)) {
 		return errors.New("the Docker engine changed during the list")
 	}
 	l.copies = slices.DeleteFunc(l.copies, func(x allow.HostCopy) bool {
@@ -1391,6 +1414,56 @@ func TestSweepOwedSlugKeepsItsEngineWhenTheRetryElsewhereFails(t *testing.T) {
 	}
 }
 
+// A missing ID never names the engine an entry was owed on. Repocket is
+// owed on a tcp engine that gave engine-a, and the engine at that address
+// now refuses /info, so the list reads it with no ID. Or the entry names no
+// ID, and the list reads an engine there that gives one. Either way the
+// manager is never asked there, whether or not the row is still the
+// entry's, and the entry stays owed rather than settle on that engine's "no
+// such container".
+func TestSweepOwedSlugStaysWhileItsEngineIsReadWithNoID(t *testing.T) {
+	const tcp = "tcp://198.51.100.7:2376"
+	for _, c := range []struct {
+		name         string
+		owed, listed string
+		replaced     bool
+	}{
+		{"the list reads no ID", "engine-a", "", false},
+		{"the list reads no ID, the row replaced", "engine-a", "", true},
+		{"the entry names no ID", "", "engine-a", false},
+		{"the entry names no ID, the row replaced", "", "engine-a", true},
+	} {
+		replaced := c.replaced
+		t.Run(c.name, func(t *testing.T) {
+			l := newSweepLab(t)
+			g := l.deploy("repocket")
+			l.at = tcp
+			l.daemons = map[string]string{tcp: c.listed}
+			owed := store.SweepOwed{Slug: "repocket", Addr: tcp, Daemon: c.owed, Gen: g}
+			if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID, Done: true, Owed: []store.SweepOwed{owed}}); err != nil {
+				t.Fatal(err)
+			}
+			if replaced {
+				l.deploy("repocket")
+			}
+			_, err := l.sweep()
+			if !replaced && err == nil {
+				t.Fatal("no error while the row is the entry's")
+			}
+			rec, _, _ := l.st.GetSecureVMSweep(sweepID)
+			if !slices.Equal(rec.Owed, []store.SweepOwed{owed}) || len(rec.Settled) != 0 {
+				t.Fatalf("record %+v, want %+v still owed", rec, owed)
+			}
+			if len(l.slugs) != 0 {
+				t.Fatalf("the manager was asked for %q on an engine with no ID", l.slugs)
+			}
+			if !replaced && l.gen("repocket") != g {
+				t.Fatal("the row went")
+			}
+		})
+	}
+}
+
 // A run that stops because install.json no longer names its install closed,
 // after a copy went by ID while the manager's removal of its slug failed,
 // leaves that slug owed in the record. Once install.json reads closed again
@@ -1610,7 +1683,7 @@ func owing(t *testing.T) *sweepLab {
 	if _, err := l.sweep(); err == nil {
 		t.Fatal("no error")
 	}
-	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(rec.Owed, []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr, Gen: g}}) {
+	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(rec.Owed, []store.SweepOwed{l.entryOn("repocket", oursHere.Addr, g)}) {
 		t.Fatalf("record %+v", rec)
 	}
 	l.slugErr = nil
@@ -2111,7 +2184,7 @@ func TestSweepLoopRunsUntilTheRecordIsDone(t *testing.T) {
 		l := newSweepLab(t)
 		g := l.deploy("repocket")
 		if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID, Done: true,
-			Owed: []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr, Gen: g}}}); err != nil {
+			Owed: []store.SweepOwed{l.entryOn("repocket", oursHere.Addr, g)}}); err != nil {
 			t.Fatal(err)
 		}
 		l.s.trigger(sweepID)
@@ -2145,7 +2218,7 @@ func TestSweepEntryFromBeforeTheGenerationGoesAsTheButtonDoes(t *testing.T) {
 	l := newSweepLab(t)
 	l.deploy("repocket")
 	if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID, Done: true,
-		Owed: []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr}}}); err != nil {
+		Owed: []store.SweepOwed{l.entryOn("repocket", oursHere.Addr, "")}}); err != nil {
 		t.Fatal(err)
 	}
 	if ran, err := l.sweep(); !ran || err != nil {
@@ -2196,7 +2269,7 @@ func TestSweepLoopStaysWhileTheInstallIsClosed(t *testing.T) {
 		// call failed after its copy went by ID, it wrote the entry into
 		// the done record, and the window closed.
 		if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID, Done: true,
-			Owed: []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr, Gen: g}}}); err != nil {
+			Owed: []store.SweepOwed{l.entryOn("repocket", oursHere.Addr, g)}}); err != nil {
 			t.Fatal(err)
 		}
 		l.next()
@@ -2307,7 +2380,7 @@ func TestSweepEntryOnAnUnreadEngineStaysOwedOnceItsRowIsGone(t *testing.T) {
 			l := newSweepLab(t)
 			g := l.deploy("repocket")
 			if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID,
-				Owed: []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr, Gen: g}}}); err != nil {
+				Owed: []store.SweepOwed{l.entryOn("repocket", oursHere.Addr, g)}}); err != nil {
 				t.Fatal(err)
 			}
 			l.at = "tcp://198.51.100.7:2376"
@@ -2316,7 +2389,7 @@ func TestSweepEntryOnAnUnreadEngineStaysOwedOnceItsRowIsGone(t *testing.T) {
 			if ran, err := l.sweep(); !ran || err != nil {
 				t.Fatalf("sweep = %v, %v", ran, err)
 			}
-			if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !rec.Done || !slices.Equal(rec.Owed, []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr, Gen: g}}) {
+			if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !rec.Done || !slices.Equal(rec.Owed, []store.SweepOwed{l.entryOn("repocket", oursHere.Addr, g)}) {
 				t.Fatalf("record %+v", rec)
 			}
 			if len(l.slugs) != 0 {
@@ -2359,7 +2432,7 @@ func TestSweepCopyOnAnUnreadEngineGoesOnceItIsReadAgain(t *testing.T) {
 		t.Fatalf("run 2 = %v, %v", ran, err)
 	}
 	rec, _, _ := l.st.GetSecureVMSweep(sweepID)
-	if !rec.Done || !slices.Equal(rec.Owed, []store.SweepOwed{{Slug: "repocket", Addr: tcp, Gen: g}}) || len(l.copies) != 1 {
+	if !rec.Done || !slices.Equal(rec.Owed, []store.SweepOwed{l.entryOn("repocket", tcp, g)}) || len(l.copies) != 1 {
 		t.Fatalf("run 2: record %+v, left %+v", rec, l.copies)
 	}
 	if lines := sweepLines(rec); len(lines) != 0 {
@@ -2386,7 +2459,7 @@ func TestSweepCopyOnAStoppedEngineGoesOnceItStartsAgain(t *testing.T) {
 	l := newSweepLab(t)
 	g := l.deploy("repocket")
 	if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID,
-		Owed: []store.SweepOwed{{Slug: "repocket", Addr: colima, Gen: g}}}); err != nil {
+		Owed: []store.SweepOwed{l.entryOn("repocket", colima, g)}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.st.DeleteDeployment("repocket"); err != nil {
@@ -2419,7 +2492,7 @@ func TestSweepWatchStartsTheSweepWithNoGatedRequest(t *testing.T) {
 	l := newSweepLab(t)
 	g := l.deploy("repocket")
 	if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID, Done: true,
-		Owed: []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr, Gen: g}}}); err != nil {
+		Owed: []store.SweepOwed{l.entryOn("repocket", oursHere.Addr, g)}}); err != nil {
 		t.Fatal(err)
 	}
 	l.gateClosed = false
@@ -2579,7 +2652,7 @@ func TestSweepSupersededEntrySettlesOnlyOnceAListReadItsEngineClean(t *testing.T
 		t.Fatal(err)
 	}
 	if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID, Done: true,
-		Owed: []store.SweepOwed{{Slug: "repocket", Addr: tcp, Gen: g}}}); err != nil {
+		Owed: []store.SweepOwed{l.entryOn("repocket", tcp, g)}}); err != nil {
 		t.Fatal(err)
 	}
 	moved := false
@@ -2596,7 +2669,7 @@ func TestSweepSupersededEntrySettlesOnlyOnceAListReadItsEngineClean(t *testing.T
 		t.Fatalf("run 1 = %v, %v", ran, err)
 	}
 	rec, _, _ := l.st.GetSecureVMSweep(sweepID)
-	if !slices.Equal(rec.Owed, []store.SweepOwed{{Slug: "repocket", Addr: tcp, Gen: g}}) || len(l.copies) != 1 {
+	if !slices.Equal(rec.Owed, []store.SweepOwed{l.entryOn("repocket", tcp, g)}) || len(l.copies) != 1 {
 		t.Fatalf("run 1: record %+v, left %+v", rec, l.copies)
 	}
 	l.at = tcp
@@ -2693,7 +2766,7 @@ func TestSecureVMSweepWiringStartsTheWatch(t *testing.T) {
 	l := newSweepLab(t)
 	g := l.deploy("repocket")
 	if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID, Done: true,
-		Owed: []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr, Gen: g}}}); err != nil {
+		Owed: []store.SweepOwed{l.entryOn("repocket", oursHere.Addr, g)}}); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "install.json")
@@ -2772,7 +2845,7 @@ func TestSweepLateCopyOfANewerGenerationClearsItsRow(t *testing.T) {
 		t.Fatalf("control: one generation %q", g1)
 	}
 	if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID, Done: true,
-		Owed: []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr, Gen: g1}}}); err != nil {
+		Owed: []store.SweepOwed{l.entryOn("repocket", oursHere.Addr, g1)}}); err != nil {
 		t.Fatal(err)
 	}
 	l.copies = []allow.HostCopy{oursHere}

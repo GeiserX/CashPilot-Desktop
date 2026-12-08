@@ -4,17 +4,18 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"math"
-	"net"
 	"net/http"
 	"net/netip"
 	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"regexp"
 	goruntime "runtime"
 	"slices"
@@ -27,6 +28,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/dockerhost"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	cerrdefs "github.com/containerd/errdefs"
+	"github.com/docker/go-connections/tlsconfig"
 	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
@@ -1423,37 +1425,46 @@ func memoryMB(mem container.MemoryStats) float64 {
 func NewDockerClient() (*client.Client, error) { return dockerClient() }
 
 // dockerAt is the engine dockerClient builds a client of: host is its address.
-// dial, when set, makes each connection the client opens (pinnedSocket).
+// sock, when set, is the socket file of a unix host that each connection the
+// client opens goes to (pinnedSocket).
 type dockerAt struct {
 	host string
-	dial func(ctx context.Context, network, addr string) (net.Conn, error)
+	sock *pinnedSocket
 }
 
 func dockerClient(at ...dockerAt) (*client.Client, error) {
 	// Every branch builds its client with the Secure VM gate (securevm_gate.go) and
 	// the engine pin (engine_pin.go), and binds them to it before it is handed out.
 	g := &gate{}
-	opts := []client.Opt{client.FromEnv, client.WithHTTPRequestHook(g.check), client.WithHTTPRequestHook(g.pinned)}
+	hooks := []client.Opt{client.WithHTTPRequestHook(g.check), client.WithHTTPRequestHook(g.pinned)}
 	if len(at) > 0 && at[0].host != "" {
+		var opts []client.Opt
 		if strings.HasPrefix(at[0].host, "unix://") {
-			// A local socket speaks plain HTTP. FromEnv would put the TLS of
-			// DOCKER_CERT_PATH on it, which is meant for DOCKER_HOST's engine,
-			// and every request would then fail.
-			opts = []client.Opt{client.WithAPIVersionFromEnv(), client.WithHTTPRequestHook(g.check), client.WithHTTPRequestHook(g.pinned)}
+			// A local socket speaks plain HTTP. The environment's TLS of
+			// DOCKER_CERT_PATH is meant for DOCKER_HOST's engine, and every
+			// request would then fail.
+			opts = append([]client.Opt{client.WithAPIVersionFromEnv()}, hooks...)
+			g.sock = at[0].sock
+		} else {
+			env, err := g.fromEnv()
+			if err != nil {
+				return nil, err
+			}
+			opts = append(env, hooks...)
 		}
 		opts = append(opts, client.WithHost(at[0].host))
 		// After WithHost, which sets up the transport's own dial.
-		if at[0].dial != nil {
-			opts = append(opts, client.WithDialContext(at[0].dial))
-		} else {
-			opts = append(opts, g.unixDial(at[0].host)...)
-		}
-		return g.bind(client.NewClientWithOpts(opts...))
+		return g.bind(client.NewClientWithOpts(append(opts, g.pinDial(at[0].host)...)...))
 	}
 	ep := dockerhost.Resolve()
 	if ep.SSH != "" {
 		return nil, &SSHContextError{Context: ep.Context}
 	}
+	opts, err := g.fromEnv()
+	if err != nil {
+		return nil, err
+	}
+	opts = append(opts, hooks...)
 	if ep.Host == "" {
 		host := os.Getenv("DOCKER_HOST")
 		if host == "" && goruntime.GOOS != "windows" {
@@ -1463,7 +1474,7 @@ func dockerClient(at ...dockerAt) (*client.Client, error) {
 			host = "unix://" + dockerhost.DefaultSocket
 			opts = append(opts, client.WithHost(host))
 		}
-		return g.bind(client.NewClientWithOpts(append(opts, g.unixDial(host)...)...))
+		return g.bind(client.NewClientWithOpts(append(opts, g.pinDial(host)...)...))
 	}
 	if ep.TLS != nil {
 		cfg, err := ep.TLS.Config()
@@ -1471,13 +1482,39 @@ func dockerClient(at ...dockerAt) (*client.Client, error) {
 			return nil, fmt.Errorf("could not read the TLS files of the Docker context %s: %w", ep.Context, err)
 		}
 		// Before WithHost, which sets up this transport for the context's address.
-		opts = append(opts, client.WithHTTPClient(&http.Client{
-			Transport:     &http.Transport{TLSClientConfig: cfg, MaxIdleConns: 6, IdleConnTimeout: 30 * time.Second},
-			CheckRedirect: client.CheckRedirect,
-		}))
+		opts = append(opts, g.tlsClient(cfg, &http.Transport{MaxIdleConns: 6, IdleConnTimeout: 30 * time.Second}))
 	}
 	opts = append(opts, client.WithHost(ep.Host))
-	return g.bind(client.NewClientWithOpts(append(opts, g.unixDial(ep.Host)...)...))
+	return g.bind(client.NewClientWithOpts(append(opts, g.pinDial(ep.Host)...)...))
+}
+
+// fromEnv is client.FromEnv, with the TLS of DOCKER_CERT_PATH made through
+// the engine pin's dial (tlsClient), as the client would make it.
+func (g *gate) fromEnv() ([]client.Opt, error) {
+	opts := []client.Opt{client.WithHostFromEnv(), client.WithAPIVersionFromEnv()}
+	certs := os.Getenv(client.EnvOverrideCertPath)
+	if certs == "" {
+		return opts, nil
+	}
+	cfg, err := tlsconfig.Client(tlsconfig.Options{
+		CAFile:             filepath.Join(certs, "ca.pem"),
+		CertFile:           filepath.Join(certs, "cert.pem"),
+		KeyFile:            filepath.Join(certs, "key.pem"),
+		InsecureSkipVerify: os.Getenv(client.EnvTLSVerify) == "",
+		MinVersion:         tls.VersionTLS12,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("configure TLS from %q: %w", client.EnvOverrideCertPath+"="+certs, err)
+	}
+	return append([]client.Opt{g.tlsClient(cfg, &http.Transport{})}, opts...), nil
+}
+
+// tlsClient is the option that gives the client tr with cfg as its TLS,
+// whose TLS connections the engine pin makes (gate.dialTLS).
+func (g *gate) tlsClient(cfg *tls.Config, tr *http.Transport) client.Opt {
+	g.tls = cfg
+	tr.TLSClientConfig, tr.DialTLSContext = cfg, g.dialTLS
+	return client.WithHTTPClient(&http.Client{Transport: tr, CheckRedirect: client.CheckRedirect})
 }
 
 // SSHContextError is the refusal of a current Docker context that connects over

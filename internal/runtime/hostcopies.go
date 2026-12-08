@@ -297,8 +297,10 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string, sock *pi
 // gives a new one on each read, which names nothing, so that engine gets "".
 // A read that fails or takes longer than hostCopyInfoTimeout gives "" too,
 // as a docker-socket-proxy that lets the list through and refuses /info
-// does: the engine is then named by its address and socket file only, the
-// stricter compare, and the list goes on. The reads have their own bound,
+// does, and the list goes on. On a unix socket the engine is then named by
+// its address and socket file only; over tcp it names nothing to check it
+// by, so a pinned request there fails (OnEngine) and its copies are listed
+// but never removed. The reads have their own bound,
 // and come before the list's starts, so a slow /info uses up none of the
 // time the list and its inspects have.
 func engineID(ctx context.Context, cli *client.Client) string {
@@ -372,24 +374,29 @@ var beforeHostCopyRemove func()
 
 // RemoveHostCopy removes the copy c on its engine (Engine "" is the engine
 // Desktop resolves), forced and without its volumes, by its ID. For the
-// resolved engine, a remove fails when that engine is another one now. On a
-// unix socket it opens the socket file at the path the list read (openRef)
-// and fails with ErrEngineChanged, before it sends the remove, when a link
-// or another socket file than the one the list read (HostCopy.Socket) is
-// there now, or when the engine there gives another ID on /info than the one
-// the list read (HostCopy.Daemon). On Linux the remove then goes to that
-// open file, so a link that takes the path's place after the check cannot
-// take it to another engine. A container that is already gone counts as
-// removed, only on the engine that listed it. A fresh list then reads the
-// engine again. A remove is never gated.
+// resolved engine, a remove fails when that engine is another one now. The
+// remove is pinned to the engine the list read c on (OnEngine with c's
+// ref), over tcp as on a unix socket: it goes only on a connection where
+// the engine gave the ID the list read (HostCopy.Daemon), and fails with
+// ErrEngineChanged, with nothing but /info sent, when the engine there gives
+// another. A copy whose list read no ID names nothing to check its engine
+// by over tcp, and its remove fails the same way. On a unix socket it first
+// opens the socket file at the path the list read (openRef), and fails
+// before anything is sent when a link or another socket file than the one
+// the list read (HostCopy.Socket) is there now. On Linux each connection
+// then goes to that open file, so a link that takes the path's place after
+// the check cannot take the remove to another engine. A container that is
+// already gone counts as removed, only on the engine that listed it. A
+// fresh list then reads the engine again. A remove is never gated.
 func RemoveHostCopy(ctx context.Context, c allow.HostCopy) error {
 	at := c.Engine
 	if at == "" {
 		at = c.Addr
 	}
+	ref := allow.EngineRef{Addr: at, Socket: c.Socket, Daemon: c.Daemon}
 	var sock *pinnedSocket
 	if strings.HasPrefix(at, "unix://") {
-		s, err := openRef(ctx, allow.EngineRef{Addr: at, Socket: c.Socket, Daemon: c.Daemon})
+		s, err := openRef(ref)
 		if err != nil {
 			return err
 		}
@@ -404,7 +411,7 @@ func RemoveHostCopy(ctx context.Context, c allow.HostCopy) error {
 	if beforeHostCopyRemove != nil {
 		beforeHostCopyRemove()
 	}
-	_, err = cli.ContainerRemove(ctx, c.ID, client.ContainerRemoveOptions{Force: true})
+	_, err = cli.ContainerRemove(OnEngine(ctx, ref), c.ID, client.ContainerRemoveOptions{Force: true})
 	if cerrdefs.IsNotFound(err) {
 		return nil
 	}
