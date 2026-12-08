@@ -1333,6 +1333,11 @@ func TestOtherCopyCommands(t *testing.T) {
 		{Addr: "tcp://192.0.2.6:2375", ID: id('6'), Name: "pip", Slug: "proxyrack"},
 		{Addr: "tcp://192.0.2.7:2376", CertPath: "/home/user/docker certs", TLSVerify: true, ID: id('7'), Name: "pep", Slug: "proxyrack"},
 		{Addr: "tcp://192.0.2.8:2376", CertPath: "/home/user/certs", ID: id('8'), Name: "pup", Slug: "proxyrack"},
+		// A context with no TLS of its own that Desktop reached with
+		// DOCKER_CERT_PATH's: the docker CLI would speak plain HTTP to it
+		// through the context, so the command names the address and files.
+		{Addr: "tcp://192.0.2.9:2376", Context: "remote", Config: "/home/user/.docker", CertPath: "/home/user/certs", TLSVerify: true, ID: id('b'), Name: "pap", Slug: "proxyrack"},
+		{Addr: "tcp://192.0.2.10:2376", Context: "remote", CertPath: "/home/user/certs", ID: id('c'), Name: "pyp", Slug: "proxyrack"},
 		// A scan made by hand, with no ID, names the container.
 		{Addr: "unix:///var/run/docker.sock", Name: "earn", Slug: "earnfm"},
 		{Name: "cashpilot-repocket", Slug: "repocket", Ours: true},
@@ -1343,11 +1348,14 @@ func TestOtherCopyCommands(t *testing.T) {
 		"hg: podman --url unix:///run/user/1000/podman/podman.sock rm -f " + id('2'),
 		"linked-docker: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H unix:///run/user/1000/api.sock rm -f " + id('a'),
 		"linked: podman --url unix:///run/user/1000/api.sock rm -f " + id('9'),
+		"pap: docker -H tcp://192.0.2.9:2376 --tlsverify --tlscacert /home/user/certs/ca.pem " +
+			"--tlscert /home/user/certs/cert.pem --tlskey /home/user/certs/key.pem rm -f " + id('b'),
 		"pep: docker -H tcp://192.0.2.7:2376 --tlsverify --tlscacert '/home/user/docker certs/ca.pem' " +
 			"--tlscert '/home/user/docker certs/cert.pem' --tlskey '/home/user/docker certs/key.pem' rm -f " + id('7'),
 		"pip: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H tcp://192.0.2.6:2375 rm -f " + id('6'),
 		"pop: docker --config '/home/user/docker config' --context remote rm -f " + id('5'),
 		"pup: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H tcp://192.0.2.8:2376 --tls --tlscacert '' --tlscert /home/user/certs/cert.pem --tlskey /home/user/certs/key.pem rm -f " + id('8'),
+		"pyp: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H tcp://192.0.2.10:2376 --tls --tlscacert '' --tlscert /home/user/certs/cert.pem --tlskey /home/user/certs/key.pem rm -f " + id('c'),
 		"repocket-mine: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H unix:///var/run/docker.sock rm -f " + id('3'),
 		"repocket-spaced: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H 'unix:///home/user/VM Tools/docker.sock' rm -f " + id('4'),
 	}

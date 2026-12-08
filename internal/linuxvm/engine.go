@@ -1003,8 +1003,10 @@ func HostCopyNames(scan allow.Scan) (ours, others []string) {
 // on a podman.sock or when one of Podman's paths led to it. A copy of the resolved engine over tcp gets docker
 // --config and --context with the context that named it and the config
 // folder that holds it, or docker -H with the address and the TLS files
-// Desktop used when DOCKER_HOST named it, from their absolute folder, so
-// the command works from any working directory. Each docker -H runs with
+// of DOCKER_CERT_PATH Desktop used, from their absolute folder, so the
+// command works from any working directory. A context with no TLS of its
+// own that Desktop reached with those files gets docker -H too: the CLI
+// reads only a context's own TLS, and would speak plain HTTP there. Each docker -H runs with
 // DOCKER_TLS and DOCKER_TLS_VERIFY unset unless it verifies, so a
 // terminal's own cannot turn on TLS, or its check, that Desktop did not
 // use. TLS without the check names an empty CA file, so the CLI does not
@@ -1041,7 +1043,7 @@ func removeCommand(c allow.HostCopy) string {
 		// the docker CLI turns TLS on with them and then cannot reach it.
 		return "env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H " + shellWord(addr) + rm
 	}
-	if c.Context != "" {
+	if c.Context != "" && c.CertPath == "" {
 		cmd := "docker"
 		if c.Config != "" {
 			cmd += " --config " + shellWord(c.Config)
