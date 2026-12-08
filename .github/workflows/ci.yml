@@ -88,13 +88,17 @@ jobs:
             exit 1
           fi
 
+      # Each package gets 20 minutes, not go test's default 10. Under -race the
+      # root package and internal/runtime take about 4 minutes on macOS on main,
+      # and about 6 with the Linux Secure VM tests. A slow macOS runner has
+      # taken 1.8 times that (#516). A test that hangs still fails, at 20.
       - name: Test (race + coverage)
         if: matrix.coverage
-        run: go test -race -covermode=atomic -coverprofile=coverage.out ./...
+        run: go test -race -timeout 20m -covermode=atomic -coverprofile=coverage.out ./...
 
       - name: Test (race)
         if: matrix.race && !matrix.coverage
-        run: go test -race ./...
+        run: go test -race -timeout 20m ./...
 
       # On Windows, internal/winvm starts hundreds of PowerShell processes.
       # Run beside the other packages, it more than doubled the root
