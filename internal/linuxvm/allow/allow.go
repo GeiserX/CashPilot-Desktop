@@ -4,12 +4,15 @@
 // and "Before the command is shown"). The gate in internal/runtime, the
 // host-copy list before Install and Place all use this rule.
 //
-// It imports only the standard library, so internal/runtime can use it.
+// It imports only the standard library and engineid, which imports only the
+// standard library too, so internal/runtime can use it.
 package allow
 
 import (
 	"slices"
 	"strings"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/engineid"
 )
 
 // Slugs are the earners that may run in the VM. Each keeps no data, needs no
@@ -186,48 +189,13 @@ type HostCopy struct {
 // Ref is the engine the list read c on: its address, socket file and ID.
 func (c HostCopy) Ref() EngineRef { return EngineRef{Addr: c.Addr, Socket: c.Socket, Daemon: c.Daemon} }
 
-// SocketID names one socket file by its device and inode.
-type SocketID struct {
-	Dev uint64 `json:"dev"`
-	Ino uint64 `json:"ino"`
-}
+// SocketID names one socket file by its device and inode (engineid.SocketID).
+type SocketID = engineid.SocketID
 
-// EngineRef names one engine the list read: Addr is its address as
-// HostCopy.Addr names it, Socket is the socket file the list read there,
-// zero over tcp, and Daemon is the ID the engine gave on /info, the same on
-// two reads in that list. Docker keeps that ID across restarts. "" is an
-// engine that gave none, or a new one on each read, as Podman's compat API
-// does, or one that refuses /info. A read of /info that fails in any other
-// way fails the list. An engine is never named again by resolving Addr
-// later (Same).
-type EngineRef struct {
-	Addr   string
-	Socket SocketID
-	Daemon string
-}
-
-// Verifiable reports a ref that names something to check its engine by:
-// the ID the engine gave, or the socket file the list read. A tcp engine
-// that gave no ID names nothing.
-func (r EngineRef) Verifiable() bool { return r.Daemon != "" || r.Socket != (SocketID{}) }
-
-// Same reports r and o as one engine: the same address, and the same ID
-// when either names one. When neither names an ID, they must be the same
-// socket file: another socket file at the path is then another engine. A
-// missing name is never proof: an ID on one side only, or a ref that names
-// nothing to check (Verifiable), is never the same as anything, itself
-// included. So an engine that starts again, with a new socket file at its
-// path, is the same engine, and another engine bound at that path, or one
-// whose ID a read could not take, is not.
-func (r EngineRef) Same(o EngineRef) bool {
-	if r.Addr != o.Addr || !r.Verifiable() || !o.Verifiable() {
-		return false
-	}
-	if r.Daemon != "" || o.Daemon != "" {
-		return r.Daemon == o.Daemon
-	}
-	return r.Socket == o.Socket
-}
+// EngineRef names one engine the list read (engineid.Ref): its address, the
+// socket file the list read there and the ID the engine gave. Same and
+// Verifiable are engineid's rules.
+type EngineRef = engineid.Ref
 
 // Scan is the host copies on every engine Desktop can open, and the sockets
 // it may not open, which it skipped. Read are the engines the list read,
