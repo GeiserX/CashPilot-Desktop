@@ -14,16 +14,20 @@ import (
 )
 
 // openSocket checks the socket file at path, without following a link
-// there, and names it by its device and inode. A link or another kind of
-// file fails with ErrEngineChanged. Each dial goes to the path: only Linux
-// can dial an open file, and Desktop sweeps only there.
+// there, and names it by its device and inode. A link fails with
+// ErrEngineChanged, and another kind of file with ErrNotSocket. Each dial
+// goes to the path: only Linux can dial an open file, and Desktop sweeps
+// only there.
 func openSocket(path string) (*heldSocket, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
 	}
-	if info.Mode()&fs.ModeSocket == 0 {
-		return nil, fmt.Errorf("%s is no socket: %w", path, ErrEngineChanged)
+	switch {
+	case info.Mode()&fs.ModeSymlink != 0:
+		return nil, fmt.Errorf("%s is a link now: %w", path, ErrEngineChanged)
+	case info.Mode()&fs.ModeSocket == 0:
+		return nil, fmt.Errorf("%s: %w", path, ErrNotSocket)
 	}
 	var id engineid.SocketID
 	if st, ok := info.Sys().(*syscall.Stat_t); ok {

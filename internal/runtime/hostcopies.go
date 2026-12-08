@@ -64,7 +64,8 @@ func ListHostCopies(ctx context.Context) (allow.Scan, error) {
 
 type hostCopyLister struct {
 	scan allow.Scan
-	// seen are the sockets already read, by their path after symlinks.
+	// seen are the socket files already read, by the file a Target held:
+	// its device and inode, or its path after symlinks where there are none.
 	seen map[string]bool
 	// podman is set while the list reads a socket through one of Podman's
 	// paths, so its copies carry HostCopy.Podman.
@@ -77,6 +78,9 @@ type hostCopyLister struct {
 func (l *hostCopyLister) resolved(ctx context.Context) error {
 	t, err := enginesession.ResolveTarget()
 	defer t.Close()
+	if afterResolve != nil {
+		afterResolve()
+	}
 	if t.Context != "" && strings.HasPrefix(t.Host, "ssh://") {
 		l.scan.Skipped = append(l.scan.Skipped, t.Host)
 		return nil
@@ -92,7 +96,7 @@ func (l *hostCopyLister) resolved(ctx context.Context) error {
 		// the one read.
 		l.podman = onPodmanPath(path)
 		defer func() { l.podman = false }()
-		return l.socketAt(ctx, path, "", t.Named, func(string) (enginesession.Target, error) { return t, err })
+		return l.socketAt(ctx, path, "", t.Named, t, err)
 	}
 	if err != nil {
 		return err
@@ -110,6 +114,10 @@ func (l *hostCopyLister) resolved(ctx context.Context) error {
 	how := allow.HostCopy{Context: t.Context, Config: t.Config, CertPath: t.CertPath, TLSVerify: t.TLSVerify}
 	return l.list(ctx, "", s, how)
 }
+
+// afterResolve, when set (tests only), runs in resolved right after
+// ResolveTarget.
+var afterResolve func()
 
 // onPodmanPath reports path as one of Podman's socket paths, however it is
 // spelled: relative, with "./" or "//", or through a linked folder. The
@@ -132,47 +140,48 @@ func onPodmanPath(path string) bool {
 // copies carry, "" for the resolved engine. A path with nothing there is
 // skipped without a word.
 func (l *hostCopyLister) socket(ctx context.Context, path, engine string) error {
-	return l.socketAt(ctx, path, engine, false, enginesession.SocketTarget)
+	t, err := enginesession.SocketTarget(path)
+	defer t.Close()
+	return l.socketAt(ctx, path, engine, false, t, err)
 }
 
-// socketAt is socket. With named, a path with nothing there fails the list.
-// A socket file that nobody listens on fails it, named or not: its engine
-// stopped, and it starts its copies again when it starts. The path is
-// followed through its symlinks once, and the copies' addresses use that
-// real path, absolute. target opens the socket file there (SocketTarget),
-// or hands over the one the caller resolved. The session's one connection
-// goes to that file, and the copies carry its device and inode, so a later
-// remove goes only to that file. A link or another socket that takes the
-// path's place never passes for the engine read here.
-func (l *hostCopyLister) socketAt(ctx context.Context, path, engine string, named bool, target func(real string) (enginesession.Target, error)) error {
-	real := strings.TrimPrefix(enginesession.Canonical("unix://"+path), "unix://")
-	info, err := os.Stat(real)
+// socketAt is socket for the socket file t holds, which SocketTarget (or
+// ResolveTarget) opened at path, with err how that went. With named, a path
+// with nothing there fails the list. A socket file that nobody listens on
+// fails it, named or not: its engine stopped, and it starts its copies again
+// when it starts. Only the file t holds is read and named: the session's one
+// connection goes to it, the copies carry its real path, device and inode,
+// and the list passes over a socket it read before by that file alone, never
+// by another look at the path. A path with nothing there when t was opened
+// is not marked read, so a later path that opens a socket there reads it.
+func (l *hostCopyLister) socketAt(ctx context.Context, path, engine string, named bool, t enginesession.Target, err error) error {
+	missing := errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
 	switch {
-	case named && (errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)):
+	case err == nil:
+	case named && missing:
 		return fmt.Errorf("%s: the engine is not running: %w", path, err)
-	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
+	case missing:
 		// A file where a folder of the path should be holds no socket either.
 		return nil
 	case errors.Is(err, fs.ErrPermission):
 		l.scan.Skipped = append(l.scan.Skipped, path)
 		return nil
-	case err != nil:
-		return fmt.Errorf("%s: %w", path, err)
-	case info.Mode()&fs.ModeSocket == 0 && named:
+	case named && errors.Is(err, enginesession.ErrNotSocket):
 		return fmt.Errorf("%s: not a socket", path)
-	case info.Mode()&fs.ModeSocket == 0:
+	case errors.Is(err, enginesession.ErrNotSocket):
+		return nil
+	default:
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	held := t.Host
+	if id := t.Socket(); id != (allow.SocketID{}) {
+		held = fmt.Sprintf("socket %d:%d", id.Dev, id.Ino)
+	}
+	if l.seen[held] {
 		return nil
 	}
-	if l.seen[real] {
-		return nil
-	}
-	l.seen[real] = true
-	t, err := target(real)
-	var s *enginesession.Session
-	if err == nil {
-		defer t.Close()
-		s, err = openSession(ctx, t)
-	}
+	l.seen[held] = true
+	s, err := openSession(ctx, t)
 	switch dialState(err) {
 	case endpointPresent:
 		defer s.Close()

@@ -9,15 +9,18 @@ import (
 )
 
 // openSocket checks the socket file at path, without following a link
-// there. A link or another kind of file fails with ErrEngineChanged. Windows
-// names no inode, and each dial goes to the path.
+// there. A link fails with ErrEngineChanged, and another kind of file with
+// ErrNotSocket. Windows names no inode, and each dial goes to the path.
 func openSocket(path string) (*heldSocket, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
 	}
-	if info.Mode()&fs.ModeSocket == 0 {
-		return nil, fmt.Errorf("%s is no socket: %w", path, ErrEngineChanged)
+	switch {
+	case info.Mode()&fs.ModeSymlink != 0:
+		return nil, fmt.Errorf("%s is a link now: %w", path, ErrEngineChanged)
+	case info.Mode()&fs.ModeSocket == 0:
+		return nil, fmt.Errorf("%s: %w", path, ErrNotSocket)
 	}
 	return &heldSocket{
 		connect: func(ctx context.Context) (net.Conn, error) {

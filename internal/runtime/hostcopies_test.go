@@ -1467,3 +1467,72 @@ func TestHostCopiesReadAnEngineThatRefusesInfo(t *testing.T) {
 		}
 	}
 }
+
+// The list passes over a socket it read before by the file ResolveTarget
+// held, never by another look at the path. A link that DOCKER_HOST names,
+// pointed at colima's socket after ResolveTarget opened the one it named
+// then, does not hide colima's engine: the resolved engine read is the held
+// file, and colima's socket is read as a candidate of its own. A default
+// socket missing when ResolveTarget ran, and there when the candidates are
+// read, is read too.
+func TestHostCopiesPassOverOnlyTheFileHeld(t *testing.T) {
+	t.Cleanup(func() { afterResolve = nil })
+	t.Run("link moved after ResolveTarget", func(t *testing.T) {
+		home := hostCopyEnv(t)
+		sockA := filepath.Join(home, "a.sock")
+		unixDocker(t, sockA)
+		colimaSock := filepath.Join(home, ".colima", "default", "docker.sock")
+		colima := unixDocker(t, colimaSock)
+		colima.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:2.6.0", Labels: desktopLabels, State: "running"})
+		link := filepath.Join(home, "link.sock")
+		if err := os.Symlink(sockA, link); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("DOCKER_HOST", "unix://"+link)
+		afterResolve = func() {
+			afterResolve = nil
+			if err := os.Symlink(colimaSock, link+".new"); err != nil {
+				t.Error(err)
+			}
+			if err := os.Rename(link+".new", link); err != nil {
+				t.Error(err)
+			}
+		}
+		scan, err := listHostCopies(t)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"unix://" + colimaSock + " cashpilot-repocket repocket running ours"}
+		if got := copyKeys(scan); !slices.Equal(got, want) {
+			t.Fatalf("copies %q, want %q; read %q", got, want, readAddrs(scan))
+		}
+		wantRead := []string{"unix://" + sockA, "unix://" + colimaSock}
+		if got := readAddrs(scan); !slices.Equal(got, wantRead) {
+			t.Fatalf("read %q, want %q", got, wantRead)
+		}
+		if n := listCalls(colima); n != 1 {
+			t.Fatalf("colima was listed %d times", n)
+		}
+	})
+	t.Run("default socket up after ResolveTarget", func(t *testing.T) {
+		home := hostCopyEnv(t)
+		dockerhost.DefaultSocket = filepath.Join(home, "default.sock")
+		var def *harness.Docker
+		afterResolve = func() {
+			afterResolve = nil
+			def = unixDocker(t, dockerhost.DefaultSocket)
+			def.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:2.6.0", Labels: desktopLabels, State: "running"})
+		}
+		scan, err := listHostCopies(t)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"unix://" + dockerhost.DefaultSocket + " cashpilot-repocket repocket running ours"}
+		if got := copyKeys(scan); !slices.Equal(got, want) {
+			t.Fatalf("copies %q, want %q; read %q", got, want, readAddrs(scan))
+		}
+		if n := listCalls(def); n != 1 {
+			t.Fatalf("the default socket was listed %d times", n)
+		}
+	})
+}

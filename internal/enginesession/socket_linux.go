@@ -14,8 +14,9 @@ import (
 )
 
 // openSocket opens the socket file at path, which must be the path after
-// symlinks, without following a link there. A link, another kind of file,
-// or a file whose path is another one now fails with ErrEngineChanged. Each
+// symlinks, without following a link there. A link, or a file whose path is
+// another one now, fails with ErrEngineChanged, and another kind of file
+// with ErrNotSocket. Each
 // dial then goes to that file through /proc/self/fd, so a link or another
 // socket that takes the path's place later cannot take a request to
 // another engine. The SocketID is fstat of the held fd.
@@ -31,9 +32,14 @@ func openSocket(path string) (*heldSocket, error) {
 		return nil, &fs.PathError{Op: "stat", Path: path, Err: err}
 	}
 	proc := "/proc/self/fd/" + strconv.Itoa(fd)
-	if st.Mode&unix.S_IFMT != unix.S_IFSOCK {
+	switch st.Mode & unix.S_IFMT {
+	case unix.S_IFSOCK:
+	case unix.S_IFLNK:
 		f.Close()
-		return nil, fmt.Errorf("%s is no socket: %w", path, ErrEngineChanged)
+		return nil, fmt.Errorf("%s is a link now: %w", path, ErrEngineChanged)
+	default:
+		f.Close()
+		return nil, fmt.Errorf("%s: %w", path, ErrNotSocket)
 	}
 	if at, err := os.Readlink(proc); err != nil || at != path {
 		f.Close()
