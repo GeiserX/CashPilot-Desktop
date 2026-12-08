@@ -401,7 +401,8 @@ type sweepRun struct {
 // is then, before it goes, unless that entry, with the row's generation, is
 // already owed there. An entry still owed is tried again after that, so its
 // deployment row goes too, unless a copy of its slug on the resolved engine
-// stayed. When the second list read the entry's engine and no copy of
+// stayed, or a copy of Desktop's of its slug stayed on the engine the retry
+// would go to. When the second list read the entry's engine and no copy of
 // Desktop's of the slug is left there, that retry goes to the engine Desktop
 // resolves now, pinned to it as the second list read it: the first engine
 // holds nothing to come back. When the second list did not read the engine
@@ -686,6 +687,13 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		ref := o.Ref()
 		if now.Addr != "" && now.Verifiable() && o.Addr != "" && ref != now && clean(o) {
 			ref = now
+		}
+		if keptOn(o.Slug, ref) {
+			// A copy of Desktop's of the slug stayed on the engine the
+			// retry would go to, so its "no such container" there would
+			// clear the row of a copy that still runs. The entry stays
+			// owed, and the remove's error fails the run.
+			continue
 		}
 		if err := try(o, ref); err != nil {
 			return finish(err)

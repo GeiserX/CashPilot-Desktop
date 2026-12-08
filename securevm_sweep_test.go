@@ -1414,6 +1414,57 @@ func TestSweepOwedSlugKeepsItsEngineWhenTheRetryElsewhereFails(t *testing.T) {
 	}
 }
 
+// The retry of an owed entry never goes to an engine where a copy of
+// Desktop's of its slug stayed. Repocket is owed on the default socket. The
+// second list reads that socket empty, its copy gone with the docker CLI,
+// and reads Desktop's copy on colima, whose remove by ID fails. Desktop
+// then resolves colima. The manager's "no such container" there would
+// clear the row while that copy still runs, so the entry stays owed on its
+// engine and the manager is not asked on colima. Once that copy goes, the
+// next run settles the entry.
+func TestSweepOwedSlugStaysWhileTheRetryEngineKeepsACopy(t *testing.T) {
+	const colima = "unix:///home/u/.colima/default/docker.sock"
+	l := newSweepLab(t)
+	there := allow.HostCopy{Engine: colima, Addr: colima, ID: "b9", Name: "cashpilot-repocket", Slug: "repocket", Ours: true}
+	l.copies = []allow.HostCopy{oursHere, there}
+	l.deploy("repocket")
+	l.others = []string{oursHere.Addr, colima}
+	l.slugErrOnce = errors.New("still starting")
+	l.onList = func(n int) {
+		if n == 2 {
+			l.copies = slices.DeleteFunc(l.copies, func(c allow.HostCopy) bool { return c.ID == oursHere.ID })
+		}
+	}
+	l.afterList = func(n int) {
+		if n == 2 {
+			l.at = colima
+		}
+	}
+	l.idErr = errors.New("device busy")
+	if _, err := l.sweep(); err == nil {
+		t.Fatal("no error")
+	}
+	rec, _, _ := l.st.GetSecureVMSweep(sweepID)
+	if rec.Done || !slices.Equal(owedOf(rec), []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr}}) || !l.row("repocket") {
+		t.Fatalf("record %+v, row %v; want repocket owed on the default socket and its row kept while b9 stays on colima", rec, l.row("repocket"))
+	}
+	if !slices.Equal(l.pins, []string{oursHere.Addr}) {
+		t.Fatalf("manager pinned to %q; want no call on colima, where b9 stays", l.pins)
+	}
+	// b9 can go now: the next run removes it and settles the entry.
+	l.mu.Lock()
+	l.idErr, l.onList, l.afterList = nil, nil, nil
+	l.now = l.now.Add(sweepRetry + time.Second)
+	l.mu.Unlock()
+	if ran, err := l.sweep(); !ran || err != nil {
+		t.Fatalf("the next run = %v, %v", ran, err)
+	}
+	rec, _, _ = l.st.GetSecureVMSweep(sweepID)
+	if !rec.Done || len(rec.Owed) != 0 || l.row("repocket") || len(l.copies) != 0 {
+		t.Fatalf("record %+v, row %v, left %+v", rec, l.row("repocket"), l.copies)
+	}
+}
+
 // A missing ID never names the engine an entry was owed on. Repocket is
 // owed on a tcp engine that gave engine-a, and the engine at that address
 // now refuses /info, so the list reads it with no ID. Or the entry names no
