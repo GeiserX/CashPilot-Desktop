@@ -70,7 +70,7 @@ These services have no Docker image. CashPilot lists them in the catalog with si
 | [Gradient Network](https://app.gradient.network/signup?referralCode=YSKMY7) | ✅ | ❌ | Unlimited | 1 | Crypto (GRADIENT) | Broken: node rewards ended August 2025 |
 | [Grass](https://app.grass.io/register?referralCode=kn8FNEPnUr2tMqE) | ✅ | ❌ | Unlimited | 1 | Crypto (GRASS) | Active |
 | [Helium](https://helium.com) | ✅ | ❌ | Unlimited | 1 | Crypto (HNT) | Active |
-| [Nodepay](https://app.nodepay.ai/register?ref=0wzzyznen64j9zx) | ✅ | Undocumented | Undocumented | Undocumented | Crypto (NC) | Beta. V1 referral link |
+| [Nodepay](https://nodepay.ai/ref/0wzzyznen64j9zx) | ✅ | Undocumented | Undocumented | Undocumented | Crypto (NC) | Beta |
 | [Nodle](https://join.nodle.com/p/YDFoLA4iO08LI7igSskPjw) | ✅ | ✅ | Unlimited | 1 | Crypto (NODL) | Active |
 | [PassiveApp](https://passiveapp.com/i/bqpC4M) | ✅ | ❌ | Unlimited | 1 | Crypto, PayPal | Active |
 | [Sentinel dVPN](https://sentinel.co) | ✅ | ✅ | Unlimited | 1 | Crypto (DVPN) | Active |
