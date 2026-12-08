@@ -145,13 +145,13 @@ func (l *hostCopyLister) socket(ctx context.Context, path, engine string) error 
 // socketAt is socket. With named, a path with nothing there fails the list.
 // A socket file that nobody listens on fails it, named or not: its engine
 // stopped, and it starts its copies again when it starts. The path is
-// followed through its symlinks once, and the copies' addresses use that
-// real path. The socket file there is opened once (openSocket): the dial
+// followed through its symlinks once (realPath), and the copies' addresses
+// use that real path, absolute. The socket file there is opened once (openSocket): the dial
 // and the list both go to it, and the copies carry its device and inode,
 // so a later remove goes only to that file. A link or another socket that
 // takes the path's place never passes for the engine read here.
 func (l *hostCopyLister) socketAt(ctx context.Context, path, engine string, named bool) error {
-	real, err := filepath.EvalSymlinks(path)
+	real, err := realPath(path)
 	var info fs.FileInfo
 	if err == nil {
 		info, err = os.Stat(real)
