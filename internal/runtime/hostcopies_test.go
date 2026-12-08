@@ -878,6 +878,65 @@ func TestHostCopiesNameASocketByItsRealPath(t *testing.T) {
 	}
 }
 
+// DOCKER_HOST can name a socket by a path relative to Desktop's working
+// directory. The list reads that socket once, and its copies carry the
+// socket's absolute path after symlinks, the name every other path of it
+// gets. A ".." after a link to a folder is the folder the link names. The
+// remove then removes the copy, and the engine Desktop resolves names the
+// same engine.
+func TestHostCopiesRelativeDockerHost(t *testing.T) {
+	for _, tc := range []struct{ name, host, cwd string }{
+		{"the socket's folder", "unix://docker.sock", "."},
+		{"a link to a folder below it", "unix://../docker.sock", "here"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := hostCopyEnv(t)
+			// A candidate the list visits by its absolute path too.
+			sock := filepath.Join(home, ".docker", "run", "docker.sock")
+			if !slices.Contains(dockerhost.FallbackCandidates(home), sock) {
+				t.Fatalf("control: %s is no candidate", sock)
+			}
+			d := unixDocker(t, sock)
+			id := d.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:2.6.0", Labels: desktopLabels, State: "running"})
+			cwd := filepath.Dir(sock)
+			if tc.cwd != "." {
+				below := filepath.Join(cwd, "below")
+				if err := os.Mkdir(below, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				cwd = filepath.Join(home, tc.cwd)
+				if err := os.Symlink(below, cwd); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Chdir(cwd)
+			t.Setenv("DOCKER_HOST", tc.host)
+			scan, err := listHostCopies(t)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := []string{"unix://" + sock}; !slices.Equal(scan.Read, want) {
+				t.Fatalf("read %q, want %q", scan.Read, want)
+			}
+			if len(scan.Copies) != 1 || scan.Copies[0].Engine != "" || scan.Copies[0].Addr != "unix://"+sock {
+				t.Fatalf("copies %+v, want one on %s", scan.Copies, sock)
+			}
+			c := scan.Copies[0]
+			if got, err := ResolvedEngine(); err != nil || CanonicalEngine(got) != c.Addr {
+				t.Fatalf("the resolved engine is %s (%v), want %s", CanonicalEngine(got), err, c.Addr)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := RemoveHostCopy(ctx, c); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := d.Container(id); ok {
+				t.Fatal("the copy is still there")
+			}
+		})
+	}
+}
+
 // The current context moves from one tcp engine to another between the
 // lister's own resolution and its client's. The list fails rather than read
 // the second engine and name its copies by the first one's context.
