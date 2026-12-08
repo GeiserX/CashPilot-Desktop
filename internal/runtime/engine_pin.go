@@ -25,7 +25,9 @@ import (
 // same engine. On a unix socket each connection is then made to the socket
 // file the ref names (openRef): another socket file at the same path, such
 // as another engine's bound there since the list, fails the dial with
-// ErrEngineChanged. So a "no such container" under a pinned context always
+// ErrEngineChanged. When the ref names the engine's ID, the engine there
+// must give that ID on /info before the connection is used, so another
+// engine whose socket file got the inode of the listed one fails too. So a "no such container" under a pinned context always
 // comes from the pinned engine.
 
 type pinKey struct{}
@@ -74,12 +76,13 @@ func (g *gate) unixDial(host string) []client.Opt {
 // dial makes each connection of a client of a unix socket. A request
 // pinned to an engine (OnEngine) connects only to the socket file its ref
 // names, opened and checked at that moment (openRef), and the file is let
-// go once the connection is made. net/http dials with the request's
+// go once the connection is made. A ref that names the engine's ID also
+// needs that ID on /info there first. net/http dials with the request's
 // context, so every connection a pinned request opens is checked. Any other
 // request dials the client's socket, as the client does by default.
 func (g *gate) dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	if ref, ok := ctx.Value(pinKey{}).(allow.EngineRef); ok {
-		s, err := openRef(ref)
+		s, err := openRef(ctx, ref)
 		if err != nil {
 			return nil, err
 		}

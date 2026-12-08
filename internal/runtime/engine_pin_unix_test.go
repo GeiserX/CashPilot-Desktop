@@ -155,3 +155,68 @@ func TestEnginePinRefusesAnotherSocketAtItsPath(t *testing.T) {
 		t.Fatal("the container is still there")
 	}
 }
+
+// A pin whose ref names the engine's ID reaches only the engine that gives
+// that ID, on the socket file the ref names. Engine B bound at the path
+// may get the inode engine A's socket file had, once A's file is gone, so
+// the socket file alone cannot tell them apart. The ref here is B's socket
+// file with A's ID, as a list of A before that would name it. The manager's
+// removal and RemoveHostCopy both fail with ErrEngineChanged, and B is sent
+// nothing but /info. With B's own ID, both reach B.
+func TestEnginePinRefusesAnotherDaemonOnItsSocketFile(t *testing.T) {
+	home := hostCopyEnv(t)
+	path := filepath.Join(home, "run", "docker.sock")
+	b := unixDocker(t, path)
+	b.SetEngineID("engine-b", false)
+	t.Setenv("DOCKER_HOST", "unix://"+path)
+	seed := func() string {
+		return b.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:1", State: "running", Labels: desktopLabels})
+	}
+	onlyInfo := func(what string) {
+		t.Helper()
+		for _, c := range b.Calls() {
+			if c != "GET /info" {
+				t.Fatalf("%s: the engine at the path was asked %q", what, b.Calls())
+			}
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	ref := refAt(t, path)
+	ref.Daemon = "engine-a"
+	id := seed()
+	b.ResetCalls()
+	p := NewDockerProvider()
+	opts := RemoveOptions{ContainerID: id, Critical: map[string]string{}}
+	if err := p.Remove(OnEngine(ctx, ref), "repocket", opts); !errors.Is(err, ErrEngineChanged) {
+		t.Fatalf("pinned to engine-a: %v, want the engine-changed refusal", err)
+	}
+	onlyInfo("the manager's removal")
+	c := allow.HostCopy{Engine: ref.Addr, Addr: ref.Addr, ID: id, Name: "cashpilot-repocket", Slug: "repocket", Ours: true, Socket: ref.Socket, Daemon: ref.Daemon}
+	for _, engine := range []string{ref.Addr, ""} {
+		c.Engine = engine
+		b.ResetCalls()
+		if err := RemoveHostCopy(ctx, c); !errors.Is(err, ErrEngineChanged) {
+			t.Fatalf("remove by ID with engine %q: %v, want the engine-changed refusal", engine, err)
+		}
+		onlyInfo("the remove by ID")
+	}
+	if _, ok := b.Container(id); !ok {
+		t.Fatal("the container went")
+	}
+	// B's own ID: both go.
+	ref.Daemon = "engine-b"
+	if err := p.Remove(OnEngine(ctx, ref), "repocket", opts); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := b.Container(id); ok {
+		t.Fatal("the container is still there")
+	}
+	c.ID, c.Daemon = seed(), "engine-b"
+	if err := RemoveHostCopy(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := b.Container(c.ID); ok {
+		t.Fatal("the copy is still there")
+	}
+}
