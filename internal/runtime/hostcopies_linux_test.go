@@ -203,12 +203,12 @@ func TestRemoveHostCopyWhileTheSocketIsRelinked(t *testing.T) {
 	}
 }
 
-// A link to another engine that takes a socket's path after the dial found
-// an engine there does not take the list there: the list reads the socket
-// file the dial reached, and its copies carry that file's address. The
-// engine the link names is read under its own address, by a later path
-// that resolves to it.
-func TestHostCopyListRelinkedAfterTheDial(t *testing.T) {
+// A link to another engine that takes a socket's path after the session
+// opened on an engine there does not take the list there: the list reads
+// the engine on the session's connection, and its copies carry that
+// socket's address. The engine the link names is read under its own
+// address, by a later path that resolves to it.
+func TestHostCopyListRelinkedAfterTheOpen(t *testing.T) {
 	home := hostCopyEnv(t)
 	resolved := harness.NewDocker()
 	t.Cleanup(resolved.Close)
@@ -217,8 +217,8 @@ func TestHostCopyListRelinkedAfterTheDial(t *testing.T) {
 	a, b := unixDocker(t, sockA), unixDocker(t, sockB)
 	a.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:2.6.0", Labels: desktopLabels, State: "running"})
 	b.Seed(harness.Container{Name: "cashpilot-repocket-2", Image: "repocket/repocket:2.6.0", Labels: desktopLabels, State: "exited"})
-	afterSocketProbe = func() {
-		afterSocketProbe = nil
+	afterEngineOpen = func() {
+		afterEngineOpen = nil
 		if err := os.Rename(sockA, sockA+".old"); err != nil {
 			t.Error(err)
 		}
@@ -226,7 +226,7 @@ func TestHostCopyListRelinkedAfterTheDial(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	t.Cleanup(func() { afterSocketProbe = nil })
+	t.Cleanup(func() { afterEngineOpen = nil })
 	scan, err := listHostCopies(t)
 	if err != nil {
 		t.Fatal(err)

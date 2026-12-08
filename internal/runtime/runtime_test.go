@@ -573,7 +573,7 @@ func TestDockerClientHostSeam(t *testing.T) {
 	def.Close()
 
 	const host = "tcp://127.0.0.1:2375"
-	cli, err := dockerClient(dockerAt{host: host})
+	cli, err := dockerClient(host)
 	if err != nil {
 		t.Fatalf("dockerClient(host) error: %v", err)
 	}
