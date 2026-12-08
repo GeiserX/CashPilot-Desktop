@@ -429,8 +429,8 @@ func TestLinuxVMLab(t *testing.T) {
 		cctx, ccancel := context.WithTimeout(context.Background(), labRemoveLimit)
 		defer ccancel()
 		labRemoveVM(cctx)
-		removed, _, err := a.secureVMSweeper.removeOurs(cctx)
-		labf("cleanup: host copies removed %q: %v", removed, err)
+		run, err := a.secureVMSweeper.removeOurs(cctx, nil, nil, nil)
+		labf("cleanup: host copies removed %q: %v", run.removed, err)
 	})
 	if len(labHostCopies(ctx, t, a, labSlug)) > 0 {
 		t.Fatalf("a host copy of %s is here before the lab made one", labSlug)
@@ -491,7 +491,8 @@ func labStep1(ctx context.Context, t *testing.T, a *App, e *linuxvm.Engine, uid 
 		t.Fatal("Status does not offer to remove the host copy Desktop made")
 	}
 
-	removed, left, err := a.secureVMSweeper.removeOurs(ctx)
+	swept, err := a.secureVMSweeper.removeOurs(ctx, nil, nil, nil)
+	removed, left := swept.removed, swept.left
 	if err != nil {
 		t.Fatalf("Desktop's removal of its host copies: %v", err)
 	}
