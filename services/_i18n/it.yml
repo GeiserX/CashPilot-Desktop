@@ -1859,8 +1859,8 @@ nodepay.cashout.notes:
   text: "Sistema a punti. I punti degli utenti che superano i controlli di idoneità di Nodepay vengono convertiti nel token NC, lanciato a gennaio 2025."
   source: "2ecac5788681"
 nodepay.description:
-  text: "Nodepay è una rete DePIN che ricompensa gli utenti che condividono banda tramite un'estensione per browser. La piattaforma è protetta da Cloudflare, il che può complicare l'accesso automatico. Gli utenti guadagnano Nodepay Points tenendo attiva l'estensione. La rete si concentra sulla fornitura di infrastruttura per i dati di addestramento dell'AI.\n"
-  source: "1fce773d6b34"
+  text: "Nodepay V2 raccoglie previsioni di mercato e il sentiment degli utenti. I partecipanti guadagnano punti e ricompense in token tramite segnali e campagne.\n"
+  source: "0dd6d5136c0a"
 nodepay.earnings.notes:
   text: "Guadagna Nodepay Points; i punti degli utenti che superano i controlli di idoneità di Nodepay vengono convertiti nel token NC. La protezione Cloudflare può bloccare la raccolta automatica. Serve l'estensione per browser."
   source: "6a4c4b37179f"
@@ -2444,8 +2444,8 @@ repocket.cashout.notes:
   text: "Repocket fissa il minimo per ogni account: a ottobre 2026 era $4 prima del primo pagamento e $2 dopo, molto meno dei $20 che pubblicizzava in passato. Metodi: Tremendous (alla tua email) o USDT su Polygon. Ogni richiesta va confermata da un link inviato via email entro 2 ore, e può esserci una sola richiesta in attesa alla volta. A ottobre 2026 Repocket ha rifiutato una richiesta Tremendous con \"Please, message support\", mentre quella in USDT su Polygon è andata a buon fine."
   source: "4257bc89db22"
 repocket.collector.credential_hint:
-  text: "Usa l'email e la password del tuo account Repocket (le stesse di <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Ti serve un account? Registrati con <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "e85805687565"
+  text: "Usa l'email e la password del tuo account Repocket (le stesse di <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Ti serve un account? Registrati con <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
+  source: "a2beef19fce1"
 repocket.description:
   text: "Repocket ti permette di guadagnare un reddito passivo condividendo la banda internet che non usi. Gli IP residenziali guadagnano di più; gli IP di VPS/data center sono accettati a tariffe più basse. Massimo 5 dispositivi e 5 sessioni attive per account. Il container Docker si autentica con l'email del tuo account e una chiave API presa dalla dashboard di Repocket (non la tua password).\n"
   source: "23f07d968c4a"
@@ -2465,8 +2465,8 @@ repocket.disclosure.third_party_traffic:
   text: "Sì. Repocket e i suoi partner fanno passare traffico dalla tua connessione, e i termini non nominano questi partner né spiegano come vengono verificati."
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
-  text: "La tua chiave API di Repocket: accedi a <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> e copia la chiave API mostrata nella pagina Share Internet (NON è la password del tuo account). Ti serve un account? Registrati con <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "43f5e599db3b"
+  text: "La tua chiave API di Repocket: accedi a <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> e copia la chiave API mostrata nella pagina Bandwidth sharing, sotto «Use this API key with Docker» (NON è la password del tuo account). Ti serve un account? Registrati con <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "7e1eafc8a20f"
 repocket.docker.env.RP_API_KEY.label:
   text: "Chiave API (UUIDv4, non la password)"
   source: "97ec806e0e5a"

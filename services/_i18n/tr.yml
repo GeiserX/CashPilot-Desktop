@@ -1859,8 +1859,8 @@ nodepay.cashout.notes:
   text: "Puan tabanlı sistem. Nodepay'in uygunluk kontrollerini geçen kullanıcıların puanları, Ocak 2025'te piyasaya çıkan NC token'a dönüşür."
   source: "2ecac5788681"
 nodepay.description:
-  text: "Nodepay, kullanıcıları bir tarayıcı eklentisi aracılığıyla bant genişliği paylaştıkları için ödüllendiren bir DePIN ağıdır. Platform, otomatik erişimi zorlaştırabilen Cloudflare koruması arkasındadır. Kullanıcılar eklentiyi etkin tutarak Nodepay Points kazanır. Ağ, yapay zekâ eğitim verisi altyapısı sağlamaya odaklanır.\n"
-  source: "1fce773d6b34"
+  text: "Nodepay V2, piyasa tahminlerini ve kullanıcı duyarlılığını toplar. Katılımcılar sinyaller ve kampanyalar aracılığıyla puan ve token ödülleri kazanır.\n"
+  source: "0dd6d5136c0a"
 nodepay.earnings.notes:
   text: "Nodepay Points kazandırır; Nodepay'in uygunluk kontrollerini geçen kullanıcıların puanları NC token'a dönüşür. Cloudflare koruması otomatik veri toplamayı engelleyebilir. Tarayıcı eklentisi gerekir."
   source: "6a4c4b37179f"
@@ -2444,8 +2444,8 @@ repocket.cashout.notes:
   text: "Repocket minimum tutarı hesap başına belirler: Ekim 2026'da ilk ödemeden önce $4, sonrasında $2 idi; bu, eskiden duyurduğu $20'ın çok altındadır. Yöntemler: Tremendous (e-postanıza) veya Polygon üzerinde USDT. Her talep, e-postayla gönderilen bir bağlantıdan 2 saat içinde onaylanır ve aynı anda yalnızca bir talep beklemede olabilir. Ekim 2026'da Repocket bir Tremendous talebini \"Please, message support\" mesajıyla reddetti, Polygon üzerinde USDT ise sorunsuz gerçekleşti."
   source: "4257bc89db22"
 repocket.collector.credential_hint:
-  text: "Repocket hesabınızın e-posta adresini ve şifresini kullanın (<a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> ile aynı). Hesabınız yok mu? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> ile kaydolun."
-  source: "e85805687565"
+  text: "Repocket hesabınızın e-posta adresini ve şifresini kullanın (<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> ile aynı). Hesabınız yok mu? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> ile kaydolun."
+  source: "a2beef19fce1"
 repocket.description:
   text: "Repocket, kullanılmayan internet bant genişliğinizi paylaşarak pasif gelir elde etmenizi sağlar. En çok ev IP'leri kazanır; VPS/veri merkezi IP'leri daha düşük ücretlerle kabul edilir. Hesap başına en fazla 5 cihaz ve 5 etkin oturum. Docker konteyneri, hesabınızın e-posta adresi ve Repocket panosundan alınan bir API anahtarıyla kimlik doğrular (şifrenizle değil).\n"
   source: "23f07d968c4a"
@@ -2465,8 +2465,8 @@ repocket.disclosure.third_party_traffic:
   text: "Evet. Repocket ve ortakları trafiği bağlantınız üzerinden yönlendirir; koşullar bu ortakların adını vermez ve nasıl denetlendiklerini açıklamaz."
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Repocket API anahtarınız: <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> adresinde oturum açın ve Share Internet sayfasında gösterilen API anahtarını kopyalayın (bu, hesap şifreniz DEĞİLDİR). Hesabınız yok mu? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> ile kaydolun"
-  source: "43f5e599db3b"
+  text: "Repocket API anahtarınız: <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> adresinde oturum açın ve Bandwidth sharing sayfasında \"Use this API key with Docker\" altında gösterilen API anahtarını kopyalayın (bu, hesap şifreniz DEĞİLDİR). Hesabınız yok mu? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> ile kaydolun"
+  source: "7e1eafc8a20f"
 repocket.docker.env.RP_API_KEY.label:
   text: "API Anahtarı (UUIDv4, şifreniz değil)"
   source: "97ec806e0e5a"

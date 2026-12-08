@@ -1859,8 +1859,8 @@ nodepay.cashout.notes:
   text: "Hệ thống dựa trên điểm. Điểm của người dùng vượt qua kiểm tra điều kiện của Nodepay được quy đổi sang token NC, ra mắt vào tháng 1 năm 2025."
   source: "2ecac5788681"
 nodepay.description:
-  text: "Nodepay là một mạng DePIN thưởng cho người dùng chia sẻ băng thông qua tiện ích trình duyệt. Nền tảng được bảo vệ bởi Cloudflare, điều này có thể gây khó cho việc truy cập tự động. Người dùng kiếm Nodepay Points bằng cách giữ tiện ích hoạt động. Mạng tập trung vào cung cấp hạ tầng dữ liệu huấn luyện AI.\n"
-  source: "1fce773d6b34"
+  text: "Nodepay V2 thu thập dự đoán thị trường và tâm lý người dùng. Người tham gia kiếm điểm và phần thưởng token qua các tín hiệu và chiến dịch.\n"
+  source: "0dd6d5136c0a"
 nodepay.earnings.notes:
   text: "Kiếm Nodepay Points; điểm của người dùng vượt qua kiểm tra điều kiện của Nodepay được quy đổi sang token NC. Bảo vệ Cloudflare có thể chặn việc thu thập tự động. Cần tiện ích trình duyệt."
   source: "6a4c4b37179f"
@@ -2444,8 +2444,8 @@ repocket.cashout.notes:
   text: "Repocket đặt mức tối thiểu theo từng tài khoản: $4 trước lần thanh toán đầu tiên và $2 sau đó vào tháng 10 năm 2026, thấp hơn nhiều so với mức $20 từng quảng cáo. Phương thức: Tremendous (gửi tới email) hoặc USDT trên Polygon. Mỗi yêu cầu được xác nhận qua liên kết gửi email trong vòng 2 giờ, và mỗi lúc chỉ có một yêu cầu đang chờ. Vào tháng 10 năm 2026, Repocket từ chối một yêu cầu Tremendous với thông báo \"Please, message support\", trong khi USDT trên Polygon thì thành công."
   source: "4257bc89db22"
 repocket.collector.credential_hint:
-  text: "Dùng email và mật khẩu tài khoản Repocket của bạn (giống với <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Cần tài khoản? Đăng ký tại <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "e85805687565"
+  text: "Dùng email và mật khẩu tài khoản Repocket của bạn (giống với <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Cần tài khoản? Đăng ký tại <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
+  source: "a2beef19fce1"
 repocket.description:
   text: "Repocket giúp bạn kiếm thu nhập thụ động bằng cách chia sẻ băng thông internet chưa dùng. IP dân cư kiếm nhiều nhất; IP VPS/trung tâm dữ liệu được chấp nhận với mức trả thấp hơn. Tối đa 5 thiết bị và 5 phiên hoạt động mỗi tài khoản. Container Docker xác thực bằng email tài khoản và một khóa API từ bảng điều khiển Repocket (không phải mật khẩu).\n"
   source: "23f07d968c4a"
@@ -2465,8 +2465,8 @@ repocket.disclosure.third_party_traffic:
   text: "Có. Repocket và các đối tác của họ định tuyến lưu lượng qua kết nối của bạn, và điều khoản không nêu tên các đối tác đó cũng không giải thích cách họ được kiểm tra."
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Khóa API Repocket của bạn — đăng nhập tại <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> và sao chép khóa API hiển thị trên trang Share Internet (đây KHÔNG phải mật khẩu tài khoản). Cần tài khoản? Đăng ký tại <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "43f5e599db3b"
+  text: "Khóa API Repocket của bạn — đăng nhập tại <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> và sao chép khóa API hiển thị dưới mục \"Use this API key with Docker\" trên trang Bandwidth sharing (đây KHÔNG phải mật khẩu tài khoản). Cần tài khoản? Đăng ký tại <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "7e1eafc8a20f"
 repocket.docker.env.RP_API_KEY.label:
   text: "Khóa API (UUIDv4, không phải mật khẩu)"
   source: "97ec806e0e5a"

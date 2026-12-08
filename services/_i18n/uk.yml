@@ -1859,8 +1859,8 @@ nodepay.cashout.notes:
   text: "Система на основі балів. Бали користувачів, які проходять перевірки відповідності Nodepay, конвертуються в токен NC, запущений у січні 2025 року."
   source: "2ecac5788681"
 nodepay.description:
-  text: "Nodepay — мережа DePIN, яка винагороджує користувачів за обмін трафіком через розширення для браузера. Платформа працює під захистом Cloudflare, що може ускладнювати автоматизований доступ. Користувачі заробляють Nodepay Points, тримаючи розширення активним. Мережа зосереджена на створенні інфраструктури даних для навчання ШІ.\n"
-  source: "1fce773d6b34"
+  text: "Nodepay V2 збирає ринкові прогнози та настрої користувачів. Учасники заробляють бали й винагороди в токенах через сигнали та кампанії.\n"
+  source: "0dd6d5136c0a"
 nodepay.earnings.notes:
   text: "Заробляє Nodepay Points; бали користувачів, які проходять перевірки відповідності Nodepay, конвертуються в токен NC. Захист Cloudflare може блокувати автоматизоване збирання даних. Потрібне розширення для браузера."
   source: "6a4c4b37179f"
@@ -2444,8 +2444,8 @@ repocket.cashout.notes:
   text: "Repocket встановлює мінімум для кожного акаунта окремо: у жовтні 2026 року це $4 до першої виплати і $2 після неї, набагато менше за $20, які раніше рекламувалися. Способи: Tremendous (на вашу електронну пошту) або USDT у Polygon. Кожен запит підтверджується за посиланням із листа протягом 2 годин, і одночасно може очікувати лише один запит. У жовтні 2026 року Repocket відхилив запит через Tremendous з повідомленням «Please, message support», а USDT у Polygon пройшов."
   source: "4257bc89db22"
 repocket.collector.credential_hint:
-  text: "Використайте електронну пошту й пароль свого акаунта Repocket (ті самі, що на <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Потрібен акаунт? Зареєструйтеся за посиланням <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "e85805687565"
+  text: "Використайте електронну пошту й пароль свого акаунта Repocket (ті самі, що на <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Потрібен акаунт? Зареєструйтеся за посиланням <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
+  source: "a2beef19fce1"
 repocket.description:
   text: "Repocket дає змогу отримувати пасивний дохід, ділячись невикористаним інтернет-трафіком. Найбільше заробляють домашні IP; IP VPS і дата-центрів приймаються за нижчими ставками. Максимум 5 пристроїв і 5 активних сесій на акаунт. Docker-контейнер автентифікується за допомогою електронної пошти вашого акаунта та API-ключа з панелі Repocket (а не пароля).\n"
   source: "23f07d968c4a"
@@ -2465,8 +2465,8 @@ repocket.disclosure.third_party_traffic:
   text: "Так. Repocket і його партнери пропускають трафік через ваше підключення, а умови не називають цих партнерів і не пояснюють, як їх перевіряють."
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Ваш API-ключ Repocket — увійдіть на <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> і скопіюйте API-ключ, показаний на сторінці Share Internet (це НЕ пароль від вашого акаунта). Потрібен акаунт? Зареєструйтеся за посиланням <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "43f5e599db3b"
+  text: "Ваш API-ключ Repocket — увійдіть на <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> і скопіюйте API-ключ, показаний на сторінці Bandwidth sharing у розділі «Use this API key with Docker» (це НЕ пароль від вашого акаунта). Потрібен акаунт? Зареєструйтеся за посиланням <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "7e1eafc8a20f"
 repocket.docker.env.RP_API_KEY.label:
   text: "API-ключ (UUIDv4, не пароль)"
   source: "97ec806e0e5a"

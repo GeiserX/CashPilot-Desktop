@@ -1859,8 +1859,8 @@ nodepay.cashout.notes:
   text: "포인트 기반 시스템입니다. Nodepay의 자격 심사를 통과한 사용자의 포인트는 2025년 1월에 출시된 NC 토큰으로 전환됩니다."
   source: "2ecac5788681"
 nodepay.description:
-  text: "Nodepay는 브라우저 확장 프로그램으로 대역폭을 공유하는 사용자에게 보상을 주는 DePIN 네트워크입니다. 플랫폼이 Cloudflare 보호 뒤에 있어 자동화된 접근이 어려울 수 있습니다. 사용자는 확장 프로그램을 활성 상태로 두어 Nodepay Points를 적립합니다. 네트워크는 AI 학습 데이터 인프라 제공에 중점을 둡니다.\n"
-  source: "1fce773d6b34"
+  text: "Nodepay V2는 시장 예측과 사용자 심리를 수집합니다. 참여자는 시그널과 캠페인을 통해 포인트와 토큰 보상을 받습니다.\n"
+  source: "0dd6d5136c0a"
 nodepay.earnings.notes:
   text: "Nodepay Points를 적립합니다. Nodepay의 자격 심사를 통과한 사용자의 포인트는 NC 토큰으로 전환됩니다. Cloudflare 보호 때문에 자동 수집이 차단될 수 있습니다. 브라우저 확장 프로그램이 필요합니다."
   source: "6a4c4b37179f"
@@ -2444,8 +2444,8 @@ repocket.cashout.notes:
   text: "Repocket은 계정마다 최소 금액을 정합니다: 2026년 10월 기준 첫 지급 전 $4, 이후 $2로, 예전에 광고하던 $20보다 훨씬 낮습니다. 방법: Tremendous(이메일로) 또는 Polygon의 USDT. 각 요청은 2시간 이내에 이메일 링크로 확인해야 하며, 한 번에 하나의 요청만 대기할 수 있습니다. 2026년 10월에 Repocket은 Tremendous 요청을 \"Please, message support\"라며 거부했고, Polygon의 USDT는 처리되었습니다."
   source: "4257bc89db22"
 repocket.collector.credential_hint:
-  text: "Repocket 계정 이메일과 비밀번호를 사용하십시오(<a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>과 동일). 계정이 없습니까? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>에서 가입하십시오."
-  source: "e85805687565"
+  text: "Repocket 계정 이메일과 비밀번호를 사용하십시오(<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>과 동일). 계정이 없습니까? <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>에서 가입하십시오."
+  source: "a2beef19fce1"
 repocket.description:
   text: "Repocket을 사용하면 사용하지 않는 인터넷 대역폭을 공유하여 패시브 인컴을 얻을 수 있습니다. 가정용 IP가 가장 많이 벌며, VPS/데이터 센터 IP는 더 낮은 요율로 허용됩니다. 계정당 최대 기기 5대, 활성 세션 5개입니다. Docker 컨테이너는 계정 이메일과 Repocket 대시보드의 API 키(비밀번호가 아님)로 인증합니다.\n"
   source: "23f07d968c4a"
@@ -2465,8 +2465,8 @@ repocket.disclosure.third_party_traffic:
   text: "예. Repocket과 그 파트너가 사용자의 연결로 트래픽을 보내며, 약관은 해당 파트너가 누구인지도, 어떻게 확인하는지도 설명하지 않습니다."
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Repocket API 키 — <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a>에 로그인하고 Share Internet 페이지에 표시된 API 키를 복사하십시오(계정 비밀번호가 아닙니다). 계정이 없습니까? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>에서 가입하십시오"
-  source: "43f5e599db3b"
+  text: "Repocket API 키 — <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a>에 로그인하고 Bandwidth sharing 페이지의 \"Use this API key with Docker\" 아래에 표시된 API 키를 복사하십시오(계정 비밀번호가 아닙니다). 계정이 없습니까? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>에서 가입하십시오"
+  source: "7e1eafc8a20f"
 repocket.docker.env.RP_API_KEY.label:
   text: "API 키(UUIDv4, 비밀번호 아님)"
   source: "97ec806e0e5a"

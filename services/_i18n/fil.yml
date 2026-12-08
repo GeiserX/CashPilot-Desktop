@@ -1859,8 +1859,8 @@ nodepay.cashout.notes:
   text: "Sistemang batay sa points. Ang points ng mga user na papasa sa eligibility check ng Nodepay ay kino-convert sa NC token, na inilunsad noong Enero 2025."
   source: "2ecac5788681"
 nodepay.description:
-  text: "Ang Nodepay ay isang DePIN network na nagbibigay ng reward sa mga user na nagshe-share ng bandwidth sa pamamagitan ng browser extension. Nasa likod ng Cloudflare protection ang platform, na puwedeng magpahirap sa awtomatikong access. Kumikita ang mga user ng Nodepay Points sa pagpapanatiling aktibo ng extension. Nakatuon ang network sa pagbibigay ng infrastructure para sa AI training data.\n"
-  source: "1fce773d6b34"
+  text: "Nangangalap ang Nodepay V2 ng mga market prediction at sentimyento ng mga user. Kumikita ang mga kalahok ng points at token reward sa pamamagitan ng mga signal at campaign.\n"
+  source: "0dd6d5136c0a"
 nodepay.earnings.notes:
   text: "Kumikita ng Nodepay Points; ang points ng mga user na papasa sa eligibility check ng Nodepay ay kino-convert sa NC token. Puwedeng i-block ng Cloudflare protection ang awtomatikong pagkolekta. Kailangan ang browser extension."
   source: "6a4c4b37179f"
@@ -2444,8 +2444,8 @@ repocket.cashout.notes:
   text: "Itinatakda ng Repocket ang minimum kada account: $4 bago ang unang payout at $2 pagkatapos nito noong Oktubre 2026, malayong mas mababa sa $20 na dati nitong ina-advertise. Mga paraan: Tremendous (sa iyong email) o USDT sa Polygon. Kinukumpirma ang bawat request mula sa link na ie-email sa loob ng 2 oras, at isang request lang ang puwedeng nakabinbin sa isang pagkakataon. Noong Oktubre 2026, tinanggihan ng Repocket ang isang Tremendous request na may \"Please, message support\", habang pumasok naman ang USDT sa Polygon."
   source: "4257bc89db22"
 repocket.collector.credential_hint:
-  text: "Gamitin ang email at password ng iyong Repocket account (pareho sa <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Kailangan ng account? Mag-sign up gamit ang <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "e85805687565"
+  text: "Gamitin ang email at password ng iyong Repocket account (pareho sa <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Kailangan ng account? Mag-sign up gamit ang <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
+  source: "a2beef19fce1"
 repocket.description:
   text: "Hinahayaan ka ng Repocket na kumita ng passive income sa pag-share ng hindi mo nagagamit na internet bandwidth. Pinakamalaki ang kita ng mga residential IP; tinatanggap ang mga VPS/datacenter IP sa mas mababang rate. Hanggang 5 device at 5 aktibong session kada account. Nag-a-authenticate ang Docker container gamit ang email ng iyong account at isang API key mula sa Repocket dashboard (hindi ang password mo).\n"
   source: "23f07d968c4a"
@@ -2465,8 +2465,8 @@ repocket.disclosure.third_party_traffic:
   text: "Oo. Idinadaan ng Repocket at ng mga partner nito ang traffic sa koneksyon mo, at hindi pinangangalanan ng mga termino ang mga partner na iyon o ipinapaliwanag kung paano sila sinusuri."
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Ang iyong Repocket API key — mag-log in sa <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> at kopyahin ang API key na ipinapakita sa Share Internet page (HINDI ito ang password ng account mo). Kailangan ng account? Mag-sign up gamit ang <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "43f5e599db3b"
+  text: "Ang iyong Repocket API key — mag-log in sa <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> at kopyahin ang API key na ipinapakita sa ilalim ng \"Use this API key with Docker\" sa Bandwidth sharing page (HINDI ito ang password ng account mo). Kailangan ng account? Mag-sign up gamit ang <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "7e1eafc8a20f"
 repocket.docker.env.RP_API_KEY.label:
   text: "API Key (UUIDv4, hindi ang password mo)"
   source: "97ec806e0e5a"

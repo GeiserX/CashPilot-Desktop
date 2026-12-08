@@ -1859,8 +1859,8 @@ nodepay.cashout.notes:
   text: "ระบบคะแนน คะแนนของผู้ใช้ที่ผ่านการตรวจสอบสิทธิ์ของ Nodepay จะแปลงเป็นโทเค็น NC ซึ่งเปิดตัวในเดือนมกราคม 2025"
   source: "2ecac5788681"
 nodepay.description:
-  text: "Nodepay เป็นเครือข่าย DePIN ที่ให้รางวัลแก่ผู้ใช้สำหรับการแชร์แบนด์วิดท์ผ่านส่วนขยายเบราว์เซอร์ แพลตฟอร์มอยู่หลังการป้องกันของ Cloudflare ซึ่งอาจทำให้การเข้าถึงแบบอัตโนมัติยุ่งยาก ผู้ใช้ได้รับ Nodepay Points จากการเปิดส่วนขยายไว้ เครือข่ายเน้นการให้โครงสร้างพื้นฐานข้อมูลสำหรับฝึก AI\n"
-  source: "1fce773d6b34"
+  text: "Nodepay V2 รวบรวมการคาดการณ์ตลาดและความรู้สึกของผู้ใช้ ผู้เข้าร่วมได้รับคะแนนและรางวัลเป็นโทเค็นผ่านสัญญาณและแคมเปญ\n"
+  source: "0dd6d5136c0a"
 nodepay.earnings.notes:
   text: "ได้รับ Nodepay Points คะแนนของผู้ใช้ที่ผ่านการตรวจสอบสิทธิ์ของ Nodepay จะแปลงเป็นโทเค็น NC การป้องกันของ Cloudflare อาจบล็อกการเก็บข้อมูลอัตโนมัติ ต้องใช้ส่วนขยายเบราว์เซอร์"
   source: "6a4c4b37179f"
@@ -2444,8 +2444,8 @@ repocket.cashout.notes:
   text: "Repocket กำหนดขั้นต่ำต่อบัญชี: $4 ก่อนการจ่ายเงินครั้งแรก และ $2 หลังจากนั้น ณ เดือนตุลาคม 2026 ต่ำกว่า $20 ที่เคยประกาศไว้มาก ช่องทาง: Tremendous (ส่งไปยังอีเมล) หรือ USDT บน Polygon คำขอแต่ละครั้งต้องยืนยันจากลิงก์ที่ส่งทางอีเมลภายใน 2 ชั่วโมง และมีคำขอที่รอดำเนินการได้ครั้งละหนึ่งรายการเท่านั้น ในเดือนตุลาคม 2026 Repocket ปฏิเสธคำขอทาง Tremendous ด้วยข้อความ \"Please, message support\" ขณะที่ USDT บน Polygon ได้รับเงิน"
   source: "4257bc89db22"
 repocket.collector.credential_hint:
-  text: "ใช้อีเมลและรหัสผ่านบัญชี Repocket (เหมือนกับ <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>"
-  source: "e85805687565"
+  text: "ใช้อีเมลและรหัสผ่านบัญชี Repocket (เหมือนกับ <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>"
+  source: "a2beef19fce1"
 repocket.description:
   text: "Repocket ช่วยสร้างรายได้แบบพาสซีฟจากการแชร์แบนด์วิดท์อินเทอร์เน็ตที่ไม่ได้ใช้ IP ที่อยู่อาศัยได้มากที่สุด ส่วน IP ของ VPS/ศูนย์ข้อมูลรับในอัตราที่ต่ำกว่า สูงสุด 5 อุปกรณ์และ 5 เซสชันที่ใช้งานอยู่ต่อบัญชี คอนเทนเนอร์ Docker ยืนยันตัวตนด้วยอีเมลบัญชีและคีย์ API จากแดชบอร์ด Repocket (ไม่ใช่รหัสผ่าน)\n"
   source: "23f07d968c4a"
@@ -2465,8 +2465,8 @@ repocket.disclosure.third_party_traffic:
   text: "ใช่ Repocket และพันธมิตรส่งทราฟฟิกผ่านการเชื่อมต่อของผู้ใช้ และข้อกำหนดไม่ได้ระบุชื่อพันธมิตรเหล่านั้นหรืออธิบายว่าตรวจสอบพันธมิตรอย่างไร"
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
-  text: "คีย์ API ของ Repocket — เข้าสู่ระบบที่ <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> แล้วคัดลอกคีย์ API ที่แสดงบนหน้า Share Internet (ไม่ใช่รหัสผ่านบัญชี) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "43f5e599db3b"
+  text: "คีย์ API ของ Repocket — เข้าสู่ระบบที่ <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> แล้วคัดลอกคีย์ API ที่แสดงใต้ \"Use this API key with Docker\" บนหน้า Bandwidth sharing (ไม่ใช่รหัสผ่านบัญชี) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "7e1eafc8a20f"
 repocket.docker.env.RP_API_KEY.label:
   text: "คีย์ API (UUIDv4 ไม่ใช่รหัสผ่าน)"
   source: "97ec806e0e5a"

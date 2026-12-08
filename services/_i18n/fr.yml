@@ -1859,8 +1859,8 @@ nodepay.cashout.notes:
   text: "Système à points. Les points des utilisateurs qui passent les contrôles d'éligibilité de Nodepay sont convertis en jeton NC, lancé en janvier 2025."
   source: "2ecac5788681"
 nodepay.description:
-  text: "Nodepay est un réseau DePIN qui récompense les utilisateurs qui partagent leur bande passante via une extension de navigateur. La plateforme est protégée par Cloudflare, ce qui peut compliquer l'accès automatisé. Les utilisateurs gagnent des Nodepay Points en gardant l'extension active. Le réseau se concentre sur la fourniture d'infrastructure de données d'entraînement pour l'IA.\n"
-  source: "1fce773d6b34"
+  text: "Nodepay V2 recueille des prédictions de marché et le sentiment des utilisateurs. Les participants gagnent des points et des récompenses en jetons grâce aux signaux et aux campagnes.\n"
+  source: "0dd6d5136c0a"
 nodepay.earnings.notes:
   text: "Gagne des Nodepay Points ; les points des utilisateurs qui passent les contrôles d'éligibilité de Nodepay sont convertis en jeton NC. La protection Cloudflare peut bloquer la collecte automatisée. L'extension de navigateur est nécessaire."
   source: "6a4c4b37179f"
@@ -2444,8 +2444,8 @@ repocket.cashout.notes:
   text: "Repocket fixe le minimum par compte : $4 avant le premier paiement et $2 ensuite en octobre 2026, bien en dessous des $20 annoncés auparavant. Moyens : Tremendous (vers votre e-mail) ou USDT sur Polygon. Chaque demande se confirme via un lien reçu par e-mail dans les 2 heures, et une seule demande peut être en attente à la fois. En octobre 2026, Repocket a refusé une demande Tremendous avec « Please, message support », alors que l'USDT sur Polygon est passé."
   source: "4257bc89db22"
 repocket.collector.credential_hint:
-  text: "Utilisez l'e-mail et le mot de passe de votre compte Repocket (les mêmes que sur <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Pas encore de compte ? Inscrivez-vous via <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "e85805687565"
+  text: "Utilisez l'e-mail et le mot de passe de votre compte Repocket (les mêmes que sur <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Pas encore de compte ? Inscrivez-vous via <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
+  source: "a2beef19fce1"
 repocket.description:
   text: "Repocket vous permet de gagner des revenus passifs en partageant la bande passante Internet que vous n'utilisez pas. Les IP résidentielles gagnent le plus ; les IP de VPS/centre de données sont acceptées à des tarifs plus bas. 5 appareils et 5 sessions actives max. par compte. Le conteneur Docker s'authentifie avec l'e-mail de votre compte et une clé d'API issue du tableau de bord Repocket (pas votre mot de passe).\n"
   source: "23f07d968c4a"
@@ -2465,8 +2465,8 @@ repocket.disclosure.third_party_traffic:
   text: "Oui. Repocket et ses partenaires font passer du trafic par votre connexion, et les conditions ne nomment pas ces partenaires et n'expliquent pas comment ils sont contrôlés."
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Votre clé d'API Repocket — connectez-vous sur <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> et copiez la clé d'API affichée sur la page Share Internet (ce n'est PAS le mot de passe de votre compte). Pas encore de compte ? Inscrivez-vous via <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "43f5e599db3b"
+  text: "Votre clé d'API Repocket — connectez-vous sur <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> et copiez la clé d'API affichée sur la page Bandwidth sharing, sous « Use this API key with Docker » (ce n'est PAS le mot de passe de votre compte). Pas encore de compte ? Inscrivez-vous via <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "7e1eafc8a20f"
 repocket.docker.env.RP_API_KEY.label:
   text: "Clé d'API (UUIDv4, pas votre mot de passe)"
   source: "97ec806e0e5a"

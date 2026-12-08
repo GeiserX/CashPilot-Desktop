@@ -1859,8 +1859,8 @@ nodepay.cashout.notes:
   text: "Punktebasiertes System. Die Punkte von Nutzern, die die Berechtigungsprüfungen von Nodepay bestehen, werden in den NC-Token umgewandelt, der im Januar 2025 gestartet ist."
   source: "2ecac5788681"
 nodepay.description:
-  text: "Nodepay ist ein DePIN-Netzwerk, das Nutzer dafür belohnt, dass sie über eine Browsererweiterung Bandbreite teilen. Die Plattform liegt hinter einem Cloudflare-Schutz, der automatisierten Zugriff erschweren kann. Nutzer verdienen Nodepay Points, indem sie die Erweiterung aktiv halten. Das Netzwerk konzentriert sich auf Infrastruktur für KI-Trainingsdaten.\n"
-  source: "1fce773d6b34"
+  text: "Nodepay V2 sammelt Marktprognosen und Nutzerstimmungen. Teilnehmende verdienen Punkte und Token-Belohnungen über Signale und Kampagnen.\n"
+  source: "0dd6d5136c0a"
 nodepay.earnings.notes:
   text: "Verdient Nodepay Points; die Punkte von Nutzern, die die Berechtigungsprüfungen von Nodepay bestehen, werden in den NC-Token umgewandelt. Der Cloudflare-Schutz kann die automatische Erfassung blockieren. Browsererweiterung erforderlich."
   source: "6a4c4b37179f"
@@ -2444,8 +2444,8 @@ repocket.cashout.notes:
   text: "Repocket legt das Minimum pro Konto fest: im Oktober 2026 $4 vor der ersten Auszahlung und $2 danach, weit unter den $20, die es früher angegeben hat. Methoden: Tremendous (an deine E-Mail-Adresse) oder USDT auf Polygon. Jede Anfrage wird innerhalb von 2 Stunden über einen per E-Mail gesendeten Link bestätigt, und es kann immer nur eine Anfrage gleichzeitig offen sein. Im Oktober 2026 hat Repocket eine Tremendous-Anfrage mit \"Please, message support\" abgelehnt, während USDT auf Polygon durchging."
   source: "4257bc89db22"
 repocket.collector.credential_hint:
-  text: "Verwende die E-Mail-Adresse und das Passwort deines Repocket-Kontos (dieselben wie bei <a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Noch kein Konto? Registriere dich über <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "e85805687565"
+  text: "Verwende die E-Mail-Adresse und das Passwort deines Repocket-Kontos (dieselben wie bei <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Noch kein Konto? Registriere dich über <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
+  source: "a2beef19fce1"
 repocket.description:
   text: "Mit Repocket verdienst du passives Einkommen, indem du deine ungenutzte Internet-Bandbreite teilst. Residential-IPs verdienen am meisten; VPS-/Rechenzentrums-IPs werden zu niedrigeren Sätzen akzeptiert. Max. 5 Geräte und 5 aktive Sitzungen pro Konto. Der Docker-Container authentifiziert sich mit der E-Mail-Adresse deines Kontos und einem API-Schlüssel aus dem Repocket-Dashboard (nicht deinem Passwort).\n"
   source: "23f07d968c4a"
@@ -2465,8 +2465,8 @@ repocket.disclosure.third_party_traffic:
   text: "Ja. Repocket und seine Partner leiten Datenverkehr über deinen Anschluss, und die Nutzungsbedingungen nennen diese Partner nicht und erklären nicht, wie sie geprüft werden."
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Dein Repocket-API-Schlüssel — melde dich bei <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> an und kopiere den API-Schlüssel, der auf der Seite Share Internet angezeigt wird (das ist NICHT das Passwort deines Kontos). Noch kein Konto? Registriere dich über <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "43f5e599db3b"
+  text: "Dein Repocket-API-Schlüssel — melde dich bei <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> an und kopiere den API-Schlüssel, der auf der Seite Bandwidth sharing unter „Use this API key with Docker“ angezeigt wird (das ist NICHT das Passwort deines Kontos). Noch kein Konto? Registriere dich über <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "7e1eafc8a20f"
 repocket.docker.env.RP_API_KEY.label:
   text: "API-Schlüssel (UUIDv4, nicht dein Passwort)"
   source: "97ec806e0e5a"

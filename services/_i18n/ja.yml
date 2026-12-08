@@ -1859,8 +1859,8 @@ nodepay.cashout.notes:
   text: "ポイント制です。Nodepay の資格審査に通ったユーザーのポイントは、2025 年 1 月にローンチされた NC トークンに換算されます。"
   source: "2ecac5788681"
 nodepay.description:
-  text: "Nodepay は、ブラウザ拡張機能で帯域を共有したユーザーに報酬を与える DePIN ネットワークです。プラットフォームは Cloudflare の保護の背後にあり、自動アクセスが難しくなることがあります。ユーザーは拡張機能を有効にしておくことで Nodepay Points を獲得します。このネットワークは AI の学習データのインフラを提供することに注力しています。\n"
-  source: "1fce773d6b34"
+  text: "Nodepay V2 は、市場予測とユーザーのセンチメントを収集します。参加者は、シグナルやキャンペーンを通じてポイントとトークン報酬を獲得します。\n"
+  source: "0dd6d5136c0a"
 nodepay.earnings.notes:
   text: "Nodepay Points を獲得します。Nodepay の資格審査に通ったユーザーのポイントは NC トークンに換算されます。Cloudflare の保護により自動収集がブロックされることがあります。ブラウザ拡張機能が必要です。"
   source: "6a4c4b37179f"
@@ -2444,8 +2444,8 @@ repocket.cashout.notes:
   text: "Repocket は最低額をアカウントごとに設定しています。2026 年 10 月には、初回の支払い前は $4、その後は $2 で、以前うたっていた $20 よりずっと低くなっています。方法: Tremendous(メールアドレス宛て)または Polygon 上の USDT。申請はそれぞれ、メールで届くリンクから 2 時間以内に確認する必要があり、保留中にできる申請は一度に 1 件だけです。2026 年 10 月には、Repocket は Tremendous の申請を \"Please, message support\" として拒否しましたが、Polygon 上の USDT は通りました。"
   source: "4257bc89db22"
 repocket.collector.credential_hint:
-  text: "Repocket アカウントのメールアドレスとパスワードを使用してください(<a href='https://repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> と同じです)。アカウントをお持ちでない場合は、<a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> から登録してください。"
-  source: "e85805687565"
+  text: "Repocket アカウントのメールアドレスとパスワードを使用してください(<a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a> と同じです)。アカウントをお持ちでない場合は、<a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a> から登録してください。"
+  source: "a2beef19fce1"
 repocket.description:
   text: "Repocket では、使っていないインターネット帯域を共有して不労所得を得られます。住宅用 IP が最も稼ぎ、VPS/データセンターの IP は低い料率で受け付けられます。1 アカウントあたり最大 5 デバイス、同時に 5 セッションまでです。Docker コンテナは、アカウントのメールアドレスと Repocket のダッシュボードの API キー(パスワードではありません)で認証します。\n"
   source: "23f07d968c4a"
@@ -2465,8 +2465,8 @@ repocket.disclosure.third_party_traffic:
   text: "はい。Repocket とそのパートナーがあなたの回線経由でトラフィックを送ります。利用規約では、それらのパートナーの名前も、どのように審査されるかも示されていません。"
   source: "3cba7be5f0e0"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Repocket の API キーです — <a href=\"https://repocket.com/dashboard/share-internet\">repocket.com</a> にログインし、Share Internet ページに表示される API キーをコピーしてください(これはアカウントのパスワードではありません)。アカウントをお持ちでない場合は、<a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> から登録してください"
-  source: "43f5e599db3b"
+  text: "Repocket の API キーです — <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> にログインし、Bandwidth sharing ページの「Use this API key with Docker」に表示される API キーをコピーしてください(これはアカウントのパスワードではありません)。アカウントをお持ちでない場合は、<a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> から登録してください"
+  source: "7e1eafc8a20f"
 repocket.docker.env.RP_API_KEY.label:
   text: "API キー(UUIDv4、パスワードではありません)"
   source: "97ec806e0e5a"
