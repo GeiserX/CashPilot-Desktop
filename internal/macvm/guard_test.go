@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
 )
 
@@ -724,5 +725,53 @@ func TestPlaceThatFailsMarksAGuestCopyThatMayRun(t *testing.T) {
 	}
 	if err := e.Place(context.Background(), "wipter", securevm.VM, nil); !errors.As(err, &may) {
 		t.Fatalf("unreadable record: got %v, want MayStillRun", err)
+	}
+}
+
+// An earner the catalog now refuses (UpRock, by its terms) may still be in a
+// VM that an earlier version set up. The read must still find it, the row must
+// show it in the VM with the VM choice locked, This computer must take it out,
+// and a move back into the VM must be refused.
+func TestWithdrawnEarnerInTheVMIsShownAndTakenOut(t *testing.T) {
+	dir := t.TempDir()
+	p := PathsAt(filepath.Join(dir, "root"), filepath.Join(dir, "plist"))
+	tart := TartExe(p.Bin)
+	calls := filepath.Join(dir, "calls")
+	for _, f := range []struct {
+		path, body string
+		mode       os.FileMode
+	}{
+		{tart, "#!/bin/sh\nprintf '%s\\n' \"$@\" >>" + calls + "\ncat >/dev/null\necho 'uprock|y|y|y'\n", 0o755},
+		{filepath.Join(p.State, InstallFile), `{"owner":"sergio"}`, 0o644},
+	} {
+		if err := os.MkdirAll(filepath.Dir(f.path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f.path, []byte(f.body), f.mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := &Engine{P: p, TartHome: dir, Apps: func() []AppSpec {
+		return []AppSpec{{Slug: "uprock", Name: "UpRock", Refused: "terms"}}
+	}}
+	rows := e.appList(context.Background(), securevm.Status{Network: NetConnected, Fence: FenceHeld})
+	if len(rows) != 1 {
+		t.Fatalf("want one row, got %+v", rows)
+	}
+	if r := rows[0]; r.Placement != securevm.VM || r.Installed != securevm.Yes || r.CanVM || r.Locked == "" {
+		t.Fatalf("a refused earner still in the VM must show there, locked: %+v", r)
+	}
+	if err := e.Place(context.Background(), "uprock", securevm.Host, nil); err != nil {
+		t.Fatalf("This computer must take it out: %v", err)
+	}
+	got, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := string(got); !strings.Contains(s, "removed $slug") || !strings.Contains(s, "UpRock Mining.app\nuprock-mining\nuprock\n") {
+		t.Fatalf("the take-out did not run remove-app.sh for UpRock's app:\n%s", s)
+	}
+	if err := e.Place(context.Background(), "uprock", securevm.VM, nil); err == nil || err.Error() != i18n.T("go.securevm.lockTerms") {
+		t.Fatalf("a move back into the VM must be refused by its terms, got %v", err)
 	}
 }
