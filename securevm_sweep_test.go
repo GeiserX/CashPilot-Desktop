@@ -88,6 +88,9 @@ type sweepLab struct {
 	// without one has none, unless canon is set: then each real path gets
 	// its own the first time a list reads it.
 	sockets map[string]allow.SocketID
+	// daemons are the IDs the engines give, by address as canon names it,
+	// as the lists read them (allow.EngineRef.Daemon); none gives "".
+	daemons map[string]string
 	// tick lets each process's sweep loop run once more; done ends it.
 	tick chan struct{}
 	done chan struct{}
@@ -234,7 +237,7 @@ func (l *sweepLab) list(context.Context) (allow.Scan, error) {
 	for i, c := range copies {
 		// A copy carries the engine as the list read it.
 		ref := l.ref(c.Addr)
-		copies[i].Addr, copies[i].Socket = ref.Addr, ref.Socket
+		copies[i].Addr, copies[i].Socket, copies[i].Daemon = ref.Addr, ref.Socket, ref.Daemon
 		if c.Engine != "" {
 			copies[i].Engine = ref.Addr
 			add(c.Engine)
@@ -263,8 +266,12 @@ func (l *sweepLab) ref(addr string) allow.EngineRef {
 		sock = allow.SocketID{Dev: 1, Ino: uint64(len(l.sockets) + 1)}
 		l.sockets[addr] = sock
 	}
-	return allow.EngineRef{Addr: addr, Socket: sock}
+	return allow.EngineRef{Addr: addr, Socket: sock, Daemon: l.daemons[addr]}
 }
+
+// onFile reports a and b as the same address and socket file: what the
+// manager's pin and runtime.RemoveHostCopy compare.
+func onFile(a, b allow.EngineRef) bool { return a.Addr == b.Addr && a.Socket == b.Socket }
 
 // entryOn is slug's entry of generation gen on the engine at addr, as a list
 // that read that engine now writes it.
@@ -272,7 +279,7 @@ func (l *sweepLab) entryOn(slug, addr, gen string) store.SweepOwed {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	ref := l.ref(addr)
-	return store.SweepOwed{Slug: slug, Addr: ref.Addr, Socket: ref.Socket, Gen: gen}
+	return store.SweepOwed{Slug: slug, Addr: ref.Addr, Socket: ref.Socket, Daemon: ref.Daemon, Gen: gen}
 }
 
 func (l *sweepLab) removeSlug(ctx context.Context, slug string, ref allow.EngineRef, gen string) error {
@@ -283,14 +290,22 @@ func (l *sweepLab) removeSlug(ctx context.Context, slug string, ref allow.Engine
 	if l.onSlug != nil {
 		l.onSlug(slug)
 	}
+	if l.slugErr != nil {
+		return l.slugErr
+	}
+	// The manager reads the row first, under the service's deploy lock: a
+	// row gone or of another generation is the answer, before any Docker
+	// request.
+	if gen != "" {
+		if dep, ok, err := l.st.GetDeployment(slug); err != nil || !ok || dep.Generation != gen {
+			return cmp.Or(err, services.ErrDeploymentSuperseded)
+		}
+	}
 	// The manager's pin: the engine Desktop resolves must be at ref's
 	// address, and its socket file must be ref's.
 	at := l.resolvedAt()
-	if ref.Addr != "" && ref != l.ref(at) {
+	if ref.Addr != "" && !onFile(ref, l.ref(at)) {
 		return fmt.Errorf("%s, not %s: %w", at, ref.Addr, runtime.ErrEngineChanged)
-	}
-	if l.slugErr != nil {
-		return l.slugErr
 	}
 	if err := l.slugErrOnce; err != nil {
 		l.slugErrOnce = nil
@@ -312,11 +327,11 @@ func (l *sweepLab) removeID(_ context.Context, c allow.HostCopy) error {
 	if l.idErr != nil {
 		return l.idErr
 	}
-	if engine == "" && l.ref(l.resolvedAt()) != c.Ref() {
+	if engine == "" && !onFile(l.ref(l.resolvedAt()), c.Ref()) {
 		return errors.New("the Docker engine changed during the list")
 	}
 	l.copies = slices.DeleteFunc(l.copies, func(x allow.HostCopy) bool {
-		return l.ref(x.Engine) == l.ref(engine) && l.ref(x.Addr) == c.Ref() && x.ID == id
+		return l.ref(x.Engine) == l.ref(engine) && onFile(l.ref(x.Addr), c.Ref()) && x.ID == id
 	})
 	if l.onID != nil {
 		l.onID(id)
@@ -1091,25 +1106,163 @@ func TestSweepOwedSlugNeverMovesOnALinkMadeAfterTheList(t *testing.T) {
 	}
 }
 
-// A slug owed on the socket file a list read stays owed, and its row stays,
-// once another socket file is at that path, as when another engine binds
-// there: the manager's pin refuses it, and the second list's empty read of
-// the new file does not stand for the file the copies were read on.
-func TestSweepOwedSlugStaysOnItsSocketWhenAnotherTakesItsPath(t *testing.T) {
+// owesOnSocket is a lab whose record owes repocket, of the row's generation,
+// on the default socket as a list read it: socket file 7 of the engine that
+// gives the ID daemon ("" gives none). It returns the entry.
+func owesOnSocket(t *testing.T, daemon string) (*sweepLab, store.SweepOwed) {
+	t.Helper()
 	l := newSweepLab(t)
 	l.sockets = map[string]allow.SocketID{oursHere.Addr: {Dev: 1, Ino: 7}}
-	g := l.deploy("repocket")
-	owed := l.entryOn("repocket", oursHere.Addr, g)
+	l.daemons = map[string]string{oursHere.Addr: daemon}
+	owed := l.entryOn("repocket", oursHere.Addr, l.deploy("repocket"))
 	if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID, Done: true, Owed: []store.SweepOwed{owed}}); err != nil {
 		t.Fatal(err)
 	}
-	l.sockets[oursHere.Addr] = allow.SocketID{Dev: 1, Ino: 8}
-	if _, err := l.sweep(); !errors.Is(err, runtime.ErrEngineChanged) {
-		t.Fatalf("sweep = %v, want the engine-changed refusal", err)
+	return l, owed
+}
+
+// startAgain is the engine at the default socket starting again, as after a
+// reboot or a restart of the engine: a new socket file at the path, from the
+// engine that gives the ID daemon. The caller holds l.mu, or no sweep runs.
+func (l *sweepLab) startAgain(daemon string) {
+	l.sockets[oursHere.Addr] = allow.SocketID{Dev: 1, Ino: l.sockets[oursHere.Addr].Ino + 1}
+	l.daemons[oursHere.Addr] = daemon
+}
+
+// An engine that starts again makes a new socket file at its path. With the
+// ID it gave before, it is the engine a slug was owed on: the entry takes
+// the new socket file, the manager's "no such container" there clears the
+// row, and an entry whose row is gone or replaced settles once a list read
+// the engine with no copy of Desktop's of it there. Without this, an entry
+// owed from before a reboot never settles: each run fails while the row is
+// there, and the record owes the entry for good once it is gone.
+func TestSweepOwedSlugFollowsItsEngineToANewSocketFile(t *testing.T) {
+	settled := func(t *testing.T, l *sweepLab) {
+		t.Helper()
+		if ran, err := l.sweep(); !ran || err != nil {
+			t.Fatalf("sweep = %v, %v", ran, err)
+		}
+		settledAll(t, l)
+		if len(l.copies) != 0 {
+			t.Fatalf("left %+v", l.copies)
+		}
 	}
-	l.stays("repocket", g)
-	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(rec.Owed, []store.SweepOwed{owed}) {
-		t.Fatalf("record %+v, want %+v still owed", rec, owed)
+	t.Run("the row is still there", func(t *testing.T) {
+		l, _ := owesOnSocket(t, "engine-a")
+		l.startAgain("engine-a")
+		settled(t, l)
+		if l.row("repocket") || !l.marked("repocket") {
+			t.Fatalf("row %v, marked removed %v", l.row("repocket"), l.marked("repocket"))
+		}
+	})
+	t.Run("a run owed it, then the engine started again", func(t *testing.T) {
+		l := newSweepLab(t)
+		l.sockets = map[string]allow.SocketID{oursHere.Addr: {Dev: 1, Ino: 7}}
+		l.daemons = map[string]string{oursHere.Addr: "engine-a"}
+		l.copies = []allow.HostCopy{oursHere}
+		g := l.deploy("repocket")
+		l.slugErr = errors.New("still starting")
+		if _, err := l.sweep(); err == nil {
+			t.Fatal("no error")
+		}
+		want := []store.SweepOwed{{Slug: "repocket", Addr: oursHere.Addr, Socket: allow.SocketID{Dev: 1, Ino: 7}, Daemon: "engine-a", Gen: g}}
+		if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(rec.Owed, want) || len(l.copies) != 0 {
+			t.Fatalf("record %+v, left %+v", rec, l.copies)
+		}
+		l.slugErr = nil
+		l.startAgain("engine-a")
+		l.now = l.now.Add(sweepRetry + time.Second)
+		settled(t, l)
+		if l.row("repocket") {
+			t.Fatal("the row stays")
+		}
+	})
+	t.Run("the user removed the row", func(t *testing.T) {
+		l, _ := owesOnSocket(t, "engine-a")
+		if err := l.st.DeleteDeployment("repocket"); err != nil {
+			t.Fatal(err)
+		}
+		l.startAgain("engine-a")
+		settled(t, l)
+	})
+	t.Run("the user deployed again", func(t *testing.T) {
+		l, _ := owesOnSocket(t, "engine-a")
+		g := l.deploy("repocket")
+		l.startAgain("engine-a")
+		settled(t, l)
+		l.stays("repocket", g)
+	})
+	t.Run("Docker started the copy again", func(t *testing.T) {
+		l, _ := owesOnSocket(t, "engine-a")
+		l.startAgain("engine-a")
+		l.copies = []allow.HostCopy{oursHere}
+		settled(t, l)
+		if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(rec.Removed, []string{oursHere.Name}) || l.row("repocket") {
+			t.Fatalf("record %+v, row %v", rec, l.row("repocket"))
+		}
+	})
+	t.Run("the engine starts again between the lists", func(t *testing.T) {
+		l, _ := owesOnSocket(t, "engine-a")
+		// The manager's pin, after the first list, refuses the socket file
+		// that list read.
+		l.afterList = func(n int) {
+			if n == 1 {
+				l.startAgain("engine-a")
+			}
+		}
+		settled(t, l)
+		if l.row("repocket") || len(l.slugs) != 2 {
+			t.Fatalf("row %v, manager asked %d times", l.row("repocket"), len(l.slugs))
+		}
+	})
+}
+
+// A slug owed on an engine stays owed, and its row stays, once another
+// engine is at its path: one that gives another ID, whatever socket file it
+// made, or, when either gives no ID, another socket file. The manager is not
+// asked: that engine's "no such container" would clear the row while the
+// copy may still run on the first engine. Once the row is gone, the entry is
+// no failure, and it stays owed until a list reads its engine again.
+func TestSweepOwedSlugStaysOnItsEngineWhenAnotherTakesItsPath(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		owedOn, then string
+		sameFile     bool
+	}{
+		{"another engine makes a new socket file", "engine-a", "engine-b", false},
+		{"another engine's socket file has the same inode", "engine-a", "engine-b", true},
+		{"no ID was read, and another socket file is there", "", "engine-b", false},
+		{"no engine gives an ID, and another socket file is there", "", "", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l, owed := owesOnSocket(t, c.owedOn)
+			l.startAgain(c.then)
+			if c.sameFile {
+				l.sockets[oursHere.Addr] = owed.Socket
+			}
+			if _, err := l.sweep(); !errors.Is(err, errSweepEngineMoved) {
+				t.Fatalf("sweep = %v, want the engine-moved refusal", err)
+			}
+			l.stays("repocket", owed.Gen)
+			if len(l.slugs) != 0 {
+				t.Fatalf("the manager was sent %q", l.slugs)
+			}
+			if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(rec.Owed, []store.SweepOwed{owed}) {
+				t.Fatalf("record %+v, want %+v still owed", rec, owed)
+			}
+			// The user removes the card: the entry is no failure, and the
+			// record still owes it.
+			if err := l.st.DeleteDeployment("repocket"); err != nil {
+				t.Fatal(err)
+			}
+			l.now = l.now.Add(sweepRetry + time.Second)
+			if ran, err := l.sweep(); !ran || err != nil {
+				t.Fatalf("sweep = %v, %v", ran, err)
+			}
+			if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !rec.Done || !slices.Equal(rec.Owed, []store.SweepOwed{owed}) {
+				t.Fatalf("record %+v, want %+v still owed", rec, owed)
+			}
+		})
 	}
 }
 

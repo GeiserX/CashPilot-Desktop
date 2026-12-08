@@ -198,9 +198,9 @@ func TestSecureVMSweepOwedMerges(t *testing.T) {
 	}
 }
 
-// An entry keeps the socket file its engine was read on. Two entries that
-// differ only by it are two entries, and a settle of one leaves the other:
-// another socket file at the same path is another engine.
+// An entry keeps the socket file its engine was read on, and the ID the
+// engine gave. Two entries that differ only by the socket file are two
+// entries, and a settle of one leaves the other.
 func TestSecureVMSweepOwedKeepsItsSocket(t *testing.T) {
 	s, err := Open(t.TempDir())
 	if err != nil {
@@ -208,7 +208,7 @@ func TestSecureVMSweepOwedKeepsItsSocket(t *testing.T) {
 	}
 	defer s.Close()
 	id := strings.Repeat("0123456789abcdef", 2)
-	onA := SweepOwed{Slug: "repocket", Addr: "unix:///var/run/docker.sock", Socket: allow.SocketID{Dev: 1, Ino: 7}, Gen: "g1"}
+	onA := SweepOwed{Slug: "repocket", Addr: "unix:///var/run/docker.sock", Socket: allow.SocketID{Dev: 1, Ino: 7}, Daemon: "engine-a", Gen: "g1"}
 	onB := onA
 	onB.Socket.Ino = 8
 	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Owed: []SweepOwed{onB, onA}}); err != nil {
@@ -220,7 +220,7 @@ func TestSecureVMSweepOwedKeepsItsSocket(t *testing.T) {
 	if err := s.RecordSecureVMSweep(SecureVMSweep{InstallID: id, Settled: []SweepOwed{onB}}); err != nil {
 		t.Fatal(err)
 	}
-	if got, _, _ := s.GetSecureVMSweep(id); !slices.Equal(got.Owed, []SweepOwed{onA}) || got.Owed[0].Ref() != (allow.EngineRef{Addr: onA.Addr, Socket: onA.Socket}) {
+	if got, _, _ := s.GetSecureVMSweep(id); !slices.Equal(got.Owed, []SweepOwed{onA}) || got.Owed[0].Ref() != (allow.EngineRef{Addr: onA.Addr, Socket: onA.Socket, Daemon: "engine-a"}) {
 		t.Fatalf("owed %+v after the entry on the other socket settled", got.Owed)
 	}
 }
