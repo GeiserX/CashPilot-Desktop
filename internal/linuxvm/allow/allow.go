@@ -20,7 +20,6 @@ import (
 // that against the catalog.
 var Slugs = []string{
 	"earnfm",
-	"iproyal",
 	"packetstream",
 	"proxybase",
 	"proxylite",
@@ -37,7 +36,6 @@ func Allowed(slug string) bool { return slices.Contains(Slugs, slug) }
 // repository. TestAllowImagesMatchCatalog checks them against the catalog.
 var Images = map[string]string{
 	"earnfm":         "earnfm/earnfm-client",
-	"iproyal":        "iproyal/pawns-cli",
 	"packetstream":   "packetstream/psclient",
 	"proxybase":      "ghcr.io/proxybaseorg/peer-cli",
 	"proxylite":      "proxylite/proxyservice",
