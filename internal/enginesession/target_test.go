@@ -361,6 +361,10 @@ func TestContextTLSAsDockerClient(t *testing.T) {
 				t.Fatalf("target %+v", tg)
 			case tg.TLS == nil || tg.TLS.InsecureSkipVerify != (c.verify == ""):
 				t.Fatalf("TLS %+v, want DOCKER_CERT_PATH's with verify %q", tg.TLS, c.verify)
+			case tg.CertPath != certs || tg.TLSVerify != (c.verify != ""):
+				// The command that removes a copy there names these files:
+				// the docker CLI reads no DOCKER_CERT_PATH for a context.
+				t.Fatalf("CertPath %q, TLSVerify %v, want %q and verify %q", tg.CertPath, tg.TLSVerify, certs, c.verify)
 			}
 			listsOn(t, d, tg)
 		})

@@ -35,8 +35,9 @@ type Target struct {
 	// a copy there. Context is the Docker context that named it, and Config
 	// the CLI config folder whose context store holds it, both "" unless a
 	// context named it. CertPath is DOCKER_CERT_PATH, absolute, and
-	// TLSVerify whether DOCKER_TLS_VERIFY was set, when DOCKER_HOST named a
-	// tcp engine with that TLS. Named is an engine DOCKER_HOST or a context
+	// TLSVerify whether DOCKER_TLS_VERIFY was set, when the session speaks
+	// that TLS to a tcp engine: one DOCKER_HOST named, or a context with no
+	// TLS of its own. Named is an engine DOCKER_HOST or a context
 	// named, not a guess from the home folder or the default socket.
 	Context, Config, CertPath string
 	TLSVerify, Named          bool
@@ -119,16 +120,19 @@ func ResolveTarget() (Target, error) {
 		host = "unix://" + dockerhost.DefaultSocket
 	}
 	var cfg *tls.Config
+	var certs string
+	var verify bool
 	if overTCP(host) {
 		// As dockerClient builds its client: FromEnv sets up
 		// DOCKER_CERT_PATH's TLS first, and fails when it cannot, and a
 		// context with TLS of its own replaces it.
-		env, _, _, err := envTLS()
+		env, c, v, err := envTLS()
 		if err != nil {
 			return Target{Host: host, Named: ep.Named}, err
 		}
-		cfg = env
+		cfg, certs, verify = env, c, v
 		if ep.TLS != nil {
+			certs, verify = "", false
 			c, err := ep.TLS.Config()
 			if err != nil {
 				return Target{Host: host, Named: ep.Named}, fmt.Errorf("could not read the TLS files of the Docker context %s: %w", ep.Context, err)
@@ -140,6 +144,12 @@ func ResolveTarget() (Target, error) {
 	t.APIVersion, t.Named, t.Given = version, ep.Named, host
 	if ep.Named {
 		t.Context, t.Config = ep.Context, ep.Config
+	}
+	if certs != "" && err == nil {
+		// DOCKER_CERT_PATH's TLS reached a context with none of its own.
+		// The docker CLI reads only the context's own TLS for a context,
+		// so the command that removes a copy there names these files.
+		t.CertPath, t.TLSVerify = certs, verify
 	}
 	return t, err
 }
