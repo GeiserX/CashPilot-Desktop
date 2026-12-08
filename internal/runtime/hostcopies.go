@@ -41,6 +41,7 @@ const hostCopyListTimeout = 5 * time.Second
 // be ruled out.
 func ListHostCopies(ctx context.Context) (allow.Scan, error) {
 	l := &hostCopyLister{seen: map[string]bool{}}
+	defer l.close()
 	if err := l.resolved(ctx); err != nil {
 		return allow.Scan{}, err
 	}
@@ -70,6 +71,21 @@ type hostCopyLister struct {
 	// podman is set while the list reads a socket through one of Podman's
 	// paths, so its copies carry HostCopy.Podman.
 	podman bool
+	// held are the Targets the list opened. They stay open until the list
+	// ends: on Linux a held socket file keeps its inode, so no socket bound
+	// later in the list can get the inode seen names and be passed over.
+	held []enginesession.Target
+}
+
+// hold keeps t open until the list ends (close).
+func (l *hostCopyLister) hold(t enginesession.Target) { l.held = append(l.held, t) }
+
+// close lets go of every Target the list opened.
+func (l *hostCopyLister) close() {
+	for _, t := range l.held {
+		t.Close()
+	}
+	l.held = nil
 }
 
 // resolved reads the engine Desktop resolves for its own work, resolved
@@ -77,7 +93,7 @@ type hostCopyLister struct {
 // context behave as they do there.
 func (l *hostCopyLister) resolved(ctx context.Context) error {
 	t, err := enginesession.ResolveTarget()
-	defer t.Close()
+	l.hold(t)
 	if afterResolve != nil {
 		afterResolve()
 	}
@@ -141,7 +157,7 @@ func onPodmanPath(path string) bool {
 // skipped without a word.
 func (l *hostCopyLister) socket(ctx context.Context, path, engine string) error {
 	t, err := enginesession.SocketTarget(path)
-	defer t.Close()
+	l.hold(t)
 	return l.socketAt(ctx, path, engine, false, t, err)
 }
 
