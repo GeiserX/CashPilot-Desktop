@@ -43,7 +43,7 @@ func openSocket(path string) (*heldSocket, error) {
 		id: engineid.SocketID{Dev: uint64(st.Dev), Ino: st.Ino},
 		connect: func(ctx context.Context) (net.Conn, error) {
 			d := net.Dialer{}
-			return d.DialContext(ctx, "unix", proc)
+			return d.DialContext(ctx, "unix", path) // MUTATION: dial the path, not the held fd
 		},
 		close: f.Close,
 	}, nil
