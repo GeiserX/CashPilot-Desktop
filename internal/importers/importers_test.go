@@ -298,7 +298,7 @@ func TestCashFactoryEnvMapsWithItsOwnKeyNames(t *testing.T) {
 	f := fixtures(t, "cashfactory/.env.sample")
 	// An inline comment is not part of the value. IPRoyal Pawns carries one in the
 	// file, but it is retired, so a live service gets it here.
-	f[0].Content = strings.Replace(f[0].Content, "HONEYGAIN_PASSWD=fake-pass-honeygain\n", "HONEYGAIN_PASSWD=fake-pass-honeygain # inline comment\n", 1)
+	f[0].Content = strings.Replace(f[0].Content, "HONEYGAIN_PASSWD=fake-pass-honeygain", "HONEYGAIN_PASSWD=fake-pass-honeygain # inline comment", 1)
 	if !strings.Contains(f[0].Content, "fake-pass-honeygain # inline comment") {
 		t.Fatal("the fixture no longer has the Honeygain password line this test comments")
 	}
