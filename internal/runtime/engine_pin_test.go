@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -243,6 +244,45 @@ func pinProxyCase(t *testing.T, host string) {
 	}
 	if conns.Load() == 0 {
 		t.Fatal("the unpinned list did not go through the proxy")
+	}
+}
+
+// The TLS of DOCKER_CERT_PATH works on any host the client takes, as it did
+// before the pin made TLS connections: a host the pin does not dial through,
+// such as https:// or npipe://, keeps the transport's own TLS dial. An
+// https:// engine answers, and a host that cannot be reached fails the
+// request with an error, never a crash of the process.
+func TestEnvTLSOnAHostThePinDoesNotDial(t *testing.T) {
+	home := dockerHostEnv(t)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Api-Version", "1.47")
+		_, _ = w.Write([]byte("OK"))
+	}))
+	t.Cleanup(srv.Close)
+	certs := filepath.Join(home, "certs")
+	if err := os.MkdirAll(certs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeDockerCerts(t, certs)
+	t.Setenv("DOCKER_CERT_PATH", certs)
+	t.Setenv("DOCKER_API_VERSION", "")
+	t.Setenv("DOCKER_HOST", srv.URL)
+	if err := pingDefaultClient(t); err != nil {
+		t.Fatalf("%s with DOCKER_CERT_PATH: %v", srv.URL, err)
+	}
+	for _, host := range []string{"http://127.0.0.1:1", "npipe:////./pipe/cashpilot_no_engine"} {
+		t.Setenv("DOCKER_HOST", host)
+		cli, err := dockerClient()
+		if err != nil {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		_, err = cli.Ping(ctx, client.PingOptions{})
+		cancel()
+		cli.Close()
+		if err == nil {
+			t.Fatalf("%s with DOCKER_CERT_PATH answered a ping", host)
+		}
 	}
 }
 

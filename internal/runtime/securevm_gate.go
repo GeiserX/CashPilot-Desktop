@@ -137,6 +137,9 @@ type gate struct {
 	base dialFunc
 	sock *pinnedSocket
 	tls  *tls.Config
+	// tlsTr is the transport tlsClient gave the client, whose TLS
+	// connections pinDial routes through dialTLS.
+	tlsTr *http.Transport
 }
 
 // bind ties the gate to the client dockerClient built.

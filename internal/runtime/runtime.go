@@ -1509,11 +1509,13 @@ func (g *gate) fromEnv() ([]client.Opt, error) {
 	return append([]client.Opt{g.tlsClient(cfg, &http.Transport{})}, opts...), nil
 }
 
-// tlsClient is the option that gives the client tr with cfg as its TLS,
-// whose TLS connections the engine pin makes (gate.dialTLS).
+// tlsClient is the option that gives the client tr with cfg as its TLS.
+// The engine pin makes its TLS connections (gate.dialTLS) only when it
+// dials the client's host (pinDial); on any other host tr keeps its own TLS
+// dial.
 func (g *gate) tlsClient(cfg *tls.Config, tr *http.Transport) client.Opt {
-	g.tls = cfg
-	tr.TLSClientConfig, tr.DialTLSContext = cfg, g.dialTLS
+	g.tls, g.tlsTr = cfg, tr
+	tr.TLSClientConfig = cfg
 	return client.WithHTTPClient(&http.Client{Transport: tr, CheckRedirect: client.CheckRedirect})
 }
 

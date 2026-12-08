@@ -138,8 +138,9 @@ func (c *engineConn) CloseWrite() error {
 }
 
 // pinDial is the option that makes the client of host, after WithHost, dial
-// through g.dial when host is a unix socket or a tcp address, and none
-// otherwise: a client that does not dial through it fails every pinned
+// through g.dial, and with TLS through g.dialTLS, when host is a unix
+// socket or a tcp address, and none otherwise: a client that does not dial
+// through it keeps the transport's own dials and fails every pinned
 // request.
 func (g *gate) pinDial(host string) []client.Opt {
 	if !strings.HasPrefix(host, "unix://") && !strings.HasPrefix(host, "tcp://") {
@@ -151,6 +152,10 @@ func (g *gate) pinDial(host string) []client.Opt {
 		return nil
 	}
 	g.base, g.pins = base, true
+	if g.tlsTr != nil {
+		// The transport tlsClient gave the client, which WithHost keeps.
+		g.tlsTr.DialTLSContext = g.dialTLS
+	}
 	return []client.Opt{client.WithDialContext(g.dial)}
 }
 
