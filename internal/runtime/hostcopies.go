@@ -244,7 +244,6 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string, sock *pi
 	if err != nil {
 		return fmt.Errorf("%s: %w", addr, err)
 	}
-	l.scan.Read = append(l.scan.Read, addr)
 	var how allow.HostCopy
 	if engine == "" && !strings.HasPrefix(addr, "unix://") {
 		how = allow.HostCopy{Context: l.context, Config: l.config, CertPath: l.certPath, TLSVerify: l.tlsVerify}
@@ -252,6 +251,7 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string, sock *pi
 	if sock != nil {
 		how.Socket = sock.id
 	}
+	l.scan.Read = append(l.scan.Read, allow.EngineRef{Addr: addr, Socket: how.Socket})
 	for _, c := range res.Items {
 		name := c.ID
 		if len(c.Names) > 0 {
@@ -338,12 +338,11 @@ var beforeHostCopyRemove func()
 // RemoveHostCopy removes the copy c on its engine (Engine "" is the engine
 // Desktop resolves), forced and without its volumes, by its ID. For the
 // resolved engine, a remove fails when that engine is another one now. On a
-// unix socket it opens the socket file at the path the list read
-// (openSocket) and fails with ErrEngineChanged, before it sends anything,
-// when a link or another socket file than the one the list read
-// (HostCopy.Socket) is there now. On Linux the remove then goes to that open
-// file, so a link that takes the path's place after the check cannot take
-// it to another engine. A container that is already gone counts as removed,
+// unix socket it opens the socket file at the path the list read (openRef)
+// and fails with ErrEngineChanged, before it sends anything, when a link or
+// another socket file than the one the list read (HostCopy.Socket) is there
+// now. On Linux the remove then goes to that open file, so a link that
+// takes the path's place after the check cannot take it to another engine. A container that is already gone counts as removed,
 // only on the engine that listed it. A fresh list then reads the engine
 // again. A remove is never gated.
 func RemoveHostCopy(ctx context.Context, c allow.HostCopy) error {
@@ -352,18 +351,12 @@ func RemoveHostCopy(ctx context.Context, c allow.HostCopy) error {
 		at = c.Addr
 	}
 	var sock *pinnedSocket
-	if path, ok := strings.CutPrefix(at, "unix://"); ok {
-		if CanonicalEngine(at) != at {
-			return fmt.Errorf("%s: %w", at, ErrEngineChanged)
-		}
-		s, err := openSocket(path)
+	if strings.HasPrefix(at, "unix://") {
+		s, err := openRef(allow.EngineRef{Addr: at, Socket: c.Socket})
 		if err != nil {
-			return fmt.Errorf("%s: %w", at, err)
+			return err
 		}
 		defer s.Close()
-		if s.id != c.Socket {
-			return fmt.Errorf("%s is another socket file than the one listed: %w", at, ErrEngineChanged)
-		}
 		sock = s
 	}
 	cli, err := clientOn(c.Engine, at, sock)

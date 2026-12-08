@@ -125,8 +125,12 @@ var (
 const gateInspectTimeout = 10 * time.Second
 
 // gate is one client's hook. cli is the client it belongs to, set before
-// the client is handed out (bind).
-type gate struct{ cli *client.Client }
+// the client is handed out (bind). unix is set when the client dials a unix
+// socket through dial (unixDial), which the engine pin needs.
+type gate struct {
+	cli  *client.Client
+	unix bool
+}
 
 // bind ties the gate to the client dockerClient built.
 func (g *gate) bind(cli *client.Client, err error) (*client.Client, error) {

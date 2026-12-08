@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
+	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 )
 
 // Every call of the removal path, under a context pinned to one engine,
@@ -29,7 +30,7 @@ func TestEnginePinRefusesAnotherEngine(t *testing.T) {
 	p := NewDockerProvider()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	pinned := OnEngine(ctx, addrA)
+	pinned := OnEngine(ctx, allow.EngineRef{Addr: addrA})
 	for name, call := range map[string]func(context.Context) error{
 		"Copies":           func(ctx context.Context) error { _, err := p.Copies(ctx, "repocket"); return err },
 		"RemoveCopy":       func(ctx context.Context) error { return p.RemoveCopy(ctx, "repocket", 2, 1) },

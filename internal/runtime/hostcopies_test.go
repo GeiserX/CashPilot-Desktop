@@ -82,6 +82,15 @@ func copyKeys(scan allow.Scan) []string {
 	return out
 }
 
+// readAddrs are the addresses of the engines scan read.
+func readAddrs(scan allow.Scan) []string {
+	var out []string
+	for _, r := range scan.Read {
+		out = append(out, r.Addr)
+	}
+	return out
+}
+
 func listCalls(d *harness.Docker) int {
 	n := 0
 	for _, c := range d.Calls() {
@@ -148,8 +157,14 @@ func TestHostCopiesListEveryEngine(t *testing.T) {
 	wantRead := []string{resolved.Host(), "unix://" + dockerhost.DefaultSocket, "unix://" + colimaSock, "unix://" + podmanUserSock,
 		"unix://" + dockerhost.PodmanSocket, "unix://" + emptySock}
 	slices.Sort(wantRead)
-	if got := slices.Sorted(slices.Values(scan.Read)); !slices.Equal(got, wantRead) {
+	if got := slices.Sorted(slices.Values(readAddrs(scan))); !slices.Equal(got, wantRead) {
 		t.Fatalf("read\n got %q\nwant %q", got, wantRead)
+	}
+	// Each socket the list read is named by its file, and tcp by none.
+	for _, r := range scan.Read {
+		if strings.HasPrefix(r.Addr, "unix://") == (r.Socket == allow.SocketID{}) {
+			t.Fatalf("read %+v", r)
+		}
 	}
 	for _, d := range []*harness.Docker{resolved, def, colima, podmanUser, podmanSystem} {
 		if n := listCalls(d); n != 1 {
@@ -235,7 +250,7 @@ func TestHostCopiesSkipDeniedSocket(t *testing.T) {
 		t.Fatalf("skipped %q, want %q", scan.Skipped, want)
 	}
 	if len(scan.Read) != 0 {
-		t.Fatalf("read %q", scan.Read)
+		t.Fatalf("read %+v", scan.Read)
 	}
 }
 
@@ -853,13 +868,13 @@ func TestHostCopiesNameASocketByItsRealPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range scan.Read {
+	for _, r := range readAddrs(scan) {
 		if CanonicalEngine(r) == "unix://"+sockA {
 			t.Fatalf("read names %s, which is %s now, an engine the list never read", r, sockA)
 		}
 	}
-	if !slices.Contains(scan.Read, "unix://"+sockB) {
-		t.Fatalf("read %q, want %s", scan.Read, "unix://"+sockB)
+	if !slices.Contains(readAddrs(scan), "unix://"+sockB) {
+		t.Fatalf("read %+v, want %s", scan.Read, "unix://"+sockB)
 	}
 	if len(scan.Copies) != 1 || scan.Copies[0].Engine != "unix://"+sockB || scan.Copies[0].Addr != "unix://"+sockB {
 		t.Fatalf("copies %+v, want the one on %s", scan.Copies, sockB)
@@ -915,8 +930,8 @@ func TestHostCopiesRelativeDockerHost(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := []string{"unix://" + sock}; !slices.Equal(scan.Read, want) {
-				t.Fatalf("read %q, want %q", scan.Read, want)
+			if want := []string{"unix://" + sock}; !slices.Equal(readAddrs(scan), want) {
+				t.Fatalf("read %+v, want %q", scan.Read, want)
 			}
 			if len(scan.Copies) != 1 || scan.Copies[0].Engine != "" || scan.Copies[0].Addr != "unix://"+sock {
 				t.Fatalf("copies %+v, want one on %s", scan.Copies, sock)
