@@ -339,6 +339,8 @@ The red proof opens the fence on purpose, and the script itself says to run it o
 
 Traffmonetizer is a judgement call. Its ban sits beside the residential-IP rule, so "servers" may mean a server's IP and not a VM on a home computer, and its Docker Hub page says to run it on "a Linux server, VPS or home machine". But "any servers" is not limited to datacentres, a headless Linux VM that runs the client around the clock can read as a server, and the terms' entire-agreement clause puts them above the Docker Hub text. A wrong keep can cost the user the account. A wrong drop only keeps the earner on the host. So CashPilot reads it the way it reads the same clause in Pawns' terms, and keeps it out.
 
+Both slugs left the list before any build that places earners shipped, so no placement record names them. Once placement has shipped, a slug that leaves the list needs a withdrawn path, as the macOS engine has (`withdrawnGuests` in `internal/macvm/engine.go`): `Place` refuses a slug that is not listed, even toward the host, so without one a copy left in the VM could not be taken out.
+
 - Each has `volumes: []` (for example `services/bandwidth/repocket.yml:41`), no devices, serial devices or GPU, no native mode, an active status, and a `mem_limit` of 256m or less.
 - A test over the embedded catalog fails if a listed slug gains a volume, a device, a serial device, a GPU, `fence_gated`, `container_prohibited` or `guest.refused`, or becomes custom, manual-only or retired.
 - This replaces `workerapi.KeepsIdentity`. That function checks only `CriticalVolumes` (`internal/workerapi/client_spec.go:419-421`), so it misses URnetwork's session JWT in an ordinary named volume (`services/bandwidth/urnetwork.yml:50-51`).
