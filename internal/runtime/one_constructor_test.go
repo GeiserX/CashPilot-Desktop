@@ -21,11 +21,13 @@ var dockerClientPackages = map[string]bool{
 var dockerConstructors = map[string]bool{"NewClientWithOpts": true, "New": true}
 
 // allowedConstructors are the functions that may build a Docker client:
-// dockerClient, which adds the gate, and the Windows-only ping of Docker
-// Desktop's pipes, where the gate is off anyway.
+// dockerClient, which adds the gate, the Windows-only ping of Docker
+// Desktop's pipes, where the gate is off anyway, and enginesession.Open,
+// which refuses to build one without its request hook (the gate).
 var allowedConstructors = map[string]bool{
 	"internal/runtime/runtime.go:dockerClient":                       true,
 	"internal/runtime/engine_local_windows.go:pingDockerDesktopPipe": true,
+	"internal/enginesession/session.go:Open":                         true,
 }
 
 // Every Docker client in the code comes from dockerClient, on every branch
