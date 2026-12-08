@@ -30,7 +30,7 @@ import (
 // a service's copies off the resolved engine ("") only, as the manager does.
 // at is the address the resolved engine has now: the list reads only its
 // copies of the resolved engine, the manager reaches only it, and a removal
-// by ID or through the manager pinned to another address fails and touches
+// by ID or through the manager on another address fails and touches
 // nothing, as runtime.RemoveHostCopy and services.Manager.RemoveOnEngine do.
 // The deployment rows are the store's, and whether a removal takes a row,
 // records its event and marks it removed is the real manager's answer: it
@@ -84,7 +84,7 @@ type sweepLab struct {
 	// they are.
 	canon func(string) string
 	// sockets are the socket files at each unix address as canon names it,
-	// as the lists read them and the manager's pin compares them. An address
+	// as the lists read them and the manager's session compares them. An address
 	// without one has none, unless canon is set: then each real path gets
 	// its own the first time a list reads it.
 	sockets map[string]allow.SocketID
@@ -275,14 +275,13 @@ func (l *sweepLab) ref(addr string) allow.EngineRef {
 	return allow.EngineRef{Addr: addr, Socket: sock, Daemon: daemon}
 }
 
-// onFile reports a and b as the same address and socket file: what the
-// manager's pin and runtime.RemoveHostCopy compare.
+// onFile reports a and b as the same address and socket file.
 func onFile(a, b allow.EngineRef) bool { return a.Addr == b.Addr && a.Socket == b.Socket }
 
-// pinPasses reports a request pinned to ref reaching the engine now as a
-// list reads it, as the pin checks it (runtime.OnEngine): the same address;
-// a ref that names something to check, over tcp the ID; on a unix socket
-// the same socket file; and, when ref names an ID, the same ID.
+// pinPasses reports a session pinned to ref opening on the engine now as a
+// list reads it, as enginesession.OpenPinned checks it: the same address;
+// a ref that names something to check, over tcp the ID; when ref names an
+// ID, the same ID; and on a unix socket with no ID, the same socket file.
 func pinPasses(ref, now allow.EngineRef) bool {
 	unix := strings.HasPrefix(ref.Addr, "unix://")
 	switch {
@@ -290,7 +289,7 @@ func pinPasses(ref, now allow.EngineRef) bool {
 		return false
 	case ref.Daemon == "" && (!unix || !ref.Verifiable()):
 		return false
-	case unix && ref.Socket != now.Socket:
+	case unix && ref.Daemon == "" && ref.Socket != now.Socket:
 		return false
 	}
 	return ref.Daemon == "" || ref.Daemon == now.Daemon
@@ -324,8 +323,8 @@ func (l *sweepLab) removeSlug(ctx context.Context, slug string, ref allow.Engine
 			return cmp.Or(err, services.ErrDeploymentSuperseded)
 		}
 	}
-	// The manager's pin: the engine Desktop resolves must be at ref's
-	// address, and its socket file must be ref's.
+	// The manager's session (runtime.OpenEngine): the engine Desktop
+	// resolves must be at ref's address, and pass for ref's engine.
 	at := l.resolvedAt()
 	if ref.Addr != "" && !pinPasses(ref, l.ref(at)) {
 		return fmt.Errorf("%s, not %s: %w", at, ref.Addr, runtime.ErrEngineChanged)
@@ -350,7 +349,9 @@ func (l *sweepLab) removeID(_ context.Context, c allow.HostCopy) error {
 	if l.idErr != nil {
 		return l.idErr
 	}
-	if engine == "" && !onFile(l.ref(l.resolvedAt()), c.Ref()) || !pinPasses(c.Ref(), l.ref(c.Addr)) {
+	// The engine Desktop resolves must be at the copy's address, and the
+	// session there must pass for the copy's engine (runtime.RemoveHostCopy).
+	if engine == "" && l.ref(l.resolvedAt()).Addr != c.Addr || !pinPasses(c.Ref(), l.ref(c.Addr)) {
 		return errors.New("the Docker engine changed during the list")
 	}
 	l.copies = slices.DeleteFunc(l.copies, func(x allow.HostCopy) bool {
@@ -1215,26 +1216,31 @@ func TestSweepOwedSlugFollowsItsEngineToANewSocketFile(t *testing.T) {
 		settled(t, l)
 		l.stays("repocket", g)
 	})
+	// The carried entry names the engine by its ID, so the manager's session
+	// passes for it on the new socket file and takes the row and its copy.
+	// That entry was not read with the copy, so the record does not name
+	// the copy as removed.
 	t.Run("Docker started the copy again", func(t *testing.T) {
 		l, _ := owesOnSocket(t, "engine-a")
 		l.startAgain("engine-a")
 		l.copies = []allow.HostCopy{oursHere}
 		settled(t, l)
-		if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(rec.Removed, []string{oursHere.Name}) || l.row("repocket") {
-			t.Fatalf("record %+v, row %v", rec, l.row("repocket"))
+		if l.row("repocket") || len(l.slugs) != 2 {
+			t.Fatalf("row %v, manager asked %d times", l.row("repocket"), len(l.slugs))
 		}
 	})
+	// The manager's session after the first list reaches the engine on its
+	// new socket file, and the ID it gives there is the entry's: one removal
+	// takes the row.
 	t.Run("the engine starts again between the lists", func(t *testing.T) {
 		l, _ := owesOnSocket(t, "engine-a")
-		// The manager's pin, after the first list, refuses the socket file
-		// that list read.
 		l.afterList = func(n int) {
 			if n == 1 {
 				l.startAgain("engine-a")
 			}
 		}
 		settled(t, l)
-		if l.row("repocket") || len(l.slugs) != 2 {
+		if l.row("repocket") || len(l.slugs) != 1 {
 			t.Fatalf("row %v, manager asked %d times", l.row("repocket"), len(l.slugs))
 		}
 	})
