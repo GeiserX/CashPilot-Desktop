@@ -8,7 +8,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -105,7 +104,7 @@ func (l *hostCopyLister) resolved(ctx context.Context) error {
 		// is no engine. A socket file that nobody listens on fails the list
 		// wherever it is (socketAt).
 		named := os.Getenv("DOCKER_HOST") != "" || ep.Named
-		l.podman = slices.Contains(dockerhost.PodmanCandidates(), path)
+		l.podman = onPodmanPath(path)
 		defer func() { l.podman = false }()
 		return l.socketAt(ctx, path, "", named)
 	}
@@ -133,6 +132,23 @@ func (l *hostCopyLister) resolved(ctx context.Context) error {
 		l.certPath, l.tlsVerify = certs, os.Getenv("DOCKER_TLS_VERIFY") != ""
 	}
 	return l.list(ctx, "", host, nil)
+}
+
+// onPodmanPath reports path as one of Podman's socket paths, however it is
+// spelled: relative, with "./" or "//", or through a linked folder. The
+// last name is not followed, so a docker path that links to Podman's socket
+// is not Podman's path.
+func onPodmanPath(path string) bool {
+	at, err := os.Lstat(path)
+	if err != nil {
+		return false
+	}
+	for _, p := range dockerhost.PodmanCandidates() {
+		if info, err := os.Lstat(p); err == nil && os.SameFile(at, info) {
+			return true
+		}
+	}
+	return false
 }
 
 // socket reads the engine on a unix socket. engine is the address the
