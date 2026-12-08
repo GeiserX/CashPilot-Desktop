@@ -1217,6 +1217,83 @@ func TestSweepOwedSlugFollowsItsEngineToANewSocketFile(t *testing.T) {
 	})
 }
 
+// noOweStore fails every write of owed entries, and counts them.
+type noOweStore struct {
+	*store.Store
+	writes int
+}
+
+func (n *noOweStore) OweSecureVMSweep(string, []store.SweepOwed) error {
+	n.writes++
+	return errors.New("database is locked")
+}
+
+// An engine that starts again with the same ID is the engine an entry was
+// owed on, for the copies the second list keeps there too. Here the entry is
+// owed on colima's socket, which Desktop no longer resolves. colima starts
+// again with a new socket file, and Desktop's copy there stays, because its
+// removal by ID fails. The entry's engine then does not read clean, so it is
+// not sent to the resolved engine, whose "no such container" would clear
+// the row while the copy still runs on colima. The manager is never asked.
+func TestSweepOwedSlugStaysWhileItsEngineThatStartedAgainKeepsACopy(t *testing.T) {
+	colima := oursThere.Engine
+	l := newSweepLab(t)
+	l.sockets = map[string]allow.SocketID{colima: {Dev: 1, Ino: 7}}
+	l.daemons = map[string]string{colima: "engine-x"}
+	g := l.deploy("repocket")
+	owed := l.entryOn("repocket", colima, g)
+	if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID, Done: true, Owed: []store.SweepOwed{owed}}); err != nil {
+		t.Fatal(err)
+	}
+	// colima starts again with the same ID on socket file 8, and starts
+	// Desktop's copy again; its removal by ID fails.
+	l.sockets[colima] = allow.SocketID{Dev: 1, Ino: 8}
+	l.copies = []allow.HostCopy{{Engine: colima, Addr: colima, ID: "x1", Name: "cashpilot-repocket", Slug: "repocket", Ours: true}}
+	l.idErr = errors.New("device or resource busy")
+	if _, err := l.sweep(); err == nil {
+		t.Fatal("no error")
+	}
+	if len(l.slugs) != 0 {
+		t.Fatalf("the manager was sent %q, pinned to %q", l.slugs, l.pins)
+	}
+	l.stays("repocket", g)
+	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(rec.Owed, []store.SweepOwed{owed}) {
+		t.Fatalf("record %+v, want %+v still owed", rec, owed)
+	}
+	if len(l.copies) != 1 {
+		t.Fatalf("left %+v", l.copies)
+	}
+}
+
+// A copy of Desktop's on the resolved engine that only the second list
+// reads, after the engine started again with the same ID, is the entry
+// already owed there: no second entry is written before the copy goes. Here
+// every write of owed entries fails, which would keep the copy; it goes, and
+// the entry settles.
+func TestSweepLateCopyOnAnEngineThatStartedAgainIsTheEntryOwed(t *testing.T) {
+	l, _ := owesOnSocket(t, "engine-a")
+	st := &noOweStore{Store: l.st}
+	l.s.store = st
+	// After the first list read socket file 7, the engine starts again on
+	// socket file 8 and starts Desktop's copy again.
+	l.afterList = func(n int) {
+		if n == 1 {
+			l.startAgain("engine-a")
+			l.copies = []allow.HostCopy{oursHere}
+		}
+	}
+	if ran, err := l.sweep(); !ran || err != nil {
+		t.Fatalf("sweep = %v, %v", ran, err)
+	}
+	if st.writes != 0 {
+		t.Fatalf("%d writes of owed entries, want none", st.writes)
+	}
+	if len(l.copies) != 0 || l.row("repocket") {
+		t.Fatalf("left %+v, row %v", l.copies, l.row("repocket"))
+	}
+	settledAll(t, l)
+}
+
 // A slug owed on an engine stays owed, and its row stays, once another
 // engine is at its path: one that gives another ID, whatever socket file it
 // made, or, when either gives no ID, another socket file. The manager is not
