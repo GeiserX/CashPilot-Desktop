@@ -73,37 +73,27 @@ func (t Target) Socket() (id engineid.SocketID) {
 // or the runtime socket dockerhost finds in the home folder. It reads
 // DOCKER_API_VERSION once too.
 //
-// DOCKER_CERT_PATH is DOCKER_HOST's TLS, made absolute, and only for a tcp,
-// http or https engine: a unix socket speaks plain HTTP. http:// is tcp://
-// as the SDK reads it, and https:// becomes tcp:// with TLS; with no TLS
-// material it fails with ErrNoTLS. ssh and npipe
-// fail with ErrUnsupported, and no engine at all with ErrNoTarget. On a
-// unix socket the file is opened and held (SocketTarget); when that fails,
-// the Target returned with the error still names Host and Named, so a caller
-// can tell a named engine that is not running from a guess.
+// Over tcp the session speaks the TLS dockerClient's client speaks there: a
+// context's own TLS when the context has some, else DOCKER_CERT_PATH's
+// (envTLS), whether DOCKER_HOST or a context named the engine. A unix
+// socket speaks plain HTTP. http:// is tcp:// as the SDK reads it, and
+// https:// becomes tcp:// with TLS; with no TLS material it fails with
+// ErrNoTLS. ssh and npipe fail with ErrUnsupported, and no engine at all
+// with ErrNoTarget. On a unix socket the file is opened and held
+// (SocketTarget); when that fails, the Target returned with the error still
+// names Host and Named, so a caller can tell a named engine that is not
+// running from a guess.
 func ResolveTarget() (Target, error) {
 	version := strings.TrimSpace(os.Getenv(client.EnvOverrideAPIVersion))
 	if host := os.Getenv(client.EnvOverrideHost); host != "" {
 		var cfg *tls.Config
 		var certs string
-		verify := os.Getenv(client.EnvTLSVerify) != ""
-		if c := os.Getenv(client.EnvOverrideCertPath); c != "" && overTCP(host) {
-			// The client reads a relative folder from Desktop's working
-			// directory; a command runs in a terminal with its own.
-			certs = c
-			if abs, err := filepath.Abs(c); err == nil {
-				certs = abs
-			}
+		var verify bool
+		if overTCP(host) {
 			var err error
-			cfg, err = tlsconfig.Client(tlsconfig.Options{
-				CAFile:             filepath.Join(certs, "ca.pem"),
-				CertFile:           filepath.Join(certs, "cert.pem"),
-				KeyFile:            filepath.Join(certs, "key.pem"),
-				InsecureSkipVerify: !verify,
-				MinVersion:         tls.VersionTLS12,
-			})
+			cfg, certs, verify, err = envTLS()
 			if err != nil {
-				return Target{Host: host, Named: true}, fmt.Errorf("configure TLS from %s=%s: %w", client.EnvOverrideCertPath, c, err)
+				return Target{Host: host, Named: true}, err
 			}
 		}
 		t, err := hostTarget(host, cfg)
@@ -129,12 +119,22 @@ func ResolveTarget() (Target, error) {
 		host = "unix://" + dockerhost.DefaultSocket
 	}
 	var cfg *tls.Config
-	if ep.TLS != nil && overTCP(host) {
-		c, err := ep.TLS.Config()
+	if overTCP(host) {
+		// As dockerClient builds its client: FromEnv sets up
+		// DOCKER_CERT_PATH's TLS first, and fails when it cannot, and a
+		// context with TLS of its own replaces it.
+		env, _, _, err := envTLS()
 		if err != nil {
-			return Target{Host: host, Named: ep.Named}, fmt.Errorf("could not read the TLS files of the Docker context %s: %w", ep.Context, err)
+			return Target{Host: host, Named: ep.Named}, err
 		}
-		cfg = c
+		cfg = env
+		if ep.TLS != nil {
+			c, err := ep.TLS.Config()
+			if err != nil {
+				return Target{Host: host, Named: ep.Named}, fmt.Errorf("could not read the TLS files of the Docker context %s: %w", ep.Context, err)
+			}
+			cfg = c
+		}
 	}
 	t, err := hostTarget(host, cfg)
 	t.APIVersion, t.Named, t.Given = version, ep.Named, host
@@ -142,6 +142,37 @@ func ResolveTarget() (Target, error) {
 		t.Context, t.Config = ep.Context, ep.Config
 	}
 	return t, err
+}
+
+// envTLS is the TLS the SDK's FromEnv sets up (WithTLSClientConfigFromEnv):
+// ca.pem, cert.pem and key.pem in DOCKER_CERT_PATH, with the engine's
+// certificate checked only when DOCKER_TLS_VERIFY is not empty. An empty
+// DOCKER_TLS_VERIFY still speaks TLS. certs is DOCKER_CERT_PATH made
+// absolute, and verify whether DOCKER_TLS_VERIFY was set; all are zero when
+// DOCKER_CERT_PATH is unset.
+func envTLS() (cfg *tls.Config, certs string, verify bool, err error) {
+	c := os.Getenv(client.EnvOverrideCertPath)
+	if c == "" {
+		return nil, "", false, nil
+	}
+	// The client reads a relative folder from Desktop's working directory;
+	// a command runs in a terminal with its own.
+	certs = c
+	if abs, err := filepath.Abs(c); err == nil {
+		certs = abs
+	}
+	verify = os.Getenv(client.EnvTLSVerify) != ""
+	cfg, err = tlsconfig.Client(tlsconfig.Options{
+		CAFile:             filepath.Join(certs, "ca.pem"),
+		CertFile:           filepath.Join(certs, "cert.pem"),
+		KeyFile:            filepath.Join(certs, "key.pem"),
+		InsecureSkipVerify: !verify,
+		MinVersion:         tls.VersionTLS12,
+	})
+	if err != nil {
+		return nil, "", false, fmt.Errorf("configure TLS from %s=%s: %w", client.EnvOverrideCertPath, c, err)
+	}
+	return cfg, certs, verify, nil
 }
 
 // overTCP reports a host the session reaches over tcp: tcp://, http:// or

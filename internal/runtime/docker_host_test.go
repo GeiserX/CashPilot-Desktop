@@ -21,6 +21,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
 	"github.com/GeiserX/CashPilot-Desktop/internal/dockerhost"
+	"github.com/GeiserX/CashPilot-Desktop/internal/enginesession"
 	"github.com/moby/moby/client"
 )
 
@@ -379,5 +380,97 @@ func TestDockerContextWithoutTheCLI(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	if got := dockerContext(); got != "colima" {
 		t.Fatalf("dockerContext = %q, want colima from the context store", got)
+	}
+}
+
+// The host-copy list's session speaks to an engine as dockerClient's client
+// does: with DOCKER_HOST unset, a tcp context that stores no TLS reaches a
+// TLS engine with DOCKER_CERT_PATH's, DOCKER_TLS_VERIFY set or empty, an
+// http:// DOCKER_HOST is tcp://, and a context's own TLS wins over
+// DOCKER_CERT_PATH's. In each case both list the engine's copy, or the
+// sweep would read nothing on the engine Desktop runs on.
+func TestSessionSpeaksAsDockerClient(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		set  func(t *testing.T, home, addr, certs string)
+	}{
+		{"a tcp context with no TLS, DOCKER_TLS_VERIFY=1", func(t *testing.T, home, addr, certs string) {
+			writeContext(t, home, "remote", "tcp://"+addr, true)
+			t.Setenv("DOCKER_CERT_PATH", certs)
+			t.Setenv("DOCKER_TLS_VERIFY", "1")
+		}},
+		{"a tcp context with no TLS, DOCKER_TLS_VERIFY empty", func(t *testing.T, home, addr, certs string) {
+			writeContext(t, home, "remote", "tcp://"+addr, true)
+			t.Setenv("DOCKER_CERT_PATH", certs)
+		}},
+		{"an http DOCKER_HOST", func(t *testing.T, home, addr, certs string) {
+			t.Setenv("DOCKER_HOST", "http://"+addr)
+			t.Setenv("DOCKER_CERT_PATH", certs)
+			t.Setenv("DOCKER_TLS_VERIFY", "1")
+		}},
+		{"a tcp context with its own TLS", func(t *testing.T, home, addr, certs string) {
+			dir := writeContextTLS(t, home, "remote", "tcp://"+addr, false, true)
+			for _, f := range []string{"ca.pem", "cert.pem", "key.pem"} {
+				data, err := os.ReadFile(filepath.Join(certs, f))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, f), data, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Another CA and client certificate, which the engine refuses.
+			other := filepath.Join(home, "other")
+			if err := os.MkdirAll(other, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			o, err := harness.NewDockerTLSCA(other)
+			if err != nil {
+				t.Fatal(err)
+			}
+			o.Close()
+			t.Setenv("DOCKER_CERT_PATH", other)
+			t.Setenv("DOCKER_TLS_VERIFY", "1")
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := dockerHostEnv(t)
+			certs := filepath.Join(home, "certs")
+			if err := os.MkdirAll(certs, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			d, err := harness.NewDockerTLSCA(certs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			d.SetEngineID("engine-a", false)
+			d.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:1", State: "running",
+				Labels: map[string]string{"cashpilot.managed": "true"}})
+			c.set(t, home, strings.TrimPrefix(d.Host(), "tcp://"), certs)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cli, err := dockerClient()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cli.Close()
+			if got, err := cli.ContainerList(ctx, client.ContainerListOptions{All: true}); err != nil || len(got.Items) != 1 {
+				t.Fatalf("dockerClient listed %+v, %v", got.Items, err)
+			}
+			tg, err := enginesession.ResolveTarget()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tg.Close()
+			s, err := openSession(ctx, tg)
+			if err != nil {
+				t.Fatalf("the session: %v", err)
+			}
+			defer s.Close()
+			if got, err := s.Client().ContainerList(ctx, client.ContainerListOptions{All: true}); err != nil || len(got.Items) != 1 {
+				t.Fatalf("the session listed %+v, %v", got.Items, err)
+			}
+		})
 	}
 }
