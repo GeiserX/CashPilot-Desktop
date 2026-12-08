@@ -42,6 +42,9 @@ import (
 
 type App struct {
 	ctx context.Context
+	// secureVMSweeper removes the host copies of the earners the Linux
+	// Secure VM runs (securevm_sweep.go); nil on other systems.
+	secureVMSweeper *hostCopySweeper
 	// imageUpdateHolds are the builds an app image update undid while the app runs.
 	imageUpdateHolds imageupdates.Holds
 	// minerRead is the LAN miners this computer reads (app_miners.go).
@@ -300,6 +303,7 @@ func (a *App) startCore(ctx context.Context) error {
 	a.services = services.NewManager(a.runtime, a.catalog, a.store)
 	a.services.Register(runtime.NativeRuntimeKind, a.native)
 	a.loadCustom()
+	a.wireSecureVMSweep(ctx)
 	// Exchange rates power the earnings summary and persist USD rates on each
 	// collected reading. Kick a best-effort initial fetch and a periodic refresh;
 	// a failed fetch must never fail Startup (the summary is stale-graceful and
@@ -1720,6 +1724,7 @@ func (a *App) deployService(slug string, values map[string]string, opts services
 		return store.Deployment{}, nil, err
 	}
 	deployment, walletResult, deployErr := a.services.DeployWallet(a.ctx, slug, creds, opts)
+	deployErr = gateText(deployErr)
 	if deployErr != nil && deployment.Slug == "" {
 		a.emitError("deploy", deployErr)
 		return store.Deployment{}, nil, deployErr
@@ -1815,6 +1820,7 @@ func (a *App) StartService(slug string) error {
 		return err
 	}
 	if err := a.services.Start(a.ctx, slug); err != nil {
+		err = gateText(err)
 		a.emitError("start", err)
 		return err
 	}
@@ -1827,6 +1833,7 @@ func (a *App) RestartService(slug string) error {
 		return err
 	}
 	if err := a.services.Restart(a.ctx, slug); err != nil {
+		err = gateText(err)
 		a.emitError("restart", err)
 		return err
 	}
@@ -1920,6 +1927,7 @@ func (a *App) StartServiceCopy(slug string, n int) error {
 		return err
 	}
 	if err := a.services.StartCopy(a.ctx, slug, n); err != nil {
+		err = gateText(err)
 		a.emitError("start", err)
 		return err
 	}

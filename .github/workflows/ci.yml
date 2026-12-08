@@ -92,11 +92,16 @@ jobs:
       # Run beside the other packages, it more than doubled the root
       # package's time and pushed it past the 10-minute test timeout, while
       # each package alone takes about 3 minutes. So it runs on its own.
+      # The root package runs on its own too: beside the others it took
+      # 440 to 530 s on windows-latest, its SQLite syncs slowed by the
+      # other packages' disk work, and the Linux Secure VM's tests pushed
+      # it past the 10 minutes.
       - name: Test
         if: '!matrix.race'
         shell: bash
         run: |
-          go test $(go list ./... | grep -v '/internal/winvm$')
+          go test $(go list ./... | grep -v '/internal/winvm$' | grep -vx 'github.com/GeiserX/CashPilot-Desktop')
+          go test .
           go test ./internal/winvm/
 
       # The Secure VM's lab build (winvmlab) honours lab settings a product

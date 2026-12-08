@@ -52,6 +52,9 @@ type Status struct {
 	// with a Copy button: Linux's first install, or a sudo line when pkexec
 	// cannot ask. "" when there is none.
 	AdminCommand string `json:"adminCommand"`
+	// RemoveHostCopies offers to remove the host copies Desktop made of the
+	// earners the VM runs, before Linux's first install. Their settings stay.
+	RemoveHostCopies bool `json:"removeHostCopies"`
 	// Available is whether this computer can have a Secure VM at all; when it
 	// cannot, Unavailable says why in one line.
 	Available   bool   `json:"available"`
@@ -214,6 +217,10 @@ type App struct {
 	Note string `json:"note"`
 	// Layers lists the protection layers this earner really got.
 	Layers []string `json:"layers"`
+	// Record is Desktop's own record of a placement in the VM (Linux):
+	// "deploying" (a deploy that may still finish; the page offers Try
+	// again), "placed", "removing", or "" when there is none.
+	Record string `json:"record"`
 }
 
 // Layer names an earner can get.
@@ -231,6 +238,19 @@ type RemoveResult struct {
 	Removed []string `json:"removed"`
 	Kept    []string `json:"kept"`
 	Left    []string `json:"left"`
+}
+
+// UndoPlan is what Undo will delete and keep, read before it runs (Linux):
+// the names of the earners in the VM, which go with it, and a preview of
+// what remove keeps on this computer, each "<what>: <undo>".
+type UndoPlan struct {
+	Earners []string `json:"earners"`
+	Kept    []string `json:"kept"`
+}
+
+// UndoPlanner is an engine that can say what Undo will do before it runs.
+type UndoPlanner interface {
+	UndoPlan(ctx context.Context) (UndoPlan, error)
 }
 
 // Progress reports a long step.

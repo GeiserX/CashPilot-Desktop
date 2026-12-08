@@ -186,6 +186,8 @@ export function SecureVMPickISO():Promise<string>;
 
 export function SecureVMPlace(arg1:string,arg2:string):Promise<void>;
 
+export function SecureVMRemoveHostCopies():Promise<Array<string>>;
+
 export function SecureVMSetMedia(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function SecureVMStart():Promise<void>;
@@ -195,6 +197,8 @@ export function SecureVMStatus():Promise<securevm.Status>;
 export function SecureVMStop():Promise<void>;
 
 export function SecureVMUndo():Promise<securevm.RemoveResult>;
+
+export function SecureVMUndoPlan():Promise<securevm.UndoPlan>;
 
 export function SecureVMVerify():Promise<securevm.Proof>;
 

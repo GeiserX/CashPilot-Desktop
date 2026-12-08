@@ -148,7 +148,7 @@ func (m *Manager) Restore(ctx context.Context, slug string, credentials map[stri
 		status = "created"
 	}
 	deployment := store.Deployment{Slug: slug, ContainerID: res.ContainerID, Name: res.Name, Image: res.Image, Status: status, Runtime: defaultRuntimeKind}
-	if err := m.store.UpsertDeployment(deployment); err != nil {
+	if err := m.store.RecordDeployment(deployment); err != nil {
 		return res, errors.New(i18n.T("go.services.restore.notRecorded", "name", svc.Name, "error", err))
 	}
 	m.ClearRemovedMark(slug)

@@ -12,8 +12,11 @@ import (
 	"sync"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
+
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/noderead"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
@@ -576,7 +579,7 @@ func (m *Manager) DeployWallet(ctx context.Context, slug string, credentials map
 		CPUPercent:  info.CPUPercent,
 		MemoryMB:    info.MemoryMB,
 	}
-	if err := m.store.UpsertDeployment(deployment); err != nil {
+	if err := m.store.RecordDeployment(deployment); err != nil {
 		return deployment, nil, err
 	}
 	m.ClearRemovedMark(slug)
@@ -745,7 +748,95 @@ func (m *Manager) PlanRemoval(ctx context.Context, slug string) (runtime.Removal
 // deploy saves its copy record before the copy starts, and a removal in between
 // would take the record and leave the new copy running with none.
 func (m *Manager) Remove(ctx context.Context, slug string, deleteData, allowCritical bool) error {
+	return m.remove(ctx, slug, deleteData, allowCritical, "", nil)
+}
+
+// ErrDeploymentSuperseded is a removal of a deployment row that is gone, or
+// replaced by a later deploy of the slug, since the caller read it. The
+// removal leaves the row as it is: there is nothing left of the row it read.
+var ErrDeploymentSuperseded = errors.New("the deployment was removed, or deployed again, since it was read")
+
+// RemoveOnEngine is Remove with the data kept, of the deployment row whose
+// Generation is gen, on the Docker engine ref names: its address, the socket
+// file a list read there and the ID it gave.
+//
+// Under the service's deploy lock it reads the row again. With no row, or a
+// row of another generation, it returns ErrDeploymentSuperseded and touches
+// nothing: no container, no event, no removal mark. Otherwise it removes as
+// Remove does, with two differences. The service's own container goes by
+// the ID the row names, not by its name, so a container a later deploy made
+// under the same name is never the one removed; a row with no ID goes by
+// name. Copies 2 and up and proxied copies still go by their names, as Remove
+// takes them: a deploy of the slug in another process, between the row read
+// and those steps, can lose its copies and proxied copies. The deploy lock
+// holds only within this process. And the row goes only while it is still
+// generation gen, with the removal mark in the same transaction, and no mark
+// once a row of the slug is there again (store.RemoveDeploymentGeneration).
+// Every deploy gives the row a new generation (store.RecordDeployment), and
+// so does a refresh that writes another container's ID into the row
+// (store.UpsertDeployment), so when another process removed it, or deployed
+// again, in between, the new row stays, and the removal returns ErrDeploymentSuperseded with no event
+// and no mark. An empty gen reads no row and deletes the row whatever it
+// is, as Remove does.
+//
+// With an address in ref, the removal runs on one session on the engine
+// Desktop resolves (runtime.OpenEngine), opened after the row read: every
+// Docker request it sends, the proxied copies' gates included, rides the one
+// connection the engine was checked on. The engine Desktop resolves at
+// another address, another engine at ref's address, or another socket file
+// there with no ID to check, fail with runtime.ErrEngineChanged before
+// anything but _ping and /info is sent, and the row stays. So does a
+// connection the engine closes in the middle (enginesession.ErrLost). Only a
+// service on the Docker provider with its own container goes this way: a
+// routed service, or one on another runtime, is refused with
+// ErrNotOnEngine, and its row stays. A ref with no address goes as the
+// Remove button does, on a client of whatever engine Desktop resolves.
+func (m *Manager) RemoveOnEngine(ctx context.Context, slug string, ref allow.EngineRef, gen string) error {
+	if ref.Addr == "" {
+		return m.remove(ctx, slug, false, false, gen, nil)
+	}
+	return m.remove(ctx, slug, false, false, gen, &ref)
+}
+
+// ErrNotOnEngine is a removal on one engine (RemoveOnEngine) of a service
+// that has no container of its own on the Docker provider: a routed service,
+// or one on another runtime. The row stays.
+var ErrNotOnEngine = fmt.Errorf("the service has no container of its own on a Docker engine: %w", runtime.ErrEngineChanged)
+
+// engineRemover is what a removal sends to one engine: the Docker provider
+// bound to a session's client (runtime.Bound).
+type engineRemover interface {
+	Remove(ctx context.Context, slug string, opts runtime.RemoveOptions) error
+	Copies(ctx context.Context, slug string) ([]int, error)
+	RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int) error
+	RemoveAllProxied(ctx context.Context, slug string) ([]string, error)
+}
+
+// remove is Remove, and RemoveOnEngine when gen is set. With on, the
+// removal goes on one session on the engine on names (RemoveOnEngine).
+func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCritical bool, gen string, on *allow.EngineRef) error {
 	defer m.lockDeploy(slug)()
+	containerID := ""
+	if gen != "" {
+		dep, ok, err := m.store.GetDeployment(slug)
+		if err != nil {
+			return err
+		}
+		if !ok || dep.Generation != gen {
+			return fmt.Errorf("%s: %w", slug, ErrDeploymentSuperseded)
+		}
+		containerID = dep.ContainerID
+	}
+	var bound engineRemover
+	if on != nil {
+		b, done, err := m.onEngine(ctx, slug, *on)
+		if err != nil {
+			m.store.RecordEvent(slug, "remove_error", err.Error())
+			return err
+		}
+		defer done()
+		bound = b
+	}
 	if id, ok := m.Route(slug); ok {
 		// No container of its own: its copy is the service. Its volumes stay, as a
 		// proxied copy's do (docs/proxies.md): the plan the UI asks with reads the
@@ -763,8 +854,28 @@ func (m *Manager) Remove(ctx context.Context, slug string, deleteData, allowCrit
 		AllowCritical: allowCritical,
 		Critical:      m.criticalTargets(slug),
 		StopTimeout:   m.stopTimeout(slug),
+		ContainerID:   containerID,
 	}
 	provider := m.providerForSlug(slug)
+	// remover, copier and removeProxied send the removal's steps: to the
+	// provider, or on a removal on one engine to the provider bound to it.
+	var remover interface {
+		Remove(ctx context.Context, slug string, opts runtime.RemoveOptions) error
+	} = provider
+	var copier copyLister
+	if cp, ok := provider.(runtime.CopyProvider); ok {
+		copier = cp
+	}
+	removeProxied := m.removeAllProxied
+	if bound != nil {
+		remover, copier = bound, bound
+		removeProxied = func(ctx context.Context, slug string) error {
+			if _, err := bound.RemoveAllProxied(ctx, slug); err != nil {
+				return err
+			}
+			return m.store.DeleteProxiedCopiesOf(slug)
+		}
+	}
 	// A delete the critical-data check refuses must cost nothing, so it is asked
 	// before the proxied copies go. A plan that cannot be read stops the delete
 	// here too, approved or not: provider.Remove reads it again and would fail
@@ -783,7 +894,7 @@ func (m *Manager) Remove(ctx context.Context, slug string, deleteData, allowCrit
 	// running for a service the app no longer shows. Their own volumes stay, even
 	// with deleteData: the plan above names the service's volumes only, and a copy
 	// added again keeps its identity (docs/proxies.md).
-	if err := m.removeAllProxied(ctx, slug); err != nil {
+	if err := removeProxied(ctx, slug); err != nil {
 		m.store.RecordEvent(slug, "remove_error", "proxied copies: "+err.Error())
 		return err
 	}
@@ -792,7 +903,7 @@ func (m *Manager) Remove(ctx context.Context, slug string, deleteData, allowCrit
 	// dashboard and Remove can be retried; the other order would leave running
 	// copies with no row to show them under. Copies have no volumes, so the
 	// critical-data refusal below can never be what stops the first copy after them.
-	if copier, ok := provider.(runtime.CopyProvider); ok {
+	if copier != nil {
 		copies, err := copier.Copies(ctx, slug)
 		if err != nil {
 			m.store.RecordEvent(slug, "remove_error", err.Error())
@@ -805,20 +916,70 @@ func (m *Manager) Remove(ctx context.Context, slug string, deleteData, allowCrit
 			}
 		}
 	}
-	if err := provider.Remove(ctx, slug, opts); err != nil {
-		m.store.RecordEvent(slug, "remove_error", err.Error())
-		return err
+	// The engine Desktop uses answered that it holds no container of the
+	// service and nothing set aside: the container is gone already, for
+	// example removed with the docker CLI. Remove is how the user says it is
+	// gone for good, so the row goes too. Without this the row stays for
+	// ever, and on Linux it keeps the Secure VM's install refused
+	// (securevm_linuxdeps.go). An engine that cannot be reached is no answer:
+	// that error still stops here and keeps the row.
+	gone := false
+	if err := remover.Remove(ctx, slug, opts); err != nil {
+		if !cerrdefs.IsNotFound(err) {
+			m.store.RecordEvent(slug, "remove_error", err.Error())
+			return err
+		}
+		gone = true
 	}
 	m.setCopies(slug, nil)
-	if err := m.store.DeleteDeployment(slug); err != nil {
+	if gen == "" {
+		if err := m.store.DeleteDeployment(slug); err != nil {
+			return err
+		}
+	} else if deleted, err := m.store.RemoveDeploymentGeneration(slug, gen); err != nil {
+		m.store.RecordEvent(slug, "remove_error", err.Error())
 		return err
+	} else if !deleted {
+		return fmt.Errorf("%s: %w", slug, ErrDeploymentSuperseded)
 	}
 	detail := "container removed, stored data kept"
-	if deleteData {
+	switch {
+	case gone:
+		detail = "the container was already gone; the row is cleared, stored data kept"
+	case deleteData:
 		detail = "container and stored data removed"
 	}
 	m.store.RecordEvent(slug, "removed", detail)
+	if gen != "" {
+		// RemoveDeploymentGeneration wrote the mark with the delete.
+		return nil
+	}
 	return m.markRemoved(slug)
+}
+
+// copyLister is the part of runtime.CopyProvider a removal uses.
+type copyLister interface {
+	Copies(ctx context.Context, slug string) ([]int, error)
+	RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int) error
+}
+
+// onEngine opens the session of a removal on the engine ref names, and binds
+// the Docker provider to it. A routed service, or one whose row names
+// another runtime, is refused before anything is opened (ErrNotOnEngine).
+// done closes the session.
+func (m *Manager) onEngine(ctx context.Context, slug string, ref allow.EngineRef) (engineRemover, func(), error) {
+	if _, ok := m.Route(slug); ok {
+		return nil, nil, fmt.Errorf("%s is routed through a proxy: %w", slug, ErrNotOnEngine)
+	}
+	docker, ok := m.providerForSlug(slug).(*runtime.DockerProvider)
+	if !ok {
+		return nil, nil, fmt.Errorf("%s: %w", slug, ErrNotOnEngine)
+	}
+	s, err := runtime.OpenEngine(ctx, ref)
+	if err != nil {
+		return nil, nil, err
+	}
+	return docker.On(s.Client()), func() { _ = s.Close() }, nil
 }
 
 // markRemoved records the removal for the reminders: the saved credentials stay,

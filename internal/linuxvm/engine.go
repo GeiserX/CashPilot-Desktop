@@ -6,15 +6,21 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/dockerhost"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
+	"github.com/GeiserX/CashPilot-Desktop/internal/workerapi"
 )
 
 // Engine is the Linux Secure VM as the app sees it. It runs as the user and
@@ -24,11 +30,17 @@ import (
 type Engine struct {
 	d Deps
 
-	mu       sync.Mutex
-	busy     string
-	step     string
-	fraction float64
-	lastErr  string
+	mu   sync.Mutex
+	busy string
+	// placing is the slug a Place into the VM works on while busy is
+	// "place"; "" otherwise. Its deploying row is in flight, not stuck.
+	placing string
+	// placeWatches each collect the slug of every Place into the VM that
+	// runs while it is open (watchPlacing).
+	placeWatches map[*[]string]struct{}
+	step         string
+	fraction     float64
+	lastErr      string
 	// admin is the command the page shows for the user to run as root: the
 	// install command, or a sudo line when pkexec cannot ask. It stays until
 	// the next action.
@@ -41,17 +53,52 @@ type Engine struct {
 	// line replaces that result. Both go with the next action.
 	removeBefore *fileID
 	removal      *securevm.RemoveResult
-	cache        workerCache
+	// oursPending is set when Install found host copies Desktop made, which
+	// the page offers to remove. hostNote is Install's line about the
+	// sockets it skipped. Both go with the next action.
+	oursPending bool
+	hostNote    string
+	cache       workerCache
+	// lastList is the last listing the worker gave, for lastListInstall,
+	// asked for at lastListAt. A read that fails keeps it, so UndoPlan still
+	// names the earners it showed; a listing that succeeds replaces it, an
+	// empty one too. The listing asked for last wins, whatever any read
+	// after it did: a later read that fails, and whose answer the cache
+	// keeps, does not throw away an older listing that succeeded.
+	lastList        []Container
+	lastListInstall string
+	lastListAt      time.Time
+	// gone maps a slug to the container Out of the VM checked absent, for
+	// goneInstall. The worker's listing can show it for up to 600 s more, so
+	// the listing hides that id, and only that id, until a listing stops
+	// showing it. Only a listing that becomes lastList ends a note, and only
+	// one asked for once the note was made (pruneGone): an older listing,
+	// or one a newer listing superseded, never does.
+	gone        map[string]goneNote
+	goneInstall string
 	// afterRemoveRead, when set (tests only), runs in readSudoRemove after
 	// it read a new remove.json and before it takes the result.
 	afterRemoveRead func()
+	// afterCacheRead, when set (tests only), runs in askWorker once it read
+	// the cache. afterUndoList runs in UndoPlan once it read lastList.
+	afterCacheRead, afterUndoList func()
+	// placeMu is held by every Place. reconcile only tries it, so a listing
+	// read while a Place runs waits for the next refresh.
+	placeMu sync.Mutex
 }
 
-// Worker is the guest's worker as the engine reads it (Client).
+// Worker is the guest's worker as the engine reads it and places earners in
+// it (Client). DeployState is a read with ReadTimeout; DeployChecked and
+// Remove are writes with the worker's own timeouts.
 type Worker interface {
 	Status(ctx context.Context) (WorkerStatus, error)
 	Containers(ctx context.Context) ([]Container, error)
+	DeployState(ctx context.Context, slug string) (workerapi.DeployTargetState, error)
+	DeployChecked(ctx context.Context, slug string, spec workerapi.DeploySpec, timeout time.Duration) (workerapi.DeployResult, error)
+	Remove(ctx context.Context, slug string) (RemoveReply, error)
 }
+
+var _ Worker = (*Client)(nil)
 
 // Deps is what the engine works with. Every side effect goes through it, and
 // every root file is read under Root, so tests use a temporary folder.
@@ -82,8 +129,31 @@ type Deps struct {
 	CacheDir func() (string, error)
 	// HostCopies lists the host copies of the allowlisted earners on every
 	// engine Desktop can open. The install command is shown only once it
-	// returns an empty list; an error keeps it hidden, with the reason.
-	HostCopies func(ctx context.Context) ([]string, error)
+	// lists no copy; an error keeps it hidden, with the reason.
+	HostCopies func(ctx context.Context) (allow.Scan, error)
+	// InstallSeen is told the install_id of this user's install.json on
+	// every read, in any phase but removed. It starts the sweep of host
+	// copies once per install, and returns what the sweep did, as lines
+	// for Changes. nil does nothing.
+	InstallSeen func(installID string) []string
+	// Query runs argv as the user, with no shell: the package checks of
+	// UndoPlan. It never runs anything as root.
+	Query func(ctx context.Context, argv []string) (stdout []byte, exit int, err error)
+	// Placements is Desktop's record of the earners it put in the VM. nil
+	// refuses every Place.
+	Placements PlacementStore
+	// Service is the catalog entry of slug.
+	Service func(slug string) (catalog.Service, bool)
+	// Settings are slug's saved settings, and whether they are complete
+	// enough to deploy it.
+	Settings func(slug string) (stored map[string]string, configured bool, err error)
+	// HostnamePrefix is the prefix of the device names Desktop gives;
+	// LocalHostname is this computer's name, as the form shows {hostname}.
+	HostnamePrefix func() string
+	LocalHostname  func() string
+	// Apps are the allowlisted earners the page lists, with whether each
+	// runs on this computer.
+	Apps func() []AppSpec
 	// Poll is how often Verify reads status.json; 0 is 3 s.
 	Poll time.Duration
 	// VerifyWait is how long Verify waits for a pending proof; 0 is 195 s:
@@ -96,18 +166,21 @@ type Deps struct {
 // tap are what they were. When two calls overlap, the reading of the call
 // that started last stays, whichever ends first.
 type workerCache struct {
-	key       string
+	key string
+	// installID is the install whose worker gave this reading.
+	installID string
 	at        time.Time
 	status    *WorkerStatus
 	err       error
 	listingOK bool
 	listErr   error
 	managed   int
+	list      []Container
 }
 
 // NewEngine is the product engine. hostCopies is the host-copy list that
 // gates the install command.
-func NewEngine(hostCopies func(ctx context.Context) ([]string, error)) *Engine {
+func NewEngine(hostCopies func(ctx context.Context) (allow.Scan, error)) *Engine {
 	return NewEngineWith(Deps{HostCopies: hostCopies})
 }
 
@@ -150,9 +223,27 @@ func NewEngineWith(d Deps) *Engine {
 		d.CacheDir = os.UserCacheDir
 	}
 	if d.HostCopies == nil {
-		d.HostCopies = func(context.Context) ([]string, error) {
-			return nil, errors.New(i18n.T("go.linuxvm.hostCopiesUnchecked"))
+		d.HostCopies = func(context.Context) (allow.Scan, error) {
+			return allow.Scan{}, errors.New("no host-copy list")
 		}
+	}
+	if d.Query == nil {
+		d.Query = func(ctx context.Context, argv []string) ([]byte, int, error) {
+			out, _, exit, err := runCommand(ctx, argv)
+			return out, exit, err
+		}
+	}
+	if d.Service == nil {
+		d.Service = func(string) (catalog.Service, bool) { return catalog.Service{}, false }
+	}
+	if d.Settings == nil {
+		d.Settings = func(string) (map[string]string, bool, error) { return nil, false, nil }
+	}
+	if d.HostnamePrefix == nil {
+		d.HostnamePrefix = func() string { return "" }
+	}
+	if d.LocalHostname == nil {
+		d.LocalHostname = func() string { return "" }
 	}
 	if d.Poll <= 0 {
 		d.Poll = 3 * time.Second
@@ -202,13 +293,26 @@ func (e *Engine) isFile(p string) bool {
 // begin marks an action as running; only one runs at a time. It clears the
 // last error and the admin command: they belong to the last action.
 func (e *Engine) begin(action string, progress securevm.Progress) (securevm.Progress, func(error) error, error) {
+	return e.beginPlacing(action, "", progress)
+}
+
+// beginPlacing is begin that also notes the slug a Place into the VM works
+// on, under the same lock as busy, so Status never sees one without the
+// other.
+func (e *Engine) beginPlacing(action, placing string, progress securevm.Progress) (securevm.Progress, func(error) error, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.busy != "" {
 		return nil, nil, errors.New(i18n.T("go.macvm.busy", "action", e.busy))
 	}
-	e.busy, e.step, e.fraction, e.lastErr, e.admin = action, "", -1, "", ""
+	e.busy, e.placing, e.step, e.fraction, e.lastErr, e.admin = action, placing, "", -1, "", ""
+	if placing != "" {
+		for w := range e.placeWatches {
+			*w = append(*w, placing)
+		}
+	}
 	e.removeBefore, e.removal = nil, nil
+	e.oursPending, e.hostNote = false, ""
 	p := func(step string, fraction float64) {
 		e.mu.Lock()
 		e.step, e.fraction = step, fraction
@@ -219,7 +323,7 @@ func (e *Engine) begin(action string, progress securevm.Progress) (securevm.Prog
 	}
 	end := func(err error) error {
 		e.mu.Lock()
-		e.busy, e.step, e.fraction = "", "", -1
+		e.busy, e.placing, e.step, e.fraction = "", "", "", -1
 		if err != nil {
 			e.lastErr = err.Error()
 		}
@@ -229,19 +333,47 @@ func (e *Engine) begin(action string, progress securevm.Progress) (securevm.Prog
 	return p, end, nil
 }
 
+// watchPlacing collects the slug of every Place into the VM that runs from
+// now until stop: the one that runs now and each one that begins. stop
+// returns them.
+func (e *Engine) watchPlacing() (stop func() []string) {
+	w := new([]string)
+	e.mu.Lock()
+	if e.placing != "" {
+		*w = append(*w, e.placing)
+	}
+	if e.placeWatches == nil {
+		e.placeWatches = map[*[]string]struct{}{}
+	}
+	e.placeWatches[w] = struct{}{}
+	e.mu.Unlock()
+	return func() []string {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		delete(e.placeWatches, w)
+		return *w
+	}
+}
+
 func (e *Engine) setAdmin(cmd string) {
 	e.mu.Lock()
 	e.admin = cmd
 	e.mu.Unlock()
 }
 
-// Status reads the files root writes and asks the guest's worker. It changes
-// nothing. The worker calls share one ReadTimeout.
+// Status reads the files root writes and asks the guest's worker. It never
+// writes root's files or touches the VM. It does keep Desktop's own
+// bookkeeping: it clears the placement records install.json no longer
+// backs, confirms or adds records from a new listing (reconcile), and tells
+// InstallSeen this user's install, which starts the sweep of host copies
+// once per install. The worker calls share one ReadTimeout, and an adoption
+// in reconcile gets one more.
 func (e *Engine) Status(ctx context.Context) securevm.Status {
 	return Map(e.read(ctx))
 }
 
-// read collects every reading, with no writes.
+// read collects every reading. Its only writes are Desktop's own records
+// (readRecords, reconcile) and the sweep InstallSeen starts.
 func (e *Engine) read(ctx context.Context) Readings {
 	r := Readings{
 		Arch:       e.d.Arch,
@@ -280,11 +412,21 @@ func (e *Engine) read(ctx context.Context) Readings {
 	if r.Install != nil {
 		r.LockHeld, r.LockErr = e.d.LockHeld(e.path(InstallLock))
 	}
+	if e.d.Apps != nil {
+		r.Apps = e.d.Apps()
+	}
+	e.readRecords(&r)
 	e.readSudoRemove()
 	e.mu.Lock()
-	r.Busy, r.Step, r.Fraction, r.LastErr, r.AdminCommand = e.busy, e.step, e.fraction, e.lastErr, e.admin
+	r.Busy, r.Placing, r.Step, r.Fraction, r.LastErr, r.AdminCommand = e.busy, e.placing, e.step, e.fraction, e.lastErr, e.admin
 	r.Removal = e.removal
+	r.RemoveHostCopies, r.HostNote = e.oursPending, e.hostNote
 	e.mu.Unlock()
+	// ParseInstall has checked install_id is 32 hex digits.
+	if in := r.Install; in != nil && in.Phase != PhaseRemoved && in.OwnerUID != nil && *in.OwnerUID == r.UID &&
+		e.d.InstallSeen != nil {
+		r.SweepChanges = e.d.InstallSeen(in.InstallID)
+	}
 
 	in, s := r.Install, r.Status
 	if in == nil || in.Phase != PhaseReady || in.ScriptSHA != ScriptSHA256 || s == nil ||
@@ -336,6 +478,8 @@ func (e *Engine) readSudoRemove() {
 	e.removal, e.lastErr = &out, ""
 	if len(res.Left) > 0 {
 		e.lastErr = i18n.T("go.linuxvm.leftBehind")
+	} else {
+		e.clearRecords()
 	}
 }
 
@@ -344,11 +488,26 @@ func (e *Engine) askWorker(ctx context.Context, r *Readings) {
 	in, s := r.Install, r.Status
 	key := strings.Join([]string{r.BootID, in.InstallID, strconv.FormatInt(s.Gen, 10), s.Guest, s.Tap}, "|")
 	now := e.d.Now()
+	// A cached listing is filtered with the notes as they are when it is
+	// read, under the same lock: a read that stores a newer listing and
+	// ends a note then comes before both or after both.
 	e.mu.Lock()
 	c := e.cache
+	cached := c.key == key && now.Sub(c.at) >= 0 && now.Sub(c.at) <= WorkerFresh
+	var cachedView []Container
+	if cached && c.listingOK {
+		cachedView = e.hideGoneLocked(in.InstallID, c.list)
+	}
+	hook := e.afterCacheRead
 	e.mu.Unlock()
-	if c.key != key || now.Sub(c.at) < 0 || now.Sub(c.at) > WorkerFresh {
-		c = workerCache{key: key, at: now}
+	if hook != nil {
+		hook()
+	}
+	// visible is a listing this read asked for, without the noted ids.
+	var visible []Container
+	fresh := false
+	if !cached {
+		c = workerCache{key: key, installID: in.InstallID, at: now}
 		t, err := TargetOf(*in)
 		if err != nil {
 			c.err, c.listErr = err, err
@@ -361,18 +520,132 @@ func (e *Engine) askWorker(ctx context.Context, r *Readings) {
 			} else {
 				c.status = &ws
 				list, err := w.Containers(wctx)
-				c.listingOK, c.listErr, c.managed = err == nil, err, len(list)
+				c.listingOK, c.listErr = err == nil, err
+				if err == nil {
+					// The cache keeps the listing as the worker gave it,
+					// and each reader hides the noted ids. A note that
+					// ends between two reads then leaves no container
+					// hidden.
+					visible = e.hideGone(in.InstallID, list)
+					c.list, c.managed, fresh = list, len(visible), true
+				}
 			}
 			cancel()
+			if c.listingOK {
+				// Only a listing read now, never a cached one.
+				e.reconcile(ctx, w, in.InstallID, visible)
+				e.readRecords(r)
+			}
 		}
 		e.mu.Lock()
 		if cur := e.cache; cur.key != key || !cur.at.After(c.at) {
 			e.cache = c
 		}
+		// The listing asked for last becomes lastList, and it alone may end
+		// a note. Gated by the cache instead, a later read that failed would
+		// drop it.
+		if c.listingOK && (e.lastListInstall != c.installID || !e.lastListAt.After(c.at)) {
+			e.lastList, e.lastListInstall, e.lastListAt = c.list, c.installID, c.at
+			e.pruneGone(c.installID, c.list, c.at)
+		}
 		e.mu.Unlock()
 	}
 	r.Worker, r.WorkerErr, r.WorkerAge = c.status, c.err, now.Sub(c.at)
 	r.ListingOK, r.ListingErr, r.Managed = c.listingOK, c.listErr, c.managed
+	if c.listingOK {
+		// A cached listing read before a removal hides its id too. Each
+		// listing hides what the notes hid when this read took it, so a
+		// note another read ended since cannot bring a removed container
+		// back into the facts this read returns.
+		src := cachedView
+		if fresh {
+			src = visible
+		}
+		r.Listing = e.hideGone(in.InstallID, src)
+		r.Managed = len(r.Listing)
+	}
+}
+
+// goneNote is a container Out of the VM checked absent, at the time it did.
+type goneNote struct {
+	id string
+	at time.Time
+}
+
+// hideGone is list without the containers Out of the VM checked absent.
+// Another install's notes go. It never ends a note (pruneGone).
+func (e *Engine) hideGone(installID string, list []Container) []Container {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.hideGoneLocked(installID, list)
+}
+
+// hideGoneLocked is hideGone with e.mu held.
+func (e *Engine) hideGoneLocked(installID string, list []Container) []Container {
+	if e.goneInstall != installID {
+		e.gone, e.goneInstall = nil, installID
+	}
+	if len(e.gone) == 0 {
+		return list
+	}
+	out := make([]Container, 0, len(list))
+	for _, c := range list {
+		if goneShows(e.gone[c.Slug], c) {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// goneShows reports a listed container that is the noted one.
+func goneShows(n goneNote, c Container) bool {
+	return len(c.ContainerID) >= 12 && strings.HasPrefix(n.id, c.ContainerID)
+}
+
+// pruneGone ends each note that list, asked for at at, no longer shows. A
+// note made after at stays: the listing may predate the removal it notes.
+// e.mu is held.
+func (e *Engine) pruneGone(installID string, list []Container, at time.Time) {
+	if e.goneInstall != installID {
+		e.gone, e.goneInstall = nil, installID
+	}
+	for slug, n := range e.gone {
+		if n.at.After(at) {
+			continue
+		}
+		shown := false
+		for _, c := range list {
+			if c.Slug == slug && goneShows(n, c) {
+				shown = true
+				break
+			}
+		}
+		if !shown {
+			delete(e.gone, slug)
+		}
+	}
+}
+
+// noteGone notes that container, slug's, was checked absent; forgetGone
+// ends slug's note.
+func (e *Engine) noteGone(installID, slug, container string) {
+	if !workerapi.ContainerRef(container) {
+		return
+	}
+	at := e.d.Now()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.goneInstall != installID || e.gone == nil {
+		e.gone, e.goneInstall = map[string]goneNote{}, installID
+	}
+	e.gone[slug] = goneNote{id: container, at: at}
+}
+
+func (e *Engine) forgetGone(slug string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.gone, slug)
 }
 
 // Install shows the one command that installs the VM as root, once no host
@@ -394,12 +667,29 @@ func (e *Engine) Install(ctx context.Context, progress securevm.Progress) error 
 		return end(errors.New(i18n.T("go.linuxvm.undoFirst")))
 	}
 	p(i18n.T("go.linuxvm.checkingHost"), -1)
-	names, err := e.d.HostCopies(ctx)
+	scan, err := e.d.HostCopies(ctx)
 	if err != nil {
 		return end(errors.New(i18n.T("go.linuxvm.hostCopiesUnread", "error", err.Error())))
 	}
-	if len(names) > 0 {
-		return end(errors.New(i18n.T("go.linuxvm.hostCopies", "names", strings.Join(names, ", "))))
+	ours, _ := HostCopyNames(scan)
+	others := OtherCopyCommands(scan)
+	e.mu.Lock()
+	e.oursPending = len(ours) > 0
+	if len(scan.Skipped) > 0 {
+		// Not a refusal: Desktop cannot read those sockets, so it names them
+		// as not checked.
+		e.hostNote = i18n.T("go.linuxvm.socketsSkipped", "sockets", strings.Join(scan.Skipped, ", "))
+	}
+	e.mu.Unlock()
+	var refusals []string
+	if len(ours) > 0 {
+		refusals = append(refusals, i18n.T("go.linuxvm.hostCopies", "names", strings.Join(ours, ", ")))
+	}
+	if len(others) > 0 {
+		refusals = append(refusals, i18n.T("go.linuxvm.hostCopiesOther", "commands", strings.Join(others, "; ")))
+	}
+	if len(refusals) > 0 {
+		return end(errors.New(strings.Join(refusals, " ")))
 	}
 	path, err := e.writeScript()
 	if err != nil {
@@ -610,6 +900,10 @@ func (e *Engine) Undo(ctx context.Context, progress securevm.Progress) (securevm
 	if code == 0 || code == 1 {
 		if res, ok := e.removeResult(before, stdout); ok {
 			out := pageRemoval(res)
+			if len(res.Left) == 0 {
+				// The VM is gone, with every earner in it.
+				e.clearRecords()
+			}
 			if len(res.Left) > 0 {
 				return out, end(errors.New(i18n.T("go.linuxvm.leftBehind")))
 			}
@@ -679,13 +973,116 @@ func (e *Engine) removeFile(before fileID) (RemoveJSON, fileID, bool) {
 	return RemoveJSON{}, fileID{}, false
 }
 
-// Place is step 5 of the design (the gate and the allowlist come with it).
-// Until then nothing is placed, and nothing on this computer is touched.
-func (e *Engine) Place(context.Context, string, securevm.Placement, securevm.Progress) error {
-	return errors.New(i18n.T("go.linuxvm.placeLater"))
-}
-
 // OpenScreen: the Linux guest has no screen (Status.NoScreen).
 func (e *Engine) OpenScreen(context.Context, string) error {
 	return errors.New(i18n.T("go.linuxvm.noScreen"))
+}
+
+// HostCopyNames are the names of the host copies Desktop made, and of the
+// others, each sorted and once. The page names the others with
+// OtherCopyCommands, which says how to remove each from its engine.
+func HostCopyNames(scan allow.Scan) (ours, others []string) {
+	for _, c := range scan.Copies {
+		if c.Ours {
+			ours = append(ours, c.Name)
+		} else {
+			others = append(others, c.Name)
+		}
+	}
+	slices.Sort(ours)
+	slices.Sort(others)
+	return slices.Compact(ours), slices.Compact(others)
+}
+
+// OtherCopyCommands are the copies made outside CashPilot, each as
+// "<name>: <command>" with the command that removes it, sorted and once.
+// The command removes the listed container by its ID, which no later
+// container takes, and names the engine the list read, so a terminal whose
+// DOCKER_HOST or context differs from Desktop's still reaches that engine.
+// A copy on a unix socket gets docker -H with that socket, or podman --url
+// on a podman.sock or when one of Podman's paths led to it. A copy of the resolved engine over tcp gets docker
+// --config and --context with the context that named it and the config
+// folder that holds it, or docker -H with the address and the TLS files
+// of DOCKER_CERT_PATH Desktop used, from their absolute folder, so the
+// command works from any working directory. A context with no TLS of its
+// own that Desktop reached with those files gets docker -H too: the CLI
+// reads only a context's own TLS, and would speak plain HTTP there. Each docker -H runs with
+// DOCKER_TLS and DOCKER_TLS_VERIFY unset unless it verifies, so a
+// terminal's own cannot turn on TLS, or its check, that Desktop did not
+// use. TLS without the check names an empty CA file, so the CLI does not
+// open a ca.pem that Desktop never read. An address with a character a
+// shell reads is quoted.
+func OtherCopyCommands(scan allow.Scan) []string {
+	var out []string
+	for _, c := range scan.Copies {
+		if c.Ours {
+			continue
+		}
+		out = append(out, c.Name+": "+removeCommand(c))
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// removeCommand is the command that removes copy c from its engine.
+func removeCommand(c allow.HostCopy) string {
+	target := c.ID
+	if target == "" {
+		target = c.Name
+	}
+	rm := " rm -f " + shellWord(target)
+	addr := c.Addr
+	if addr == "" {
+		addr = c.Engine
+	}
+	if sock, ok := strings.CutPrefix(addr, "unix://"); ok {
+		if c.Podman || isPodmanSocket(sock) {
+			return "podman --url " + shellWord(addr) + rm
+		}
+		// Desktop ignores DOCKER_TLS and DOCKER_TLS_VERIFY on a socket, but
+		// the docker CLI turns TLS on with them and then cannot reach it.
+		return "env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H " + shellWord(addr) + rm
+	}
+	if c.Context != "" && c.CertPath == "" {
+		cmd := "docker"
+		if c.Config != "" {
+			cmd += " --config " + shellWord(c.Config)
+		}
+		return cmd + " --context " + shellWord(c.Context) + rm
+	}
+	if addr == "" {
+		return "docker" + rm
+	}
+	file := func(base string) string { return shellWord(path.Join(c.CertPath, base)) }
+	if c.CertPath != "" && c.TLSVerify {
+		return "docker -H " + shellWord(addr) + " --tlsverify --tlscacert " + file("ca.pem") +
+			" --tlscert " + file("cert.pem") + " --tlskey " + file("key.pem") + rm
+	}
+	// The docker CLI turns TLS on when DOCKER_TLS or DOCKER_TLS_VERIFY is
+	// set, and checks the engine's certificate with the second.
+	cmd := "env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H " + shellWord(addr)
+	if c.CertPath != "" {
+		// Without --tlscacert the CLI opens ca.pem in the terminal's
+		// DOCKER_CERT_PATH, or in ~/.docker, even when it does not check,
+		// and stops when that file is missing. Desktop reads no CA when it
+		// does not check, so its folder may have none: an empty value
+		// names no CA file.
+		cmd += " --tls --tlscacert '' --tlscert " + file("cert.pem") + " --tlskey " + file("key.pem")
+	}
+	return cmd + rm
+}
+
+// isPodmanSocket reports a socket Podman serves: one of Podman's own paths,
+// or any socket named podman.sock.
+func isPodmanSocket(sock string) bool {
+	return path.Base(sock) == "podman.sock" || slices.Contains(dockerhost.PodmanCandidates(), sock)
+}
+
+// shellWord is s as one shell word: unchanged when every character is one
+// a shell reads as itself, single-quoted otherwise.
+func shellWord(s string) string {
+	if s != "" && strings.Trim(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/._:@%+=,-") == "" {
+		return s
+	}
+	return shQuote(s)
 }

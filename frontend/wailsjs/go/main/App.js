@@ -346,6 +346,10 @@ export function SecureVMPlace(arg1, arg2) {
   return window['go']['main']['App']['SecureVMPlace'](arg1, arg2);
 }
 
+export function SecureVMRemoveHostCopies() {
+  return window['go']['main']['App']['SecureVMRemoveHostCopies']();
+}
+
 export function SecureVMSetMedia(arg1, arg2, arg3) {
   return window['go']['main']['App']['SecureVMSetMedia'](arg1, arg2, arg3);
 }
@@ -364,6 +368,10 @@ export function SecureVMStop() {
 
 export function SecureVMUndo() {
   return window['go']['main']['App']['SecureVMUndo']();
+}
+
+export function SecureVMUndoPlan() {
+  return window['go']['main']['App']['SecureVMUndoPlan']();
 }
 
 export function SecureVMVerify() {

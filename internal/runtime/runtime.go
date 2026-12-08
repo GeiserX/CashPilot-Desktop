@@ -967,16 +967,27 @@ func (p *DockerProvider) Remove(ctx context.Context, slug string, opts RemoveOpt
 		return err
 	}
 	defer cli.Close()
+	return p.removeWith(ctx, cli, slug, opts)
+}
+
+// removeWith is Remove on cli.
+func (p *DockerProvider) removeWith(ctx context.Context, cli *client.Client, slug string, opts RemoveOptions) error {
 	name := containerName(slug)
 	// Not while a deploy of the same container runs: between setting the old node
 	// aside and starting its replacement the name is free, and the removal would take
 	// the node set aside while the deploy brings the service back.
 	defer p.lockReplacing(name)()
-	mounts, err := managedContainerMounts(ctx, cli, name)
+	// ref is the container this removal takes: the one opts names by ID, which
+	// keeps its ID when a deploy sets it aside, or else whichever holds the name.
+	ref := name
+	if opts.ContainerID != "" {
+		ref = opts.ContainerID
+	}
+	mounts, err := managedContainerMounts(ctx, cli, ref)
 	// A roll-back that could not rename the old container back leaves only it, set
 	// aside: it is the service, and goes with the same data choices.
 	asideOnly := false
-	if cerrdefs.IsNotFound(err) {
+	if cerrdefs.IsNotFound(err) && opts.ContainerID == "" {
 		left, ok, aerr := onlySetAside(ctx, cli, name, slug, 1)
 		if aerr != nil {
 			return aerr
@@ -999,21 +1010,24 @@ func (p *DockerProvider) Remove(ctx context.Context, slug string, opts RemoveOpt
 	// Stop it cleanly first, with its own grace period. Data that is being kept has
 	// to be left consistent, and a SIGKILL mid-write is how a keystore or a node
 	// database ends up half written.
-	timeout := stopTimeoutForContainer(ctx, cli, name, opts.StopTimeout)
-	_, _ = cli.ContainerStop(ctx, name, client.ContainerStopOptions{Timeout: &timeout})
+	timeout := stopTimeoutForContainer(ctx, cli, ref, opts.StopTimeout)
+	_, _ = cli.ContainerStop(ctx, ref, client.ContainerStopOptions{Timeout: &timeout})
 
 	// The container a deploy that did not finish set aside goes too: it mounts the
 	// same volumes, and the next app start would give it the free name back. It goes
 	// first, so a removal that fails here can be tried again: with the service's own
-	// container gone, a retry would no longer find the service.
-	if err := removeSetAside(ctx, cli, name, opts.DeleteData); err != nil {
-		return err
+	// container gone, a retry would no longer find the service. A removal by ID
+	// takes its one container, set aside or not, and nothing else.
+	if opts.ContainerID == "" {
+		if err := removeSetAside(ctx, cli, name, opts.DeleteData); err != nil {
+			return err
+		}
 	}
 	// RemoveVolumes only ever deletes ANONYMOUS volumes, never the named ones below.
 	// It is tied to the same choice: an anonymous volume is still the service's data,
 	// and nothing can say it is not the one thing that mattered.
 	if !asideOnly {
-		if _, err := cli.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true, RemoveVolumes: opts.DeleteData}); err != nil {
+		if _, err := cli.ContainerRemove(ctx, ref, client.ContainerRemoveOptions{Force: true, RemoveVolumes: opts.DeleteData}); err != nil {
 			return err
 		}
 	}
@@ -1414,16 +1428,19 @@ func memoryMB(mem container.MemoryStats) float64 {
 func NewDockerClient() (*client.Client, error) { return dockerClient() }
 
 func dockerClient(host ...string) (*client.Client, error) {
-	opts := []client.Opt{client.FromEnv}
+	// Every branch builds its client with the Secure VM gate (securevm_gate.go)
+	// and binds the gate to it before the client is handed out.
+	g := &gate{}
+	opts := []client.Opt{client.FromEnv, client.WithHTTPRequestHook(g.check)}
 	if len(host) > 0 && host[0] != "" {
-		return client.NewClientWithOpts(append(opts, client.WithHost(host[0]))...)
+		return g.bind(client.NewClientWithOpts(append(opts, client.WithHost(host[0]))...))
 	}
 	ep := dockerhost.Resolve()
 	if ep.SSH != "" {
 		return nil, &SSHContextError{Context: ep.Context}
 	}
 	if ep.Host == "" {
-		return client.NewClientWithOpts(opts...)
+		return g.bind(client.NewClientWithOpts(opts...))
 	}
 	if ep.TLS != nil {
 		cfg, err := ep.TLS.Config()
@@ -1436,7 +1453,7 @@ func dockerClient(host ...string) (*client.Client, error) {
 			CheckRedirect: client.CheckRedirect,
 		}))
 	}
-	return client.NewClientWithOpts(append(opts, client.WithHost(ep.Host))...)
+	return g.bind(client.NewClientWithOpts(append(opts, client.WithHost(ep.Host))...))
 }
 
 // SSHContextError is the refusal of a current Docker context that connects over

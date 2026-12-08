@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	goruntime "runtime"
 	"slices"
 	"strings"
@@ -16,7 +17,9 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
+	"github.com/GeiserX/CashPilot-Desktop/internal/workerapi"
 )
 
 // fakeWorker is the guest's worker as the engine sees it.
@@ -29,6 +32,14 @@ type fakeWorker struct {
 	calls     int
 	targets   []string
 	keyPaths  []string
+	// The writes' script, and what was asked.
+	state      func(slug string) (workerapi.DeployTargetState, error)
+	deploy     func(ctx context.Context, slug string) (workerapi.DeployResult, error)
+	remove     func(slug string) (RemoveReply, error)
+	stateCalls []string
+	deploys    []workerapi.DeploySpec
+	timeouts   []time.Duration
+	removes    []string
 }
 
 func (f *fakeWorker) Status(context.Context) (WorkerStatus, error) {
@@ -42,6 +53,42 @@ func (f *fakeWorker) Containers(context.Context) ([]Container, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.list, f.listErr
+}
+
+// DeployState, DeployChecked and Remove answer through the lab's script
+// (place_test.go). With none set, each refuses, and records the call.
+func (f *fakeWorker) DeployState(_ context.Context, slug string) (workerapi.DeployTargetState, error) {
+	f.mu.Lock()
+	f.stateCalls = append(f.stateCalls, slug)
+	fn := f.state
+	f.mu.Unlock()
+	if fn == nil {
+		return workerapi.DeployTargetState{}, errors.New("the lab has no deploy state")
+	}
+	return fn(slug)
+}
+
+func (f *fakeWorker) DeployChecked(ctx context.Context, slug string, spec workerapi.DeploySpec, timeout time.Duration) (workerapi.DeployResult, error) {
+	f.mu.Lock()
+	f.deploys = append(f.deploys, spec)
+	f.timeouts = append(f.timeouts, timeout)
+	fn := f.deploy
+	f.mu.Unlock()
+	if fn == nil {
+		return workerapi.DeployResult{}, errors.New("the lab deploys nothing")
+	}
+	return fn(ctx, slug)
+}
+
+func (f *fakeWorker) Remove(_ context.Context, slug string) (RemoveReply, error) {
+	f.mu.Lock()
+	f.removes = append(f.removes, slug)
+	fn := f.remove
+	f.mu.Unlock()
+	if fn == nil {
+		return RemoveReply{}, errors.New("the lab removes nothing")
+	}
+	return fn(slug)
 }
 
 // run is one root call the lab answered.
@@ -68,9 +115,13 @@ type engineLab struct {
 	argvs    [][]string
 	next     []run
 	lookErr  error
-	copies   []string
+	copies   allow.Scan
 	copyErr  error
-	e        *Engine
+	// seen are the install_ids InstallSeen was told; seenLines is what it
+	// answers.
+	seen      []string
+	seenLines []string
+	e         *Engine
 }
 
 func newEngineLab(t *testing.T) *engineLab {
@@ -125,8 +176,12 @@ func newEngineLab(t *testing.T) *engineLab {
 		},
 		LookPath:   func(f string) (string, error) { return "/usr/bin/" + f, l.lookErr },
 		CacheDir:   func() (string, error) { return l.cache, nil },
-		HostCopies: func(context.Context) ([]string, error) { return l.copies, l.copyErr },
-		Poll:       time.Millisecond,
+		HostCopies: func(context.Context) (allow.Scan, error) { return l.copies, l.copyErr },
+		InstallSeen: func(id string) []string {
+			l.seen = append(l.seen, id)
+			return l.seenLines
+		},
+		Poll: time.Millisecond,
 	})
 	return l
 }
@@ -254,6 +309,17 @@ func (h *heldWorker) Status(context.Context) (WorkerStatus, error) {
 
 func (h *heldWorker) Containers(context.Context) ([]Container, error) { return nil, nil }
 
+// The placement calls are never made here.
+func (h *heldWorker) DeployState(context.Context, string) (workerapi.DeployTargetState, error) {
+	return workerapi.DeployTargetState{}, errors.New("not in this test")
+}
+func (h *heldWorker) DeployChecked(context.Context, string, workerapi.DeploySpec, time.Duration) (workerapi.DeployResult, error) {
+	return workerapi.DeployResult{}, errors.New("not in this test")
+}
+func (h *heldWorker) Remove(context.Context, string) (RemoveReply, error) {
+	return RemoveReply{}, errors.New("not in this test")
+}
+
 func TestTheLaterWorkerCallKeepsTheCache(t *testing.T) {
 	failed := errors.New("worker gone")
 	for _, c := range []struct {
@@ -304,6 +370,76 @@ func TestTheLaterWorkerCallKeepsTheCache(t *testing.T) {
 			}
 			if r.WorkerErr != c.wantErr || (c.wantErr == nil) != (r.Worker != nil) || r.WorkerAge != 500*time.Millisecond {
 				t.Fatalf("the cache kept the older call: worker %v, err %v, age %v", r.Worker, r.WorkerErr, r.WorkerAge)
+			}
+		})
+	}
+}
+
+// listingHeldWorker is a heldWorker whose listing is list.
+type listingHeldWorker struct {
+	*heldWorker
+	list []Container
+}
+
+func (h listingHeldWorker) Containers(context.Context) ([]Container, error) { return h.list, nil }
+
+// A listing that succeeded reaches UndoPlan even when a later read, which
+// failed, keeps the cache: the cache keeps the later error, and UndoPlan the
+// older listing. A later listing that succeeds, an empty one too, still
+// replaces it.
+func TestAnOlderListingStillReachesUndo(t *testing.T) {
+	failed := errors.New("worker gone")
+	listed := []Container{{Slug: "honeygain", Name: "cashpilot-honeygain", ContainerID: "0123456789ab"}}
+	for _, c := range []struct {
+		name        string
+		later       Worker
+		wantErr     error
+		wantEarners []string
+	}{
+		{"a later failure", &heldWorker{err: failed}, failed, []string{"honeygain"}},
+		{"a later empty listing", listingHeldWorker{&heldWorker{status: WorkerStatus{ClientID: "c-1"}}, []Container{}}, nil, []string{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := newEngineLab(t)
+			l.built()
+			var mu sync.Mutex
+			now := l.now
+			setNow := func(d time.Duration) { mu.Lock(); now = l.now.Add(d); mu.Unlock() }
+			first := listingHeldWorker{&heldWorker{status: WorkerStatus{ClientID: "c-1"}, entered: make(chan struct{}), release: make(chan struct{})}, listed}
+			workers := []Worker{first, c.later}
+			l.e.d.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+			l.e.d.Worker = func(Target, string, int) Worker {
+				mu.Lock()
+				defer mu.Unlock()
+				if len(workers) == 0 {
+					t.Error("a third worker call")
+					return c.later
+				}
+				w := workers[0]
+				workers = workers[1:]
+				return w
+			}
+			done := make(chan Readings, 1)
+			go func() { done <- l.e.read(context.Background()) }()
+			<-first.entered
+			setNow(time.Second)
+			if r := l.e.read(context.Background()); r.WorkerErr != c.wantErr {
+				t.Fatalf("the later call read %v", r.WorkerErr)
+			}
+			close(first.release)
+			if r := <-done; !r.ListingOK || len(r.Listing) != 1 {
+				t.Fatalf("the older call listed %+v, ok %v", r.Listing, r.ListingOK)
+			}
+			setNow(1500 * time.Millisecond)
+			plan, err := l.e.UndoPlan(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(plan.Earners, c.wantEarners) {
+				t.Fatalf("UndoPlan names %q, want %q", plan.Earners, c.wantEarners)
+			}
+			if r := l.e.read(context.Background()); r.WorkerErr != c.wantErr {
+				t.Fatalf("the cache now reads %v", r.WorkerErr)
 			}
 		})
 	}
@@ -1053,24 +1189,75 @@ func TestInstallShowsTheCommandOnlyWithNoHostCopy(t *testing.T) {
 		}
 		l.noScriptCached()
 	})
-	t.Run("host copies exist", func(t *testing.T) {
+	ours := allow.HostCopy{Name: "cashpilot-repocket", Slug: "repocket", Ours: true}
+	ours2 := allow.HostCopy{Engine: "unix:///run/podman/podman.sock", Name: "cashpilot-iproyal", Slug: "iproyal", Ours: true}
+	other := allow.HostCopy{Addr: "unix:///var/run/docker.sock", Name: "repocket-from-compose", Slug: "repocket"}
+	podman := allow.HostCopy{Engine: "unix:///run/podman/podman.sock", Addr: "unix:///run/podman/podman.sock", Name: "cashpilot-honeygain", Slug: "honeygain", State: "exited"}
+	otherCmd := "repocket-from-compose: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H unix:///var/run/docker.sock rm -f repocket-from-compose"
+	for _, c := range []struct {
+		name       string
+		copies     []allow.HostCopy
+		want       string
+		removeOurs bool
+	}{
+		{"copies Desktop made", []allow.HostCopy{ours, ours2, ours}, i18n.T("go.linuxvm.hostCopies", "names", "cashpilot-iproyal, cashpilot-repocket"), true},
+		{"copies made outside CashPilot", []allow.HostCopy{other}, i18n.T("go.linuxvm.hostCopiesOther", "commands", otherCmd), false},
+		{"both", []allow.HostCopy{other, ours}, i18n.T("go.linuxvm.hostCopies", "names", "cashpilot-repocket") + " " + i18n.T("go.linuxvm.hostCopiesOther", "commands", otherCmd), true},
+		// A stopped copy refuses too, and its command names its engine.
+		{"a stopped copy on Podman", []allow.HostCopy{podman}, i18n.T("go.linuxvm.hostCopiesOther", "commands",
+			"cashpilot-honeygain: podman --url unix:///run/podman/podman.sock rm -f cashpilot-honeygain"), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := newEngineLab(t)
+			l.copies = allow.Scan{Copies: c.copies}
+			err := l.e.Install(context.Background(), nil)
+			if err == nil || err.Error() != c.want {
+				t.Fatalf("Install = %v, want %q", err, c.want)
+			}
+			st := l.status()
+			if st.AdminCommand != "" {
+				t.Fatalf("the command shows beside host copies: %q", st.AdminCommand)
+			}
+			if st.RemoveHostCopies != c.removeOurs {
+				t.Fatalf("RemoveHostCopies %v, want %v", st.RemoveHostCopies, c.removeOurs)
+			}
+			l.noScriptCached()
+			// The next action starts over, even one that stops before the list.
+			l.copyErr = errors.New("the engine went away")
+			if err := l.e.Install(context.Background(), nil); err == nil {
+				t.Fatal("Install with no list")
+			}
+			if l.status().RemoveHostCopies {
+				t.Fatal("the offer outlived the next action")
+			}
+		})
+	}
+	t.Run("skipped sockets do not block", func(t *testing.T) {
+		if goruntime.GOOS == "windows" {
+			t.Skip("the command carries a Linux path; a Windows cache folder is not one")
+		}
 		l := newEngineLab(t)
-		l.copies = []string{"cashpilot-repocket", "repocket-from-compose"}
-		err := l.e.Install(context.Background(), nil)
-		if err == nil || err.Error() != i18n.T("go.linuxvm.hostCopies", "names", "cashpilot-repocket, repocket-from-compose") {
-			t.Fatalf("Install = %v", err)
+		l.copies = allow.Scan{Skipped: []string{"/run/podman/podman.sock", "/var/run/docker.sock"}}
+		if err := l.e.Install(context.Background(), nil); err != nil {
+			t.Fatal(err)
 		}
-		if st := l.status(); st.AdminCommand != "" {
-			t.Fatalf("the command shows beside host copies: %q", st.AdminCommand)
+		st := l.status()
+		want := i18n.T("go.linuxvm.socketsSkipped", "sockets", "/run/podman/podman.sock, /var/run/docker.sock")
+		if st.AdminCommand == "" || st.Hint != want || st.RemoveHostCopies {
+			t.Fatalf("status %+v, want the command and the hint %q", st, want)
 		}
-		l.noScriptCached()
+		l.copyErr = errors.New("the engine went away")
+		_ = l.e.Install(context.Background(), nil)
+		if st := l.status(); st.Hint != "" {
+			t.Fatalf("the hint outlived the next action: %q", st.Hint)
+		}
 	})
 	t.Run("no host copy", func(t *testing.T) {
 		if goruntime.GOOS == "windows" {
 			t.Skip("the command carries a Linux path; a Windows cache folder is not one")
 		}
 		l := newEngineLab(t)
-		l.copies = []string{}
+		l.copies = allow.Scan{}
 		if err := l.e.Install(context.Background(), nil); err != nil {
 			t.Fatal(err)
 		}
@@ -1117,6 +1304,76 @@ func TestInstallShowsTheCommandOnlyWithNoHostCopy(t *testing.T) {
 			t.Fatalf("Install = %v", err)
 		}
 	})
+}
+
+// Each copy made outside CashPilot gets the command that removes it from
+// the engine the list read, by its container ID, which no later container
+// takes. The command names that engine, so a terminal whose DOCKER_HOST or
+// context differs from Desktop's cannot send it to another one: a socket by
+// -H, Podman's by podman --url, the resolved engine over tcp by the context
+// that named it, in the config folder Desktop read it from, or by
+// DOCKER_HOST's address with the TLS Desktop used. The terminal's
+// DOCKER_TLS and DOCKER_TLS_VERIFY cannot turn on TLS, or its check, that
+// Desktop did not use, on a docker socket or over tcp. TLS without the check names no CA file, so the
+// docker CLI does not open a ca.pem that Desktop never read. An address a
+// shell would split is quoted.
+func TestOtherCopyCommands(t *testing.T) {
+	id := func(c byte) string { return strings.Repeat(string(c), 64) }
+	scan := allow.Scan{Copies: []allow.HostCopy{
+		{Engine: "unix:///run/podman/podman.sock", Addr: "unix:///run/podman/podman.sock", ID: id('1'), Name: "cashpilot-honeygain", Slug: "honeygain"},
+		{Engine: "unix:///run/user/1000/podman/podman.sock", Addr: "unix:///run/user/1000/podman/podman.sock", ID: id('2'), Name: "hg", Slug: "honeygain"},
+		{Addr: "unix:///var/run/docker.sock", ID: id('3'), Name: "repocket-mine", Slug: "repocket"},
+		{Addr: "unix:///var/run/docker.sock", ID: id('3'), Name: "repocket-mine", Slug: "repocket"},
+		{Engine: "unix:///home/user/VM Tools/docker.sock", Addr: "unix:///home/user/VM Tools/docker.sock", ID: id('4'), Name: "repocket-spaced", Slug: "repocket"},
+		// Read through one of Podman's paths, linked to a socket with another
+		// name; the same socket read through a docker path keeps docker.
+		{Engine: "unix:///run/user/1000/api.sock", Addr: "unix:///run/user/1000/api.sock", ID: id('9'), Name: "linked", Slug: "honeygain", Podman: true},
+		{Engine: "unix:///run/user/1000/api.sock", Addr: "unix:///run/user/1000/api.sock", ID: id('a'), Name: "linked-docker", Slug: "honeygain"},
+		{Addr: "tcp://192.0.2.5:2376", Context: "remote", Config: "/home/user/docker config", ID: id('5'), Name: "pop", Slug: "proxyrack"},
+		{Addr: "tcp://192.0.2.6:2375", ID: id('6'), Name: "pip", Slug: "proxyrack"},
+		{Addr: "tcp://192.0.2.7:2376", CertPath: "/home/user/docker certs", TLSVerify: true, ID: id('7'), Name: "pep", Slug: "proxyrack"},
+		{Addr: "tcp://192.0.2.8:2376", CertPath: "/home/user/certs", ID: id('8'), Name: "pup", Slug: "proxyrack"},
+		// A context with no TLS of its own that Desktop reached with
+		// DOCKER_CERT_PATH's: the docker CLI would speak plain HTTP to it
+		// through the context, so the command names the address and files.
+		{Addr: "tcp://192.0.2.9:2376", Context: "remote", Config: "/home/user/.docker", CertPath: "/home/user/certs", TLSVerify: true, ID: id('b'), Name: "pap", Slug: "proxyrack"},
+		{Addr: "tcp://192.0.2.10:2376", Context: "remote", CertPath: "/home/user/certs", ID: id('c'), Name: "pyp", Slug: "proxyrack"},
+		// A scan made by hand, with no ID, names the container.
+		{Addr: "unix:///var/run/docker.sock", Name: "earn", Slug: "earnfm"},
+		{Name: "cashpilot-repocket", Slug: "repocket", Ours: true},
+	}}
+	want := []string{
+		"cashpilot-honeygain: podman --url unix:///run/podman/podman.sock rm -f " + id('1'),
+		"earn: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H unix:///var/run/docker.sock rm -f earn",
+		"hg: podman --url unix:///run/user/1000/podman/podman.sock rm -f " + id('2'),
+		"linked-docker: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H unix:///run/user/1000/api.sock rm -f " + id('a'),
+		"linked: podman --url unix:///run/user/1000/api.sock rm -f " + id('9'),
+		"pap: docker -H tcp://192.0.2.9:2376 --tlsverify --tlscacert /home/user/certs/ca.pem " +
+			"--tlscert /home/user/certs/cert.pem --tlskey /home/user/certs/key.pem rm -f " + id('b'),
+		"pep: docker -H tcp://192.0.2.7:2376 --tlsverify --tlscacert '/home/user/docker certs/ca.pem' " +
+			"--tlscert '/home/user/docker certs/cert.pem' --tlskey '/home/user/docker certs/key.pem' rm -f " + id('7'),
+		"pip: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H tcp://192.0.2.6:2375 rm -f " + id('6'),
+		"pop: docker --config '/home/user/docker config' --context remote rm -f " + id('5'),
+		"pup: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H tcp://192.0.2.8:2376 --tls --tlscacert '' --tlscert /home/user/certs/cert.pem --tlskey /home/user/certs/key.pem rm -f " + id('8'),
+		"pyp: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H tcp://192.0.2.10:2376 --tls --tlscacert '' --tlscert /home/user/certs/cert.pem --tlskey /home/user/certs/key.pem rm -f " + id('c'),
+		"repocket-mine: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H unix:///var/run/docker.sock rm -f " + id('3'),
+		"repocket-spaced: env -u DOCKER_TLS -u DOCKER_TLS_VERIFY docker -H 'unix:///home/user/VM Tools/docker.sock' rm -f " + id('4'),
+	}
+	if got := OtherCopyCommands(scan); !slices.Equal(got, want) {
+		t.Fatalf("commands\n got %q\nwant %q", got, want)
+	}
+}
+
+// The words for host copies say a copy is on this computer, never that it
+// runs: the list counts stopped, exited and created containers too.
+func TestHostCopyWordsSayPresentNotRunning(t *testing.T) {
+	runWord := regexp.MustCompile(`(?i)\brun(s|ning)?\b`)
+	for _, key := range []string{"go.linuxvm.hostCopies", "go.linuxvm.hostCopiesOther", "go.linuxvm.sweptOthers",
+		"go.linuxvm.runsHere", "go.linuxvm.runsHereUnread"} {
+		if text := i18n.T(key); runWord.MatchString(text) {
+			t.Errorf("%s says the copy runs: %q", key, text)
+		}
+	}
 }
 
 func (l *engineLab) noScriptCached() {
@@ -1258,12 +1515,9 @@ func TestVerifyWaitsForAProofOfTheGenInForce(t *testing.T) {
 	})
 }
 
-func TestPlaceAndOpenScreenRefuseInThisVersion(t *testing.T) {
+func TestOpenScreenRefuses(t *testing.T) {
 	l := newEngineLab(t)
 	l.built()
-	if err := l.e.Place(context.Background(), "repocket", securevm.VM, nil); err == nil || err.Error() != i18n.T("go.linuxvm.placeLater") {
-		t.Fatalf("Place = %v", err)
-	}
 	if err := l.e.OpenScreen(context.Background(), "repocket"); err == nil || err.Error() != i18n.T("go.linuxvm.noScreen") {
 		t.Fatalf("OpenScreen = %v", err)
 	}
@@ -1298,5 +1552,46 @@ func TestOneActionAtATime(t *testing.T) {
 	unblock()
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Each read tells InstallSeen this user's install_id, in any phase but
+// removed, and its answer shows as Changes.
+func TestStatusTellsTheSweepOfThisInstall(t *testing.T) {
+	l := newEngineLab(t)
+	l.seenLines = []string{"CashPilot removed cashpilot-repocket from this computer."}
+	if st := l.status(); len(l.seen) != 0 || st.Changes != nil {
+		t.Fatalf("no install, but InstallSeen was told %q and Changes are %q", l.seen, st.Changes)
+	}
+	l.built()
+	st := l.status()
+	if !slices.Equal(l.seen, []string{fixtureInstallID}) || !slices.Equal(st.Changes, l.seenLines) {
+		t.Fatalf("told %q, Changes %q", l.seen, st.Changes)
+	}
+	in := installFixture(t)
+	in.Phase = PhaseInstalling
+	l.writeJSON(InstallFile, in)
+	l.status()
+	if len(l.seen) != 2 {
+		t.Fatalf("an install under way was not told: %q", l.seen)
+	}
+	in.Phase = PhaseRemoved
+	l.writeJSON(InstallFile, in)
+	l.status()
+	if len(l.seen) != 2 {
+		t.Fatalf("a removed install was told: %q", l.seen)
+	}
+	in.Phase = PhaseReady
+	in.OwnerUID = intp(fixtureUID + 1)
+	l.writeJSON(InstallFile, in)
+	l.status()
+	if len(l.seen) != 2 {
+		t.Fatalf("another user's install was told: %q", l.seen)
+	}
+	// An engine with no sweep reads the status all the same.
+	l.built()
+	l.e.d.InstallSeen = nil
+	if st := l.status(); st.Changes != nil {
+		t.Fatalf("Changes %q with no sweep", st.Changes)
 	}
 }
