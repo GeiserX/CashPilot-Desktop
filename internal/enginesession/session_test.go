@@ -184,7 +184,8 @@ func TestOptionOrderFailsClosed(t *testing.T) {
 // #5. A session whose connection is gone fails every later request with
 // ErrLost, which is no "not found" and no net.Error, and dials nothing:
 // the engine closing after an answer, the engine dropping its connections,
-// and a request cancelled while the engine answers.
+// the engine closing the connection a request went out on, and a request
+// cancelled while the engine answers.
 func TestLostConnFailsClosed(t *testing.T) {
 	var ne net.Error
 	if errors.As(ErrLost, &ne) || cerrdefs.IsNotFound(ErrLost) {
@@ -204,6 +205,11 @@ func TestLostConnFailsClosed(t *testing.T) {
 			{"the engine drops its connections", func(t *testing.T, d *harness.Docker, cli *client.Client) {
 				d.CloseClientConnections()
 				seeClose()
+			}},
+			{"the engine drops a request unanswered", func(t *testing.T, d *harness.Docker, cli *client.Client) {
+				// The remove goes out on the open connection and the engine
+				// closes it instead of answering.
+				d.SetDown(true)
 			}},
 			{"a request cancelled mid-answer", func(t *testing.T, d *harness.Docker, cli *client.Client) {
 				ctx, cancel := context.WithCancel(context.Background())
