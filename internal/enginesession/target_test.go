@@ -306,6 +306,78 @@ func TestHTTPHostIsTCP(t *testing.T) {
 	})
 }
 
+// With DOCKER_HOST unset, a context speaks the TLS dockerClient's client
+// speaks to its engine: FromEnv sets up DOCKER_CERT_PATH's TLS, with the
+// engine's certificate checked only when DOCKER_TLS_VERIFY is not empty,
+// and a context with TLS of its own replaces it. So a tcp or https context
+// that stores no TLS reaches a TLS engine with DOCKER_CERT_PATH's, a
+// context's own TLS wins over DOCKER_CERT_PATH's, and a DOCKER_CERT_PATH
+// the client cannot read fails as dockerClient fails.
+func TestContextTLSAsDockerClient(t *testing.T) {
+	skipContextsOnWindows(t)
+	for _, c := range []struct{ name, scheme, verify string }{
+		{"a tcp context, DOCKER_TLS_VERIFY=1", "tcp", "1"},
+		{"a tcp context, DOCKER_TLS_VERIFY empty", "tcp", ""},
+		{"an https context", "https", "1"},
+		{"an http context", "http", ""},
+	} {
+		t.Run(c.name+" with no TLS of its own", func(t *testing.T) {
+			resolveEnv(t, "")
+			certs := t.TempDir()
+			d, err := harness.NewDockerTLSCA(certs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			d.SetEngineID("engine-a", false)
+			writeContext(t, "remote", c.scheme+"://"+strings.TrimPrefix(d.Host(), "tcp://"), "")
+			t.Setenv("DOCKER_CERT_PATH", certs)
+			t.Setenv("DOCKER_TLS_VERIFY", c.verify)
+			tg, err := ResolveTarget()
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch {
+			case tg.Host != d.Host() || tg.Context != "remote" || !tg.Named:
+				t.Fatalf("target %+v", tg)
+			case tg.TLS == nil || tg.TLS.InsecureSkipVerify != (c.verify == ""):
+				t.Fatalf("TLS %+v, want DOCKER_CERT_PATH's with verify %q", tg.TLS, c.verify)
+			}
+			listsOn(t, d, tg)
+		})
+	}
+	t.Run("a context's own TLS wins", func(t *testing.T) {
+		resolveEnv(t, "")
+		certs := t.TempDir()
+		d, err := harness.NewDockerTLSCA(certs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		d.SetEngineID("engine-a", false)
+		writeContext(t, "remote", d.Host(), certs)
+		// Another CA and client certificate, which the engine refuses.
+		t.Setenv("DOCKER_CERT_PATH", certDir(t))
+		t.Setenv("DOCKER_TLS_VERIFY", "1")
+		tg, err := ResolveTarget()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tg.TLS == nil || tg.CertPath != "" {
+			t.Fatalf("target %+v", tg)
+		}
+		listsOn(t, d, tg)
+	})
+	t.Run("a DOCKER_CERT_PATH the client cannot read", func(t *testing.T) {
+		resolveEnv(t, "")
+		writeContext(t, "remote", "tcp://203.0.113.9:2376", certDir(t))
+		t.Setenv("DOCKER_CERT_PATH", t.TempDir())
+		if tg, err := ResolveTarget(); err == nil || !tg.Named || tg.Host != "tcp://203.0.113.9:2376" {
+			t.Fatalf("%+v, %v, want an error", tg, err)
+		}
+	})
+}
+
 // skipContextsOnWindows skips a case that needs a Docker context: on
 // Windows dockerhost.Resolve reads none (dockerClient keeps the SDK's
 // default pipe there), so ResolveTarget finds no engine whatever the
