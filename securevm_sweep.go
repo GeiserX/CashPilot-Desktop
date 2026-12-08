@@ -660,7 +660,9 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		return slices.ContainsFunc(kept, func(p place) bool { return p.slug == slug && p.ref.Same(ref) })
 	}
 	clean = func(o store.SweepOwed) bool {
-		return o.Ref().Verifiable() && slices.ContainsFunc(after.Read, o.Ref().Same) && !keptOn(o.Slug, o.Ref())
+		// Same is never true of a ref that names nothing to check, so such
+		// an entry is never clean.
+		return slices.ContainsFunc(after.Read, o.Ref().Same) && !keptOn(o.Slug, o.Ref())
 	}
 	var now allow.EngineRef
 	if s.resolved != nil {
@@ -685,7 +687,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 			continue
 		}
 		ref := o.Ref()
-		if now.Addr != "" && now.Verifiable() && o.Addr != "" && ref != now && clean(o) {
+		if now.Addr != "" && o.Addr != "" && ref != now && clean(o) {
 			ref = now
 		}
 		if keptOn(o.Slug, ref) {
