@@ -25,7 +25,8 @@ type onEngineRig struct {
 	m    *Manager
 	st   *store.Store
 	dir  string
-	// refA is engine a as a list names it; over tcp it has no socket.
+	// refA is engine a as a list names it: over tcp, its address and the
+	// ID it gives.
 	refA allow.EngineRef
 }
 
@@ -34,6 +35,8 @@ func newOnEngineRig(t *testing.T) *onEngineRig {
 	r := &onEngineRig{a: harness.NewDocker(), b: harness.NewDocker()}
 	t.Cleanup(r.a.Close)
 	t.Cleanup(r.b.Close)
+	r.a.SetEngineID("engine-a", false)
+	r.b.SetEngineID("engine-b", false)
 	for key, value := range map[string]string{"DOCKER_HOST": r.a.Host(), "DOCKER_CONTEXT": "", "DOCKER_TLS_VERIFY": "", "DOCKER_CERT_PATH": "", "DOCKER_API_VERSION": ""} {
 		t.Setenv(key, value)
 	}
@@ -41,7 +44,7 @@ func newOnEngineRig(t *testing.T) *onEngineRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.refA = allow.EngineRef{Addr: addr}
+	r.refA = allow.EngineRef{Addr: addr, Daemon: "engine-a"}
 	id := r.a.Seed(exampleContainer())
 	r.dir, r.st = newTestStoreInDir(t)
 	if err := r.st.UpsertDeployment(store.Deployment{Slug: "example", ContainerID: id, Name: "cashpilot-example"}); err != nil {
@@ -149,6 +152,40 @@ func TestRemoveOnEngineRefusesAnotherEngine(t *testing.T) {
 			}
 			if calls := r.b.Calls(); len(calls) != 0 {
 				t.Fatalf("the other engine was asked %q", calls)
+			}
+		})
+	}
+	// Over tcp only the ID tells the engines at one address apart. Another
+	// engine there now, or a ref with no ID to check, fails before any
+	// request but /info reaches the engine, and its "no such container"
+	// never clears the row.
+	for name, c := range map[string]struct {
+		id  string
+		ref func(r *onEngineRig) allow.EngineRef
+	}{
+		"another engine at its address": {"engine-b", func(r *onEngineRig) allow.EngineRef { return r.refA }},
+		"a ref with no ID":              {"engine-a", func(r *onEngineRig) allow.EngineRef { return allow.EngineRef{Addr: r.refA.Addr} }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newOnEngineRig(t)
+			r.a.SetEngineID(c.id, false)
+			r.a.ResetCalls()
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			err := r.m.RemoveOnEngine(ctx, "example", c.ref(r), r.gen(t))
+			if !errors.Is(err, runtime.ErrEngineChanged) {
+				t.Fatalf("RemoveOnEngine = %v, want the engine-changed refusal", err)
+			}
+			if !r.row(t) || r.removed(t) {
+				t.Fatal("an unchecked engine's answer cleared the row")
+			}
+			if _, ok := r.a.Container("cashpilot-example"); !ok {
+				t.Fatal("the container went")
+			}
+			for _, call := range r.a.Calls() {
+				if call != "GET /info" {
+					t.Fatalf("the engine at the address was asked %q", r.a.Calls())
+				}
 			}
 		})
 	}

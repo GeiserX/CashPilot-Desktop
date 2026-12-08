@@ -332,6 +332,7 @@ func TestRemoveHostCopy(t *testing.T) {
 	resolved := harness.NewDocker()
 	t.Cleanup(resolved.Close)
 	resolved.SetListAll(true)
+	resolved.SetEngineID("engine-tcp", false)
 	t.Setenv("DOCKER_HOST", resolved.Host())
 	colima := unixDocker(t, filepath.Join(home, ".colima", "default", "docker.sock"))
 	here := resolved.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:1", State: "running"})
@@ -381,6 +382,133 @@ func TestRemoveHostCopy(t *testing.T) {
 	}
 	if err := RemoveHostCopy(ctx, copyOf("", here)); err != nil {
 		t.Fatalf("a copy already gone: %v", err)
+	}
+}
+
+// A copy on a tcp engine goes only to the engine the list read there,
+// plain or behind TLS: over tcp only the ID it gave tells it from another
+// engine at the same address. Another engine there now, whose "no such
+// container" would count as removed, fails the remove with
+// ErrEngineChanged, sent nothing but /info. A copy whose list read no ID,
+// as through a proxy that refuses /info, names nothing to check and is
+// refused, sent nothing. On the engine the list read, the copy goes, and a
+// copy already gone counts as removed.
+func TestRemoveHostCopyTCPAnotherDaemon(t *testing.T) {
+	for _, withTLS := range []bool{false, true} {
+		name := "plain"
+		if withTLS {
+			name = "TLS"
+		}
+		t.Run(name, func(t *testing.T) {
+			home := hostCopyEnv(t)
+			d := harness.NewDocker()
+			if withTLS {
+				d.Close()
+				d = harness.NewDockerTLS()
+				certs := filepath.Join(home, "certs")
+				if err := os.MkdirAll(certs, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				writeDockerCerts(t, certs)
+				t.Setenv("DOCKER_CERT_PATH", certs)
+			}
+			t.Cleanup(d.Close)
+			d.SetListAll(true)
+			d.SetEngineID("engine-a", false)
+			t.Setenv("DOCKER_HOST", d.Host())
+			id := d.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:1", Labels: desktopLabels, State: "running"})
+			scan, err := listHostCopies(t)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(scan.Copies) != 1 || scan.Copies[0].Daemon != "engine-a" {
+				t.Fatalf("copies %+v", scan.Copies)
+			}
+			c := scan.Copies[0]
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			onlyInfo := func(what string) {
+				t.Helper()
+				for _, call := range d.Calls() {
+					if call != "GET /info" {
+						t.Fatalf("%s: the engine was asked %q", what, d.Calls())
+					}
+				}
+				if _, ok := d.Container(id); !ok {
+					t.Fatalf("%s: the copy went", what)
+				}
+			}
+			d.SetEngineID("engine-b", false)
+			d.ResetCalls()
+			if err := RemoveHostCopy(ctx, c); !errors.Is(err, ErrEngineChanged) {
+				t.Fatalf("another engine at the address: %v, want the engine-changed refusal", err)
+			}
+			onlyInfo("another engine at the address")
+			noID := c
+			noID.Daemon = ""
+			d.SetEngineID("engine-a", false)
+			d.ResetCalls()
+			if err := RemoveHostCopy(ctx, noID); !errors.Is(err, ErrEngineChanged) {
+				t.Fatalf("a copy with no ID: %v, want the engine-changed refusal", err)
+			}
+			if calls := d.Calls(); len(calls) != 0 {
+				t.Fatalf("a copy with no ID: the engine was asked %q", calls)
+			}
+			if err := RemoveHostCopy(ctx, c); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := d.Container(id); ok {
+				t.Fatal("the copy is still there")
+			}
+			if err := RemoveHostCopy(ctx, c); err != nil {
+				t.Fatalf("a copy already gone: %v", err)
+			}
+		})
+	}
+}
+
+// An engine can restart on the listener it was handed, as systemd socket
+// activation does, between the check of the socket file and the remove.
+// The engine is checked on the connection the remove goes on, so another
+// engine there gets nothing but /info, and the remove fails with
+// ErrEngineChanged rather than take its "no such container" for a removal.
+func TestRemoveHostCopyEngineRestartedOnItsSocket(t *testing.T) {
+	home := hostCopyEnv(t)
+	sock := filepath.Join(home, "run", "docker.sock")
+	d := unixDocker(t, sock)
+	d.SetEngineID("engine-a", false)
+	t.Setenv("DOCKER_HOST", "unix://"+sock)
+	id := d.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:1", Labels: desktopLabels, State: "running"})
+	scan, err := listHostCopies(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(scan.Copies) != 1 || scan.Copies[0].Daemon != "engine-a" {
+		t.Fatalf("copies %+v", scan.Copies)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for _, engine := range []string{"", scan.Copies[0].Addr} {
+		c := scan.Copies[0]
+		c.Engine = engine
+		d.SetEngineID("engine-a", false)
+		beforeHostCopyRemove = func() {
+			beforeHostCopyRemove = nil
+			d.Restart("engine-b")
+			d.ResetCalls()
+		}
+		t.Cleanup(func() { beforeHostCopyRemove = nil })
+		if err := RemoveHostCopy(ctx, c); !errors.Is(err, ErrEngineChanged) {
+			t.Fatalf("engine %q: %v, want the engine-changed refusal", engine, err)
+		}
+		for _, call := range d.Calls() {
+			if call != "GET /info" {
+				t.Fatalf("engine %q: the restarted engine was asked %q", engine, d.Calls())
+			}
+		}
+		if _, ok := d.Container(id); !ok {
+			t.Fatalf("engine %q: the copy went", engine)
+		}
 	}
 }
 

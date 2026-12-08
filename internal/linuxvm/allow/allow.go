@@ -197,23 +197,32 @@ type SocketID struct {
 // zero over tcp, and Daemon is the ID the engine gave on /info, the same on
 // two reads in that list. Docker keeps that ID across restarts. "" is an
 // engine that gave none, or a new one on each read, as Podman's compat API
-// does. An engine is never named again by resolving Addr later (Same).
+// does, or one whose /info failed. An engine is never named again by
+// resolving Addr later (Same).
 type EngineRef struct {
 	Addr   string
 	Socket SocketID
 	Daemon string
 }
 
-// Same reports r and o as one engine: the same address, and the same daemon
-// when both name one. When either names none, they must be the same socket
-// file: another socket file at the path is then another engine. So an engine
-// that starts again, with a new socket file at its path, is the same engine,
-// and another engine bound at that path is not.
+// Verifiable reports a ref that names something to check its engine by:
+// the ID the engine gave, or the socket file the list read. A tcp engine
+// that gave no ID names nothing.
+func (r EngineRef) Verifiable() bool { return r.Daemon != "" || r.Socket != (SocketID{}) }
+
+// Same reports r and o as one engine: the same address, and the same ID
+// when either names one. When neither names an ID, they must be the same
+// socket file: another socket file at the path is then another engine. A
+// missing name is never proof: an ID on one side only, or a ref that names
+// nothing to check (Verifiable), is never the same as anything, itself
+// included. So an engine that starts again, with a new socket file at its
+// path, is the same engine, and another engine bound at that path, or one
+// whose ID a read could not take, is not.
 func (r EngineRef) Same(o EngineRef) bool {
-	if r.Addr != o.Addr {
+	if r.Addr != o.Addr || !r.Verifiable() || !o.Verifiable() {
 		return false
 	}
-	if r.Daemon != "" && o.Daemon != "" {
+	if r.Daemon != "" || o.Daemon != "" {
 		return r.Daemon == o.Daemon
 	}
 	return r.Socket == o.Socket

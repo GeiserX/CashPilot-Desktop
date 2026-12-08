@@ -410,11 +410,14 @@ type sweepRun struct {
 // removed only once its removal succeeded. The second list's other copies
 // are never touched. Engines compare as the lists read them
 // (allow.EngineRef.Same): the address of the socket after symlinks at the
-// time of the list, and the ID the engine gave there, or, when either read
-// has no ID, the socket file read there. So an engine that starts again,
-// with a new socket file at its path, is the engine an entry was owed on,
-// and another engine at that path is not: an entry goes to the manager only
-// while the last list read its engine at its address, or no engine there.
+// time of the list, and the ID the engine gave there, or, when neither read
+// has an ID, the socket file read there. A missing ID is never proof: an ID
+// on one read only is another engine, and an entry whose engine the list
+// named by nothing, as a tcp engine that gave no ID, never goes to the
+// manager and stays owed. So an engine that starts again, with a new socket
+// file at its path, is the engine an entry was owed on, and another engine
+// at that path is not: an entry goes to the manager only while the last
+// list read its engine at its address, or no engine there.
 // No address is resolved again to stand for an engine, so a link or another
 // socket made at a path after the list never passes for the engine read
 // there. keep, when set, runs after
@@ -493,12 +496,16 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 			return finish(err)
 		}
 	}
-	// pinned fails when the engine Desktop resolves is not at ref's address,
-	// or when the last list read another engine there. The manager's pin
-	// then checks the socket file (runtime.OnEngine).
+	// pinned fails when ref names nothing to check its engine by, when the
+	// engine Desktop resolves is not at ref's address, or when the last list
+	// read another engine there. The manager's pin then checks the engine on
+	// each connection (runtime.OnEngine).
 	pinned := func(ref allow.EngineRef) error {
 		if ref.Addr == "" {
 			return nil
+		}
+		if !ref.Verifiable() {
+			return fmt.Errorf("%s: the list named nothing to check this engine by: %w", ref.Addr, errSweepEngineMoved)
 		}
 		if r, ok := latest[ref.Addr]; ok && !r.Same(ref) {
 			return fmt.Errorf("%s: %w", ref.Addr, errSweepEngineMoved)
@@ -646,10 +653,13 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 	// and stays owed otherwise. The engine Desktop resolves now is taken as
 	// the second list read it; when that list did not read it, nothing goes
 	// there.
+	// keptOn reports a copy of Desktop's of slug the second list read on the
+	// engine ref that stayed there.
+	keptOn := func(slug string, ref allow.EngineRef) bool {
+		return slices.ContainsFunc(kept, func(p place) bool { return p.slug == slug && p.ref.Same(ref) })
+	}
 	clean = func(o store.SweepOwed) bool {
-		return slices.ContainsFunc(after.Read, o.Ref().Same) && !slices.ContainsFunc(kept, func(p place) bool {
-			return p.slug == o.Slug && p.ref.Same(o.Ref())
-		})
+		return o.Ref().Verifiable() && slices.ContainsFunc(after.Read, o.Ref().Same) && !keptOn(o.Slug, o.Ref())
 	}
 	var now allow.EngineRef
 	if s.resolved != nil {
@@ -674,7 +684,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 			continue
 		}
 		ref := o.Ref()
-		if now.Addr != "" && o.Addr != "" && ref != now && clean(o) {
+		if now.Addr != "" && now.Verifiable() && o.Addr != "" && ref != now && clean(o) {
 			ref = now
 		}
 		if err := try(o, ref); err != nil {
