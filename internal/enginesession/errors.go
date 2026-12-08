@@ -10,7 +10,10 @@
 // internal/runtime, internal/services or internal/store (TestPackageDeps).
 package enginesession
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 var (
 	// ErrLost is a session whose one connection is gone: the engine closed
@@ -31,4 +34,7 @@ var (
 	// ErrUnsupported is an engine address the session cannot dial: ssh,
 	// npipe and any scheme other than unix, tcp and https.
 	ErrUnsupported = errors.New("a Docker engine address the session cannot dial")
+	// ErrNotSocket is a socket path whose file is no socket. It is an
+	// ErrEngineChanged too.
+	ErrNotSocket = fmt.Errorf("no socket: %w", ErrEngineChanged)
 )
