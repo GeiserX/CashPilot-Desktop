@@ -25,6 +25,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
 	"github.com/GeiserX/CashPilot-Desktop/internal/dockerhost"
+	"github.com/GeiserX/CashPilot-Desktop/internal/enginesession"
 	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 )
 
@@ -390,7 +391,7 @@ func TestRemoveHostCopy(t *testing.T) {
 // plain or behind TLS: over tcp only the ID it gave tells it from another
 // engine at the same address. Another engine there now, whose "no such
 // container" would count as removed, fails the remove with
-// ErrEngineChanged, sent nothing but /info. A copy whose list read no ID,
+// ErrEngineChanged, sent nothing but _ping and /info. A copy whose list read no ID,
 // as through a proxy that refuses /info, names nothing to check and is
 // refused, sent nothing. On the engine the list read, the copy goes, and a
 // copy already gone counts as removed.
@@ -430,11 +431,7 @@ func TestRemoveHostCopyTCPAnotherDaemon(t *testing.T) {
 			defer cancel()
 			onlyInfo := func(what string) {
 				t.Helper()
-				for _, call := range d.Calls() {
-					if call != "GET /info" {
-						t.Fatalf("%s: the engine was asked %q", what, d.Calls())
-					}
-				}
+				onlyOpenCalls(t, d, what)
 				if _, ok := d.Container(id); !ok {
 					t.Fatalf("%s: the copy went", what)
 				}
@@ -469,10 +466,12 @@ func TestRemoveHostCopyTCPAnotherDaemon(t *testing.T) {
 }
 
 // An engine can restart on the listener it was handed, as systemd socket
-// activation does, between the check of the socket file and the remove.
-// The engine is checked on the connection the remove goes on, so another
-// engine there gets nothing but /info, and the remove fails with
-// ErrEngineChanged rather than take its "no such container" for a removal.
+// activation does, between the session's check of the engine and the
+// remove. The restart closes the session's one connection, so the remove
+// fails with enginesession.ErrLost and the restarted engine is asked
+// nothing: the remove never goes on a new connection whose engine was not
+// checked. A new remove then checks the engine there again, and another
+// engine gets nothing but _ping and /info and an ErrEngineChanged.
 func TestRemoveHostCopyEngineRestartedOnItsSocket(t *testing.T) {
 	home := hostCopyEnv(t)
 	sock := filepath.Join(home, "run", "docker.sock")
@@ -499,14 +498,16 @@ func TestRemoveHostCopyEngineRestartedOnItsSocket(t *testing.T) {
 			d.ResetCalls()
 		}
 		t.Cleanup(func() { beforeHostCopyRemove = nil })
+		if err := RemoveHostCopy(ctx, c); !errors.Is(err, enginesession.ErrLost) {
+			t.Fatalf("engine %q: %v, want the session lost", engine, err)
+		}
+		if calls := d.Calls(); len(calls) != 0 {
+			t.Fatalf("engine %q: the restarted engine was asked %q", engine, calls)
+		}
 		if err := RemoveHostCopy(ctx, c); !errors.Is(err, ErrEngineChanged) {
-			t.Fatalf("engine %q: %v, want the engine-changed refusal", engine, err)
+			t.Fatalf("engine %q, again: %v, want the engine-changed refusal", engine, err)
 		}
-		for _, call := range d.Calls() {
-			if call != "GET /info" {
-				t.Fatalf("engine %q: the restarted engine was asked %q", engine, d.Calls())
-			}
-		}
+		onlyOpenCalls(t, d, "engine "+engine)
 		if _, ok := d.Container(id); !ok {
 			t.Fatalf("engine %q: the copy went", engine)
 		}
@@ -553,15 +554,16 @@ func TestRemoveHostCopyEngineChanged(t *testing.T) {
 	}
 }
 
-// The list of the resolved engine reads the engine resolved() dialled. When
-// DOCKER_HOST or the context moved to another engine in between, the list
-// fails rather than read that other engine and miss the copy on the first.
-// ResolvedEngine names the engine the same way a copy's Addr does, so the
-// sweep can tell when the manager's removal would reach another engine.
+// The list of an engine reads the engine its session dialled. When
+// DOCKER_HOST moves to another engine after the session opened, the list
+// still reads the first engine, and its copies carry its address, so they
+// are never named by another engine's. ResolvedEngine names the engine the
+// same way a copy's Addr does, so the sweep can tell when the manager's
+// removal would reach another engine.
 func TestHostCopyListEngineChanged(t *testing.T) {
 	home := hostCopyEnv(t)
 	sockA, sockB := filepath.Join(home, "a", "docker.sock"), filepath.Join(home, "b", "docker.sock")
-	a, _ := unixDocker(t, sockA), unixDocker(t, sockB)
+	a, b := unixDocker(t, sockA), unixDocker(t, sockB)
 	a.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:2.6.0", Labels: desktopLabels, State: "running"})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -569,19 +571,26 @@ func TestHostCopyListEngineChanged(t *testing.T) {
 	if got, err := ResolvedEngine(); err != nil || got != "unix://"+sockA {
 		t.Fatalf("ResolvedEngine = %q, %v", got, err)
 	}
-	// The control: the engine resolved() dialled is still the resolved one.
-	sock := openTestSocket(t, sockA)
-	l := &hostCopyLister{seen: map[string]bool{}}
-	if err := l.list(ctx, "", "unix://"+sockA, sock); err != nil || len(l.scan.Copies) != 1 || l.scan.Copies[0].Addr != "unix://"+sockA {
-		t.Fatalf("copies %+v, %v", l.scan.Copies, err)
+	tg, err := enginesession.ResolveTarget()
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer tg.Close()
+	s, err := openSession(ctx, tg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
 	t.Setenv("DOCKER_HOST", "unix://"+sockB)
 	if got, err := ResolvedEngine(); err != nil || got == "unix://"+sockA {
 		t.Fatalf("ResolvedEngine = %q, %v after the move", got, err)
 	}
-	l = &hostCopyLister{seen: map[string]bool{}}
-	if err := l.list(ctx, "", "unix://"+sockA, sock); !errors.Is(err, ErrEngineChanged) || len(l.scan.Copies) != 0 {
-		t.Fatalf("a list of another engine: %v, copies %+v", err, l.scan.Copies)
+	l := &hostCopyLister{seen: map[string]bool{}}
+	if err := l.list(ctx, "", s, allow.HostCopy{}); err != nil || len(l.scan.Copies) != 1 || l.scan.Copies[0].Addr != "unix://"+sockA {
+		t.Fatalf("copies %+v, %v", l.scan.Copies, err)
+	}
+	if calls := b.Calls(); len(calls) != 0 {
+		t.Fatalf("the engine DOCKER_HOST names now was asked %q", calls)
 	}
 }
 
@@ -627,7 +636,7 @@ func TestHostCopiesImageIDAfterTagMoved(t *testing.T) {
 	d = setup(t)
 	sock := filepath.Join(os.Getenv("HOME"), ".colima", "default", "docker.sock")
 	d.BeforeCall("GET /containers/rp/json", func() {
-		cli, err := dockerClient(dockerAt{host: "unix://" + sock})
+		cli, err := client.New(client.WithHost("unix://" + sock))
 		if err != nil {
 			t.Error(err)
 			return
@@ -645,6 +654,10 @@ func TestHostCopiesImageIDAfterTagMoved(t *testing.T) {
 		t.Fatal("control: rp was never removed")
 	}
 }
+
+// hostCopyInfoTimeout is the bound of each read of /info when a session
+// opens (enginesession.Open).
+const hostCopyInfoTimeout = 5 * time.Second
 
 // A slow /info does not use up the list's own bound: an engine whose list
 // takes most of hostCopyListTimeout and whose /info takes most of
@@ -810,16 +823,11 @@ func TestHostCopiesNamedSocketMissingFailsClosed(t *testing.T) {
 	// never the SDK's own default: no test reads this computer's engine.
 	t.Run("default socket is the resolved engine", func(t *testing.T) {
 		hostCopyEnv(t)
-		cli, err := dockerClient()
-		if err != nil {
-			t.Fatal(err)
-		}
-		host := cli.DaemonHost()
-		cli.Close()
-		if host != "unix://"+dockerhost.DefaultSocket {
-			t.Fatalf("the client dials %s, want %s", host, "unix://"+dockerhost.DefaultSocket)
-		}
 		d := unixDocker(t, dockerhost.DefaultSocket)
+		want := CanonicalEngine("unix://" + dockerhost.DefaultSocket)
+		if host, err := ResolvedEngine(); err != nil || host != want {
+			t.Fatalf("the resolved engine is %s (%v), want %s", host, err, want)
+		}
 		d.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:2.6.0", Labels: desktopLabels, State: "running"})
 		scan, err := listHostCopies(t)
 		if err != nil {
@@ -1189,42 +1197,6 @@ func TestHostCopiesRelativeDockerHost(t *testing.T) {
 	}
 }
 
-// The current context moves from one tcp engine to another between the
-// lister's own resolution and its client's. The list fails rather than read
-// the second engine and name its copies by the first one's context.
-func TestHostCopiesContextSwitchDuringResolve(t *testing.T) {
-	home := hostCopyEnv(t)
-	work, lab := harness.NewDocker(), harness.NewDocker()
-	t.Cleanup(work.Close)
-	t.Cleanup(lab.Close)
-	work.SetListAll(true)
-	lab.SetListAll(true)
-	lab.Seed(harness.Container{Name: "pop", Image: "docker.io/proxyrack/pop:latest", State: "running"})
-	writeContext(t, home, "lab", lab.Host(), false)
-	writeContext(t, home, "work", work.Host(), true)
-	saved := resolveEndpoint
-	t.Cleanup(func() { resolveEndpoint = saved })
-	resolveEndpoint = func() dockerhost.Endpoint {
-		ep := saved()
-		cfg := `{"auths":{},"currentContext":"lab"}`
-		if err := os.WriteFile(filepath.Join(home, ".docker", "config.json"), []byte(cfg), 0o644); err != nil {
-			t.Error(err)
-		}
-		return ep
-	}
-	scan, err := listHostCopies(t)
-	if !errors.Is(err, ErrEngineChanged) || len(scan.Copies) != 0 {
-		t.Fatalf("copies %+v, %v", scan.Copies, err)
-	}
-	// The control: without the move, the list reads lab's copy by lab's
-	// context.
-	resolveEndpoint = saved
-	scan, err = listHostCopies(t)
-	if err != nil || len(scan.Copies) != 1 || scan.Copies[0].Addr != lab.Host() || scan.Copies[0].Context != "lab" {
-		t.Fatalf("copies %+v, %v", scan.Copies, err)
-	}
-}
-
 // A socket reached through one of Podman's paths is Podman's, whatever its
 // own name after symlinks: its copies carry Podman, so the command that
 // removes one uses podman. The same socket read first through a docker path
@@ -1322,17 +1294,6 @@ func TestRemoveHostCopyRelinkedSocket(t *testing.T) {
 			t.Fatalf("engine %q: the copy went", engine)
 		}
 	}
-}
-
-// openTestSocket is openSocket(path), closed when the test ends.
-func openTestSocket(t *testing.T, path string) *pinnedSocket {
-	t.Helper()
-	s, err := openSocket(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	return s
 }
 
 // deletes are the removals engine d received.

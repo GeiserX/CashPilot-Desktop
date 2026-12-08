@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -18,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
 	"github.com/GeiserX/CashPilot-Desktop/internal/dockerhost"
 	"github.com/moby/moby/client"
 )
@@ -243,12 +245,11 @@ func TestATCPContextHonoursSkipTLSVerify(t *testing.T) {
 	}
 }
 
-// The TLS of DOCKER_CERT_PATH works on any host the client takes, as it did
-// before the pin made TLS connections: a host the pin does not dial through,
-// such as https:// or npipe://, keeps the transport's own TLS dial. An
-// https:// engine answers, and a host that cannot be reached fails the
-// request with an error, never a crash of the process.
-func TestEnvTLSOnAHostThePinDoesNotDial(t *testing.T) {
+// The TLS of DOCKER_CERT_PATH works on any host the client takes, with the
+// transport's own TLS dial. An https:// engine answers, and a host that
+// cannot be reached fails the request with an error, never a crash of the
+// process.
+func TestEnvTLSOnEveryHost(t *testing.T) {
 	home := dockerHostEnv(t)
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Api-Version", "1.47")
@@ -279,6 +280,70 @@ func TestEnvTLSOnAHostThePinDoesNotDial(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%s with DOCKER_CERT_PATH answered a ping", host)
 		}
+	}
+}
+
+// httpsCaseEnv names the DOCKER_TLS_VERIFY of the child that runs one case
+// of TestNewDockerClientHTTPSCertPathFirstRequest.
+const httpsCaseEnv = "CASHPILOT_TEST_RUNTIME_HTTPS_VERIFY"
+
+// NewDockerClient with DOCKER_HOST=https://127.0.0.1:<port> and
+// DOCKER_CERT_PATH, with DOCKER_TLS_VERIFY set and empty, sends its first
+// request, a remove, to the engine with that TLS: the engine checks the
+// client's certificate, and the container goes. Each case runs in a process
+// of its own, so the request is the first on a fresh client and transport,
+// and a crash fails the case instead of the whole run.
+func TestNewDockerClientHTTPSCertPathFirstRequest(t *testing.T) {
+	if verify, ok := os.LookupEnv(httpsCaseEnv); ok {
+		httpsFirstRequest(t, verify)
+		return
+	}
+	for _, verify := range []string{"1", ""} {
+		t.Run("DOCKER_TLS_VERIFY="+verify, func(t *testing.T) {
+			name := "TestNewDockerClientHTTPSCertPathFirstRequest"
+			cmd := exec.Command(os.Args[0], "-test.run=^"+name+"$", "-test.count=1", "-test.v")
+			cmd.Env = append(os.Environ(), httpsCaseEnv+"="+verify)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if !strings.Contains(string(out), "--- PASS: "+name) {
+				t.Fatalf("the child ran no case:\n%s", out)
+			}
+		})
+	}
+}
+
+// httpsFirstRequest is one case of
+// TestNewDockerClientHTTPSCertPathFirstRequest, in the child.
+func httpsFirstRequest(t *testing.T, verify string) {
+	home := dockerHostEnv(t)
+	certs := filepath.Join(home, "certs")
+	if err := os.MkdirAll(certs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d, err := harness.NewDockerTLSCA(certs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	id := d.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:1", State: "running"})
+	t.Setenv("DOCKER_HOST", "https://"+strings.TrimPrefix(d.Host(), "tcp://"))
+	t.Setenv("DOCKER_CERT_PATH", certs)
+	t.Setenv("DOCKER_TLS_VERIFY", verify)
+	t.Setenv("DOCKER_API_VERSION", "")
+	cli, err := NewDockerClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := d.Container(id); ok {
+		t.Fatal("the container is still there")
 	}
 }
 

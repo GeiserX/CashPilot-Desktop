@@ -50,8 +50,7 @@ func TestGateHookOnEveryBranch(t *testing.T) {
 			writeContextTLS(t, home, "box", docker.Host(), true, true)
 			return docker, func() (*client.Client, error) { return dockerClient() }
 		},
-		// An explicit unix:// host builds its own options, without FromEnv.
-		// The env TLS is set, so the row also shows it stays off the socket.
+		// An explicit unix:// host.
 		"unix host argument": func(t *testing.T) (*harness.Docker, func() (*client.Client, error)) {
 			home := dockerHostEnv(t)
 			sock := filepath.Join(home, "engine", "docker.sock")
@@ -63,20 +62,13 @@ func TestGateHookOnEveryBranch(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(docker.Close)
-			certs := filepath.Join(home, "certs")
-			if err := os.MkdirAll(certs, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			writeDockerCerts(t, certs)
-			t.Setenv("DOCKER_CERT_PATH", certs)
-			t.Setenv("DOCKER_TLS_VERIFY", "1")
-			return docker, func() (*client.Client, error) { return dockerClient(dockerAt{host: "unix://" + sock}) }
+			return docker, func() (*client.Client, error) { return dockerClient("unix://" + sock) }
 		},
 		"host argument": func(t *testing.T) (*harness.Docker, func() (*client.Client, error)) {
 			dockerHostEnv(t)
 			docker := harness.NewDocker()
 			t.Cleanup(docker.Close)
-			return docker, func() (*client.Client, error) { return dockerClient(dockerAt{host: docker.Host()}) }
+			return docker, func() (*client.Client, error) { return dockerClient(docker.Host()) }
 		},
 	}
 	for name, setup := range branches {
