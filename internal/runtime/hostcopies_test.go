@@ -670,6 +670,28 @@ func TestHostCopiesSlowInfoKeepsTheInspectBudget(t *testing.T) {
 	}
 }
 
+// Each of the two reads of /info that name an engine has its own bound, as
+// a socket-activated engine that starts on the first read and is slow on the
+// second needs: two reads that each take most of hostCopyInfoTimeout, more
+// than it together, still name the engine by its ID.
+func TestHostCopiesBoundEachInfoRead(t *testing.T) {
+	home := hostCopyEnv(t)
+	d := unixDocker(t, filepath.Join(home, ".colima", "default", "docker.sock"))
+	d.SetEngineID("engine-a", false)
+	slow := func() { time.Sleep(hostCopyInfoTimeout * 3 / 5) }
+	d.BeforeCall("GET /info", func() {
+		d.BeforeCall("GET /info", slow)
+		slow()
+	})
+	scan, err := listHostCopies(t)
+	if err != nil {
+		t.Fatalf("two slow reads of /info failed the list: %v", err)
+	}
+	if len(scan.Read) != 1 || scan.Read[0].Daemon != "engine-a" {
+		t.Fatalf("read %+v, want the engine named by its ID", scan.Read)
+	}
+}
+
 // A read of /info that fails, by an error answer of the engine or by taking
 // longer than hostCopyInfoTimeout, fails the list and names the engine, on
 // the resolved engine over tcp as on a socket. Its copies would otherwise
