@@ -2460,7 +2460,7 @@
   "go.securevm.unavailable": "Secure VM chưa có trên hệ thống này.",
   "go.macvm.noPrepare": "Không chuẩn bị được Secure VM",
   "go.macvm.noRosetta": "Không cài được Rosetta vào Secure VM",
-  "go.macvm.rosettaMissing": "Rosetta chưa được cài vào Secure VM. Theta và UpRock cần nó. Hãy kiểm tra kết nối internet rồi thử lại.",
+  "go.macvm.rosettaMissing": "Rosetta chưa được cài vào Secure VM. Theta cần nó. Hãy kiểm tra kết nối internet rồi thử lại.",
   "go.macvm.appRefused": "Secure VM đã từ chối {app}: {why}",
   "go.macvm.noInstallApp": "Không cài được {app} vào Secure VM",
   "main.security.title": "Bảo mật",

@@ -2460,7 +2460,7 @@
   "go.securevm.unavailable": "De Secure VM is op dit systeem nog niet beschikbaar.",
   "go.macvm.noPrepare": "Kon de Secure VM niet voorbereiden",
   "go.macvm.noRosetta": "Kon Rosetta niet in de Secure VM installeren",
-  "go.macvm.rosettaMissing": "Rosetta is niet in de Secure VM geïnstalleerd. Theta en UpRock hebben het nodig. Controleer de internetverbinding en probeer het opnieuw.",
+  "go.macvm.rosettaMissing": "Rosetta is niet in de Secure VM geïnstalleerd. Theta heeft het nodig. Controleer de internetverbinding en probeer het opnieuw.",
   "go.macvm.appRefused": "De Secure VM weigerde {app}: {why}",
   "go.macvm.noInstallApp": "Kon {app} niet in de Secure VM installeren",
   "main.security.title": "Beveiliging",

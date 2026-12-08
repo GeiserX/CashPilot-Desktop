@@ -74,6 +74,10 @@ const locked = renderSecureVM(base({ apps: [app({ slug: "honeygain", name: "Hone
 check("RULE 3: a locked earner's VM choice is disabled", /data-securevm-place="vm" data-slug="honeygain" disabled/.test(locked), locked);
 check("RULE 3: a locked earner says why", locked.includes("data-securevm-locked") && locked.includes("Its terms forbid"));
 check("RULE 3: a locked earner can still be on this computer", /data-securevm-place="host" data-slug="honeygain"(?! disabled)/.test(locked));
+// An earner its terms now lock (UpRock) may still be in a VM from an earlier version.
+const lockedInVM = renderSecureVM(base({ apps: [app({ slug: "uprock", name: "UpRock", canVm: false, locked: "Its terms forbid or warn against VMs, so it runs only on this computer.", placement: "vm", installed: "yes", running: "yes", signedIn: "yes", layers: ["secure-vm", "vm-fence"] })] }), { now });
+check("RULE 3: a locked earner still in the VM shows there", /data-securevm-app="uprock" data-placement="vm"/.test(lockedInVM) && lockedInVM.includes("data-securevm-locked"), lockedInVM);
+check("RULE 3: a locked earner still in the VM can be taken out", /data-securevm-place="host" data-slug="uprock"(?! disabled)/.test(lockedInVM) && /data-securevm-place="vm" data-slug="uprock" disabled/.test(lockedInVM), lockedInVM);
 const absentApps = renderSecureVM(base({ installed: false, network: "absent", fence: "unproven", apps: [app()] }), { now });
 check("RULE 3: without a VM the VM choice is disabled", /data-securevm-place="vm" data-slug="grass" disabled title="Install the Secure VM first."/.test(absentApps), absentApps);
 

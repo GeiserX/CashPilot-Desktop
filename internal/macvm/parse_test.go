@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
 )
@@ -184,6 +185,28 @@ func TestLock(t *testing.T) {
 		if ok != c.ok || why != c.why {
 			t.Errorf("Lock(%q, %v) = %v %q", c.refused, c.hasGuest, ok, why)
 		}
+	}
+}
+
+// An earner the catalog now refuses but that an earlier version put in the VM
+// is still read and taken out; nothing else gets a guest app from the list.
+func TestGuestAppKeepsWithdrawnEarnersRemovable(t *testing.T) {
+	m := guestApp(AppSpec{Slug: "uprock", Refused: "terms"})
+	if m == nil || m.App != "UpRock Mining.app" || m.Process != "uprock-mining" {
+		t.Fatalf("a refused UpRock must keep its guest app for the take-out, got %+v", m)
+	}
+	if ok, _ := securevm.Lock("terms", m != nil); ok {
+		t.Fatal("a refused earner with a withdrawn guest app must stay locked out of the VM")
+	}
+	if guestApp(AppSpec{Slug: "honeygain", Refused: "terms"}) != nil {
+		t.Fatal("an earner never put in a VM must have no guest app")
+	}
+	if guestApp(AppSpec{Slug: "uprock"}) != nil {
+		t.Fatal("the withdrawn entry applies only while the catalog refuses the earner")
+	}
+	own := &catalog.GuestMacOS{App: "X.app", Process: "x"}
+	if guestApp(AppSpec{Slug: "uprock", MacOS: own}) != own {
+		t.Fatal("a catalog guest.macos block wins over the withdrawn entry")
 	}
 }
 

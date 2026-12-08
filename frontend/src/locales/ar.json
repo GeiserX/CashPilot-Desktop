@@ -2460,7 +2460,7 @@
   "go.securevm.unavailable": "Secure VM غير متاحة على هذا النظام بعد.",
   "go.macvm.noPrepare": "تعذّر تجهيز Secure VM",
   "go.macvm.noRosetta": "تعذّر تثبيت Rosetta في Secure VM",
-  "go.macvm.rosettaMissing": "لم يُثبَّت Rosetta في Secure VM. يحتاج إليه Theta وUpRock. تحقّق من الاتصال بالإنترنت، ثم حاول مرة أخرى.",
+  "go.macvm.rosettaMissing": "لم يُثبَّت Rosetta في Secure VM. يحتاج إليه Theta. تحقّق من الاتصال بالإنترنت، ثم حاول مرة أخرى.",
   "go.macvm.appRefused": "رفضت Secure VM التطبيق {app}: {why}",
   "go.macvm.noInstallApp": "تعذّر تثبيت {app} في Secure VM",
   "main.security.title": "الأمان",

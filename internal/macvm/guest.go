@@ -117,7 +117,7 @@ func (g Guest) Provision(ctx context.Context) (bool, error) {
 	return strings.Contains(out, "PROVISIONED new"), nil
 }
 
-// Rosetta installs Rosetta in the guest. Theta and UpRock are Intel-only.
+// Rosetta installs Rosetta in the guest. Theta is Intel-only.
 func (g Guest) Rosetta(ctx context.Context) error {
 	out, err := g.Exec(ctx, "", `/usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null && { echo ROSETTA ok; exit 0; }
 /usr/sbin/softwareupdate --install-rosetta --agree-to-license >/dev/null 2>&1
