@@ -215,3 +215,15 @@ rating:
     kind: terms
     source: https://traffmonetizer.io/
     checked_on: "2026-12-03"
+
+# --- Desktop-only (catalog-overlay/append/bandwidth/traffmonetizer.yml) -----
+# Never in a Secure VM: Traffmonetizer's terms allow the app "only with a valid
+# residential IP address" and say "Traffmonetizer does not allow Users to
+# utilize any servers, VPNs, or proxy services with the Application". A
+# headless Linux VM that runs the client around the clock can read as such a
+# server, so CashPilot keeps it out, as it reads the same clause in IPRoyal
+# Pawns' terms.
+#   https://traffmonetizer.io/terms-of-service (updated 1 March 2024),
+#   read 2026-12-08.
+guest:
+  refused: terms
