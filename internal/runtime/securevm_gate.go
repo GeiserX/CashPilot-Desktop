@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"net/http"
 	"os"
@@ -126,20 +125,9 @@ var (
 const gateInspectTimeout = 10 * time.Second
 
 // gate is one client's hook. cli is the client it belongs to, set before
-// the client is handed out (bind). pins is set when the client dials
-// through the engine pin (pinDial), which a pinned request needs. sock is
-// the socket file the client sends each request through, nil to dial its
-// address, and tls is the client's TLS config, nil without TLS.
+// the client is handed out (bind, openSession).
 type gate struct {
-	cli  *client.Client
-	pins bool
-	// base is the dial the client's own transport makes (clientDial).
-	base dialFunc
-	sock *pinnedSocket
-	tls  *tls.Config
-	// tlsTr is the transport tlsClient gave the client, whose TLS
-	// connections pinDial routes through dialTLS.
-	tlsTr *http.Transport
+	cli *client.Client
 }
 
 // bind ties the gate to the client dockerClient built.

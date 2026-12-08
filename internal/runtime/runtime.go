@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path"
-	"path/filepath"
 	"regexp"
 	goruntime "runtime"
 	"slices"
@@ -28,7 +26,6 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/dockerhost"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	cerrdefs "github.com/containerd/errdefs"
-	"github.com/docker/go-connections/tlsconfig"
 	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
@@ -970,6 +967,11 @@ func (p *DockerProvider) Remove(ctx context.Context, slug string, opts RemoveOpt
 		return err
 	}
 	defer cli.Close()
+	return p.removeWith(ctx, cli, slug, opts)
+}
+
+// removeWith is Remove on cli.
+func (p *DockerProvider) removeWith(ctx context.Context, cli *client.Client, slug string, opts RemoveOptions) error {
 	name := containerName(slug)
 	// Not while a deploy of the same container runs: between setting the old node
 	// aside and starting its replacement the name is free, and the removal would take
@@ -1411,12 +1413,13 @@ func memoryMB(mem container.MemoryStats) float64 {
 	return float64(usage) / 1024 / 1024
 }
 
-// dockerClient builds a Docker API client. With no engine argument (or an empty
-// host) it connects where the docker CLI would: DOCKER_HOST through client.FromEnv,
-// else the current Docker context's endpoint, else the default socket or a runtime's
+// dockerClient builds a Docker API client. With no host argument (or an empty one)
+// it connects where the docker CLI would: DOCKER_HOST through client.FromEnv, else
+// the current Docker context's endpoint, else the default socket or a runtime's
 // socket in the home folder (dockerhost.Resolve). A current context that connects
-// over ssh is refused, never swapped for a local engine. A non-empty host is the
-// engine at that address, as the host-copy list and its removals name it.
+// over ssh is refused, never swapped for a local engine. A non-empty host is a
+// seam for a future bundled-runtime provider that must talk to a specific
+// socket/endpoint instead of the ambient context; no current caller passes one.
 //
 // There is no WithAPIVersionNegotiation option any more: the moby client negotiates
 // the API version by default, lazily on the first versioned request, so the old
@@ -1424,57 +1427,20 @@ func memoryMB(mem container.MemoryStats) float64 {
 // NewDockerClient is a client for the same daemon every other call here uses.
 func NewDockerClient() (*client.Client, error) { return dockerClient() }
 
-// dockerAt is the engine dockerClient builds a client of: host is its address.
-// sock, when set, is the socket file of a unix host that each connection the
-// client opens goes to (pinnedSocket).
-type dockerAt struct {
-	host string
-	sock *pinnedSocket
-}
-
-func dockerClient(at ...dockerAt) (*client.Client, error) {
-	// Every branch builds its client with the Secure VM gate (securevm_gate.go) and
-	// the engine pin (engine_pin.go), and binds them to it before it is handed out.
+func dockerClient(host ...string) (*client.Client, error) {
+	// Every branch builds its client with the Secure VM gate (securevm_gate.go)
+	// and binds the gate to it before the client is handed out.
 	g := &gate{}
-	hooks := []client.Opt{client.WithHTTPRequestHook(g.check), client.WithHTTPRequestHook(g.pinned)}
-	if len(at) > 0 && at[0].host != "" {
-		var opts []client.Opt
-		if strings.HasPrefix(at[0].host, "unix://") {
-			// A local socket speaks plain HTTP. The environment's TLS of
-			// DOCKER_CERT_PATH is meant for DOCKER_HOST's engine, and every
-			// request would then fail.
-			opts = append([]client.Opt{client.WithAPIVersionFromEnv()}, hooks...)
-			g.sock = at[0].sock
-		} else {
-			env, err := g.fromEnv()
-			if err != nil {
-				return nil, err
-			}
-			opts = append(env, hooks...)
-		}
-		opts = append(opts, client.WithHost(at[0].host))
-		// After WithHost, which sets up the transport's own dial.
-		return g.bind(client.NewClientWithOpts(append(opts, g.pinDial(at[0].host)...)...))
+	opts := []client.Opt{client.FromEnv, client.WithHTTPRequestHook(g.check)}
+	if len(host) > 0 && host[0] != "" {
+		return g.bind(client.NewClientWithOpts(append(opts, client.WithHost(host[0]))...))
 	}
 	ep := dockerhost.Resolve()
 	if ep.SSH != "" {
 		return nil, &SSHContextError{Context: ep.Context}
 	}
-	opts, err := g.fromEnv()
-	if err != nil {
-		return nil, err
-	}
-	opts = append(opts, hooks...)
 	if ep.Host == "" {
-		host := os.Getenv("DOCKER_HOST")
-		if host == "" && goruntime.GOOS != "windows" {
-			// The client's default socket is dockerhost.DefaultSocket, the
-			// same path as the SDK's own default, and the one address every
-			// reader here agrees on.
-			host = "unix://" + dockerhost.DefaultSocket
-			opts = append(opts, client.WithHost(host))
-		}
-		return g.bind(client.NewClientWithOpts(append(opts, g.pinDial(host)...)...))
+		return g.bind(client.NewClientWithOpts(opts...))
 	}
 	if ep.TLS != nil {
 		cfg, err := ep.TLS.Config()
@@ -1482,41 +1448,12 @@ func dockerClient(at ...dockerAt) (*client.Client, error) {
 			return nil, fmt.Errorf("could not read the TLS files of the Docker context %s: %w", ep.Context, err)
 		}
 		// Before WithHost, which sets up this transport for the context's address.
-		opts = append(opts, g.tlsClient(cfg, &http.Transport{MaxIdleConns: 6, IdleConnTimeout: 30 * time.Second}))
+		opts = append(opts, client.WithHTTPClient(&http.Client{
+			Transport:     &http.Transport{TLSClientConfig: cfg, MaxIdleConns: 6, IdleConnTimeout: 30 * time.Second},
+			CheckRedirect: client.CheckRedirect,
+		}))
 	}
-	opts = append(opts, client.WithHost(ep.Host))
-	return g.bind(client.NewClientWithOpts(append(opts, g.pinDial(ep.Host)...)...))
-}
-
-// fromEnv is client.FromEnv, with the TLS of DOCKER_CERT_PATH made through
-// the engine pin's dial (tlsClient), as the client would make it.
-func (g *gate) fromEnv() ([]client.Opt, error) {
-	opts := []client.Opt{client.WithHostFromEnv(), client.WithAPIVersionFromEnv()}
-	certs := os.Getenv(client.EnvOverrideCertPath)
-	if certs == "" {
-		return opts, nil
-	}
-	cfg, err := tlsconfig.Client(tlsconfig.Options{
-		CAFile:             filepath.Join(certs, "ca.pem"),
-		CertFile:           filepath.Join(certs, "cert.pem"),
-		KeyFile:            filepath.Join(certs, "key.pem"),
-		InsecureSkipVerify: os.Getenv(client.EnvTLSVerify) == "",
-		MinVersion:         tls.VersionTLS12,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("configure TLS from %q: %w", client.EnvOverrideCertPath+"="+certs, err)
-	}
-	return append([]client.Opt{g.tlsClient(cfg, &http.Transport{})}, opts...), nil
-}
-
-// tlsClient is the option that gives the client tr with cfg as its TLS.
-// The engine pin makes its TLS connections (gate.dialTLS) only when it
-// dials the client's host (pinDial); on any other host tr keeps its own TLS
-// dial.
-func (g *gate) tlsClient(cfg *tls.Config, tr *http.Transport) client.Opt {
-	g.tls, g.tlsTr = cfg, tr
-	tr.TLSClientConfig = cfg
-	return client.WithHTTPClient(&http.Client{Transport: tr, CheckRedirect: client.CheckRedirect})
+	return g.bind(client.NewClientWithOpts(append(opts, client.WithHost(ep.Host))...))
 }
 
 // SSHContextError is the refusal of a current Docker context that connects over

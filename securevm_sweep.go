@@ -38,8 +38,9 @@ import (
 // loop), and runs the sweep while the record is not done or owes an entry.
 //
 // A removal through the services that is still owed goes in the record as an
-// entry: the slug, the engine its copies were last read on (its address and
-// the socket file the list read there, allow.EngineRef), and the generation
+// entry: the slug, the engine its copies were last read on (its address,
+// the socket file the list read there and the ID the engine gave on that
+// list's connection, allow.EngineRef), and the generation
 // of the deployment row the sweep read with them. Any process takes it on,
 // done or not. The services remove that row only
 // (services.Manager.RemoveOnEngine): a row another process removed, or
@@ -84,12 +85,13 @@ type hostCopySweeper struct {
 	// removeSlug removes a service Desktop deployed, the way the Remove
 	// button does: the settings stay. It takes only the row of generation
 	// gen, and answers services.ErrDeploymentSuperseded when there is none.
-	// ref is the engine it is pinned to: on another engine, or another
-	// socket file at ref's path, it fails and touches nothing. A ref with no
-	// address pins nothing (services.Manager.RemoveOnEngine).
+	// ref is the engine it runs on: the manager opens one session on the
+	// engine Desktop resolves, pinned to ref, and on another engine it fails
+	// and touches nothing. A ref with no address pins nothing
+	// (services.Manager.RemoveOnEngine).
 	removeSlug func(ctx context.Context, slug string, ref allow.EngineRef, gen string) error
-	// removeID removes one copy the list read, by its ID, on the engine
-	// and the socket file the list read it on (runtime.RemoveHostCopy).
+	// removeID removes one copy the list read, by its ID, on a session
+	// pinned to the engine the list read it on (runtime.RemoveHostCopy).
 	removeID func(ctx context.Context, c allow.HostCopy) error
 	// resolved is the address of the engine Desktop resolves now
 	// (runtime.ResolvedEngine); nil checks nothing.
@@ -382,10 +384,10 @@ type sweepRun struct {
 // stays. The sweep covers the engines Desktop lists: an entry owed on an
 // engine no list reads stays owed until one does. Each entry goes to the
 // manager (removeSlug), pinned to its engine, and only while the engine
-// Desktop resolves is at that address: the manager resolves the engine
-// again, its pin refuses another socket file at that path, and a "no such
-// container" there clears the row. An entry without an address goes
-// unpinned. An entry settles when the manager removes its row. One the
+// Desktop resolves is at that address: the manager opens one session there
+// (runtime.OpenEngine), which refuses another engine, and a "no such
+// container" on that session clears the row. An entry without an address
+// goes unpinned. An entry settles when the manager removes its row. One the
 // manager answers is gone or replaced (services.ErrDeploymentSuperseded)
 // settles only once the second list read its engine and found no copy of
 // Desktop's of its slug there: its copy may still run until then. The
@@ -499,8 +501,8 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 	}
 	// pinned fails when ref names nothing to check its engine by, when the
 	// engine Desktop resolves is not at ref's address, or when the last list
-	// read another engine there. The manager's pin then checks the engine on
-	// each connection (runtime.OnEngine).
+	// read another engine there. The manager's session then checks the
+	// engine on the one connection the removal rides (runtime.OpenEngine).
 	pinned := func(ref allow.EngineRef) error {
 		if ref.Addr == "" {
 			return nil
