@@ -257,7 +257,7 @@ func TestHostCopyPredicate(t *testing.T) {
 	}{
 		{"label alone", map[string]string{"cashpilot.service": "repocket"}, "my-thing", "busybox", "repocket", true},
 		{"label of another earner", map[string]string{"cashpilot.service": "honeygain"}, "my-thing", "busybox", "", false},
-		{"compose labels, no runtime label", map[string]string{"cashpilot.managed": "true", "cashpilot.service": "iproyal", "cashpilot.deployed-by": "compose"}, "pawns", "busybox", "iproyal", true},
+		{"compose labels, no runtime label", map[string]string{"cashpilot.managed": "true", "cashpilot.service": "proxybase", "cashpilot.deployed-by": "compose"}, "peer", "busybox", "proxybase", true},
 		{"name", nil, "cashpilot-repocket", "", "repocket", true},
 		{"name with a slash", nil, "/cashpilot-repocket", "", "repocket", true},
 		{"copy", nil, "cashpilot-repocket-2", "", "repocket", true},
