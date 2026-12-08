@@ -371,12 +371,14 @@ var beforeHostCopyRemove func()
 // Desktop resolves), forced and without its volumes, by its ID. For the
 // resolved engine, a remove fails when that engine is another one now. On a
 // unix socket it opens the socket file at the path the list read (openRef)
-// and fails with ErrEngineChanged, before it sends anything, when a link or
-// another socket file than the one the list read (HostCopy.Socket) is there
-// now. On Linux the remove then goes to that open file, so a link that
-// takes the path's place after the check cannot take it to another engine. A container that is already gone counts as removed,
-// only on the engine that listed it. A fresh list then reads the engine
-// again. A remove is never gated.
+// and fails with ErrEngineChanged, before it sends the remove, when a link
+// or another socket file than the one the list read (HostCopy.Socket) is
+// there now, or when the engine there gives another ID on /info than the one
+// the list read (HostCopy.Daemon). On Linux the remove then goes to that
+// open file, so a link that takes the path's place after the check cannot
+// take it to another engine. A container that is already gone counts as
+// removed, only on the engine that listed it. A fresh list then reads the
+// engine again. A remove is never gated.
 func RemoveHostCopy(ctx context.Context, c allow.HostCopy) error {
 	at := c.Engine
 	if at == "" {
@@ -384,7 +386,7 @@ func RemoveHostCopy(ctx context.Context, c allow.HostCopy) error {
 	}
 	var sock *pinnedSocket
 	if strings.HasPrefix(at, "unix://") {
-		s, err := openRef(allow.EngineRef{Addr: at, Socket: c.Socket})
+		s, err := openRef(ctx, allow.EngineRef{Addr: at, Socket: c.Socket, Daemon: c.Daemon})
 		if err != nil {
 			return err
 		}
