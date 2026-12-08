@@ -301,6 +301,9 @@ func NewDockerUnix(path string) (*Docker, error) {
 	}
 	d := newDocker()
 	d.unixPath = path
+	// httptest opened a loopback listener for the server, which this fake
+	// never serves on.
+	d.srv.Listener.Close()
 	d.srv.Listener = l
 	d.srv.Start()
 	return d, nil
