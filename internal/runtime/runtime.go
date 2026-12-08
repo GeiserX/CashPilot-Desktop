@@ -1442,9 +1442,11 @@ func dockerClient(at ...dockerAt) (*client.Client, error) {
 			opts = []client.Opt{client.WithAPIVersionFromEnv(), client.WithHTTPRequestHook(g.check), client.WithHTTPRequestHook(g.pinned)}
 		}
 		opts = append(opts, client.WithHost(at[0].host))
+		// After WithHost, which sets up the transport's own dial.
 		if at[0].dial != nil {
-			// After WithHost, which sets up the transport's own dial.
 			opts = append(opts, client.WithDialContext(at[0].dial))
+		} else {
+			opts = append(opts, g.unixDial(at[0].host)...)
 		}
 		return g.bind(client.NewClientWithOpts(opts...))
 	}
@@ -1453,13 +1455,15 @@ func dockerClient(at ...dockerAt) (*client.Client, error) {
 		return nil, &SSHContextError{Context: ep.Context}
 	}
 	if ep.Host == "" {
-		if os.Getenv("DOCKER_HOST") == "" && goruntime.GOOS != "windows" {
+		host := os.Getenv("DOCKER_HOST")
+		if host == "" && goruntime.GOOS != "windows" {
 			// The client's default socket is dockerhost.DefaultSocket, the
 			// same path as the SDK's own default, and the one address every
 			// reader here agrees on.
-			opts = append(opts, client.WithHost("unix://"+dockerhost.DefaultSocket))
+			host = "unix://" + dockerhost.DefaultSocket
+			opts = append(opts, client.WithHost(host))
 		}
-		return g.bind(client.NewClientWithOpts(opts...))
+		return g.bind(client.NewClientWithOpts(append(opts, g.unixDial(host)...)...))
 	}
 	if ep.TLS != nil {
 		cfg, err := ep.TLS.Config()
@@ -1472,7 +1476,8 @@ func dockerClient(at ...dockerAt) (*client.Client, error) {
 			CheckRedirect: client.CheckRedirect,
 		}))
 	}
-	return g.bind(client.NewClientWithOpts(append(opts, client.WithHost(ep.Host))...))
+	opts = append(opts, client.WithHost(ep.Host))
+	return g.bind(client.NewClientWithOpts(append(opts, g.unixDial(ep.Host)...)...))
 }
 
 // SSHContextError is the refusal of a current Docker context that connects over

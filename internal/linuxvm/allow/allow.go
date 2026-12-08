@@ -181,14 +181,29 @@ type HostCopy struct {
 	Socket SocketID
 }
 
+// Ref is the engine the list read c on: its address and socket file.
+func (c HostCopy) Ref() EngineRef { return EngineRef{Addr: c.Addr, Socket: c.Socket} }
+
 // SocketID names one socket file by its device and inode.
-type SocketID struct{ Dev, Ino uint64 }
+type SocketID struct {
+	Dev uint64 `json:"dev"`
+	Ino uint64 `json:"ino"`
+}
+
+// EngineRef names one engine the list read: Addr is its address as
+// HostCopy.Addr names it, and Socket is the socket file the list read
+// there, zero over tcp. An engine is never named again by resolving Addr
+// later: another socket file at the same path is another engine.
+type EngineRef struct {
+	Addr   string
+	Socket SocketID
+}
 
 // Scan is the host copies on every engine Desktop can open, and the sockets
-// it may not open, which it skipped. Read are the addresses of the engines
-// the list read, as HostCopy.Addr names them, empty ones too.
+// it may not open, which it skipped. Read are the engines the list read,
+// as HostCopy.Ref names them, empty ones too.
 type Scan struct {
 	Copies  []HostCopy
 	Skipped []string
-	Read    []string
+	Read    []EngineRef
 }

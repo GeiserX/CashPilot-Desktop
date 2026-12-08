@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
+	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
@@ -20,11 +21,12 @@ import (
 // engines: a, where the service's container is and DOCKER_HOST points first,
 // and b, an engine DOCKER_HOST can move to.
 type onEngineRig struct {
-	a, b  *harness.Docker
-	m     *Manager
-	st    *store.Store
-	dir   string
-	addrA string
+	a, b *harness.Docker
+	m    *Manager
+	st   *store.Store
+	dir  string
+	// refA is engine a as a list names it; over tcp it has no socket.
+	refA allow.EngineRef
 }
 
 func newOnEngineRig(t *testing.T) *onEngineRig {
@@ -39,7 +41,7 @@ func newOnEngineRig(t *testing.T) *onEngineRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.addrA = addr
+	r.refA = allow.EngineRef{Addr: addr}
 	id := r.a.Seed(exampleContainer())
 	r.dir, r.st = newTestStoreInDir(t)
 	if err := r.st.UpsertDeployment(store.Deployment{Slug: "example", ContainerID: id, Name: "cashpilot-example"}); err != nil {
@@ -135,7 +137,7 @@ func TestRemoveOnEngineRefusesAnotherEngine(t *testing.T) {
 			c.move(t, r)
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			err := r.m.RemoveOnEngine(ctx, "example", r.addrA, r.gen(t))
+			err := r.m.RemoveOnEngine(ctx, "example", r.refA, r.gen(t))
 			if !errors.Is(err, runtime.ErrEngineChanged) {
 				t.Fatalf("RemoveOnEngine = %v, want the engine-changed refusal", err)
 			}
@@ -154,7 +156,7 @@ func TestRemoveOnEngineRefusesAnotherEngine(t *testing.T) {
 		r := newOnEngineRig(t)
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		if err := r.m.RemoveOnEngine(ctx, "example", r.addrA, r.gen(t)); err != nil {
+		if err := r.m.RemoveOnEngine(ctx, "example", r.refA, r.gen(t)); err != nil {
 			t.Fatal(err)
 		}
 		if _, ok := r.a.Container("cashpilot-example"); ok || r.row(t) || !r.removed(t) {
@@ -168,7 +170,7 @@ func TestRemoveOnEngineRefusesAnotherEngine(t *testing.T) {
 		moveTo(t, r.b)
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		if err := r.m.RemoveOnEngine(ctx, "example", "", r.gen(t)); err != nil {
+		if err := r.m.RemoveOnEngine(ctx, "example", allow.EngineRef{}, r.gen(t)); err != nil {
 			t.Fatal(err)
 		}
 		if r.row(t) {
@@ -200,7 +202,7 @@ func TestRemoveOnEngineLeavesASupersededRow(t *testing.T) {
 			r.a.ResetCalls()
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			err := r.m.RemoveOnEngine(ctx, "example", r.addrA, read)
+			err := r.m.RemoveOnEngine(ctx, "example", r.refA, read)
 			if !errors.Is(err, ErrDeploymentSuperseded) {
 				t.Fatalf("RemoveOnEngine = %v, want ErrDeploymentSuperseded", err)
 			}
@@ -250,7 +252,7 @@ func TestRemoveOnEngineKeepsARedeployMadeDuringTheRemoval(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			err := r.m.RemoveOnEngine(ctx, "example", r.addrA, read)
+			err := r.m.RemoveOnEngine(ctx, "example", r.refA, read)
 			if !errors.Is(err, ErrDeploymentSuperseded) {
 				t.Fatalf("RemoveOnEngine = %v, want ErrDeploymentSuperseded", err)
 			}
@@ -359,7 +361,7 @@ func TestRemoveOnEngineKeepsADeployOverTheRow(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			err := r.m.RemoveOnEngine(ctx, "example", r.addrA, read)
+			err := r.m.RemoveOnEngine(ctx, "example", r.refA, read)
 			if !deployed {
 				t.Fatal("the deploy never ran")
 			}
@@ -401,7 +403,7 @@ func TestRemoveOnEngineNeverMarksADeployMadeAfterTheDelete(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	if err := r.m.RemoveOnEngine(ctx, "example", r.addrA, read); err != nil {
+	if err := r.m.RemoveOnEngine(ctx, "example", r.refA, read); err != nil {
 		t.Fatalf("RemoveOnEngine = %v", err)
 	}
 	if now := r.gen(t); now != "g2" || r.removed(t) {
@@ -428,7 +430,7 @@ func TestRemoveOnEngineLeavesTheContainerARefreshWroteInTheRow(t *testing.T) {
 	if !ok || dep.ContainerID != other {
 		t.Fatalf("the refreshed row: %+v, %v", dep, ok)
 	}
-	err := r.m.RemoveOnEngine(ctx, "example", r.addrA, read)
+	err := r.m.RemoveOnEngine(ctx, "example", r.refA, read)
 	if !errors.Is(err, ErrDeploymentSuperseded) {
 		t.Fatalf("RemoveOnEngine = %v, want ErrDeploymentSuperseded", err)
 	}

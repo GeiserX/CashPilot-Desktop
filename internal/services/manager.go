@@ -16,6 +16,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/noderead"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
@@ -756,8 +757,8 @@ func (m *Manager) Remove(ctx context.Context, slug string, deleteData, allowCrit
 var ErrDeploymentSuperseded = errors.New("the deployment was removed, or deployed again, since it was read")
 
 // RemoveOnEngine is Remove with the data kept, of the deployment row whose
-// Generation is gen, pinned to the Docker engine at engine
-// (runtime.OnEngine).
+// Generation is gen, pinned to the Docker engine ref names: its address and
+// the socket file a list read there (runtime.OnEngine).
 //
 // Under the service's deploy lock it reads the row again. With no row, or a
 // row of another generation, it returns ErrDeploymentSuperseded and touches
@@ -779,11 +780,11 @@ var ErrDeploymentSuperseded = errors.New("the deployment was removed, or deploye
 // is, as Remove does.
 //
 // Every Docker request the removal sends fails with runtime.ErrEngineChanged
-// on a client of another engine, so no container there is touched and the
-// deployment row stays. An empty engine pins nothing, as the Remove button
-// does.
-func (m *Manager) RemoveOnEngine(ctx context.Context, slug, engine, gen string) error {
-	return m.remove(runtime.OnEngine(ctx, engine), slug, false, false, gen)
+// on a client of another engine, or on a unix socket whose file is not the
+// one ref names, so no container there is touched and the deployment row
+// stays. A ref with no address pins nothing, as the Remove button does.
+func (m *Manager) RemoveOnEngine(ctx context.Context, slug string, ref allow.EngineRef, gen string) error {
+	return m.remove(runtime.OnEngine(ctx, ref), slug, false, false, gen)
 }
 
 // remove is Remove, and RemoveOnEngine when gen is set.

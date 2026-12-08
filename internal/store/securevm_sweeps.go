@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 )
 
 // securevmSweepsDDL is the record of the host-copy sweep that runs once per
@@ -48,13 +50,26 @@ type SecureVMSweep struct {
 
 // SweepOwed is one removal a sweep owes the services. Addr is the address of
 // the engine the slug's copies were last read on, as allow.HostCopy.Addr
-// carries it; "" is not known. Gen is the Deployment.Generation of the row
-// the sweep read with the copies: the removal takes that row only. "" is an
-// entry from before the generation, which names no row.
+// carries it; "" is not known. Socket is the socket file the list read
+// there, zero over tcp: with Addr it names the engine (allow.EngineRef),
+// and another socket file at the same path is another engine. Gen is the
+// Deployment.Generation of the row the sweep read with the copies: the
+// removal takes that row only. "" is an entry from before the generation,
+// which names no row.
 type SweepOwed struct {
-	Slug string `json:"slug"`
-	Addr string `json:"addr"`
-	Gen  string `json:"gen,omitempty"`
+	Slug   string         `json:"slug"`
+	Addr   string         `json:"addr"`
+	Socket allow.SocketID `json:"socket,omitzero"`
+	Gen    string         `json:"gen,omitempty"`
+}
+
+// Ref is the engine o is owed on.
+func (o SweepOwed) Ref() allow.EngineRef { return allow.EngineRef{Addr: o.Addr, Socket: o.Socket} }
+
+// CompareOwed orders entries by slug, address, socket and generation.
+func CompareOwed(a, b SweepOwed) int {
+	return cmp.Or(strings.Compare(a.Slug, b.Slug), strings.Compare(a.Addr, b.Addr),
+		cmp.Compare(a.Socket.Dev, b.Socket.Dev), cmp.Compare(a.Socket.Ino, b.Socket.Ino), strings.Compare(a.Gen, b.Gen))
 }
 
 // UnmarshalJSON reads an entry of either form: an object, or a plain slug
@@ -127,9 +142,7 @@ func (s *Store) RecordSecureVMSweep(rec SecureVMSweep) error {
 				owed = append(owed, o)
 			}
 		}
-		slices.SortFunc(owed, func(a, b SweepOwed) int {
-			return cmp.Or(strings.Compare(a.Slug, b.Slug), strings.Compare(a.Addr, b.Addr), strings.Compare(a.Gen, b.Gen))
-		})
+		slices.SortFunc(owed, CompareOwed)
 		_, err := tx.Exec(`INSERT INTO securevm_sweeps (install_id, swept_at, removed, others, skipped, done, owed) VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(install_id) DO UPDATE SET
 			removed = `+sweepUnion("removed")+`,

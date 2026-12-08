@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -39,9 +38,10 @@ import (
 // loop), and runs the sweep while the record is not done or owes an entry.
 //
 // A removal through the services that is still owed goes in the record as an
-// entry: the slug, the address of the engine its copies were last read on,
-// and the generation of the deployment row the sweep read with them. Any
-// process takes it on, done or not. The services remove that row only
+// entry: the slug, the engine its copies were last read on (its address and
+// the socket file the list read there, allow.EngineRef), and the generation
+// of the deployment row the sweep read with them. Any process takes it on,
+// done or not. The services remove that row only
 // (services.Manager.RemoveOnEngine): a row another process removed, or
 // deployed again, since the entry was read answers
 // services.ErrDeploymentSuperseded and is left as it is. The entry then
@@ -51,13 +51,13 @@ import (
 // another process settled it never removes what the user deployed since.
 // After its first list and before each removal the sweep reads install.json
 // again, and stops once that no longer names this install closed in phase
-// installing or ready: Undo started, another install is there, or no gate
-// of this user is closed. The gate stays closed while Undo runs, but a
-// second Undo writes phase removing under the same install_id, and a host
-// copy made after the first one is the user's. Its record then says
-// what it removed, settled and still owes, never done. A legacy entry, from
-// before the generation, names no row: it goes to the services as the Remove
-// button does.
+// installing or ready: Undo started, another install is there, or no gate of
+// this user is closed. The gate stays closed while Undo runs, but a second
+// Undo writes phase removing under the same install_id, and a host copy made
+// after the first one is the user's. Its record then says what it removed,
+// settled and still owes, never done. A legacy entry, from before the
+// generation, names no row: it goes to the services as the Remove button
+// does.
 
 // sweepRetry is how long a sweep that failed waits before it runs again.
 const sweepRetry = 60 * time.Second
@@ -84,18 +84,19 @@ type hostCopySweeper struct {
 	// removeSlug removes a service Desktop deployed, the way the Remove
 	// button does: the settings stay. It takes only the row of generation
 	// gen, and answers services.ErrDeploymentSuperseded when there is none.
-	// engine is the address it is pinned to: on another engine it fails and
-	// touches nothing. "" pins nothing (services.Manager.RemoveOnEngine).
-	removeSlug func(ctx context.Context, slug, engine, gen string) error
+	// ref is the engine it is pinned to: on another engine, or another
+	// socket file at ref's path, it fails and touches nothing. A ref with no
+	// address pins nothing (services.Manager.RemoveOnEngine).
+	removeSlug func(ctx context.Context, slug string, ref allow.EngineRef, gen string) error
 	// removeID removes one copy the list read, by its ID, on the engine
 	// and the socket file the list read it on (runtime.RemoveHostCopy).
 	removeID func(ctx context.Context, c allow.HostCopy) error
 	// resolved is the address of the engine Desktop resolves now
 	// (runtime.ResolvedEngine); nil checks nothing.
 	resolved func() (string, error)
-	// canon names an engine by its address with a unix socket's path after
-	// symlinks (runtime.CanonicalEngine), so two names of one socket are one
-	// engine; nil keeps the address as it is.
+	// canon names the address Desktop resolves now as a list names it: a
+	// unix socket's path after symlinks (runtime.CanonicalEngine). nil keeps
+	// the address as it is.
 	canon func(string) string
 	store sweepStore
 	now   func() time.Time
@@ -121,7 +122,7 @@ type sweepPending struct {
 	owed    []store.SweepOwed
 }
 
-func newHostCopySweeper(list func(context.Context) (allow.Scan, error), removeSlug func(context.Context, string, string, string) error,
+func newHostCopySweeper(list func(context.Context) (allow.Scan, error), removeSlug func(context.Context, string, allow.EngineRef, string) error,
 	removeID func(context.Context, allow.HostCopy) error, st sweepStore) *hostCopySweeper {
 	return &hostCopySweeper{list: list, removeSlug: removeSlug, removeID: removeID, store: st, now: time.Now,
 		pause:   func() bool { time.Sleep(sweepRetry); return true },
@@ -330,7 +331,8 @@ func (s *hostCopySweeper) sweep(ctx context.Context, installID string) (bool, er
 	return true, err
 }
 
-// engine is addr as canon names it.
+// engine is addr as canon names it. Only the address Desktop resolves now
+// goes through it: an engine the list read keeps the ref it read.
 func (s *hostCopySweeper) engine(addr string) string {
 	if s.canon == nil {
 		return addr
@@ -373,46 +375,51 @@ type sweepRun struct {
 //
 // Its entries are the ones carried, which a record or this process still
 // owes, and one for each slug whose copies the first list reads on the
-// resolved engine, with that list's address and the generation of the slug's
-// deployment row as the store holds it then. A slug with no row has no
-// entry: its copies go by ID below, so one the second list does not read,
-// as on an engine no list reads once the resolved engine moved, stays. The
-// sweep covers the engines Desktop lists: an entry owed on an engine no
-// list reads stays owed until one does. Each entry goes to the manager
-// (removeSlug), pinned to its address, and only while the engine Desktop
-// resolves is at that address: the manager resolves the engine again, and a
-// "no such container" there clears the row. An entry without an address goes
+// resolved engine, with the engine as that list read it and the generation
+// of the slug's deployment row as the store holds it then. A slug with no
+// row has no entry: its copies go by ID below, so one the second list does
+// not read, as on an engine no list reads once the resolved engine moved,
+// stays. The sweep covers the engines Desktop lists: an entry owed on an
+// engine no list reads stays owed until one does. Each entry goes to the
+// manager (removeSlug), pinned to its engine, and only while the engine
+// Desktop resolves is at that address: the manager resolves the engine
+// again, its pin refuses another socket file at that path, and a "no such
+// container" there clears the row. An entry without an address goes
 // unpinned. An entry settles when the manager removes its row. One the
 // manager answers is gone or replaced (services.ErrDeploymentSuperseded)
 // settles only once the second list read its engine and found no copy of
 // Desktop's of its slug there: its copy may still run until then. The
 // manager is not asked again in that run. One the sweep cannot send to its
-// engine stays owed with its address when the store holds no row of its
-// generation, and that is no failure: only a list that reads its engine
-// shows its copies gone. One that fails stays owed with its address. The
-// names of a slug's copies count as removed once its entry read with them
-// settles by a removal.
+// engine stays owed on it when the store holds no row of its generation, and
+// that is no failure: only a list that reads its engine shows its copies
+// gone. One that fails stays owed on its engine. The names of a slug's
+// copies count as removed once its entry read with them settles by a
+// removal.
 //
 // A second list then finds what is left, and each copy of Desktop's there
-// goes by ID. A copy on the resolved engine gets an entry from its row as
-// it is then, before it goes, unless that entry, with the row's generation,
-// is already owed there. An entry
-// still owed is tried again after that, so its deployment row goes too,
-// unless a copy of its slug on the resolved engine stayed. When the second
-// list read the entry's engine and no copy of Desktop's of the slug is left
-// there, that retry goes to the engine Desktop resolves now, pinned to it:
-// the first engine holds nothing to come back. An entry whose retry fails
-// stays owed with the address it had. A name counts as removed only once
-// its removal succeeded. The second list's other copies are never touched.
-// Engines compare as canon names them, so two names of one socket are one
-// engine. keep, when set, runs after the first list and before each
-// removal: once it says no, removeOurs stops at once with
-// errSweepInstallGone. ahead, when set, writes entries into the record as
-// owed: the ones read with the first list before any removal, and a copy's
-// entry from the second list before that copy goes. So a process that stops
-// after a container went, and before its row did, leaves the entry to the
-// next process. A first write that fails stops removeOurs before any
-// removal; a second one keeps that copy.
+// goes by ID. A copy on the resolved engine gets an entry from its row as it
+// is then, before it goes, unless that entry, with the row's generation, is
+// already owed there. An entry still owed is tried again after that, so its
+// deployment row goes too, unless a copy of its slug on the resolved engine
+// stayed. When the second list read the entry's engine and no copy of
+// Desktop's of the slug is left there, that retry goes to the engine Desktop
+// resolves now, pinned to it as the second list read it: the first engine
+// holds nothing to come back. When the second list did not read the engine
+// Desktop resolves now, the retry stays on the entry's engine. An entry
+// whose retry fails stays owed on the engine it had. A name counts as
+// removed only once its removal succeeded. The second list's other copies
+// are never touched. Engines compare as the lists read them
+// (allow.EngineRef): the address of the socket after symlinks at the time of
+// the list, and the socket file read there. No address is resolved again to
+// stand for an engine, so a link or another socket made at a path after the
+// list never passes for the engine read there. keep, when set, runs after
+// the first list and before each removal: once it says no, removeOurs stops
+// at once with errSweepInstallGone. ahead, when set, writes entries into the
+// record as owed: the ones read with the first list before any removal, and
+// a copy's entry from the second list before that copy goes. So a process
+// that stops after a container went, and before its row did, leaves the
+// entry to the next process. A first write that fails stops removeOurs
+// before any removal; a second one keeps that copy.
 func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahead func([]store.SweepOwed) error, carried []store.SweepOwed) (sweepRun, error) {
 	var run sweepRun
 	// todo are the entries still owed, each once.
@@ -426,19 +433,20 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		add(o)
 	}
 	finish := func(err error) (sweepRun, error) {
-		run.owed = slices.SortedFunc(slices.Values(todo), compareOwed)
+		run.owed = slices.SortedFunc(slices.Values(todo), store.CompareOwed)
 		slices.Sort(run.removed)
 		run.removed = slices.Compact(run.removed)
 		return run, err
 	}
 	gone := func() bool { return keep != nil && !keep() }
-	// entry is slug's entry at addr, with the generation of its row now.
-	entry := func(slug, addr string) (store.SweepOwed, bool, error) {
+	// entry is slug's entry on the engine ref, with the generation of its
+	// row now.
+	entry := func(slug string, ref allow.EngineRef) (store.SweepOwed, bool, error) {
 		dep, ok, err := s.store.GetDeployment(slug)
 		if err != nil || !ok {
 			return store.SweepOwed{}, false, err
 		}
-		return store.SweepOwed{Slug: slug, Addr: addr, Gen: dep.Generation}, true, nil
+		return store.SweepOwed{Slug: slug, Addr: ref.Addr, Socket: ref.Socket, Gen: dep.Generation}, true, nil
 	}
 	scan, err := s.list(ctx)
 	if err != nil {
@@ -447,11 +455,11 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 	if gone() {
 		return finish(errSweepInstallGone)
 	}
-	names, at := map[string][]string{}, map[string]string{}
+	names, at := map[string][]string{}, map[string]allow.EngineRef{}
 	for _, c := range scan.Copies {
 		if c.Ours && c.Engine == "" {
 			names[c.Slug] = append(names[c.Slug], c.Name)
-			at[c.Slug] = s.engine(c.Addr)
+			at[c.Slug] = c.Ref()
 		}
 	}
 	// read are the entries read with the first list's copies.
@@ -467,21 +475,22 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		}
 	}
 	if ahead != nil && len(read) > 0 {
-		if err := ahead(slices.SortedFunc(maps.Keys(read), compareOwed)); err != nil {
+		if err := ahead(slices.SortedFunc(maps.Keys(read), store.CompareOwed)); err != nil {
 			return finish(err)
 		}
 	}
-	// pinned fails when the engine Desktop resolves is not addr.
-	pinned := func(addr string) error {
-		if s.resolved == nil || addr == "" {
+	// pinned fails when the engine Desktop resolves is not at ref's address.
+	// The manager's pin then checks the socket file (runtime.OnEngine).
+	pinned := func(ref allow.EngineRef) error {
+		if s.resolved == nil || ref.Addr == "" {
 			return nil
 		}
 		now, err := s.resolved()
 		if err != nil {
 			return err
 		}
-		if s.engine(now) != s.engine(addr) {
-			return fmt.Errorf("%s: %w", addr, errSweepEngineMoved)
+		if s.engine(now) != ref.Addr {
+			return fmt.Errorf("%s: %w", ref.Addr, errSweepEngineMoved)
 		}
 		return nil
 	}
@@ -510,20 +519,20 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		todo = slices.DeleteFunc(todo, func(e store.SweepOwed) bool { return e == o })
 		run.settled = append(run.settled, o)
 	}
-	// try sends o to the manager pinned to addr. A removal that ends the row
+	// try sends o to the manager pinned to ref. A removal that ends the row
 	// it names settles o, and so does an answer that the row is gone or
 	// replaced once clean holds for o; one that fails leaves it owed.
-	try := func(o store.SweepOwed, addr string) error {
+	try := func(o store.SweepOwed, ref allow.EngineRef) error {
 		if gone() {
 			return errSweepInstallGone
 		}
-		err := pinned(addr)
+		err := pinned(ref)
 		if err != nil && superseded(o) {
 			delete(failed, o)
 			return nil
 		}
 		if err == nil {
-			err = s.removeSlug(ctx, o.Slug, addr, o.Gen)
+			err = s.removeSlug(ctx, o.Slug, ref, o.Gen)
 		}
 		switch {
 		case err == nil:
@@ -545,8 +554,8 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		settle(o)
 		return nil
 	}
-	for _, o := range slices.SortedFunc(slices.Values(todo), compareOwed) {
-		if err := try(o, o.Addr); err != nil {
+	for _, o := range slices.SortedFunc(slices.Values(todo), store.CompareOwed) {
+		if err := try(o, o.Ref()); err != nil {
 			return finish(err)
 		}
 	}
@@ -557,11 +566,14 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 	run.left = allow.Scan{Skipped: after.Skipped, Read: after.Read}
 	stays := map[string]bool{}
 	// kept are slug and engine of each copy of Desktop's still there, and
-	// listed the engines the second list read, each as canon names it.
-	type place struct{ slug, addr string }
-	kept, listed := map[place]bool{}, map[string]bool{}
-	for _, addr := range after.Read {
-		listed[s.engine(addr)] = true
+	// listed the engines the second list read, each as that list read it.
+	type place struct {
+		slug string
+		ref  allow.EngineRef
+	}
+	kept, listed := map[place]bool{}, map[allow.EngineRef]bool{}
+	for _, ref := range after.Read {
+		listed[ref] = true
 	}
 	for _, c := range after.Copies {
 		if !c.Ours {
@@ -571,15 +583,15 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		if gone() {
 			return finish(errSweepInstallGone)
 		}
-		addr := s.engine(c.Addr)
+		ref := c.Ref()
 		var late store.SweepOwed
 		var owe bool
 		if c.Engine == "" {
 			// The row as it is now: an entry of an older generation owed
 			// here does not stand for it.
-			late, owe, err = entry(c.Slug, addr)
+			late, owe, err = entry(c.Slug, ref)
 			if err == nil && owe && slices.ContainsFunc(todo, func(o store.SweepOwed) bool {
-				return o.Slug == late.Slug && o.Gen == late.Gen && s.engine(o.Addr) == addr
+				return o.Slug == late.Slug && o.Gen == late.Gen && o.Ref() == ref
 			}) {
 				owe = false
 			}
@@ -597,7 +609,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		}
 		if err := s.removeID(ctx, c); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", c.Name, err))
-			kept[place{c.Slug, addr}] = true
+			kept[place{c.Slug, ref}] = true
 			if c.Engine == "" {
 				stays[c.Slug] = true
 			}
@@ -612,18 +624,25 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 	// Only that one attempt goes there: when it fails, the entry stays owed
 	// on the engine its copies were last read on. An entry the manager
 	// answered superseded above settles here when its engine reads clean,
-	// and stays owed otherwise.
+	// and stays owed otherwise. The engine Desktop resolves now is taken as
+	// the second list read it; when that list did not read it, nothing goes
+	// there.
 	clean = func(o store.SweepOwed) bool {
-		from := s.engine(o.Addr)
-		return listed[from] && !kept[place{o.Slug, from}]
+		return listed[o.Ref()] && !kept[place{o.Slug, o.Ref()}]
 	}
-	now := ""
+	var now allow.EngineRef
 	if s.resolved != nil {
 		if addr, err := s.resolved(); err == nil {
-			now = s.engine(addr)
+			addr = s.engine(addr)
+			for _, ref := range after.Read {
+				if ref.Addr == addr {
+					now = ref
+					break
+				}
+			}
 		}
 	}
-	for _, o := range slices.SortedFunc(slices.Values(todo), compareOwed) {
+	for _, o := range slices.SortedFunc(slices.Values(todo), store.CompareOwed) {
 		if stays[o.Slug] {
 			continue
 		}
@@ -633,26 +652,21 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 			}
 			continue
 		}
-		addr := o.Addr
-		if from := s.engine(o.Addr); now != "" && from != "" && from != now && listed[from] && !kept[place{o.Slug, from}] {
-			addr = now
+		ref := o.Ref()
+		if now.Addr != "" && o.Addr != "" && ref != now && clean(o) {
+			ref = now
 		}
-		if err := try(o, addr); err != nil {
+		if err := try(o, ref); err != nil {
 			return finish(err)
 		}
 	}
 	return finish(errors.Join(append(orderedErrs(failed), errs...)...))
 }
 
-// compareOwed orders entries by slug, address and generation.
-func compareOwed(a, b store.SweepOwed) int {
-	return cmp.Or(strings.Compare(a.Slug, b.Slug), strings.Compare(a.Addr, b.Addr), strings.Compare(a.Gen, b.Gen))
-}
-
 // orderedErrs are the manager's errors, in the order of their entries.
 func orderedErrs(m map[store.SweepOwed]error) []error {
 	var out []error
-	for _, o := range slices.SortedFunc(maps.Keys(m), compareOwed) {
+	for _, o := range slices.SortedFunc(maps.Keys(m), store.CompareOwed) {
 		out = append(out, m[o])
 	}
 	return out
