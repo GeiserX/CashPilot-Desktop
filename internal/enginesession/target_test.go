@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -187,7 +188,7 @@ func TestResolveTarget(t *testing.T) {
 	})
 	t.Run("refused", func(t *testing.T) {
 		resolveEnv(t, "")
-		for _, host := range []string{"ssh://user@203.0.113.9", "npipe:////./pipe/docker_engine", "http://127.0.0.1:1", "fd://", "tcp://"} {
+		for _, host := range []string{"ssh://user@203.0.113.9", "npipe:////./pipe/docker_engine", "fd://", "tcp://"} {
 			t.Setenv("DOCKER_HOST", host)
 			if _, err := ResolveTarget(); !errors.Is(err, ErrUnsupported) {
 				t.Errorf("%s: %v, want ErrUnsupported", host, err)
@@ -199,6 +200,121 @@ func TestResolveTarget(t *testing.T) {
 			t.Errorf("an ssh context: %+v, %v", tg, err)
 		}
 	})
+}
+
+// listsOn opens a session on tg, which must reach d as engine-a, and lists
+// the copy seeded there on the session's one connection.
+func listsOn(t *testing.T, d *harness.Docker, tg Target) {
+	t.Helper()
+	id := d.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:1", State: "running",
+		Labels: map[string]string{"cashpilot.managed": "true"}})
+	s := open(t, tg)
+	if s.Ref().Daemon != "engine-a" {
+		t.Fatalf("the session read engine %q", s.Ref().Daemon)
+	}
+	got, err := s.Client().ContainerList(testCtx(t), client.ContainerListOptions{All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != 1 || got.Items[0].ID != id {
+		t.Fatalf("listed %+v, want %s", got.Items, id)
+	}
+	if n := d.Conns(); n != 1 {
+		t.Fatalf("%d connections, want 1", n)
+	}
+}
+
+// An http:// engine is a tcp:// one, as the SDK and dockerClient reach it:
+// the same address, a base path kept, DOCKER_CERT_PATH's TLS over it, and
+// a context that names it. The session lists it, so the host-copy list
+// reads the engine Desktop runs on.
+func TestHTTPHostIsTCP(t *testing.T) {
+	t.Run("DOCKER_HOST", func(t *testing.T) {
+		resolveEnv(t, "")
+		d := harness.NewDocker()
+		defer d.Close()
+		d.SetEngineID("engine-a", false)
+		t.Setenv("DOCKER_HOST", "http://"+strings.TrimPrefix(d.Host(), "tcp://"))
+		tg, err := ResolveTarget()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tg.Host != d.Host() || tg.TLS != nil || !tg.Named || tg.CertPath != "" {
+			t.Fatalf("target %+v", tg)
+		}
+		listsOn(t, d, tg)
+	})
+	t.Run("DOCKER_HOST with a base path", func(t *testing.T) {
+		resolveEnv(t, "")
+		d := harness.NewDocker()
+		defer d.Close()
+		d.SetEngineID("engine-a", false)
+		d.SetBasePath("/docker")
+		t.Setenv("DOCKER_HOST", "http://"+strings.TrimPrefix(d.Host(), "tcp://")+"/docker/")
+		tg, err := ResolveTarget()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tg.Host != d.Host()+"/docker" {
+			t.Fatalf("target %+v", tg)
+		}
+		listsOn(t, d, tg)
+		for _, c := range d.Calls() {
+			if strings.HasPrefix(c, "OUTSIDE") {
+				t.Fatalf("a request outside the base path: %q", d.Calls())
+			}
+		}
+	})
+	for _, verify := range []string{"1", ""} {
+		t.Run("DOCKER_HOST with DOCKER_CERT_PATH, DOCKER_TLS_VERIFY="+verify, func(t *testing.T) {
+			resolveEnv(t, "")
+			certs := t.TempDir()
+			d, err := harness.NewDockerTLSCA(certs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			d.SetEngineID("engine-a", false)
+			t.Setenv("DOCKER_HOST", "http://"+strings.TrimPrefix(d.Host(), "tcp://"))
+			t.Setenv("DOCKER_CERT_PATH", certs)
+			t.Setenv("DOCKER_TLS_VERIFY", verify)
+			tg, err := ResolveTarget()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tg.Host != d.Host() || tg.TLS == nil || tg.CertPath != certs || tg.TLSVerify != (verify != "") {
+				t.Fatalf("target %+v", tg)
+			}
+			listsOn(t, d, tg)
+		})
+	}
+	t.Run("a context", func(t *testing.T) {
+		skipContextsOnWindows(t)
+		resolveEnv(t, "")
+		d := harness.NewDocker()
+		defer d.Close()
+		d.SetEngineID("engine-a", false)
+		writeContext(t, "plain", "http://"+strings.TrimPrefix(d.Host(), "tcp://"), "")
+		tg, err := ResolveTarget()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tg.Host != d.Host() || tg.TLS != nil || tg.Context != "plain" || !tg.Named {
+			t.Fatalf("target %+v", tg)
+		}
+		listsOn(t, d, tg)
+	})
+}
+
+// skipContextsOnWindows skips a case that needs a Docker context: on
+// Windows dockerhost.Resolve reads none (dockerClient keeps the SDK's
+// default pipe there), so ResolveTarget finds no engine whatever the
+// context store holds.
+func skipContextsOnWindows(t *testing.T) {
+	t.Helper()
+	if goruntime.GOOS == "windows" {
+		t.Skip("dockerhost reads no Docker context on Windows")
+	}
 }
 
 // #13. An https:// engine with no TLS material is refused before anything
