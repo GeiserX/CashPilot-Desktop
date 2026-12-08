@@ -131,7 +131,7 @@ func TestHostCopiesListEveryEngine(t *testing.T) {
 	resolved.Seed(harness.Container{Name: "cashpilot-honeygain", Image: "honeygain/honeygain:0.8", Labels: map[string]string{LabelManaged: "true", LabelRuntime: desktopRuntime, LabelService: "honeygain"}})
 	def.Seed(harness.Container{Name: "repocket-from-compose", Image: "busybox:1", Labels: map[string]string{LabelManaged: "true", LabelService: "repocket", "cashpilot.deployed-by": "compose"}, State: "exited"})
 	def.Seed(harness.Container{Name: "web", Image: "nginx:1"})
-	colima.Seed(harness.Container{Name: "cashpilot-iproyal-2", Image: "busybox:1", State: "exited"})
+	colima.Seed(harness.Container{Name: "cashpilot-proxylite-2", Image: "busybox:1", State: "exited"})
 	colima.Seed(harness.Container{Name: "mine", Image: "traffmonetizer/cli_v2:arm64v8", State: "running"})
 	podmanUser.Seed(harness.Container{Name: "pop", Image: "docker.io/proxyrack/pop:latest"})
 	podmanSystem.Seed(harness.Container{Name: "earn", Image: "docker.io/earnfm/earnfm-client@sha256:" + strings.Repeat("ab", 32), State: "paused"})
@@ -142,7 +142,7 @@ func TestHostCopiesListEveryEngine(t *testing.T) {
 	}
 	want := []string{
 		" cashpilot-repocket repocket running ours",
-		"unix://" + colimaSock + " cashpilot-iproyal-2 iproyal exited other",
+		"unix://" + colimaSock + " cashpilot-proxylite-2 proxylite exited other",
 		"unix://" + colimaSock + " mine traffmonetizer running other",
 		"unix://" + dockerhost.DefaultSocket + " repocket-from-compose repocket exited other",
 		"unix://" + dockerhost.PodmanSocket + " earn earnfm paused other",
@@ -1444,14 +1444,14 @@ func TestHostCopiesReadAnEngineThatRefusesInfo(t *testing.T) {
 	colima := unixDocker(t, colimaSock)
 	colima.SetEngineID("engine-colima", false)
 	colima.FailInfo(true)
-	colima.Seed(harness.Container{Name: "cashpilot-iproyal", Image: "busybox:1", State: "running"})
+	colima.Seed(harness.Container{Name: "cashpilot-proxylite", Image: "busybox:1", State: "running"})
 	scan, err := listHostCopies(t)
 	if err != nil {
 		t.Fatalf("an engine that refuses /info failed the list: %v", err)
 	}
 	want := []string{
 		" cashpilot-repocket repocket running ours",
-		"unix://" + colimaSock + " cashpilot-iproyal iproyal running other",
+		"unix://" + colimaSock + " cashpilot-proxylite proxylite running other",
 	}
 	if got := copyKeys(scan); !slices.Equal(got, want) {
 		t.Fatalf("copies\n got %q\nwant %q", got, want)
