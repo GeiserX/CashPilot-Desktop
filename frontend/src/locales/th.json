@@ -2460,7 +2460,7 @@
   "go.securevm.unavailable": "ระบบนี้ยังใช้ Secure VM ไม่ได้",
   "go.macvm.noPrepare": "เตรียม Secure VM ไม่ได้",
   "go.macvm.noRosetta": "ติดตั้ง Rosetta ใน Secure VM ไม่ได้",
-  "go.macvm.rosettaMissing": "Rosetta ไม่ได้ติดตั้งใน Secure VM ซึ่ง Theta และ UpRock ต้องใช้ ตรวจการเชื่อมต่ออินเทอร์เน็ต แล้วลองอีกครั้ง",
+  "go.macvm.rosettaMissing": "Rosetta ไม่ได้ติดตั้งใน Secure VM ซึ่ง Theta ต้องใช้ ตรวจการเชื่อมต่ออินเทอร์เน็ต แล้วลองอีกครั้ง",
   "go.macvm.appRefused": "Secure VM ปฏิเสธ {app}: {why}",
   "go.macvm.noInstallApp": "ติดตั้ง {app} ใน Secure VM ไม่ได้",
   "main.security.title": "ความปลอดภัย",

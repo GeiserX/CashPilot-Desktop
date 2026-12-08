@@ -2462,7 +2462,7 @@
   "go.securevm.unavailable": "The Secure VM is not available on this system yet.",
   "go.macvm.noPrepare": "Could not prepare the Secure VM",
   "go.macvm.noRosetta": "Could not install Rosetta in the Secure VM",
-  "go.macvm.rosettaMissing": "Rosetta did not install in the Secure VM. Theta and UpRock need it. Check the internet connection and try again.",
+  "go.macvm.rosettaMissing": "Rosetta did not install in the Secure VM. Theta needs it. Check the internet connection and try again.",
   "go.macvm.appRefused": "The Secure VM refused {app}: {why}",
   "go.macvm.noInstallApp": "Could not install {app} in the Secure VM",
   "go.winvm.guide.termsSentence": "Docker Desktop waits for you to accept its terms in its own window; CashPilot never accepts them for you. It is free for personal use and for companies with fewer than 250 staff and less than $10 million a year in revenue.",

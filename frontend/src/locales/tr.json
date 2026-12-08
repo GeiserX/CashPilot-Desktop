@@ -2460,7 +2460,7 @@
   "go.securevm.unavailable": "Secure VM bu sistemde henüz kullanılamıyor.",
   "go.macvm.noPrepare": "Secure VM hazırlanamadı",
   "go.macvm.noRosetta": "Secure VM'e Rosetta kurulamadı",
-  "go.macvm.rosettaMissing": "Rosetta, Secure VM'e kurulmadı. Theta ve UpRock'un buna ihtiyacı var. İnternet bağlantısını denetleyin ve yeniden deneyin.",
+  "go.macvm.rosettaMissing": "Rosetta, Secure VM'e kurulmadı. Theta'nın buna ihtiyacı var. İnternet bağlantısını denetleyin ve yeniden deneyin.",
   "go.macvm.appRefused": "Secure VM, {app} uygulamasını reddetti: {why}",
   "go.macvm.noInstallApp": "{app}, Secure VM'e kurulamadı",
   "main.security.title": "Güvenlik",

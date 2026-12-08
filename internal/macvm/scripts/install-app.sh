@@ -124,22 +124,6 @@ case "$f" in
 esac
 rm -rf "$dl"; [ -n "$x" ] && rm -rf "$x"
 [ -d "/Applications/$want_app" ] || { echo "RESULT refused: the installer did not put $want_app in /Applications"; exit 1; }
-# UpRock keeps its sign-in in the keychain, unless its credentials file exists.
-# Under boot load its keychain probe can time out: it then makes that file
-# empty, uses it from then on, and the sign-in is lost. A file made before its
-# first start makes it use the file every time. An UpRock that ran before keeps
-# the store it has.
-if [ "$slug" = uprock ] && id earner >/dev/null 2>&1; then
-  ud="/Users/earner/Library/Application Support/UpRock"
-  if [ ! -e "$ud" ]; then
-    # The folder appears only with its file in it, so a failed write leaves
-    # nothing that a retry would take for UpRock's own store.
-    sudo -u earner /bin/sh -c 'umask 077; mkdir -p "$(dirname "$1")" && t=$(mktemp -d "$1.cp-XXXXXX") || exit 1
-      printf "{}\n" > "$t/credentials.json" && mv "$t" "$1" || { rm -rf "$t"; exit 1; }' sh "$ud" \
-      || { echo "RESULT refused: could not make UpRock's credentials file"; exit 1; }
-    echo "made UpRock's credentials file"
-  fi
-fi
 la="/Library/LaunchAgents/org.cashpilot.earner.$slug.plist"
 cat > "$la" <<PLIST || { echo "RESULT refused: could not write $la"; exit 1; }
 <?xml version="1.0" encoding="UTF-8"?>

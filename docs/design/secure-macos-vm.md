@@ -39,9 +39,9 @@ The fence is proven red, then green, at install, before any earner exists.
 | 3 | SUID softnet | Accept it for phase 1. It is the only setuid binary we add, root-owned, in a root-owned folder. Phase 2 can remove it (M8). |
 | 4 | Setup Assistant | **Decided: skip it.** Before the first boot, the admin step writes the guest agent, its LaunchDaemon and `.AppleSetupDone` into the guest's Data volume. The guest boots straight to the login window with no account. CashPilot then makes the standard user `earner` through the agent (M6). |
 | 5 | FileVault in the guest | Off. Autologin needs it off. The host's FileVault covers the guest's disk image (M7). |
-| 6 | Earner set | Wipter, Grass, Teneo, Theta and UpRock. Unsigned apps are refused (M10). |
+| 6 | Earner set | Wipter, Grass, Teneo and Theta. Unsigned apps are refused (M10). A provider whose terms ban VMs is never offered in any VM: Honeygain, EarnApp and UpRock ("no Proxies, no Servers, no VMs") stay on this computer. Earlier versions ran UpRock in the VM; a copy left there shows as in the VM with the VM choice locked, and This computer takes it out. |
 | 7 | macOS updates in the guest | Turn off automatic OS downloads in the image and keep the background security data updates. CashPilot moves the guest to a new macOS version when it re-proves the fence (M13). |
-| 8 | Compute earners | Theta runs other people's compute jobs, and UpRock crawls web pages. Both are inside the fence, so they cannot reach the LAN. We propose to keep both and to say so in the app's text (M12). |
+| 8 | Compute earners | Theta runs other people's compute jobs. It is inside the fence, so it cannot reach the LAN. We propose to keep it and to say so in the app's text (M12). UpRock, which crawls web pages, left the set by its terms (row 6). |
 
 ---
 

@@ -188,8 +188,8 @@ func TestStrictDecodeRefusesAMisspelledGuestKey(t *testing.T) {
 
 // The macOS guest blocks: every earner the macOS lab proved, and the refusals.
 func TestMacOSGuestSetMatchesTheLab(t *testing.T) {
-	want := map[string]bool{"wipter": true, "grass": true, "teneo": true, "theta-edge": true, "uprock": true}
-	refused := map[string]string{"honeygain": "terms", "spide": "unsigned", "noderr": "unsigned"}
+	want := map[string]bool{"wipter": true, "grass": true, "teneo": true, "theta-edge": true}
+	refused := map[string]string{"honeygain": "terms", "uprock": "terms", "spide": "unsigned", "noderr": "unsigned"}
 	for _, svc := range realCatalog(t).List() {
 		if svc.Guest == nil {
 			continue

@@ -32,6 +32,28 @@ type AppSpec struct {
 	OnHost bool
 }
 
+// withdrawnGuests are earners that earlier versions put in the VM and that
+// the catalog now refuses (guest.refused), such as UpRock, whose terms forbid
+// VMs. Nothing installs them again. Their app and process stay known so that
+// a copy left in a VM is still read, shown in the VM with the VM choice
+// locked, and taken out when the user picks This computer.
+var withdrawnGuests = map[string]catalog.GuestMacOS{
+	"uprock": {App: "UpRock Mining.app", Process: "uprock-mining", SignedIn: catalog.GuestMarker{File: "UpRock/credentials.json", Key: "main"}},
+}
+
+// guestApp is what the engine knows of an earner inside the guest: the
+// catalog's guest.macos block, or for a refused earner its withdrawn entry.
+// It is nil when the earner was never in a VM.
+func guestApp(s AppSpec) *catalog.GuestMacOS {
+	if s.MacOS != nil {
+		return s.MacOS
+	}
+	if m, ok := withdrawnGuests[s.Slug]; ok && s.Refused != "" {
+		return &m
+	}
+	return nil
+}
+
 // Engine is the macOS Secure VM as the app sees it. It runs as the user; the
 // root side is the daemon, reached through request files and the admin step.
 type Engine struct {
@@ -247,8 +269,8 @@ func (e *Engine) appList(ctx context.Context, st securevm.Status) []securevm.App
 	if running && !fresh && st.Busy == "" {
 		guestApps := map[string]catalog.GuestMacOS{}
 		for _, s := range specs {
-			if s.MacOS != nil {
-				guestApps[s.Slug] = *s.MacOS
+			if m := guestApp(s); m != nil {
+				guestApps[s.Slug] = *m
 			}
 		}
 		if len(guestApps) > 0 {
@@ -665,11 +687,12 @@ func (e *Engine) Place(ctx context.Context, slug string, where securevm.Placemen
 	defer func() { err = end(err) }()
 	progress = tee(p, progress)
 	if where == securevm.Host {
-		if _, ok := e.installed(); !ok || s.MacOS == nil {
+		m := guestApp(s)
+		if _, ok := e.installed(); !ok || m == nil {
 			return nil // nothing of it is in a VM
 		}
 		progress(i18n.T("go.macvm.stepTakeOut", "app", s.Name), -1)
-		return e.guest().RemoveApp(ctx, slug, *s.MacOS)
+		return e.guest().RemoveApp(ctx, slug, *m)
 	}
 	if ok, why := securevm.Lock(s.Refused, s.MacOS != nil); !ok {
 		return errors.New(why)

@@ -2460,7 +2460,7 @@
   "go.securevm.unavailable": "このシステムではまだ Secure VM を利用できません。",
   "go.macvm.noPrepare": "Secure VM を準備できませんでした",
   "go.macvm.noRosetta": "Secure VM に Rosetta をインストールできませんでした",
-  "go.macvm.rosettaMissing": "Secure VM に Rosetta がインストールされませんでした。Theta と UpRock には Rosetta が必要です。インターネット接続を確認してから、もう一度お試しください。",
+  "go.macvm.rosettaMissing": "Secure VM に Rosetta がインストールされませんでした。Theta には Rosetta が必要です。インターネット接続を確認してから、もう一度お試しください。",
   "go.macvm.appRefused": "Secure VM は {app} を拒否しました：{why}",
   "go.macvm.noInstallApp": "Secure VM に {app} をインストールできませんでした",
   "main.security.title": "セキュリティ",

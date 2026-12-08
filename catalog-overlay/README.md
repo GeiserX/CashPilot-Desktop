@@ -70,8 +70,8 @@ the entry on its own, which is how a Desktop-only service would be carried.
 | --- | --- | --- |
 | `native:` block on mysterium | `append/bandwidth/mysterium.yml` | Desktop can run a service as a supervised native process with no container runtime. The web app deploys through Docker on a worker and has no such runtime. |
 | `guest:` block on wipter and passiveapp | `append/depin/wipter.yml`, `append/depin/passiveapp.yml` | Marks the desktop-only apps that may run inside the Secure VM (`docs/design/secure-windows-vm.md`). The web app has no Secure VM. |
-| `guest.macos:` blocks on wipter, grass, teneo, theta-edge and uprock | `append/depin/*.yml` | How each app installs and signs in inside the macOS Secure VM (`docs/design/secure-macos-vm.md`). |
-| `guest.refused:` on honeygain, spide and noderr | `append/bandwidth/honeygain.yml`, `append/bandwidth/spide.yml`, `append/depin/noderr.yml` | Keeps an app out of every Secure VM: Honeygain by its terms, Spide and Noderr because their apps are unsigned. |
+| `guest.macos:` blocks on wipter, grass, teneo and theta-edge | `append/depin/*.yml` | How each app installs and signs in inside the macOS Secure VM (`docs/design/secure-macos-vm.md`). |
+| `guest.refused:` on honeygain, uprock, spide and noderr | `append/bandwidth/honeygain.yml`, `append/depin/uprock.yml`, `append/bandwidth/spide.yml`, `append/depin/noderr.yml` | Keeps an app out of every Secure VM: Honeygain and UpRock by their terms, Spide and Noderr because their apps are unsigned. |
 | `native:` and `guest:` schema documentation | `append/_schema.yml` | Documents the fields above. |
 
 ## Fields Desktop reads differently
