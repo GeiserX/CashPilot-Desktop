@@ -1515,6 +1515,38 @@ func TestSweepOwedSlugStaysWhileItsEngineIsReadWithNoID(t *testing.T) {
 	}
 }
 
+// An entry whose engine was read with nothing to check it by never goes to
+// the manager, even once the engine Desktop resolves moved to its address
+// after a list that did not read that address: no read there can be
+// compared with the entry's engine. Repocket is owed on a tcp engine with
+// no ID, and the resolved engine moves there right after the first list.
+func TestSweepNeverSendsAnEntryWithNothingToCheck(t *testing.T) {
+	const tcp = "tcp://198.51.100.7:2376"
+	l := newSweepLab(t)
+	g := l.deploy("repocket")
+	l.daemons = map[string]string{tcp: ""}
+	owed := store.SweepOwed{Slug: "repocket", Addr: tcp, Gen: g}
+	if err := l.st.RecordSecureVMSweep(store.SecureVMSweep{InstallID: sweepID, Done: true, Owed: []store.SweepOwed{owed}}); err != nil {
+		t.Fatal(err)
+	}
+	l.afterList = func(n int) {
+		if n == 1 {
+			l.at = tcp
+		}
+	}
+	if _, err := l.sweep(); !errors.Is(err, errSweepEngineMoved) {
+		t.Fatalf("sweep: %v, want the engine moved", err)
+	}
+	rec, _, _ := l.st.GetSecureVMSweep(sweepID)
+	if !slices.Equal(rec.Owed, []store.SweepOwed{owed}) || len(rec.Settled) != 0 {
+		t.Fatalf("record %+v, want %+v still owed", rec, owed)
+	}
+	if len(l.slugs) != 0 {
+		t.Fatalf("the manager was asked for %q on an engine with nothing to check", l.slugs)
+	}
+	l.stays("repocket", g)
+}
+
 // A run that stops because install.json no longer names its install closed,
 // after a copy went by ID while the manager's removal of its slug failed,
 // leaves that slug owed in the record. Once install.json reads closed again
