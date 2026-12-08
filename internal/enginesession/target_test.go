@@ -195,7 +195,7 @@ func TestResolveTarget(t *testing.T) {
 		}
 		t.Setenv("DOCKER_HOST", "")
 		writeContext(t, "far", "ssh://user@203.0.113.9", "")
-		if tg, err := ResolveTarget(); !errors.Is(err, ErrUnsupported) || tg.Context != "far" {
+		if tg, err := ResolveTarget(); !errors.Is(err, ErrUnsupported) || tg.Context != "far" || tg.Host != "ssh://user@203.0.113.9" {
 			t.Errorf("an ssh context: %+v, %v", tg, err)
 		}
 	})
