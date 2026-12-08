@@ -215,7 +215,7 @@ type composeService struct {
 	CapAdd        []string          `yaml:"cap_add,omitempty"`
 	SecurityOpt   []string          `yaml:"security_opt,omitempty"`
 	PidsLimit     int               `yaml:"pids_limit,omitempty"`
-	Init          bool              `yaml:"init,omitempty"`
+	Init          *bool             `yaml:"init,omitempty"`
 	Entrypoint    []string          `yaml:"entrypoint,omitempty"`
 	Command       string            `yaml:"command,omitempty"`
 	StopGrace     string            `yaml:"stop_grace_period,omitempty"`
@@ -397,7 +397,13 @@ func serviceBlock(svc catalog.Service, family, hostname string, gpuDevices func(
 	// catalog names itself, as the web export does. An image whose ENTRYPOINT is
 	// tini (proxybase-cli) gets Docker's init in front of its own, which a deploy
 	// skips; tini then only logs a warning.
-	block.Init = (svc.Docker.Init == nil || *svc.Docker.Init) && !runtime.CatalogBringsOwnInit(svc)
+	if svc.Docker.Init != nil && !*svc.Docker.Init {
+		f := false
+		block.Init = &f
+	} else if !runtime.CatalogBringsOwnInit(svc) {
+		t := true
+		block.Init = &t
+	}
 	// A container SIGKILLed before it has finished writing loses work — Storj drops
 	// in-flight pieces and audit score — so the entry's own stop timeout travels
 	// with the file instead of leaving it on Docker's 10-second default.

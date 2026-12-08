@@ -37,10 +37,6 @@ func TestExportSkipsInitForAnEntryThatStartsItsOwn(t *testing.T) {
 	for name, mutate := range map[string]func(*catalog.Service){
 		"tini entrypoint": func(s *catalog.Service) { s.Docker.Entrypoint = []string{"/sbin/tini", "--", "run"} },
 		"s6 command":      func(s *catalog.Service) { s.Docker.Command = "/init" },
-		"catalog init=false": func(s *catalog.Service) {
-			noInit := false
-			s.Docker.Init = &noInit
-		},
 	} {
 		svc := honeygain()
 		mutate(&svc)
@@ -55,7 +51,7 @@ func TestExportSkipsInitForAnEntryThatStartsItsOwn(t *testing.T) {
 	}
 }
 
-func TestProxyliteExportOmitsInit(t *testing.T) {
+func TestProxyliteExportSetsInitFalse(t *testing.T) {
 	cat, err := catalog.LoadEmbedded(os.DirFS("../.."))
 	if err != nil {
 		t.Fatalf("load catalog: %v", err)
@@ -65,7 +61,7 @@ func TestProxyliteExportOmitsInit(t *testing.T) {
 		t.Fatalf("proxylite: Generate: %v", err)
 	}
 	block := serviceBlockOf(t, parse(t, text), "cashpilot-proxylite")
-	if _, ok := block["init"]; ok {
-		t.Errorf("proxylite: init = %v, want none", block["init"])
+	if got, ok := block["init"]; !ok || got != false {
+		t.Errorf("proxylite: init = %v (present=%v), want explicit false", got, ok)
 	}
 }
