@@ -359,6 +359,10 @@ type DockerConfig struct {
 	// node a real stop grace: the image's supervisord otherwise kills the node 10
 	// seconds after any stop, however long Docker is willing to wait.
 	Entrypoint []string `json:"entrypoint" yaml:"entrypoint"`
+	// Init false opts out of Docker's init (tini) as PID 1, for images whose main
+	// process breaks behind docker-init (ProxyLite's dotnet builds write
+	// /mnt/app/process.pid and SIGKILL the same low PID on restart). Unset is true.
+	Init *bool `json:"init,omitempty" yaml:"init"`
 	// SecretsInFile false keeps this service's secret variables in its environment
 	// even with CASHPILOT_EARNER_SECRETS=file (internal/runtime/secretenv.go): for an
 	// image that reads a secret where the start program cannot reach. Unset is true.

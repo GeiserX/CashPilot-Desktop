@@ -397,7 +397,7 @@ func serviceBlock(svc catalog.Service, family, hostname string, gpuDevices func(
 	// catalog names itself, as the web export does. An image whose ENTRYPOINT is
 	// tini (proxybase-cli) gets Docker's init in front of its own, which a deploy
 	// skips; tini then only logs a warning.
-	block.Init = !runtime.CatalogBringsOwnInit(svc)
+	block.Init = (svc.Docker.Init == nil || *svc.Docker.Init) && !runtime.CatalogBringsOwnInit(svc)
 	// A container SIGKILLed before it has finished writing loses work — Storj drops
 	// in-flight pieces and audit score — so the entry's own stop timeout travels
 	// with the file instead of leaving it on Docker's 10-second default.
