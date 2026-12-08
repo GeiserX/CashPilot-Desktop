@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/moby/moby/client"
+
 	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
 	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
@@ -113,52 +115,46 @@ func (r *onEngineRig) removed(t *testing.T) bool {
 	return marks["example"]
 }
 
-// A removal pinned to the engine the sweep read fails, and touches neither
-// a container nor the deployment row, when the engine Desktop resolves is
-// another one: before the removal, or once it moved in the middle of it,
-// between the proxied copies, the copies and the service's own container.
-// Another engine's "no such container" never clears the row. Pinned to the
-// engine it runs on, the removal goes as Remove does.
-func TestRemoveOnEngineRefusesAnotherEngine(t *testing.T) {
-	for _, c := range []struct {
-		name string
-		move func(t *testing.T, r *onEngineRig)
-	}{
-		{"before the removal", func(t *testing.T, r *onEngineRig) { moveTo(t, r.b) }},
-		{"after the proxied copies", func(t *testing.T, r *onEngineRig) {
-			// The first list on a is the proxied copies'.
-			r.a.BeforeCall("GET /containers/json", func() { moveTo(t, r.b) })
-		}},
-		{"after the copies", func(t *testing.T, r *onEngineRig) {
-			r.a.BeforeCall("GET /containers/json", func() {
-				r.a.BeforeCall("GET /containers/json", func() { moveTo(t, r.b) })
-			})
-		}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			r := newOnEngineRig(t)
-			c.move(t, r)
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			defer cancel()
-			err := r.m.RemoveOnEngine(ctx, "example", r.refA, r.gen(t))
-			if !errors.Is(err, runtime.ErrEngineChanged) {
-				t.Fatalf("RemoveOnEngine = %v, want the engine-changed refusal", err)
-			}
-			if !r.row(t) || r.removed(t) {
-				t.Fatal("another engine's answer cleared the row")
-			}
-			if _, ok := r.a.Container("cashpilot-example"); !ok {
-				t.Fatal("the container went")
-			}
-			if calls := r.b.Calls(); len(calls) != 0 {
-				t.Fatalf("the other engine was asked %q", calls)
-			}
-		})
+// onlyOpenCalls fails when d was asked anything but what a session asks
+// when it opens: the ping and /info.
+func onlyOpenCalls(t *testing.T, d *harness.Docker) {
+	t.Helper()
+	for _, call := range d.Calls() {
+		if call != "HEAD /_ping" && call != "GET /info" {
+			t.Fatalf("the engine at the address was asked %q", d.Calls())
+		}
 	}
+}
+
+// A removal on the engine the sweep read fails, and touches neither a
+// container nor the deployment row, when the engine Desktop resolves is at
+// another address when the removal starts. Another engine's "no such
+// container" never clears the row. On the engine it runs on, the removal
+// goes as Remove does.
+func TestRemoveOnEngineRefusesAnotherEngine(t *testing.T) {
+	t.Run("before the removal", func(t *testing.T) {
+		r := newOnEngineRig(t)
+		moveTo(t, r.b)
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		err := r.m.RemoveOnEngine(ctx, "example", r.refA, r.gen(t))
+		if !errors.Is(err, runtime.ErrEngineChanged) {
+			t.Fatalf("RemoveOnEngine = %v, want the engine-changed refusal", err)
+		}
+		if !r.row(t) || r.removed(t) {
+			t.Fatal("another engine's answer cleared the row")
+		}
+		if _, ok := r.a.Container("cashpilot-example"); !ok {
+			t.Fatal("the container went")
+		}
+		if calls := r.b.Calls(); len(calls) != 0 {
+			t.Fatalf("the other engine was asked %q", calls)
+		}
+	})
 	// Over tcp only the ID tells the engines at one address apart. Another
-	// engine there now, or a ref with no ID to check, fails before any
-	// request but /info reaches the engine, and its "no such container"
-	// never clears the row.
+	// engine there now fails before any request but _ping and /info reaches
+	// it, and a ref with no ID to check fails before anything is sent. Its
+	// "no such container" never clears the row.
 	for name, c := range map[string]struct {
 		id  string
 		ref func(r *onEngineRig) allow.EngineRef
@@ -182,11 +178,7 @@ func TestRemoveOnEngineRefusesAnotherEngine(t *testing.T) {
 			if _, ok := r.a.Container("cashpilot-example"); !ok {
 				t.Fatal("the container went")
 			}
-			for _, call := range r.a.Calls() {
-				if call != "GET /info" {
-					t.Fatalf("the engine at the address was asked %q", r.a.Calls())
-				}
-			}
+			onlyOpenCalls(t, r.a)
 		})
 	}
 	t.Run("on its engine", func(t *testing.T) {
@@ -212,6 +204,141 @@ func TestRemoveOnEngineRefusesAnotherEngine(t *testing.T) {
 		}
 		if r.row(t) {
 			t.Fatal("the row stayed")
+		}
+	})
+}
+
+// A removal on one engine runs on one session there, opened after the row
+// read: when DOCKER_HOST moves to engine b once the session is open, every
+// step still goes to engine a on the session's one connection. That holds
+// for the proxied copy and its isolated gate, which dropGate removes with
+// a context of its own, for copy 2 and for the service's own container. b
+// is never asked, and the row goes. An engine at a's address that gives
+// another ID is refused after only _ping and /info, and the row stays.
+func TestRemoveOnEngineStaysOnEngine(t *testing.T) {
+	const tag = "g0sample"
+	gate := "cashpilot-tunnel-gate-" + tag
+	seed := func(t *testing.T, r *onEngineRig) {
+		t.Helper()
+		labels := func(extra map[string]string) map[string]string {
+			l := map[string]string{runtime.LabelManaged: "true", runtime.LabelRuntime: "existing-docker", runtime.LabelService: "example"}
+			for k, v := range extra {
+				l[k] = v
+			}
+			return l
+		}
+		r.a.Seed(harness.Container{Name: "cashpilot-example-2", Image: "example/image:1.0.0", State: "running", Labels: labels(map[string]string{runtime.LabelInstance: "2"})})
+		r.a.Seed(harness.Container{Name: "cashpilot-example-p1", Image: "example/image:1.0.0", State: "running", Labels: labels(map[string]string{runtime.LabelProxy: "1"})})
+		r.a.Seed(harness.Container{Name: "cashpilot-tunnel-example-p1", Image: "drumsergio/cashpilot-tunnel:1", State: "running",
+			Labels: labels(map[string]string{runtime.LabelProxy: "1", runtime.LabelRole: runtime.RoleTunnel, runtime.LabelGate: tag})})
+		r.a.Seed(harness.Container{Name: gate, Image: "drumsergio/cashpilot-tunnel:1", State: "running",
+			Labels: map[string]string{runtime.LabelManaged: "true", runtime.LabelRuntime: "existing-docker", runtime.LabelGateOf: tag}})
+		// The gate's network, made the way the app makes it.
+		cli, err := client.New(client.WithHost(r.a.Host()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cli.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := cli.NetworkCreate(ctx, gate, client.NetworkCreateOptions{Driver: "macvlan", Labels: map[string]string{runtime.LabelGateOf: tag}}); err != nil {
+			t.Fatal(err)
+		}
+		r.a.ResetCalls()
+	}
+	t.Run("DOCKER_HOST moved to b after the open", func(t *testing.T) {
+		r := newOnEngineRig(t)
+		seed(t, r)
+		conns := r.a.Conns()
+		// The first request after the session opened is the proxied copies' list.
+		r.a.BeforeCall("GET /containers/json", func() { moveTo(t, r.b) })
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := r.m.RemoveOnEngine(ctx, "example", r.refA, r.gen(t)); err != nil {
+			t.Fatal(err)
+		}
+		if os.Getenv("DOCKER_HOST") != r.b.Host() {
+			t.Fatal("control: DOCKER_HOST never moved")
+		}
+		if calls := r.b.Calls(); len(calls) != 0 {
+			t.Fatalf("b was asked %q", calls)
+		}
+		if n := r.a.Conns() - conns; n != 1 {
+			t.Fatalf("a saw %d connections, want 1", n)
+		}
+		if names := r.a.Names(); len(names) != 0 {
+			t.Fatalf("left on a: %q", names)
+		}
+		if !slices.ContainsFunc(r.a.Calls(), func(c string) bool { return strings.HasPrefix(c, "DELETE /networks/") }) {
+			t.Fatalf("the gate's network was not removed: %q", r.a.Calls())
+		}
+		if r.row(t) || !r.removed(t) {
+			t.Fatalf("row %v, marked %v", r.row(t), r.removed(t))
+		}
+	})
+	t.Run("another ID at a's address", func(t *testing.T) {
+		r := newOnEngineRig(t)
+		seed(t, r)
+		r.a.SetEngineID("engine-b", false)
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := r.m.RemoveOnEngine(ctx, "example", r.refA, r.gen(t)); !errors.Is(err, runtime.ErrEngineChanged) {
+			t.Fatalf("RemoveOnEngine = %v, want the engine-changed refusal", err)
+		}
+		onlyOpenCalls(t, r.a)
+		if len(r.a.Names()) != 5 || !r.row(t) || r.removed(t) {
+			t.Fatalf("containers %q, row %v, marked %v", r.a.Names(), r.row(t), r.removed(t))
+		}
+	})
+}
+
+// Only a service on the Docker provider with a container of its own goes
+// to one engine. A service on another runtime, and a routed one, whose copy
+// through a proxy is the service, are refused with ErrNotOnEngine before
+// any engine is asked, and their rows stay.
+func TestRemoveOnEngineRefusesWhatIsNotOnAnEngine(t *testing.T) {
+	t.Run("another runtime", func(t *testing.T) {
+		r := newOnEngineRig(t)
+		r.m = NewManager(&fakeProvider{}, newRemovalCatalog(t), r.st)
+		r.a.ResetCalls()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := r.m.RemoveOnEngine(ctx, "example", r.refA, r.gen(t)); !errors.Is(err, ErrNotOnEngine) {
+			t.Fatalf("RemoveOnEngine = %v, want ErrNotOnEngine", err)
+		}
+		if calls := r.a.Calls(); len(calls) != 0 || !r.row(t) || r.removed(t) {
+			t.Fatalf("calls %q, row %v, marked %v", calls, r.row(t), r.removed(t))
+		}
+	})
+	t.Run("routed", func(t *testing.T) {
+		r := newOnEngineRig(t)
+		if err := r.st.DeleteDeployment("example"); err != nil {
+			t.Fatal(err)
+		}
+		id, err := r.st.InsertProxy([]byte(`{"name":"Gate","kind":"socks5","host":"203.0.113.50","port":"1080"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.st.SaveProxiedCopy(id, "example", nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := r.st.SetRoute("example", id); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := r.m.Route("example"); !ok {
+			t.Fatal("control: the service is not routed")
+		}
+		r.a.ResetCalls()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := r.m.RemoveOnEngine(ctx, "example", r.refA, ""); !errors.Is(err, ErrNotOnEngine) {
+			t.Fatalf("RemoveOnEngine = %v, want ErrNotOnEngine", err)
+		}
+		if calls := r.a.Calls(); len(calls) != 0 || r.removed(t) {
+			t.Fatalf("calls %q, marked %v", calls, r.removed(t))
+		}
+		if _, ok := r.m.Route("example"); !ok {
+			t.Fatal("the route went")
 		}
 	})
 }

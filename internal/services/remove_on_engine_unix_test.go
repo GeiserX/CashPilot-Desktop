@@ -19,10 +19,9 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
-// A removal pinned to the engine a list read on a socket never takes the
-// answer of another engine whose socket file is at the same path now:
-// engine a's socket moved away and engine b bound the path. The address
-// still matches. The removal fails with runtime.ErrEngineChanged, b is never
+// A removal on the engine a list read on a socket never takes the answer of
+// another engine whose socket file is at the same path now: engine a's
+// socket moved away and engine b bound the path. The address still matches. The removal fails with runtime.ErrEngineChanged, b is never
 // asked, a's container stays, and the deployment row stays with no removal
 // mark and no "removed" event. Without the socket check b's "no such
 // container" would clear the row as already gone.
