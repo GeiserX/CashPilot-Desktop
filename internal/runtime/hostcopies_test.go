@@ -517,6 +517,30 @@ func TestHostCopiesImageIDAfterTagMoved(t *testing.T) {
 	}
 }
 
+// A slow /info does not use up the list's own bound: an engine whose list
+// takes most of hostCopyListTimeout and whose /info times out still has
+// the time to inspect a container listed by its image ID. The copy is
+// listed, and the engine is named by no ID.
+func TestHostCopiesSlowInfoKeepsTheInspectBudget(t *testing.T) {
+	home := hostCopyEnv(t)
+	d := unixDocker(t, filepath.Join(home, ".colima", "default", "docker.sock"))
+	d.Seed(harness.Container{Name: "rp", Image: "repocket/repocket", State: "running"})
+	d.SetImage("repocket/repocket", "sha256:"+strings.Repeat("9", 64), "")
+	d.SetEngineID("engine-a", false)
+	d.BeforeCall("GET /containers/json", func() { time.Sleep(hostCopyListTimeout * 7 / 10) })
+	d.BeforeCall("GET /info", func() { time.Sleep(hostCopyInfoTimeout + 200*time.Millisecond) })
+	scan, err := listHostCopies(t)
+	if err != nil {
+		t.Fatalf("a slow /info failed the list: %v", err)
+	}
+	if got := copyKeys(scan); !slices.Equal(got, []string{" rp repocket running other"}) {
+		t.Fatalf("copies %q", got)
+	}
+	if len(scan.Read) != 1 || scan.Read[0].Daemon != "" {
+		t.Fatalf("read %+v, want the engine with no ID", scan.Read)
+	}
+}
+
 // listedByID tells an image ID from a name, in every form Docker lists.
 func TestListedByID(t *testing.T) {
 	hex64 := strings.Repeat("0123456789abcdef", 4)

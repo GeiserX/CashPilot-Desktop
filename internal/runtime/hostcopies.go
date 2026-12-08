@@ -243,12 +243,6 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string, sock *pi
 		return fmt.Errorf("%s: %w", addr, err)
 	}
 	defer cli.Close()
-	lctx, cancel := context.WithTimeout(ctx, hostCopyListTimeout)
-	defer cancel()
-	res, err := cli.ContainerList(lctx, client.ContainerListOptions{All: true})
-	if err != nil {
-		return fmt.Errorf("%s: %w", addr, err)
-	}
 	var how allow.HostCopy
 	if engine == "" && !strings.HasPrefix(addr, "unix://") {
 		how = allow.HostCopy{Context: l.context, Config: l.config, CertPath: l.certPath, TLSVerify: l.tlsVerify}
@@ -256,7 +250,15 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string, sock *pi
 	if sock != nil {
 		how.Socket = sock.id
 	}
+	// Before the list's own bound starts, so a slow /info leaves the list
+	// and its inspects all of theirs.
 	how.Daemon = engineID(ctx, cli)
+	lctx, cancel := context.WithTimeout(ctx, hostCopyListTimeout)
+	defer cancel()
+	res, err := cli.ContainerList(lctx, client.ContainerListOptions{All: true})
+	if err != nil {
+		return fmt.Errorf("%s: %w", addr, err)
+	}
 	l.scan.Read = append(l.scan.Read, allow.EngineRef{Addr: addr, Socket: how.Socket, Daemon: how.Daemon})
 	for _, c := range res.Items {
 		name := c.ID
@@ -297,7 +299,8 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string, sock *pi
 // as a docker-socket-proxy that lets the list through and refuses /info
 // does: the engine is then named by its address and socket file only, the
 // stricter compare, and the list goes on. The reads have their own bound,
-// so a slow /info does not use up the list's.
+// and come before the list's starts, so a slow /info uses up none of the
+// time the list and its inspects have.
 func engineID(ctx context.Context, cli *client.Client) string {
 	ictx, cancel := context.WithTimeout(ctx, hostCopyInfoTimeout)
 	defer cancel()
