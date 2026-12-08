@@ -1215,10 +1215,16 @@ func TestHostCopiesNameTheEngineByItsID(t *testing.T) {
 	if first.Read[0].Daemon != "engine-a" {
 		t.Fatalf("read %+v, want the engine's ID", first.Read[0])
 	}
+	// A second name holds the first socket file's inode for the rest of the
+	// test, so no later socket file at the path can get it, whatever the
+	// file system's allocator does: each one below is another socket file.
+	if err := os.Link(sock, sock+".first"); err != nil {
+		t.Fatal(err)
+	}
 	stop(a)
 	a, again := start("engine-a", false)
 	if again.Read[0].Socket == first.Read[0].Socket {
-		t.Skip("this file system gave the new socket file the old one's inode")
+		t.Fatalf("the new socket file has the inode the first one still holds: %+v", again.Read[0])
 	}
 	if !again.Read[0].Same(first.Read[0]) {
 		t.Fatalf("the engine that started again is another one: %+v, then %+v", first.Read[0], again.Read[0])
