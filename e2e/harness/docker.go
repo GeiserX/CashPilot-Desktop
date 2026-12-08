@@ -196,6 +196,13 @@ type Docker struct {
 	infoStatus int
 	// conns counts the connections clients opened (Conns).
 	conns int
+	// basePath is the path prefix the API is served under (SetBasePath), ""
+	// for the root. hosts are the Host headers of the requests, in order.
+	basePath string
+	hosts    []string
+	// closeAfter is the call whose next answer closes its connection
+	// (CloseAfter).
+	closeAfter string
 	// execs are the execs made, by ID (docker_exec.go).
 	execs map[string]*execRun
 }
@@ -446,6 +453,54 @@ func (d *Docker) SetEngineID(id string, perRead bool) {
 // Close shuts the fake down.
 func (d *Docker) Close() { d.srv.Close() }
 
+// SetBasePath serves the API under prefix ("/docker"), as an engine behind a
+// path-routing proxy is. A request outside it is recorded as "OUTSIDE
+// METHOD /path", and its /info gives another engine's ID ("outside-base"),
+// so a client that drops the prefix reads the wrong engine.
+func (d *Docker) SetBasePath(prefix string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.basePath = strings.TrimSuffix(prefix, "/")
+}
+
+// outside answers a request outside the base path (SetBasePath).
+func (d *Docker) outside(w http.ResponseWriter, r *http.Request) {
+	d.mu.Lock()
+	d.calls = append(d.calls, "OUTSIDE "+r.Method+" "+r.URL.Path)
+	d.callsFull = append(d.callsFull, "OUTSIDE "+r.Method+" "+r.URL.Path)
+	d.mu.Unlock()
+	w.Header().Set("Api-Version", "1.51")
+	switch {
+	case strings.HasSuffix(r.URL.Path, "/_ping"):
+		w.WriteHeader(http.StatusOK)
+	case strings.HasSuffix(r.URL.Path, "/info"):
+		writeJSON(w, http.StatusOK, map[string]any{"ID": "outside-base", "OSType": "linux"})
+	default:
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "fake daemon: outside the base path"})
+	}
+}
+
+// Hosts returns the Host header of every request seen so far, in order.
+func (d *Docker) Hosts() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string(nil), d.hosts...)
+}
+
+// CloseAfter makes the next answer to call ("METHOD /path") carry
+// Connection: close, so the server closes that connection after it, as an
+// engine or a proxy that serves one request per connection does.
+func (d *Docker) CloseAfter(call string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.closeAfter = call
+}
+
+// CloseClientConnections drops every open connection to the fake, as an
+// engine that goes away mid-session does. Unlike Restart it keeps the
+// engine's ID.
+func (d *Docker) CloseClientConnections() { d.srv.CloseClientConnections() }
+
 // SetDown makes the daemon go away (every request has its connection dropped, the
 // way a stopped daemon refuses one) or come back.
 func (d *Docker) SetDown(down bool) {
@@ -603,6 +658,18 @@ func (d *Docker) handle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	path := r.URL.Path
+	d.mu.Lock()
+	base := d.basePath
+	d.hosts = append(d.hosts, r.Host)
+	d.mu.Unlock()
+	if base != "" {
+		rest, ok := strings.CutPrefix(path, base)
+		if !ok || !strings.HasPrefix(rest, "/") {
+			d.outside(w, r)
+			return
+		}
+		path = rest
+	}
 	if strings.HasPrefix(path, "/v1.") {
 		if i := strings.Index(path[1:], "/"); i >= 0 {
 			path = path[i+1:]
@@ -621,6 +688,11 @@ func (d *Docker) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	d.record(call, r.URL.RawQuery)
 	hook := d.takeHook(call, path, r.Method)
+	if d.closeAfter != "" && call == d.closeAfter {
+		d.closeAfter = ""
+		// net/http closes the connection once this answer is written.
+		w.Header().Set("Connection", "close")
+	}
 	d.mu.Unlock()
 	if hook != nil {
 		hook()
