@@ -1218,8 +1218,8 @@ func TestSweepOwedSlugFollowsItsEngineToANewSocketFile(t *testing.T) {
 	})
 	// The carried entry names the engine by its ID, so the manager's session
 	// passes for it on the new socket file and takes the row and its copy.
-	// That entry was not read with the copy, so the record does not name
-	// the copy as removed.
+	// The first list read that copy on the same engine, so the record names
+	// it as removed.
 	t.Run("Docker started the copy again", func(t *testing.T) {
 		l, _ := owesOnSocket(t, "engine-a")
 		l.startAgain("engine-a")
@@ -1227,6 +1227,9 @@ func TestSweepOwedSlugFollowsItsEngineToANewSocketFile(t *testing.T) {
 		settled(t, l)
 		if l.row("repocket") || len(l.slugs) != 2 {
 			t.Fatalf("row %v, manager asked %d times", l.row("repocket"), len(l.slugs))
+		}
+		if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(rec.Removed, []string{oursHere.Name}) {
+			t.Fatalf("record %+v, want %s removed", rec, oursHere.Name)
 		}
 	})
 	// The manager's session after the first list reaches the engine on its

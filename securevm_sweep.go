@@ -395,8 +395,9 @@ type sweepRun struct {
 // engine stays owed on it when the store holds no row of its generation, and
 // that is no failure: only a list that reads its engine shows its copies
 // gone. One that fails stays owed on its engine. The names of a slug's
-// copies count as removed once its entry read with them settles by a
-// removal.
+// copies count as removed once an entry of the slug settles by a removal
+// on the engine the first list read them on: the entry read with them, or
+// one carried from an earlier run.
 //
 // A second list then finds what is left, and each copy of Desktop's there
 // goes by ID. A copy on the resolved engine gets an entry from its row as it
@@ -567,7 +568,11 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		}
 		switch {
 		case err == nil:
-			if read[o] {
+			// The manager removed the row and its copy on ref's engine, so
+			// the copies the first list read of the slug there went with
+			// it: those read with o, and those of a carried entry whose
+			// engine is the one the list read them on.
+			if read[o] || (len(names[o.Slug]) > 0 && at[o.Slug].Same(ref)) {
 				run.removed = append(run.removed, names[o.Slug]...)
 			}
 		case errors.Is(err, services.ErrDeploymentSuperseded):
