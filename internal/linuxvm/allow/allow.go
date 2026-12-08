@@ -197,8 +197,9 @@ type SocketID struct {
 // zero over tcp, and Daemon is the ID the engine gave on /info, the same on
 // two reads in that list. Docker keeps that ID across restarts. "" is an
 // engine that gave none, or a new one on each read, as Podman's compat API
-// does, or one whose /info failed. An engine is never named again by
-// resolving Addr later (Same).
+// does, or one that refuses /info. A read of /info that fails in any other
+// way fails the list. An engine is never named again by resolving Addr
+// later (Same).
 type EngineRef struct {
 	Addr   string
 	Socket SocketID
