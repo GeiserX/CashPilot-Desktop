@@ -2,8 +2,9 @@
 // client whose transport carries exactly one connection, dialled once
 // (through the held socket file on Linux), with the engine's ID read twice on
 // that same connection. Every request the client makes rides that
-// connection. A redial, a proxy and a hijack all fail with ErrLost, so a
-// restart or another engine at the address is never asked by mistake.
+// connection. A redial and a hijack fail with ErrLost, and an engine the
+// proxy variables send through a proxy fails with ErrProxied, so a restart
+// or another engine at the address is never asked by mistake.
 //
 // The SDK builds every request (scheme, base path, Host header, API
 // version); this package only decides where the bytes go. It never imports
@@ -34,6 +35,10 @@ var (
 	// ErrUnsupported is an engine address the session cannot dial: ssh,
 	// npipe and any scheme other than unix, tcp and https.
 	ErrUnsupported = errors.New("a Docker engine address the session cannot dial")
+	// ErrProxied is a tcp engine that HTTP_PROXY or HTTPS_PROXY sends the
+	// SDK's requests to through a proxy. A proxy cannot be shown to reach
+	// the engine a session read, so no session opens there.
+	ErrProxied = errors.New("the Docker engine is reached through a proxy")
 	// ErrNotSocket is a socket path whose file is no socket. It is an
 	// ErrEngineChanged too.
 	ErrNotSocket = fmt.Errorf("no socket: %w", ErrEngineChanged)

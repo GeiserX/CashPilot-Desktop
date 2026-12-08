@@ -503,73 +503,103 @@ func tlsCase(t *testing.T, c string) {
 	}
 }
 
-// proxyCaseEnv marks the child that runs TestProxyEnvIgnored's case.
+// proxyCaseEnv marks the child that runs a case of TestProxyEnv.
 const proxyCaseEnv = "CASHPILOT_TEST_ENGINESESSION_PROXY_CASE"
 
-// #8. The proxy variables never take a session's requests: with
-// HTTP_PROXY, HTTPS_PROXY and ALL_PROXY set to a recorder, a session on a
-// tcp engine lists and removes on the engine directly, and the recorder
-// gets no connection. The engine is a fake on loopback reached under a
-// TEST-NET address (WithDial), because net/http never proxies loopback.
-// net/http reads the proxy variables once per process, so the case runs in
-// a fresh one.
-func TestProxyEnvIgnored(t *testing.T) {
-	if os.Getenv(proxyCaseEnv) == "" {
-		inChild(t, "TestProxyEnvIgnored", proxyCaseEnv+"=1")
-		return
-	}
-	engine := harness.NewDocker()
-	defer engine.Close()
-	engine.SetEngineID("engine-a", false)
-	id := engine.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:1", State: "running"})
-	var conns atomic.Int32
-	recorder := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusBadGateway)
-	}))
-	recorder.Config.ConnState = func(_ net.Conn, state http.ConnState) {
-		if state == http.StateNew {
-			conns.Add(1)
-		}
-	}
-	recorder.Start()
-	defer recorder.Close()
-	cleanEnv(t)
-	for _, key := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"} {
-		t.Setenv(key, recorder.URL)
-	}
+// #8. dockerClient's transport follows HTTP_PROXY and HTTPS_PROXY to a tcp
+// engine, and a session dials it directly, so the two could reach
+// different engines. With the proxy variables set to a recorder, a session
+// on a tcp engine fails with ErrProxied before it dials anything: neither
+// the recorder nor the engine gets a connection. With NO_PROXY naming the
+// engine, the SDK goes direct too, and the session lists and removes on
+// the engine directly, on one connection. The engine is a fake on loopback
+// reached under a TEST-NET address (WithDial), because net/http never
+// proxies loopback. net/http reads the proxy variables once per process,
+// so each case runs in a fresh one.
+func TestProxyEnv(t *testing.T) {
 	const far = "203.0.113.5:2375"
-	t.Setenv("DOCKER_HOST", "tcp://"+far)
-	tg, err := ResolveTarget()
-	if err != nil {
-		t.Fatal(err)
-	}
-	loop := strings.TrimPrefix(engine.Host(), "tcp://")
-	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
-		if addr != far {
-			return nil, fmt.Errorf("a dial to %s, not %s", addr, far)
-		}
-		var d net.Dialer
-		return d.DialContext(ctx, network, loop)
-	}
-	s, err := Open(testCtx(t), tg, pass, WithDial(dial))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	ctx := testCtx(t)
-	if _, err := s.Client().ContainerList(ctx, client.ContainerListOptions{All: true}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Client().ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true}); err != nil {
-		t.Fatal(err)
-	}
-	if n := conns.Load(); n != 0 {
-		t.Fatalf("the proxy got %d connections", n)
-	}
-	if _, ok := engine.Container(id); ok {
-		t.Fatal("the container is still there")
-	}
-	if n := engine.Conns(); n != 1 {
-		t.Fatalf("%d connections to the engine, want 1", n)
+	for _, c := range []struct {
+		name, noProxy string
+		refused       bool
+	}{
+		{"proxied", "", true},
+		{"proxied with another host in NO_PROXY", "198.51.100.9", true},
+		{"NO_PROXY names the engine", "198.51.100.9," + strings.Split(far, ":")[0], false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if os.Getenv(proxyCaseEnv) == "" {
+				inChild(t, "TestProxyEnv/"+strings.ReplaceAll(c.name, " ", "_"), proxyCaseEnv+"="+c.name)
+				return
+			}
+			if os.Getenv(proxyCaseEnv) != c.name {
+				t.Skip("another case's child")
+			}
+			engine := harness.NewDocker()
+			defer engine.Close()
+			engine.SetEngineID("engine-a", false)
+			id := engine.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:1", State: "running"})
+			var conns atomic.Int32
+			recorder := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusBadGateway)
+			}))
+			recorder.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+				if state == http.StateNew {
+					conns.Add(1)
+				}
+			}
+			recorder.Start()
+			defer recorder.Close()
+			cleanEnv(t)
+			for _, key := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"} {
+				t.Setenv(key, recorder.URL)
+			}
+			t.Setenv("NO_PROXY", c.noProxy)
+			t.Setenv("no_proxy", c.noProxy)
+			t.Setenv("DOCKER_HOST", "tcp://"+far)
+			tg, err := ResolveTarget()
+			if err != nil {
+				t.Fatal(err)
+			}
+			loop := strings.TrimPrefix(engine.Host(), "tcp://")
+			var dials atomic.Int32
+			dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+				dials.Add(1)
+				if addr != far {
+					return nil, fmt.Errorf("a dial to %s, not %s", addr, far)
+				}
+				var d net.Dialer
+				return d.DialContext(ctx, network, loop)
+			}
+			s, err := Open(testCtx(t), tg, pass, WithDial(dial))
+			if c.refused {
+				if !errors.Is(err, ErrProxied) {
+					t.Fatalf("Open = %v, want ErrProxied", err)
+				}
+				if n, d, e := conns.Load(), dials.Load(), engine.Conns(); n != 0 || d != 0 || e != 0 {
+					t.Fatalf("the proxy got %d connections, the session dialled %d times, the engine got %d", n, d, e)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			ctx := testCtx(t)
+			if _, err := s.Client().ContainerList(ctx, client.ContainerListOptions{All: true}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Client().ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true}); err != nil {
+				t.Fatal(err)
+			}
+			if n := conns.Load(); n != 0 {
+				t.Fatalf("the proxy got %d connections", n)
+			}
+			if _, ok := engine.Container(id); ok {
+				t.Fatal("the container is still there")
+			}
+			if n := engine.Conns(); n != 1 {
+				t.Fatalf("%d connections to the engine, want 1", n)
+			}
+		})
 	}
 }

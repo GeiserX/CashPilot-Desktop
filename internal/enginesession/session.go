@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -84,12 +85,19 @@ func WithDial(dial func(ctx context.Context, network, addr string) (net.Conn, er
 // request per connection, may close the connection after the refusal: Open
 // then dials one replacement the same way, and sends only a ping on it,
 // never /info. Any other failed read fails Open.
+//
+// A tcp engine that the proxy variables would send the SDK's requests
+// through a proxy to fails with ErrProxied before anything is dialled
+// (proxied).
 func Open(ctx context.Context, t Target, hook client.RequestHook, opts ...Option) (*Session, error) {
 	if t.Host == "" {
 		return nil, ErrNoTarget
 	}
 	if hook == nil {
 		return nil, errors.New("an engine session needs its request hook")
+	}
+	if err := proxied(t); err != nil {
+		return nil, err
 	}
 	var o options
 	for _, opt := range opts {
@@ -129,6 +137,34 @@ func Open(ctx context.Context, t Target, hook client.RequestHook, opts ...Option
 		return nil, fmt.Errorf("%s: %w", t.Host, err)
 	}
 	return s, nil
+}
+
+// proxied fails with ErrProxied when HTTP_PROXY or HTTPS_PROXY, with
+// NO_PROXY, would send a request for t's tcp engine through a proxy, as
+// http.ProxyFromEnvironment decides it for the URL the SDK builds (https
+// with TLS). dockerClient's transport follows them there, as the SDK sets
+// it up (sockets.ConfigureTransport), and the session dials the engine
+// directly, so the two could reach different engines, and nothing shows that
+// a proxy reaches the engine the session read. A unix socket is never
+// proxied.
+func proxied(t Target) error {
+	rest, ok := strings.CutPrefix(t.Host, "tcp://")
+	if !ok {
+		return nil
+	}
+	host, _, _ := strings.Cut(rest, "/")
+	scheme := "http"
+	if t.TLS != nil {
+		scheme = "https"
+	}
+	p, err := http.ProxyFromEnvironment(&http.Request{URL: &url.URL{Scheme: scheme, Host: host}})
+	switch {
+	case err != nil:
+		return fmt.Errorf("%s: reading HTTP_PROXY and HTTPS_PROXY: %v: %w", t.Host, err, ErrProxied)
+	case p != nil:
+		return fmt.Errorf("%s: HTTP_PROXY or HTTPS_PROXY sends Docker's requests for it through a proxy; add it to NO_PROXY: %w", t.Host, ErrProxied)
+	}
+	return nil
 }
 
 // OpenPinned is Open for an act on the engine want names. It fails with
