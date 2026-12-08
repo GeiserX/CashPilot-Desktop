@@ -28,6 +28,10 @@ import (
 // hostCopyListTimeout bounds the list on one engine.
 const hostCopyListTimeout = 5 * time.Second
 
+// hostCopyInfoTimeout bounds the two reads of /info that name one engine
+// (engineID).
+const hostCopyInfoTimeout = 2 * time.Second
+
 // hostCopyDialTimeout bounds the dial that tells an engine from a socket
 // nobody listens on.
 const hostCopyDialTimeout = 2 * time.Second
@@ -252,9 +256,7 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string, sock *pi
 	if sock != nil {
 		how.Socket = sock.id
 	}
-	if how.Daemon, err = engineID(lctx, cli); err != nil {
-		return fmt.Errorf("%s: %w", addr, err)
-	}
+	how.Daemon = engineID(ctx, cli)
 	l.scan.Read = append(l.scan.Read, allow.EngineRef{Addr: addr, Socket: how.Socket, Daemon: how.Daemon})
 	for _, c := range res.Items {
 		name := c.ID
@@ -291,20 +293,26 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string, sock *pi
 // the same one: Docker keeps it across restarts, so a new socket file of the
 // same engine names the same ID (allow.EngineRef.Same). Podman's compat API
 // gives a new one on each read, which names nothing, so that engine gets "".
-// A read that fails fails the list.
-func engineID(ctx context.Context, cli *client.Client) (string, error) {
+// A read that fails or takes longer than hostCopyInfoTimeout gives "" too,
+// as a docker-socket-proxy that lets the list through and refuses /info
+// does: the engine is then named by its address and socket file only, the
+// stricter compare, and the list goes on. The reads have their own bound,
+// so a slow /info does not use up the list's.
+func engineID(ctx context.Context, cli *client.Client) string {
+	ictx, cancel := context.WithTimeout(ctx, hostCopyInfoTimeout)
+	defer cancel()
 	var ids [2]string
 	for i := range ids {
-		res, err := cli.Info(ctx, client.InfoOptions{})
+		res, err := cli.Info(ictx, client.InfoOptions{})
 		if err != nil {
-			return "", err
+			return ""
 		}
 		ids[i] = res.Info.ID
 	}
 	if ids[0] != ids[1] {
-		return "", nil
+		return ""
 	}
-	return ids[0], nil
+	return ids[0]
 }
 
 // listedByID reports a list entry whose Image is an image ID, not a name.
