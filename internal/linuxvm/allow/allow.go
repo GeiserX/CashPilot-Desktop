@@ -16,8 +16,10 @@ import (
 )
 
 // Slugs are the earners that may run in the VM. Each keeps no data, needs no
-// device or GPU and asks for 256 MiB or less. TestAllowlistIsStateless checks
-// that against the catalog.
+// device or GPU, asks for 256 MiB or less, and has terms that do not keep it
+// out of a VM (no guest.refused in the catalog). TestAllowlistIsStateless
+// checks that against the catalog. traffmonetizer and iproyal are not here:
+// their terms forbid "any servers" (docs/design/secure-linux-vm.md).
 var Slugs = []string{
 	"earnfm",
 	"packetstream",
@@ -25,23 +27,21 @@ var Slugs = []string{
 	"proxylite",
 	"proxyrack",
 	"repocket",
-	"traffmonetizer",
 }
 
 // Allowed reports whether slug may run in the VM.
 func Allowed(slug string) bool { return slices.Contains(Slugs, slug) }
 
 // Images are the image repositories of the allowlisted earners, as
-// Repository gives them. traffmonetizer's arm64 and arm tags use the same
-// repository. TestAllowImagesMatchCatalog checks them against the catalog.
+// Repository gives them. An earner's arm tags must use the same repository.
+// TestAllowImagesMatchCatalog checks them against the catalog.
 var Images = map[string]string{
-	"earnfm":         "earnfm/earnfm-client",
-	"packetstream":   "packetstream/psclient",
-	"proxybase":      "ghcr.io/proxybaseorg/peer-cli",
-	"proxylite":      "proxylite/proxyservice",
-	"proxyrack":      "proxyrack/pop",
-	"repocket":       "repocket/repocket",
-	"traffmonetizer": "traffmonetizer/cli_v2",
+	"earnfm":       "earnfm/earnfm-client",
+	"packetstream": "packetstream/psclient",
+	"proxybase":    "ghcr.io/proxybaseorg/peer-cli",
+	"proxylite":    "proxylite/proxyservice",
+	"proxyrack":    "proxyrack/pop",
+	"repocket":     "repocket/repocket",
 }
 
 // Collisions are catalog slugs that start with an allowlisted slug and a
