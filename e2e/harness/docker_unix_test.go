@@ -3,6 +3,7 @@
 package harness
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -28,6 +29,13 @@ func TestDockerUnixHoldsOnlyItsSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
+	// The runtime opens its network poller's own files on the first
+	// listener, and keeps them: open them before counting.
+	warm, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	warm.Close()
 	before := openFiles(t)
 	d, err := NewDockerUnix(filepath.Join(dir, "d.sock"))
 	if err != nil {
