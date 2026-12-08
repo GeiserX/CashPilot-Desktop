@@ -1011,6 +1011,15 @@ func TestHostCopiesPodmanLinkStaysPodman(t *testing.T) {
 		t.Setenv("DOCKER_HOST", "unix://"+link)
 		check(t, sock, true)
 	})
+	// However DOCKER_HOST spells Podman's path, it is Podman's path.
+	for _, spelled := range []string{"podman.sock", "./podman.sock"} {
+		t.Run("Podman's path as a relative DOCKER_HOST "+spelled, func(t *testing.T) {
+			_, sock, link := setup(t)
+			t.Chdir(filepath.Dir(link))
+			t.Setenv("DOCKER_HOST", "unix://"+spelled)
+			check(t, sock, true)
+		})
+	}
 	t.Run("a docker path read first", func(t *testing.T) {
 		home, sock, _ := setup(t)
 		other := filepath.Join(home, ".docker", "run", "docker.sock")
