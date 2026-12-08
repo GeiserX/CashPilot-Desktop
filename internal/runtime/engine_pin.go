@@ -36,12 +36,14 @@ import (
 // and when the ref names the engine's ID, the engine must give that ID on
 // /info on that same connection before anything else is sent on it
 // (verify). A pinned request goes only on a connection checked for its
-// ref: one the client opened for another request, pinned elsewhere or not
-// at all, fails it with ErrEngineChanged before anything is written. A ref
-// that names nothing to check the engine by never passes: over tcp only the
-// ID names it, and on a unix socket the ID or the socket file. So a "no
-// such container" under a pinned context always comes from the pinned
-// engine.
+// ref: on one the client opened for another request, pinned elsewhere or
+// not at all, its try fails with nothing written. When that connection was
+// an idle one, net/http tries again on a new connection, which the pin
+// dials and checks; a new connection not dialled for this ref fails the
+// request with ErrEngineChanged. A ref that names nothing to check the
+// engine by never passes: over tcp only the ID names it, and on a unix
+// socket the ID or the socket file. So a "no such container" under a pinned
+// context always comes from the pinned engine.
 
 type pinKey struct{}
 
@@ -100,8 +102,11 @@ func checkable(ref allow.EngineRef, unix bool) error {
 }
 
 // onChecked lets a pinned request go on conn only when the pin's dial made
-// conn for ref. Any other connection the client holds is refused, and the
-// request fails with ErrEngineChanged before anything is written on it.
+// conn for ref. Any other connection the client holds is refused: the try
+// on it fails with ErrEngineChanged and nothing written. On a reused idle
+// connection net/http then tries again on a new one, which the pin dials
+// and checks. Only a new connection not dialled for this ref fails the
+// request.
 func onChecked(conn net.Conn, ref allow.EngineRef) {
 	c, ok := conn.(*engineConn)
 	switch {
