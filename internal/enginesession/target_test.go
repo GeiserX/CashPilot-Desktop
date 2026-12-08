@@ -152,6 +152,7 @@ func TestResolveTarget(t *testing.T) {
 		}
 	})
 	t.Run("a tcp context with TLS", func(t *testing.T) {
+		skipContextsOnWindows(t)
 		resolveEnv(t, "")
 		writeContext(t, "remote", "tcp://203.0.113.9:2376", certDir(t))
 		tg, err := ResolveTarget()
@@ -194,10 +195,28 @@ func TestResolveTarget(t *testing.T) {
 				t.Errorf("%s: %v, want ErrUnsupported", host, err)
 			}
 		}
-		t.Setenv("DOCKER_HOST", "")
+	})
+	t.Run("an ssh context is refused", func(t *testing.T) {
+		skipContextsOnWindows(t)
+		resolveEnv(t, "")
 		writeContext(t, "far", "ssh://user@203.0.113.9", "")
 		if tg, err := ResolveTarget(); !errors.Is(err, ErrUnsupported) || tg.Context != "far" || tg.Host != "ssh://user@203.0.113.9" {
 			t.Errorf("an ssh context: %+v, %v", tg, err)
+		}
+	})
+	// dockerhost.Resolve reads no context on Windows, and dockerClient
+	// keeps the SDK's named pipe there, which no session dials: a context
+	// names no engine.
+	t.Run("Windows reads no context", func(t *testing.T) {
+		if goruntime.GOOS != "windows" {
+			t.Skip("Windows only")
+		}
+		resolveEnv(t, "")
+		for _, host := range []string{"tcp://203.0.113.9:2376", "ssh://user@203.0.113.9"} {
+			writeContext(t, "far", host, "")
+			if tg, err := ResolveTarget(); !errors.Is(err, ErrNoTarget) {
+				t.Errorf("a context at %s: %+v, %v, want ErrNoTarget", host, tg, err)
+			}
 		}
 	})
 }

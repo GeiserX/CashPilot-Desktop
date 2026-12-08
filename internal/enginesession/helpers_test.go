@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -41,15 +42,27 @@ func cleanEnv(t *testing.T) {
 }
 
 // shortDir is a folder with a path short enough for a unix socket on
-// macOS, removed when the test ends.
+// macOS, removed when the test ends. Every caller makes a unix socket
+// engine there, so on Windows it skips the test: Desktop reaches an engine
+// on a unix socket only on Linux and macOS (the sweep that holds socket
+// files is Linux-only), and Windows has no /tmp.
 func shortDir(t *testing.T) string {
 	t.Helper()
+	skipUnixOnWindows(t)
 	dir, err := os.MkdirTemp("/tmp", "es")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	return dir
+}
+
+// skipUnixOnWindows skips a case that needs an engine on a unix socket.
+func skipUnixOnWindows(t *testing.T) {
+	t.Helper()
+	if goruntime.GOOS == "windows" {
+		t.Skip("an engine on a unix socket: Desktop reaches one only on Linux and macOS")
+	}
 }
 
 // unixEngine is a fake engine giving id on a unix socket, and the Target
