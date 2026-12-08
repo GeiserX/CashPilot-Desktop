@@ -1220,3 +1220,46 @@ func TestHostCopiesNameTheEngineByItsID(t *testing.T) {
 		stop(p)
 	}
 }
+
+// An engine that lists its containers but refuses /info, as a
+// docker-socket-proxy with CONTAINERS=1 and its default INFO=0 does, is
+// still read: its copies are listed, and it is named by its address and
+// socket file only, with no ID. So a tcp DOCKER_HOST through such a proxy
+// does not fail the list, and a unix socket there falls back to the
+// socket-file compare (allow.EngineRef.Same).
+func TestHostCopiesReadAnEngineThatRefusesInfo(t *testing.T) {
+	home := hostCopyEnv(t)
+	resolved := harness.NewDocker()
+	t.Cleanup(resolved.Close)
+	resolved.SetListAll(true)
+	resolved.SetEngineID("engine-tcp", false)
+	resolved.FailInfo(true)
+	resolved.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:2.6.0", Labels: desktopLabels, State: "running"})
+	t.Setenv("DOCKER_HOST", resolved.Host())
+	colimaSock := filepath.Join(home, ".colima", "default", "docker.sock")
+	colima := unixDocker(t, colimaSock)
+	colima.SetEngineID("engine-colima", false)
+	colima.FailInfo(true)
+	colima.Seed(harness.Container{Name: "cashpilot-iproyal", Image: "busybox:1", State: "running"})
+	scan, err := listHostCopies(t)
+	if err != nil {
+		t.Fatalf("an engine that refuses /info failed the list: %v", err)
+	}
+	want := []string{
+		" cashpilot-repocket repocket running ours",
+		"unix://" + colimaSock + " cashpilot-iproyal iproyal running other",
+	}
+	if got := copyKeys(scan); !slices.Equal(got, want) {
+		t.Fatalf("copies\n got %q\nwant %q", got, want)
+	}
+	for _, r := range scan.Read {
+		if r.Daemon != "" {
+			t.Fatalf("read %+v, want no ID from an engine that refuses /info", r)
+		}
+	}
+	for _, c := range scan.Copies {
+		if c.Daemon != "" {
+			t.Fatalf("copy %+v, want no ID from an engine that refuses /info", c)
+		}
+	}
+}

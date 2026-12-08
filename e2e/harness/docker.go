@@ -191,6 +191,8 @@ type Docker struct {
 	engineID        string
 	engineIDPerRead bool
 	infoReads       int
+	// failInfo makes /info answer 403 (FailInfo).
+	failInfo bool
 	// execs are the execs made, by ID (docker_exec.go).
 	execs map[string]*execRun
 }
@@ -382,6 +384,14 @@ func (d *Docker) FailList(fail bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.failList = fail
+}
+
+// FailInfo makes /info answer 403, as a docker-socket-proxy with INFO=0
+// does while it lets the container list through.
+func (d *Docker) FailInfo(fail bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.failInfo = fail
 }
 
 // SetEngineID makes /info give id as the daemon's ID, as Docker gives the
@@ -588,6 +598,11 @@ func (d *Docker) handle(w http.ResponseWriter, r *http.Request) {
 		// machine's, as the fallback assumed before /info was answered), its OS
 		// and its OCI runtimes.
 		d.mu.Lock()
+		if d.failInfo {
+			d.mu.Unlock()
+			writeJSON(w, http.StatusForbidden, map[string]string{"message": "fake daemon: /info is not allowed"})
+			return
+		}
 		d.infoReads++
 		id := d.engineID
 		if id != "" && d.engineIDPerRead {
