@@ -133,6 +133,8 @@ const gateInspectTimeout = 10 * time.Second
 type gate struct {
 	cli  *client.Client
 	pins bool
+	// base is the dial the client's own transport makes (clientDial).
+	base dialFunc
 	sock *pinnedSocket
 	tls  *tls.Config
 }

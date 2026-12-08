@@ -3,8 +3,10 @@ package runtime
 import (
 	"context"
 	"errors"
+	"net"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -110,6 +112,47 @@ func (l *tcpPinLab) remove(cli *client.Client, ref allow.EngineRef) error {
 // deleted reports a DELETE the fake was sent.
 func (l *tcpPinLab) deleted() bool {
 	return slices.ContainsFunc(l.d.Calls(), func(c string) bool { return strings.HasPrefix(c, "DELETE ") })
+}
+
+// Each connection a client of the pin opens over tcp, for a pinned request
+// as for any other, is made by the dial the client's own transport makes
+// for its host (clientDial). So a dial to an engine that does not answer
+// gives up when any client's would, and no later.
+func TestPinDialsThroughTheClientsOwnDial(t *testing.T) {
+	l := newTCPPinLab(t)
+	var mu sync.Mutex
+	var dials []string
+	saved := clientDial
+	t.Cleanup(func() { clientDial = saved })
+	clientDial = func(host string) (dialFunc, error) {
+		dial, err := saved(host)
+		if err != nil {
+			return nil, err
+		}
+		return func(ctx context.Context, network, addr string) (net.Conn, error) {
+			mu.Lock()
+			dials = append(dials, network+" "+addr)
+			mu.Unlock()
+			return dial(ctx, network, addr)
+		}, nil
+	}
+	cli, err := dockerClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+	if _, err := cli.ContainerList(l.ctx, client.ContainerListOptions{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.remove(cli, l.ref); err != nil {
+		t.Fatal(err)
+	}
+	want := "tcp " + strings.TrimPrefix(l.ref.Addr, "tcp://")
+	mu.Lock()
+	defer mu.Unlock()
+	if len(dials) != 2 || l.d.Conns() != 2 || dials[0] != want || dials[1] != want {
+		t.Fatalf("dials %q for %d connections, want one %q for each", dials, l.d.Conns(), want)
+	}
 }
 
 // Over tcp only the ID the engine gives tells two engines at one address

@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/docker/go-connections/sockets"
 	"github.com/moby/moby/client"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
@@ -144,7 +145,12 @@ func (g *gate) pinDial(host string) []client.Opt {
 	if !strings.HasPrefix(host, "unix://") && !strings.HasPrefix(host, "tcp://") {
 		return nil
 	}
-	g.pins = true
+	base, err := clientDial(host)
+	if err != nil {
+		// WithHost, before this, refused host the same way.
+		return nil
+	}
+	g.base, g.pins = base, true
 	return []client.Opt{client.WithDialContext(g.dial)}
 }
 
@@ -187,11 +193,12 @@ func (g *gate) dialTLS(ctx context.Context, network, addr string) (net.Conn, err
 	return g.prove(ctx, conn, ref, pinned)
 }
 
-// connect opens a connection to the client's engine. On a unix socket a
-// pinned one goes only to the socket file the ref names: the one the client
-// holds (pinnedSocket), or the one at its path, opened and checked now and
-// let go once the connection is made (openRef). Over tcp a pinned one goes
-// only to the engine's own address, never through a proxy.
+// connect opens a connection to the client's engine, with the client's own
+// dial (clientDial), so it gives up when any client's dial would. On a unix
+// socket a pinned one goes only to the socket file the ref names: the one
+// the client holds (pinnedSocket), or the one at its path, opened and
+// checked now and let go once the connection is made (openRef). Over tcp a
+// pinned one goes only to the engine's own address, never through a proxy.
 func (g *gate) connect(ctx context.Context, network, addr string, ref allow.EngineRef, pinned bool) (net.Conn, error) {
 	host := g.cli.DaemonHost()
 	if path, ok := strings.CutPrefix(host, "unix://"); ok {
@@ -208,16 +215,14 @@ func (g *gate) connect(ctx context.Context, network, addr string, ref allow.Engi
 			defer s.Close()
 			return s.dial(ctx)
 		}
-		d := net.Dialer{Timeout: unixDialTimeout}
-		return d.DialContext(ctx, "unix", path)
+		return g.base(ctx, "unix", path)
 	}
 	if pinned {
 		if want := g.direct(host); addr != want {
 			return nil, fmt.Errorf("%s is reached through %s: %w", ref.Addr, addr, ErrEngineChanged)
 		}
 	}
-	d := net.Dialer{Timeout: tcpDialTimeout}
-	return d.DialContext(ctx, network, addr)
+	return g.base(ctx, network, addr)
 }
 
 // direct is the address the transport dials for host when no proxy is in
@@ -320,12 +325,23 @@ func readInfoID(ctx context.Context, conn net.Conn) (string, error) {
 // maxInfoBody bounds the /info answer verify reads.
 const maxInfoBody = 1 << 20
 
-// unixDialTimeout is the bound the client puts on a dial of a unix socket.
-const unixDialTimeout = 10 * time.Second
+// dialFunc makes one connection, as http.Transport.DialContext does.
+type dialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
-// tcpDialTimeout is the bound the client puts on a dial over tcp, the
-// client's own default.
-const tcpDialTimeout = 32 * time.Second
+// clientDial is the dial the client's own transport makes for host, as
+// WithHost sets it up (sockets.ConfigureTransport): the same timeout and
+// keep-alive. Tests change it.
+var clientDial = func(host string) (dialFunc, error) {
+	u, err := client.ParseHostURL(host)
+	if err != nil {
+		return nil, err
+	}
+	tr := &http.Transport{}
+	if err := sockets.ConfigureTransport(tr, u.Scheme, u.Host); err != nil {
+		return nil, err
+	}
+	return tr.DialContext, nil
+}
 
 // CanonicalEngine is addr with a unix socket's path absolute and after
 // symlinks (realPath), so the names of one socket name one engine:
