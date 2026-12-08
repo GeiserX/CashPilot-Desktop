@@ -28,9 +28,9 @@ import (
 // hostCopyListTimeout bounds the list on one engine.
 const hostCopyListTimeout = 5 * time.Second
 
-// hostCopyInfoTimeout bounds the two reads of /info that name one engine
-// (engineID).
-const hostCopyInfoTimeout = 2 * time.Second
+// hostCopyInfoTimeout bounds each of the two reads of /info that name one
+// engine (engineID), as pinInfoTimeout bounds the read that checks it.
+const hostCopyInfoTimeout = pinInfoTimeout
 
 // hostCopyDialTimeout bounds the dial that tells an engine from a socket
 // nobody listens on.
@@ -305,14 +305,16 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string, sock *pi
 // removed. A read that fails in any other way, or takes longer than
 // hostCopyInfoTimeout, fails: the engine may give its ID on the next read,
 // and copies read with none would then never name the same engine again.
-// The reads have their own bound, and come before the list's starts, so a
-// slow /info uses up none of the time the list and its inspects have.
+// Each read has its own bound, so a socket-activated engine that starts on
+// the first read leaves the second all of its time. The reads come before
+// the list's bound starts, so a slow /info uses up none of the time the list
+// and its inspects have.
 func engineID(ctx context.Context, cli *client.Client) (string, error) {
-	ictx, cancel := context.WithTimeout(ctx, hostCopyInfoTimeout)
-	defer cancel()
 	var ids [2]string
 	for i := range ids {
+		ictx, cancel := context.WithTimeout(ctx, hostCopyInfoTimeout)
 		res, err := cli.Info(ictx, client.InfoOptions{})
+		cancel()
 		switch {
 		case refusesInfo(err):
 			return "", nil
