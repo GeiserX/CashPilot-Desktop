@@ -147,7 +147,10 @@ func labApp(t *testing.T) *App {
 		t.Fatal(err)
 	}
 	a := &App{store: st, catalog: cat, services: services.NewManager(runtime.NewDockerProvider(), cat, st), ctx: context.Background()}
-	a.wireSecureVMSweep()
+	// The sweep's watch of install.json ends with the test.
+	sweepCtx, stopSweep := context.WithCancel(context.Background())
+	t.Cleanup(stopSweep)
+	a.wireSecureVMSweep(sweepCtx)
 	if a.secureVMSweeper == nil {
 		t.Fatal("the sweep of host copies is not wired")
 	}
