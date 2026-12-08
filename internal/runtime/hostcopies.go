@@ -34,7 +34,8 @@ const hostCopyDialTimeout = 2 * time.Second
 
 // ListHostCopies lists the host copies of the allowlisted earners on every
 // engine Desktop can open, and names in Read each engine it read, empty or
-// not. A socket is named by its path after symlinks. A socket this account
+// not. A socket is named by its path after symlinks, and each engine by the
+// socket file there and the ID it gives (engineID). A socket this account
 // may not open is skipped and named in Skipped: Desktop cannot read it, so
 // it does not check it for copies. An ssh context is skipped the same way,
 // because Desktop refuses to use it. A list that fails, or a socket nobody
@@ -251,7 +252,10 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string, sock *pi
 	if sock != nil {
 		how.Socket = sock.id
 	}
-	l.scan.Read = append(l.scan.Read, allow.EngineRef{Addr: addr, Socket: how.Socket})
+	if how.Daemon, err = engineID(lctx, cli); err != nil {
+		return fmt.Errorf("%s: %w", addr, err)
+	}
+	l.scan.Read = append(l.scan.Read, allow.EngineRef{Addr: addr, Socket: how.Socket, Daemon: how.Daemon})
 	for _, c := range res.Items {
 		name := c.ID
 		if len(c.Names) > 0 {
@@ -277,10 +281,30 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string, sock *pi
 		l.scan.Copies = append(l.scan.Copies, allow.HostCopy{
 			Engine: engine, Addr: addr, ID: c.ID, Name: name, Slug: slug, State: string(c.State),
 			Ours: IsDesktopContainer(c.Labels), Context: how.Context, Config: how.Config, CertPath: how.CertPath, TLSVerify: how.TLSVerify,
-			Podman: l.podman && strings.HasPrefix(addr, "unix://"), Socket: how.Socket,
+			Podman: l.podman && strings.HasPrefix(addr, "unix://"), Socket: how.Socket, Daemon: how.Daemon,
 		})
 	}
 	return nil
+}
+
+// engineID is the ID the engine on cli gives on /info, when two reads give
+// the same one: Docker keeps it across restarts, so a new socket file of the
+// same engine names the same ID (allow.EngineRef.Same). Podman's compat API
+// gives a new one on each read, which names nothing, so that engine gets "".
+// A read that fails fails the list.
+func engineID(ctx context.Context, cli *client.Client) (string, error) {
+	var ids [2]string
+	for i := range ids {
+		res, err := cli.Info(ctx, client.InfoOptions{})
+		if err != nil {
+			return "", err
+		}
+		ids[i] = res.Info.ID
+	}
+	if ids[0] != ids[1] {
+		return "", nil
+	}
+	return ids[0], nil
 }
 
 // listedByID reports a list entry whose Image is an image ID, not a name.

@@ -51,8 +51,8 @@ type SecureVMSweep struct {
 // SweepOwed is one removal a sweep owes the services. Addr is the address of
 // the engine the slug's copies were last read on, as allow.HostCopy.Addr
 // carries it; "" is not known. Socket is the socket file the list read
-// there, zero over tcp: with Addr it names the engine (allow.EngineRef),
-// and another socket file at the same path is another engine. Gen is the
+// there, zero over tcp, and Daemon the ID the engine gave that list: with
+// Addr they name the engine (allow.EngineRef.Same). Gen is the
 // Deployment.Generation of the row the sweep read with the copies: the
 // removal takes that row only. "" is an entry from before the generation,
 // which names no row.
@@ -60,16 +60,20 @@ type SweepOwed struct {
 	Slug   string         `json:"slug"`
 	Addr   string         `json:"addr"`
 	Socket allow.SocketID `json:"socket,omitzero"`
+	Daemon string         `json:"daemon,omitempty"`
 	Gen    string         `json:"gen,omitempty"`
 }
 
 // Ref is the engine o is owed on.
-func (o SweepOwed) Ref() allow.EngineRef { return allow.EngineRef{Addr: o.Addr, Socket: o.Socket} }
+func (o SweepOwed) Ref() allow.EngineRef {
+	return allow.EngineRef{Addr: o.Addr, Socket: o.Socket, Daemon: o.Daemon}
+}
 
-// CompareOwed orders entries by slug, address, socket and generation.
+// CompareOwed orders entries by slug, address, socket, daemon and generation.
 func CompareOwed(a, b SweepOwed) int {
 	return cmp.Or(strings.Compare(a.Slug, b.Slug), strings.Compare(a.Addr, b.Addr),
-		cmp.Compare(a.Socket.Dev, b.Socket.Dev), cmp.Compare(a.Socket.Ino, b.Socket.Ino), strings.Compare(a.Gen, b.Gen))
+		cmp.Compare(a.Socket.Dev, b.Socket.Dev), cmp.Compare(a.Socket.Ino, b.Socket.Ino),
+		strings.Compare(a.Daemon, b.Daemon), strings.Compare(a.Gen, b.Gen))
 }
 
 // UnmarshalJSON reads an entry of either form: an object, or a plain slug

@@ -419,3 +419,27 @@ func TestReadGatePhase(t *testing.T) {
 		}
 	}
 }
+
+// Two reads of an engine are one engine at one address with the same ID, or,
+// when either names no ID, on the same socket file.
+func TestEngineRefSame(t *testing.T) {
+	const at = "unix:///var/run/docker.sock"
+	first := allow.EngineRef{Addr: at, Socket: allow.SocketID{Dev: 1, Ino: 7}, Daemon: "engine-a"}
+	for _, c := range []struct {
+		name string
+		then allow.EngineRef
+		same bool
+	}{
+		{"the same read", first, true},
+		{"the engine started again", allow.EngineRef{Addr: at, Socket: allow.SocketID{Dev: 1, Ino: 8}, Daemon: "engine-a"}, true},
+		{"another engine at the path", allow.EngineRef{Addr: at, Socket: allow.SocketID{Dev: 1, Ino: 8}, Daemon: "engine-b"}, false},
+		{"another engine on a socket file of the same inode", allow.EngineRef{Addr: at, Socket: first.Socket, Daemon: "engine-b"}, false},
+		{"no ID, the same socket file", allow.EngineRef{Addr: at, Socket: first.Socket}, true},
+		{"no ID, another socket file", allow.EngineRef{Addr: at, Socket: allow.SocketID{Dev: 1, Ino: 8}}, false},
+		{"another address", allow.EngineRef{Addr: "unix:///run/user/1000/docker.sock", Socket: first.Socket, Daemon: "engine-a"}, false},
+	} {
+		if got := first.Same(c.then); got != c.same || c.then.Same(first) != c.same {
+			t.Errorf("%s: Same = %v, want %v", c.name, got, c.same)
+		}
+	}
+}

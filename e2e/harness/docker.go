@@ -186,6 +186,11 @@ type Docker struct {
 	listAll bool
 	// failList makes a container list answer a server error.
 	failList bool
+	// engineID is the ID /info gives (SetEngineID); with engineIDPerRead each
+	// read gives a new one, and infoReads counts them.
+	engineID        string
+	engineIDPerRead bool
+	infoReads       int
 	// execs are the execs made, by ID (docker_exec.go).
 	execs map[string]*execRun
 }
@@ -377,6 +382,15 @@ func (d *Docker) FailList(fail bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.failList = fail
+}
+
+// SetEngineID makes /info give id as the daemon's ID, as Docker gives the
+// one it keeps across restarts. With perRead each read gives a new one made
+// from id, as Podman's compat API does. "" gives none.
+func (d *Docker) SetEngineID(id string, perRead bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.engineID, d.engineIDPerRead = id, perRead
 }
 
 // Close shuts the fake down.
@@ -573,8 +587,15 @@ func (d *Docker) handle(w http.ResponseWriter, r *http.Request) {
 		// What a real daemon reports and the deploy asks for: its CPU (this
 		// machine's, as the fallback assumed before /info was answered), its OS
 		// and its OCI runtimes.
+		d.mu.Lock()
+		d.infoReads++
+		id := d.engineID
+		if id != "" && d.engineIDPerRead {
+			id = fmt.Sprintf("%s-%d", id, d.infoReads)
+		}
+		d.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{
-			"Architecture": goruntime.GOARCH, "OSType": "linux",
+			"Architecture": goruntime.GOARCH, "OSType": "linux", "ID": id,
 			"Runtimes": map[string]any{"runc": map[string]string{"path": "runc"}},
 		})
 	case path == "/images/create":

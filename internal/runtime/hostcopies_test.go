@@ -1152,3 +1152,71 @@ func TestRemoveHostCopyAnotherSocketFile(t *testing.T) {
 		})
 	}
 }
+
+// The list names each engine by the ID it gives on /info, as the same on two
+// reads, and the copies there carry it. An engine that starts again makes a
+// new socket file at its path, and with the same ID it is the same engine.
+// Another engine bound at the path is not. An engine that gives a new ID on
+// each read, as Podman's compat API does, or none, names none, and only its
+// socket file names it.
+func TestHostCopiesNameTheEngineByItsID(t *testing.T) {
+	home := hostCopyEnv(t)
+	sock := filepath.Join(home, "a", "docker.sock")
+	t.Setenv("DOCKER_HOST", "unix://"+sock)
+	// start binds a new socket file at sock, as an engine does each time it
+	// starts, with one copy of Desktop's.
+	start := func(id string, perRead bool) (*harness.Docker, allow.Scan) {
+		t.Helper()
+		d := unixDocker(t, sock)
+		d.SetEngineID(id, perRead)
+		d.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:2.6.0", Labels: desktopLabels, State: "running"})
+		scan, err := listHostCopies(t)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(scan.Read) != 1 || len(scan.Copies) != 1 || scan.Copies[0].Ref() != scan.Read[0] {
+			t.Fatalf("read %+v, copies %+v", scan.Read, scan.Copies)
+		}
+		return d, scan
+	}
+	// stop is the engine going away, and its socket file with it.
+	stop := func(d *harness.Docker) {
+		t.Helper()
+		d.Close()
+		if err := os.Remove(sock); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+	}
+	a, first := start("engine-a", false)
+	if first.Read[0].Daemon != "engine-a" {
+		t.Fatalf("read %+v, want the engine's ID", first.Read[0])
+	}
+	stop(a)
+	a, again := start("engine-a", false)
+	if again.Read[0].Socket == first.Read[0].Socket {
+		t.Skip("this file system gave the new socket file the old one's inode")
+	}
+	if !again.Read[0].Same(first.Read[0]) {
+		t.Fatalf("the engine that started again is another one: %+v, then %+v", first.Read[0], again.Read[0])
+	}
+	stop(a)
+	b, other := start("engine-b", false)
+	if other.Read[0].Same(first.Read[0]) {
+		t.Fatalf("another engine at the path passes for the first: %+v, then %+v", first.Read[0], other.Read[0])
+	}
+	stop(b)
+	for _, perRead := range []bool{true, false} {
+		id := ""
+		if perRead {
+			id = "podman"
+		}
+		p, scan := start(id, perRead)
+		if scan.Read[0].Daemon != "" {
+			t.Fatalf("an engine with no ID of its own is named %q", scan.Read[0].Daemon)
+		}
+		if scan.Read[0].Same(first.Read[0]) {
+			t.Fatalf("a socket file named by no ID passes for the first: %+v", scan.Read[0])
+		}
+		stop(p)
+	}
+}

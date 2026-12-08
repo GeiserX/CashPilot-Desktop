@@ -409,10 +409,15 @@ type sweepRun struct {
 // whose retry fails stays owed on the engine it had. A name counts as
 // removed only once its removal succeeded. The second list's other copies
 // are never touched. Engines compare as the lists read them
-// (allow.EngineRef): the address of the socket after symlinks at the time of
-// the list, and the socket file read there. No address is resolved again to
-// stand for an engine, so a link or another socket made at a path after the
-// list never passes for the engine read there. keep, when set, runs after
+// (allow.EngineRef.Same): the address of the socket after symlinks at the
+// time of the list, and the ID the engine gave there, or, when either read
+// has no ID, the socket file read there. So an engine that starts again,
+// with a new socket file at its path, is the engine an entry was owed on,
+// and another engine at that path is not: an entry goes to the manager only
+// while the last list read its engine at its address, or no engine there.
+// No address is resolved again to stand for an engine, so a link or another
+// socket made at a path after the list never passes for the engine read
+// there. keep, when set, runs after
 // the first list and before each removal: once it says no, removeOurs stops
 // at once with errSweepInstallGone. ahead, when set, writes entries into the
 // record as owed: the ones read with the first list before any removal, and
@@ -446,7 +451,15 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		if err != nil || !ok {
 			return store.SweepOwed{}, false, err
 		}
-		return store.SweepOwed{Slug: slug, Addr: ref.Addr, Socket: ref.Socket, Gen: dep.Generation}, true, nil
+		return store.SweepOwed{Slug: slug, Addr: ref.Addr, Socket: ref.Socket, Daemon: ref.Daemon, Gen: dep.Generation}, true, nil
+	}
+	// latest are the engines the last list read, by address.
+	latest := map[string]allow.EngineRef{}
+	saw := func(scan allow.Scan) {
+		clear(latest)
+		for _, ref := range scan.Read {
+			latest[ref.Addr] = ref
+		}
 	}
 	scan, err := s.list(ctx)
 	if err != nil {
@@ -455,6 +468,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 	if gone() {
 		return finish(errSweepInstallGone)
 	}
+	saw(scan)
 	names, at := map[string][]string{}, map[string]allow.EngineRef{}
 	for _, c := range scan.Copies {
 		if c.Ours && c.Engine == "" {
@@ -479,10 +493,17 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 			return finish(err)
 		}
 	}
-	// pinned fails when the engine Desktop resolves is not at ref's address.
-	// The manager's pin then checks the socket file (runtime.OnEngine).
+	// pinned fails when the engine Desktop resolves is not at ref's address,
+	// or when the last list read another engine there. The manager's pin
+	// then checks the socket file (runtime.OnEngine).
 	pinned := func(ref allow.EngineRef) error {
-		if s.resolved == nil || ref.Addr == "" {
+		if ref.Addr == "" {
+			return nil
+		}
+		if r, ok := latest[ref.Addr]; ok && !r.Same(ref) {
+			return fmt.Errorf("%s: %w", ref.Addr, errSweepEngineMoved)
+		}
+		if s.resolved == nil {
 			return nil
 		}
 		now, err := s.resolved()
@@ -564,17 +585,15 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		return finish(errors.Join(append(orderedErrs(failed), err)...))
 	}
 	run.left = allow.Scan{Skipped: after.Skipped, Read: after.Read}
+	saw(after)
 	stays := map[string]bool{}
-	// kept are slug and engine of each copy of Desktop's still there, and
-	// listed the engines the second list read, each as that list read it.
+	// kept are slug and engine of each copy of Desktop's still there, as the
+	// second list read it.
 	type place struct {
 		slug string
 		ref  allow.EngineRef
 	}
-	kept, listed := map[place]bool{}, map[allow.EngineRef]bool{}
-	for _, ref := range after.Read {
-		listed[ref] = true
-	}
+	var kept []place
 	for _, c := range after.Copies {
 		if !c.Ours {
 			run.left.Copies = append(run.left.Copies, c)
@@ -591,7 +610,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 			// here does not stand for it.
 			late, owe, err = entry(c.Slug, ref)
 			if err == nil && owe && slices.ContainsFunc(todo, func(o store.SweepOwed) bool {
-				return o.Slug == late.Slug && o.Gen == late.Gen && o.Ref() == ref
+				return o.Slug == late.Slug && o.Gen == late.Gen && o.Ref().Same(ref)
 			}) {
 				owe = false
 			}
@@ -609,7 +628,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		}
 		if err := s.removeID(ctx, c); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", c.Name, err))
-			kept[place{c.Slug, ref}] = true
+			kept = append(kept, place{c.Slug, ref})
 			if c.Engine == "" {
 				stays[c.Slug] = true
 			}
@@ -628,7 +647,9 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 	// the second list read it; when that list did not read it, nothing goes
 	// there.
 	clean = func(o store.SweepOwed) bool {
-		return listed[o.Ref()] && !kept[place{o.Slug, o.Ref()}]
+		return slices.ContainsFunc(after.Read, o.Ref().Same) && !slices.ContainsFunc(kept, func(p place) bool {
+			return p.slug == o.Slug && p.ref.Same(o.Ref())
+		})
 	}
 	var now allow.EngineRef
 	if s.resolved != nil {

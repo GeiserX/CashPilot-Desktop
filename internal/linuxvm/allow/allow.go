@@ -179,10 +179,12 @@ type HostCopy struct {
 	// Socket is the socket file the list read, on a unix socket; zero over
 	// tcp. A remove goes only to that file.
 	Socket SocketID
+	// Daemon is the ID the engine gave the list (EngineRef.Daemon).
+	Daemon string
 }
 
-// Ref is the engine the list read c on: its address and socket file.
-func (c HostCopy) Ref() EngineRef { return EngineRef{Addr: c.Addr, Socket: c.Socket} }
+// Ref is the engine the list read c on: its address, socket file and ID.
+func (c HostCopy) Ref() EngineRef { return EngineRef{Addr: c.Addr, Socket: c.Socket, Daemon: c.Daemon} }
 
 // SocketID names one socket file by its device and inode.
 type SocketID struct {
@@ -191,12 +193,30 @@ type SocketID struct {
 }
 
 // EngineRef names one engine the list read: Addr is its address as
-// HostCopy.Addr names it, and Socket is the socket file the list read
-// there, zero over tcp. An engine is never named again by resolving Addr
-// later: another socket file at the same path is another engine.
+// HostCopy.Addr names it, Socket is the socket file the list read there,
+// zero over tcp, and Daemon is the ID the engine gave on /info, the same on
+// two reads in that list. Docker keeps that ID across restarts. "" is an
+// engine that gave none, or a new one on each read, as Podman's compat API
+// does. An engine is never named again by resolving Addr later (Same).
 type EngineRef struct {
 	Addr   string
 	Socket SocketID
+	Daemon string
+}
+
+// Same reports r and o as one engine: the same address, and the same daemon
+// when both name one. When either names none, they must be the same socket
+// file: another socket file at the path is then another engine. So an engine
+// that starts again, with a new socket file at its path, is the same engine,
+// and another engine bound at that path is not.
+func (r EngineRef) Same(o EngineRef) bool {
+	if r.Addr != o.Addr {
+		return false
+	}
+	if r.Daemon != "" && o.Daemon != "" {
+		return r.Daemon == o.Daemon
+	}
+	return r.Socket == o.Socket
 }
 
 // Scan is the host copies on every engine Desktop can open, and the sockets
