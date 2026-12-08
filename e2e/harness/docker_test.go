@@ -1,9 +1,13 @@
 package harness
 
 import (
+	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/moby/moby/client"
 )
 
 func call(t *testing.T, d *Docker, method, path, body string) int {
@@ -95,5 +99,58 @@ func TestABindAtAnImageVolumePathGetsNoAnonymousVolume(t *testing.T) {
 	}
 	if len(anonymous) != 1 || anonymous[0] != "/cache" {
 		t.Fatalf("anonymous volumes at %v; want /cache only", anonymous)
+	}
+}
+
+// A network connect adds the endpoint, as Docker does: the next inspect
+// lists the network with its ID beside the network mode's. Connecting the
+// network mode's own network rebinds its endpoint and never lists it twice.
+func TestANetworkConnectAddsTheEndpoint(t *testing.T) {
+	d := NewDocker()
+	defer d.Close()
+	cli, err := client.NewClientWithOpts(client.WithHost(d.Host()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+	ctx := context.Background()
+	id := d.Seed(Container{Name: "earner", Image: "example/app:1", State: "running", NetworkMode: "bridge"})
+	created, err := cli.NetworkCreate(ctx, "extra-net", client.NetworkCreateOptions{Driver: "bridge"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cli.NetworkConnect(ctx, "extra-net", client.NetworkConnectOptions{Container: id}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := cli.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nets := r.Container.NetworkSettings.Networks
+	if ep, ok := nets["extra-net"]; !ok || ep.NetworkID != created.ID {
+		t.Fatalf("networks %v: extra-net missing or not bound to %s", nets, created.ID)
+	}
+	if _, ok := nets["bridge"]; !ok {
+		t.Fatalf("networks %v: bridge went", nets)
+	}
+
+	fenced := d.Seed(Container{Name: "fenced", Image: "example/app:1", State: "running", NetworkMode: "fence-net"})
+	fence, err := cli.NetworkCreate(ctx, "fence-net", client.NetworkCreateOptions{Driver: "bridge"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.SetNetworkID("fenced", "fence-net", "net-gone")
+	if _, err := cli.NetworkConnect(ctx, "fence-net", client.NetworkConnectOptions{Container: fenced}); err != nil {
+		t.Fatal(err)
+	}
+	r, err = cli.ContainerInspect(ctx, fenced, client.ContainerInspectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ep, ok := r.Container.NetworkSettings.Networks["fence-net"]; !ok || ep.NetworkID != fence.ID {
+		t.Fatalf("fence-net %+v, want bound to %s", r.Container.NetworkSettings.Networks, fence.ID)
+	}
+	if c, _ := d.Container("fenced"); slices.Contains(c.ExtraNetworks, "fence-net") {
+		t.Fatalf("fence-net listed twice: %v", c.ExtraNetworks)
 	}
 }

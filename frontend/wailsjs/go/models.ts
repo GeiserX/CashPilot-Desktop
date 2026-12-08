@@ -60,7 +60,10 @@ export namespace catalog {
 	    method: string;
 	    dashboardUrl: string;
 	    minAmount: number;
+	    minAfterFirst?: number;
+	    minExclusive?: boolean;
 	    currency: string;
+	    preferPayoutCurrency?: boolean;
 	    notes: string;
 	
 	    static createFrom(source: any = {}) {
@@ -72,7 +75,10 @@ export namespace catalog {
 	        this.method = source["method"];
 	        this.dashboardUrl = source["dashboardUrl"];
 	        this.minAmount = source["minAmount"];
+	        this.minAfterFirst = source["minAfterFirst"];
+	        this.minExclusive = source["minExclusive"];
 	        this.currency = source["currency"];
+	        this.preferPayoutCurrency = source["preferPayoutCurrency"];
 	        this.notes = source["notes"];
 	    }
 	}
@@ -372,6 +378,8 @@ export namespace catalog {
 	    image: string;
 	    tag: string;
 	    imageByArch: Record<string, string>;
+	    official?: boolean;
+	    serialDevices?: boolean;
 	    platforms: string[];
 	    env: EnvVar[];
 	    ports: string[];
@@ -379,8 +387,10 @@ export namespace catalog {
 	    criticalVolumes: CriticalVolume[];
 	    command: string;
 	    entrypoint: string[];
+	    secretsInFile?: boolean;
 	    networkMode: string;
 	    runtime: string;
+	    runtimeReason?: string;
 	    uiPort?: UIPort;
 	    udpPortRange?: UDPPortRange;
 	    fenceGated: boolean;
@@ -406,6 +416,8 @@ export namespace catalog {
 	        this.image = source["image"];
 	        this.tag = source["tag"];
 	        this.imageByArch = source["imageByArch"];
+	        this.official = source["official"];
+	        this.serialDevices = source["serialDevices"];
 	        this.platforms = source["platforms"];
 	        this.env = this.convertValues(source["env"], EnvVar);
 	        this.ports = source["ports"];
@@ -413,8 +425,10 @@ export namespace catalog {
 	        this.criticalVolumes = this.convertValues(source["criticalVolumes"], CriticalVolume);
 	        this.command = source["command"];
 	        this.entrypoint = source["entrypoint"];
+	        this.secretsInFile = source["secretsInFile"];
 	        this.networkMode = source["networkMode"];
 	        this.runtime = source["runtime"];
+	        this.runtimeReason = source["runtimeReason"];
 	        this.uiPort = this.convertValues(source["uiPort"], UIPort);
 	        this.udpPortRange = this.convertValues(source["udpPortRange"], UDPPortRange);
 	        this.fenceGated = source["fenceGated"];
@@ -1076,6 +1090,8 @@ export namespace catalog {
 	    mining?: Mining;
 	    deviceLink?: DeviceLink;
 	    resurrectionChecked: string;
+	    payoutUnverified: boolean;
+	    campaignEnds?: string;
 	    ratingResult?: RatingResult;
 	    sourcePath: string;
 	    manualOnly: boolean;
@@ -1110,6 +1126,8 @@ export namespace catalog {
 	        this.mining = this.convertValues(source["mining"], Mining);
 	        this.deviceLink = this.convertValues(source["deviceLink"], DeviceLink);
 	        this.resurrectionChecked = source["resurrectionChecked"];
+	        this.payoutUnverified = source["payoutUnverified"];
+	        this.campaignEnds = source["campaignEnds"];
 	        this.ratingResult = this.convertValues(source["ratingResult"], RatingResult);
 	        this.sourcePath = source["sourcePath"];
 	        this.manualOnly = source["manualOnly"];
@@ -1256,6 +1274,7 @@ export namespace config {
 	    metricsEnabled: boolean;
 	    fleetServerEnabled: boolean;
 	    upstreamUrl?: string;
+	    miners?: string;
 	    upstreamIntervalMinutes?: number;
 	    upstreamHistoryPushedTo?: string;
 	    driftWarningsOff?: boolean;
@@ -1292,6 +1311,7 @@ export namespace config {
 	        this.metricsEnabled = source["metricsEnabled"];
 	        this.fleetServerEnabled = source["fleetServerEnabled"];
 	        this.upstreamUrl = source["upstreamUrl"];
+	        this.miners = source["miners"];
 	        this.upstreamIntervalMinutes = source["upstreamIntervalMinutes"];
 	        this.upstreamHistoryPushedTo = source["upstreamHistoryPushedTo"];
 	        this.driftWarningsOff = source["driftWarningsOff"];
@@ -1820,7 +1840,7 @@ export namespace main {
 	export class RouteState {
 	    proxies: RouteProxy[];
 	    refusals: Record<string, string>;
-	    needs: Record<string, string[]>;
+	    needs: Record<string, Array<string>>;
 	    udp: Record<string, boolean>;
 	    recorded: Record<string, number>;
 	    running: Record<string, number>;
@@ -2041,6 +2061,7 @@ export namespace main {
 	}
 	export class CashoutProgress {
 	    minAmount: number;
+	    minExclusive?: boolean;
 	    currency: string;
 	    percent: number;
 	    eligible: boolean;
@@ -2056,6 +2077,7 @@ export namespace main {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.minAmount = source["minAmount"];
+	        this.minExclusive = source["minExclusive"];
 	        this.currency = source["currency"];
 	        this.percent = source["percent"];
 	        this.eligible = source["eligible"];
@@ -2125,6 +2147,7 @@ export namespace main {
 	    paidOut?: number;
 	    earnedAllTime?: number;
 	    unpricedPayouts: number;
+	    fiatCurrencies?: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new EarningsSummary(source);
@@ -2147,6 +2170,7 @@ export namespace main {
 	        this.paidOut = source["paidOut"];
 	        this.earnedAllTime = source["earnedAllTime"];
 	        this.unpricedPayouts = source["unpricedPayouts"];
+	        this.fiatCurrencies = source["fiatCurrencies"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -2172,6 +2196,7 @@ export namespace main {
 	    title: string;
 	    message: string;
 	    runtime?: boolean;
+	    reminder?: obligations.Item;
 	
 	    static createFrom(source: any = {}) {
 	        return new Notification(source);
@@ -2183,7 +2208,26 @@ export namespace main {
 	        this.title = source["title"];
 	        this.message = source["message"];
 	        this.runtime = source["runtime"];
+	        this.reminder = this.convertValues(source["reminder"], obligations.Item);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class AppState {
 	    config: config.AppConfig;
@@ -2414,6 +2458,7 @@ export namespace main {
 	    workerSnippet: string;
 	    mobileSnippet: string;
 	    workerCommands: Record<string, WorkerCommandsView>;
+	    miners: Record<string, miners.Snapshot>;
 	
 	    static createFrom(source: any = {}) {
 	        return new FleetState(source);
@@ -2434,6 +2479,7 @@ export namespace main {
 	        this.workerSnippet = source["workerSnippet"];
 	        this.mobileSnippet = source["mobileSnippet"];
 	        this.workerCommands = this.convertValues(source["workerCommands"], WorkerCommandsView, true);
+	        this.miners = this.convertValues(source["miners"], miners.Snapshot, true);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -3191,6 +3237,89 @@ export namespace main {
 
 }
 
+export namespace miners {
+	
+	export class Device {
+	    target: string;
+	    protocol: string;
+	    ok: boolean;
+	    error?: string;
+	    read_at: string;
+	    hashrate_ghs?: number;
+	    hashrate_avg_ghs?: number;
+	    watts?: number;
+	    temp_c?: number;
+	    vr_temp_c?: number;
+	    best_diff?: number;
+	    best_session_diff?: number;
+	    uptime_s?: number;
+	    model?: string;
+	    firmware?: string;
+	    pool_url?: string;
+	    pool_user?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Device(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.target = source["target"];
+	        this.protocol = source["protocol"];
+	        this.ok = source["ok"];
+	        this.error = source["error"];
+	        this.read_at = source["read_at"];
+	        this.hashrate_ghs = source["hashrate_ghs"];
+	        this.hashrate_avg_ghs = source["hashrate_avg_ghs"];
+	        this.watts = source["watts"];
+	        this.temp_c = source["temp_c"];
+	        this.vr_temp_c = source["vr_temp_c"];
+	        this.best_diff = source["best_diff"];
+	        this.best_session_diff = source["best_session_diff"];
+	        this.uptime_s = source["uptime_s"];
+	        this.model = source["model"];
+	        this.firmware = source["firmware"];
+	        this.pool_url = source["pool_url"];
+	        this.pool_user = source["pool_user"];
+	    }
+	}
+	export class Snapshot {
+	    read_at?: string;
+	    errors: string[];
+	    devices: Device[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Snapshot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.read_at = source["read_at"];
+	        this.errors = source["errors"];
+	        this.devices = this.convertValues(source["devices"], Device);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace obligations {
 	
 	export class Item {
@@ -3206,6 +3335,7 @@ export namespace obligations {
 	    due: string;
 	    daysLeft?: number;
 	    censored: boolean;
+	    closes: string;
 	    how: string;
 	    url: string;
 	    source: string;
@@ -3234,6 +3364,7 @@ export namespace obligations {
 	        this.due = source["due"];
 	        this.daysLeft = source["daysLeft"];
 	        this.censored = source["censored"];
+	        this.closes = source["closes"];
 	        this.how = source["how"];
 	        this.url = source["url"];
 	        this.source = source["source"];
@@ -3749,6 +3880,7 @@ export namespace securevm {
 	    detail: string;
 	    note: string;
 	    layers: string[];
+	    record: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new App(source);
@@ -3767,6 +3899,7 @@ export namespace securevm {
 	        this.detail = source["detail"];
 	        this.note = source["note"];
 	        this.layers = source["layers"];
+	        this.record = source["record"];
 	    }
 	}
 	export class Cost {
@@ -3785,6 +3918,55 @@ export namespace securevm {
 	        this.cores = source["cores"];
 	        this.diskGb = source["diskGb"];
 	        this.downloadGb = source["downloadGb"];
+	    }
+	}
+	export class Cut {
+	    // Go type: time
+	    at: any;
+	    reason: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Cut(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.at = this.convertValues(source["at"], null);
+	        this.reason = source["reason"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class NetCheck {
+	    id: string;
+	    state: string;
+	    detail: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new NetCheck(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.state = source["state"];
+	        this.detail = source["detail"];
 	    }
 	}
 	export class ProofStep {
@@ -3861,15 +4043,25 @@ export namespace securevm {
 	}
 	export class Status {
 	    platform: string;
+	    noScreen: boolean;
+	    adminCommand: string;
+	    removeHostCopies: boolean;
 	    available: boolean;
 	    unavailable: string;
 	    installed: boolean;
 	    updateNeeded: boolean;
 	    unfinished: boolean;
 	    leftovers: boolean;
+	    mediaEditable: boolean;
+	    needsMedia: boolean;
 	    network: string;
 	    fence: string;
 	    reason: string;
+	    hint: string;
+	    guardWords: string;
+	    checked: string;
+	    cuts: Cut[];
+	    netChecks: NetCheck[];
 	    changes: string[];
 	    // Go type: time
 	    provedAt: any;
@@ -3888,6 +4080,7 @@ export namespace securevm {
 	    cost: Cost;
 	    proof?: Proof;
 	    apps: App[];
+	    removal?: RemoveResult;
 	
 	    static createFrom(source: any = {}) {
 	        return new Status(source);
@@ -3896,15 +4089,25 @@ export namespace securevm {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.platform = source["platform"];
+	        this.noScreen = source["noScreen"];
+	        this.adminCommand = source["adminCommand"];
+	        this.removeHostCopies = source["removeHostCopies"];
 	        this.available = source["available"];
 	        this.unavailable = source["unavailable"];
 	        this.installed = source["installed"];
 	        this.updateNeeded = source["updateNeeded"];
 	        this.unfinished = source["unfinished"];
 	        this.leftovers = source["leftovers"];
+	        this.mediaEditable = source["mediaEditable"];
+	        this.needsMedia = source["needsMedia"];
 	        this.network = source["network"];
 	        this.fence = source["fence"];
 	        this.reason = source["reason"];
+	        this.hint = source["hint"];
+	        this.guardWords = source["guardWords"];
+	        this.checked = source["checked"];
+	        this.cuts = this.convertValues(source["cuts"], Cut);
+	        this.netChecks = this.convertValues(source["netChecks"], NetCheck);
 	        this.changes = source["changes"];
 	        this.provedAt = this.convertValues(source["provedAt"], null);
 	        this.proving = source["proving"];
@@ -3921,6 +4124,7 @@ export namespace securevm {
 	        this.cost = this.convertValues(source["cost"], Cost);
 	        this.proof = this.convertValues(source["proof"], Proof);
 	        this.apps = this.convertValues(source["apps"], App);
+	        this.removal = this.convertValues(source["removal"], RemoveResult);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -3940,6 +4144,20 @@ export namespace securevm {
 		    }
 		    return a;
 		}
+	}
+	export class UndoPlan {
+	    earners: string[];
+	    kept: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new UndoPlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.earners = source["earners"];
+	        this.kept = source["kept"];
+	    }
 	}
 
 }
@@ -4318,6 +4536,7 @@ export namespace store {
 	    currency: string;
 	    error?: string;
 	    errorKind?: string;
+	    fxRateUsd?: number;
 	    createdAt: string;
 	
 	    static createFrom(source: any = {}) {
@@ -4331,6 +4550,7 @@ export namespace store {
 	        this.currency = source["currency"];
 	        this.error = source["error"];
 	        this.errorKind = source["errorKind"];
+	        this.fxRateUsd = source["fxRateUsd"];
 	        this.createdAt = source["createdAt"];
 	    }
 	}

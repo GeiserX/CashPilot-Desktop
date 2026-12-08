@@ -181,6 +181,26 @@ func (e *ProxyError) Error() string { return e.msg }
 
 func proxyErr(message string) error { return &ProxyError{message} }
 
+// gateProxyError is a ProxyError whose cause the Secure VM gate refused
+// (securevm_gate.go). Its text stays the redacted message. errors.Is and
+// errors.As also find the refusal, whose text names only the container.
+type gateProxyError struct {
+	*ProxyError
+	refusal *InSecureVMError
+}
+
+func (e gateProxyError) Unwrap() []error { return []error{e.ProxyError, e.refusal} }
+
+// proxyErrFrom is the ProxyError msg for a Docker call that failed with
+// cause, which keeps the gate's refusal findable.
+func proxyErrFrom(msg string, cause error) error {
+	pe := &ProxyError{msg}
+	if refusal, ok := SecureVMRefusal(cause); ok {
+		return gateProxyError{pe, refusal}
+	}
+	return pe
+}
+
 // noProxiedCopyError is the ProxyError for a copy that is not on this machine. Its
 // own type lets a caller tell it apart in any language (IsNoProxiedCopy).
 type noProxiedCopyError struct{ *ProxyError }
@@ -992,7 +1012,7 @@ func startSidecar(ctx context.Context, d tunnelDocker, name, slug, network strin
 	id, err := d.create(ctx, opts)
 	if err != nil {
 		dropGate(d, tag)
-		return "", Exit{}, &ProxyError{redact(i18n.T("go.runtime.proxy.tunnelCreateFailed", "error", err.Error()), spec.secrets())}
+		return "", Exit{}, proxyErrFrom(redact(i18n.T("go.runtime.proxy.tunnelCreateFailed", "error", err.Error()), spec.secrets()), err)
 	}
 	fail := func(err error) (string, Exit, error) {
 		removeQuietly(d, id, 2)
@@ -1001,7 +1021,7 @@ func startSidecar(ctx context.Context, d tunnelDocker, name, slug, network strin
 		if errors.As(err, &pe) {
 			return "", Exit{}, &ProxyError{redact(pe.msg, spec.secrets())}
 		}
-		return "", Exit{}, &ProxyError{redact(i18n.T("go.runtime.proxy.tunnelStartFailed", "error", err.Error()), spec.secrets())}
+		return "", Exit{}, proxyErrFrom(redact(i18n.T("go.runtime.proxy.tunnelStartFailed", "error", err.Error()), spec.secrets()), err)
 	}
 	if err := d.copyTo(ctx, id, tunnelSecretDir, archive); err != nil {
 		return fail(fmt.Errorf("%s: %w", i18n.T("go.runtime.proxy.handSettingsFailed"), err))
@@ -1309,7 +1329,7 @@ func deployProxied(ctx context.Context, d tunnelDocker, req ProxiedDeploy) (Exit
 	earnerID, err := d.create(ctx, opts)
 	if err != nil {
 		removeSidecar(d, sidecarID)
-		return Exit{}, &ProxyError{redact(i18n.T("go.runtime.proxy.copyRefused", "error", err.Error()), req.Proxy.secrets())}
+		return Exit{}, proxyErrFrom(redact(i18n.T("go.runtime.proxy.copyRefused", "error", err.Error()), req.Proxy.secrets()), err)
 	}
 	if secrets != nil {
 		if err := d.copyTo(ctx, earnerID, "/", secrets.archive()); err != nil {
@@ -1321,7 +1341,7 @@ func deployProxied(ctx context.Context, d tunnelDocker, req ProxiedDeploy) (Exit
 	if err := d.start(ctx, earnerID); err != nil {
 		removeQuietly(d, earnerID, 2)
 		removeSidecar(d, sidecarID)
-		return Exit{}, &ProxyError{redact(i18n.T("go.runtime.proxy.copyStartFailed", "error", err.Error()), req.Proxy.secrets())}
+		return Exit{}, proxyErrFrom(redact(i18n.T("go.runtime.proxy.copyStartFailed", "error", err.Error()), req.Proxy.secrets()), err)
 	}
 	return exit, nil
 }

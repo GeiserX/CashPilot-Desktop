@@ -33,11 +33,13 @@ func (a *App) secureVMEngine() (securevm.Engine, error) {
 }
 
 // secureVMApps is every earner the Security page lists: those with a guest
-// block, and those whose terms keep them on this computer. Linux lists none
-// until its allowlist and placement land (design step 5): no row may offer
-// the VM there before Place can put an earner in it.
+// block, and those whose terms keep them on this computer. Linux lists its
+// allowlist instead (secureVMAppsLinux).
 func (a *App) secureVMApps() []secureVMApp {
-	if a.catalog == nil || goos() == "linux" {
+	if goos() == "linux" {
+		return a.secureVMAppsLinux()
+	}
+	if a.catalog == nil {
 		return nil
 	}
 	onHost := map[string]bool{}
@@ -144,6 +146,12 @@ func (a *App) SecureVMUndo() (securevm.RemoveResult, error) {
 // before the guest copy goes in, and starts again when the guest copy is out
 // or surely did not start. The deployment and its data stay either way.
 func (a *App) SecureVMPlace(slug, where string) error {
+	return a.secureVMPlace(goos(), slug, where)
+}
+
+// secureVMPlace is SecureVMPlace on system, so the tests of each
+// system's branch run on every OS.
+func (a *App) secureVMPlace(system, slug, where string) error {
 	e, err := a.secureVMEngine()
 	if err != nil {
 		return err
@@ -154,12 +162,10 @@ func (a *App) SecureVMPlace(slug, where string) error {
 	}
 	a.secureVMPlaceMu.Lock()
 	defer a.secureVMPlaceMu.Unlock()
-	if goos() == "linux" {
+	if system == "linux" {
 		// Linux never stops or starts the copy on this computer: a host copy
-		// refuses placement (step 5), and in this version the engine refuses
-		// every Place. Returning here keeps a refused Place from stopping and
-		// restarting a host earner.
-		return e.Place(a.bg(), slug, p, a.secureVMProgress)
+		// refuses placement, and Host only takes the guest's copy out.
+		return a.placeInLinuxVM(e, slug, p)
 	}
 	here := a.store != nil && a.services != nil && a.deployedHere(slug)
 	if here && p == securevm.VM {
@@ -180,6 +186,20 @@ func (a *App) SecureVMPlace(slug, where string) error {
 		return a.StartService(slug)
 	}
 	return nil
+}
+
+// SecureVMUndoPlan is what Undo will delete and keep, read before it runs
+// (Linux). An engine with no preview gives an empty plan.
+func (a *App) SecureVMUndoPlan() (securevm.UndoPlan, error) {
+	e, err := a.secureVMEngine()
+	if err != nil {
+		return securevm.UndoPlan{}, err
+	}
+	p, ok := e.(securevm.UndoPlanner)
+	if !ok {
+		return securevm.UndoPlan{Earners: []string{}, Kept: []string{}}, nil
+	}
+	return p.UndoPlan(a.bg())
 }
 
 // SecureVMOpenScreen shows the Secure VM's screen, with slug's app in front.

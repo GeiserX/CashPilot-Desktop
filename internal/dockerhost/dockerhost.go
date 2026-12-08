@@ -31,6 +31,13 @@ type Endpoint struct {
 	SSH string
 	// TLS is the context's TLS for a tcp endpoint; nil means plain HTTP.
 	TLS *TLS
+	// Named is true when a context names Host. A Host found in the home
+	// folder is only a guess, and Named stays false.
+	Named bool
+	// Config is the CLI config folder whose context store holds the context
+	// that names Host, as an absolute path when one can be made; "" unless
+	// Named.
+	Config string
 }
 
 // TLS is a context's TLS settings, as the docker CLI keeps them.
@@ -149,7 +156,10 @@ func contextEndpoint(configDir, name string) (Endpoint, bool) {
 	case strings.HasPrefix(host, "ssh://"):
 		return Endpoint{Context: name, SSH: host}, true
 	}
-	ep := Endpoint{Host: host, Context: name}
+	ep := Endpoint{Host: host, Context: name, Named: true, Config: configDir}
+	if abs, err := filepath.Abs(configDir); err == nil {
+		ep.Config = abs
+	}
 	if strings.HasPrefix(host, "tcp://") {
 		dir := filepath.Join(configDir, "contexts", "tls", id, "docker")
 		file := func(base string) string {
@@ -168,13 +178,25 @@ func contextEndpoint(configDir, name string) (Endpoint, bool) {
 }
 
 // fallbackSocket is empty when the default socket exists, so the client keeps its
-// default. Otherwise it is the first socket a common runtime left in the home
-// folder: colima (default profile first, then the old single-profile path, then
-// any other profile), Docker Desktop on macOS and Linux, and rootless Docker.
+// default. Otherwise it is the first of FallbackCandidates that is a socket.
 func fallbackSocket(home string) string {
 	if isSocket(DefaultSocket) {
 		return ""
 	}
+	for _, path := range FallbackCandidates(home) {
+		if isSocket(path) {
+			return "unix://" + path
+		}
+	}
+	return ""
+}
+
+// FallbackCandidates are the sockets a common runtime leaves in the home
+// folder, in the order fallbackSocket tries them: colima (default profile
+// first, then the old single-profile path, then any other profile), Docker
+// Desktop on macOS and Linux, and rootless Docker. They are paths, not
+// addresses, and need not exist.
+func FallbackCandidates(home string) []string {
 	var candidates []string
 	colima := os.Getenv("COLIMA_HOME")
 	if colima == "" && home != "" {
@@ -196,12 +218,21 @@ func fallbackSocket(home string) string {
 	if xdg := os.Getenv("XDG_RUNTIME_DIR"); xdg != "" {
 		candidates = append(candidates, filepath.Join(xdg, "docker.sock"))
 	}
-	for _, path := range candidates {
-		if isSocket(path) {
-			return "unix://" + path
-		}
+	return candidates
+}
+
+// PodmanSocket is Podman's system socket. A var so tests can point it at a
+// temp folder.
+var PodmanSocket = "/run/podman/podman.sock"
+
+// PodmanCandidates are the sockets Podman's API service listens on: the
+// user's own (rootless) and the system one (rootful). They need not exist.
+func PodmanCandidates() []string {
+	var out []string
+	if xdg := os.Getenv("XDG_RUNTIME_DIR"); xdg != "" {
+		out = append(out, filepath.Join(xdg, "podman", "podman.sock"))
 	}
-	return ""
+	return append(out, PodmanSocket)
 }
 
 // isSocket follows symlinks: colima's ~/.colima/default/docker.sock is one on

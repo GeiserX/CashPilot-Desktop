@@ -14,7 +14,7 @@
 // Pure: takes the SecureVMStatus the backend sent, returns HTML. Every string
 // the user reads is a securevm.* message in locales/en.json.
 
-import type { SecureVMApp, SecureVMProof, SecureVMRemoveResult, SecureVMStatus } from "../wails";
+import type { SecureVMApp, SecureVMProof, SecureVMRemoveResult, SecureVMStatus, SecureVMUndoPlan } from "../wails";
 import { escapeHtml, relativeTime } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, intlLocale, t } from "./i18n.js";
 
@@ -194,6 +194,15 @@ function errorLines(s: SecureVMStatus, now: number): string {
   if (s.startError) out.push(`<p class="text-warn" data-securevm-start-error>${escapeHtml(s.startError)}</p>`);
   if (s.lowDisk) out.push(`<p class="text-warn" data-securevm-low-disk>${ht("securevm.lowDisk", { free: bytesGB(s.freeDisk) })}</p>`);
   if (s.lastError && !s.busy) out.push(`<p class="text-warn" data-securevm-last-error>${ht("securevm.lastError", { error: s.lastError })}</p>`);
+  // Linux: Install found copies CashPilot made on this computer. Their
+  // settings stay when they go.
+  if (linux && s.removeHostCopies && !s.busy) {
+    out.push(`<p><button type="button" class="secondary compact-btn" data-securevm-action="remove-host-copies">${ht("securevm.linux.removeHostCopies")}</button></p>`);
+  }
+  // Linux: what the sweep of host copies did when the VM was installed.
+  if (linux && s.changes && s.changes.length) {
+    out.push(`<ul class="compact-copy" data-securevm-sweep>${s.changes.map((c) => `<li class="muted">${escapeHtml(c)}</li>`).join("")}</ul>`);
+  }
   // On Linux the guest is not cut off while the guard proves the fence.
   if (s.proving) out.push(`<p class="muted">${ht(linux ? "securevm.linux.proving" : "securevm.proving")}</p>`);
   if (s.installed) {
@@ -231,12 +240,12 @@ function adminCommand(s: SecureVMStatus): string {
   </div>`;
 }
 
-function actions(s: SecureVMStatus, askUndo: boolean, media: SecureVMMedia): string {
+function actions(s: SecureVMStatus, askUndo: boolean, media: SecureVMMedia, plan: SecureVMUndoPlan | null, planError = ""): string {
   const busy = !!s.busy;
   const dis = busy ? " disabled" : "";
   const win = s.platform === "windows";
   const linux = s.platform === "linux";
-  if (linux) return linuxActions(s, askUndo);
+  if (linux) return linuxActions(s, askUndo, plan, planError);
   if (askUndo) {
     return `<div data-securevm-undo-ask><p>${ht(win ? "securevm.win.undoAsk" : "securevm.undoAsk")}</p><div class="header-actions">
       <button class="btn btn-primary" data-securevm-action="undo"${dis}>${ht("securevm.undoYes")}</button>
@@ -275,12 +284,21 @@ function actions(s: SecureVMStatus, askUndo: boolean, media: SecureVMMedia): str
  * pass), or a status that cannot be read fresh. Stop stays while the VM is
  * not off, and Verify can wait for the next proof.
  */
-function linuxActions(s: SecureVMStatus, askUndo: boolean): string {
+function linuxActions(s: SecureVMStatus, askUndo: boolean, plan: SecureVMUndoPlan | null, planError = ""): string {
   const dis = s.busy ? " disabled" : "";
   const undo = `<button class="btn btn-ghost" data-securevm-action="undo-ask"${dis}>${ht("securevm.undo")}</button>`;
   if (askUndo) {
-    return `<div data-securevm-undo-ask><p>${ht("securevm.linux.undoAsk")}</p><div class="header-actions">
-      <button class="btn btn-primary" data-securevm-action="undo"${dis}>${ht("securevm.undoYes")}</button>
+    // Yes waits for the plan: the question must show what Undo deletes
+    // before it can be confirmed. A plan that could not be read keeps Yes
+    // off; Keep it closes the question, and asking again reads it again.
+    const noPlan = !plan;
+    const reading = noPlan
+      ? planError
+        ? `<p class="text-warn" data-securevm-undo-plan-error>${ht("securevm.linux.undoPlanFailed")} ${escapeHtml(planError)}</p>`
+        : `<p class="muted" data-securevm-undo-loading>${ht("securevm.linux.undoPlanLoading")}</p>`
+      : undoPlan(plan);
+    return `<div data-securevm-undo-ask><p>${ht("securevm.linux.undoAsk")}</p>${reading}<div class="header-actions">
+      <button class="btn btn-primary" data-securevm-action="undo"${dis || (noPlan ? " disabled" : "")}>${ht("securevm.undoYes")}</button>
       <button class="btn btn-ghost" data-securevm-action="undo-cancel">${ht("securevm.undoNo")}</button></div></div>`;
   }
   const why = s.updateNeeded
@@ -302,6 +320,22 @@ function linuxActions(s: SecureVMStatus, askUndo: boolean): string {
     ${off ? start : s.network === "connected" ? stop : start + stop}
     ${undo}
   </div>`;
+}
+
+/**
+ * What Undo will delete and keep, read before it runs (Linux): the earners
+ * in the VM go with it, and their settings stay; what remove keeps on this
+ * computer is a preview, each with the command that undoes it by hand.
+ */
+function undoPlan(plan: SecureVMUndoPlan | null): string {
+  if (!plan) return "";
+  const earners = plan.earners && plan.earners.length
+    ? `<p>${ht("securevm.linux.undoEarners")}</p><ul data-securevm-undo-earners>${plan.earners.map((e) => `<li>${escapeHtml(e)}</li>`).join("")}</ul>`
+    : "";
+  const kept = plan.kept && plan.kept.length
+    ? `<p>${ht("securevm.linux.undoKept")}</p><ul data-securevm-undo-kept>${plan.kept.map((k) => `<li>${linuxKept(k)}</li>`).join("")}</ul>`
+    : "";
+  return earners + kept;
 }
 
 /** The last proof, step by step. */
@@ -354,8 +388,11 @@ function layerList(a: SecureVMApp): string {
   return names.length ? t("securevm.layers", { layers: names.join(", ") }) : t("securevm.noLayers");
 }
 
-function appRow(a: SecureVMApp, s: SecureVMStatus): string {
-  const busy = !!s.busy;
+function appRow(a: SecureVMApp, s: SecureVMStatus, asking = false): string {
+  // The Undo question lists the VM's earners, so no placement may change
+  // them while it is open: its placement buttons are off as while busy.
+  const busy = !!s.busy || asking;
+  const linux = s.platform === "linux";
   const inVM = a.placement === "vm";
   const vmLocked = !a.canVm;
   const vmTitle = vmLocked ? a.locked : !s.installed ? t("securevm.needsVM") : "";
@@ -368,18 +405,32 @@ function appRow(a: SecureVMApp, s: SecureVMStatus): string {
   const signIn = inVM && !s.noScreen && a.signedIn !== "yes"
     ? `<button class="btn btn-sm btn-ghost" data-securevm-signin="${escapeHtml(a.slug)}"${busy ? " disabled" : ""}>${ht("securevm.signIn")}</button>`
     : "";
+  // Linux: a deploy that may still finish is settled by sending it again,
+  // which first checks whether its container is there.
+  const tryAgain = linux && a.record === "deploying"
+    ? `<button class="btn btn-sm btn-ghost" data-securevm-place="vm" data-securevm-try-again data-slug="${escapeHtml(a.slug)}"${busy ? " disabled" : ""}>${ht("securevm.linux.tryAgain")}</button>`
+    : "";
+  // Linux: out of the VM, an earner runs nowhere until Undo.
+  const nowhere = linux && s.installed && !a.placement
+    ? `<p class="muted compact-copy" data-securevm-nowhere>${ht("securevm.linux.nowhere")}</p>`
+    : "";
+  // Linux never starts an earner here from this page: the host choice only
+  // takes an earner out of the VM.
+  const host = linux && inVM ? t("securevm.linux.takeOut") : t("securevm.host");
   return `<div class="row" data-securevm-app="${escapeHtml(a.slug)}" data-placement="${escapeHtml(a.placement || "")}">
     <div>
       <strong>${escapeHtml(a.name)}</strong>
       ${status}
       ${a.detail ? `<p class="text-warn compact-copy">${escapeHtml(a.detail)}</p>` : ""}
+      ${nowhere}
       ${vmLocked ? `<p class="muted compact-copy" data-securevm-locked>${escapeHtml(a.locked)}</p>` : ""}
       ${a.note ? `<p class="muted compact-copy">${escapeHtml(a.note)}</p>` : ""}
       <p class="muted compact-copy">${escapeHtml(layerList(a))}</p>
     </div>
     <div class="header-actions">
-      ${choice("host", t("securevm.host"), false, "")}
+      ${choice("host", host, linux && !inVM, "")}
       ${choice("vm", t("securevm.vm"), vmLocked || !s.installed, vmTitle)}
+      ${tryAgain}
       ${signIn}
     </div>
   </div>`;
@@ -417,6 +468,10 @@ export const microsoftWindows11Download = "https://www.microsoft.com/software-do
 
 export interface SecureVMView {
   askUndo?: boolean;
+  /** Linux: what Undo will delete and keep, shown in its question. */
+  undoPlan?: SecureVMUndoPlan | null;
+  /** Linux: why that plan could not be read; "" while it is read. */
+  undoPlanError?: string;
   removal?: SecureVMRemoveResult | null;
   now?: number;
   media?: SecureVMMedia;
@@ -492,7 +547,8 @@ export function renderSecureVM(s: SecureVMStatus | null | undefined, view: Secur
   // On Windows the earners go in by hand in the VM window (no placement yet).
   const appsHtml = `<section data-securevm-apps>
     <div class="block-head"><span class="block-title">${ht("securevm.appsHead")}</span></div>
-    ${win ? `<p class="block-empty">${ht("go.winvm.engine.byHand")}</p>` : apps.length ? apps.map((a) => appRow(a, s)).join("") : `<p class="block-empty">${ht("securevm.appsEmpty")}</p>`}
+    ${linux ? `<p class="muted compact-copy" data-securevm-others-stay>${ht("securevm.linux.othersStay")}</p>` : ""}
+    ${win ? `<p class="block-empty">${ht("go.winvm.engine.byHand")}</p>` : apps.length ? apps.map((a) => appRow(a, s, linux && !!view.askUndo)).join("") : `<p class="block-empty">${ht("securevm.appsEmpty")}</p>`}
   </section>`;
   return `<section data-securevm="${s.installed ? "installed" : "absent"}">
     ${head}
@@ -501,7 +557,7 @@ export function renderSecureVM(s: SecureVMStatus | null | undefined, view: Secur
     ${mediaForm(s, media)}
     ${progressLine(s)}
     ${errorLines(s, now)}${adminCommand(s)}
-    ${actions(s, !!view.askUndo, media)}
+    ${actions(s, !!view.askUndo, media, view.undoPlan ?? null, view.undoPlanError ?? "")}
   </section>
   ${renderSecureVMRemoval(removal, s.platform)}
   ${s.installed ? renderSecureVMProof(s.proof, s.platform) : ""}

@@ -24,6 +24,8 @@ declare module "../wailsjs/go/main/App" {
   export function SecureVMVerify(): Promise<SecureVMProof>;
   export function SecureVMUndo(): Promise<SecureVMRemoveResult>;
   export function SecureVMPlace(slug: string, where: "host" | "vm"): Promise<void>;
+  // Linux: the earners Undo deletes and what it keeps, before it runs.
+  export function SecureVMUndoPlan(): Promise<SecureVMUndoPlan>;
   export function SecureVMOpenScreen(slug: string): Promise<void>;
   export function SecureVMStart(): Promise<void>;
   export function SecureVMStop(): Promise<void>;
@@ -308,6 +310,14 @@ export interface SecureVMApp {
   detail: string;
   note: string;
   layers: string[] | null;
+  // Linux: Desktop's record of a placement: "deploying", "placed",
+  // "removing", or "" when there is none.
+  record?: string;
+}
+// Linux: what Undo will delete and keep, read before it runs.
+export interface SecureVMUndoPlan {
+  earners: string[] | null;
+  kept: string[] | null;
 }
 export interface SecureVMStatus {
   platform: string;
@@ -346,6 +356,9 @@ export interface SecureVMStatus {
   // A command the user runs as administrator, shown with Copy: the first
   // install on Linux, or the sudo line when no password prompt could open.
   adminCommand: string;
+  // Linux, before the first install: Install found copies CashPilot made of
+  // the earners the VM runs, and the page offers to remove them.
+  removeHostCopies?: boolean;
   // One more line under reason, in Desktop's own words.
   hint?: string;
   // Linux: the guard's own English text behind reason, shown as written and

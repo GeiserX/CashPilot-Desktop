@@ -50,6 +50,14 @@ type RemoveOptions struct {
 	// them here too. 0 means the caller had no entry to read, and the runtime falls
 	// back to what the container itself says.
 	StopTimeout int
+
+	// ContainerID, when set, is the one container of the service Remove takes,
+	// by its ID: the Docker provider stops and removes that container and no
+	// other, not the one that holds the service's name now, and leaves any
+	// container set aside under that name. A container of that ID that is
+	// gone answers not found. "" goes by the service's name, as the Remove
+	// button does. The native runtime has no container to name, and ignores it.
+	ContainerID string
 }
 
 // DataMount is one place a deployed service keeps data on this machine.

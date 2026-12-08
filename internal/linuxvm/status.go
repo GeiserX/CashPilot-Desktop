@@ -10,6 +10,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
+	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
 // Freshness, all on the boot clock (/proc/uptime), never the wall clock.
@@ -69,25 +70,49 @@ type Readings struct {
 	ListingOK  bool
 	ListingErr error
 	Managed    int
+	// Listing is that listing; nil when it was not read.
+	Listing []Container
 
-	// The engine's own state.
-	Busy, Step, LastErr string
-	Fraction            float64
-	AdminCommand        string
+	// Placements are Desktop's records for this install, and Records how
+	// many of them are deploying, placed or removing. RecordsErr is set when they
+	// could not be read: then an earner may be expected.
+	Placements []store.SecureVMPlacement
+	Records    int
+	RecordsErr error
+	// Apps are the allowlisted earners the page lists.
+	Apps []AppSpec
+
+	// The engine's own state. Placing is the slug a Place into the VM works
+	// on while Busy is "place".
+	Busy, Placing, Step, LastErr string
+	Fraction                     float64
+	AdminCommand                 string
 	// Removal is the result of the sudo line Undo showed for remove, read
 	// once the user ran it; nil until then.
 	Removal *securevm.RemoveResult
+	// RemoveHostCopies is set when Install found host copies Desktop made.
+	// HostNote is Install's line about the sockets it skipped.
+	RemoveHostCopies bool
+	HostNote         string
+	// SweepChanges is what the sweep of host copies did for this install.
+	SweepChanges []string
 }
 
 // Map is the design's table (secure-linux-vm.md "Status on the page"): the
 // first row that matches wins. It never reads held unless every fact that
 // held needs is fresh and from this boot and this install.
 func Map(r Readings) securevm.Status {
+	st := mapStatus(r)
+	st.Apps = appRows(r)
+	return st
+}
+
+func mapStatus(r Readings) securevm.Status {
 	st := securevm.Status{
 		Platform: "linux", Available: true, NoScreen: true,
 		Network: securevm.NetAbsent, Fence: securevm.FenceUnproven,
 		Cost: linuxCost, Busy: r.Busy, Step: r.Step, Fraction: r.Fraction, LastError: r.LastErr,
-		AdminCommand: r.AdminCommand, Removal: r.Removal,
+		AdminCommand: r.AdminCommand, Removal: r.Removal, Changes: r.SweepChanges,
 	}
 	if r.Busy == "" {
 		st.Fraction = -1
@@ -133,6 +158,7 @@ func Map(r Readings) securevm.Status {
 		if adminOnly(r.AdminCommand) != "" {
 			st.AdminCommand = ""
 		}
+		st.RemoveHostCopies, st.Hint = r.RemoveHostCopies, r.HostNote
 		return st
 	case in == nil || in.Phase == PhaseRemoved:
 		st.Leftovers = true
@@ -192,7 +218,11 @@ func Map(r Readings) securevm.Status {
 	}
 	pathOK := r.Host != nil && r.HostErr == nil && PathMatches(s.Path, *r.Host)
 	base := s.Guard.State == GuardOK && s.HostRules == RulesOK && s.Tap == TapUp && pathOK
-	earnersSeen := r.Managed == 0 || (s.Proof != nil && s.Proof.Earners != nil && *s.Proof.Earners > 0)
+	// An earner is expected when the listing shows one or Desktop holds a
+	// deploying, placed or removing record (or cannot read its records): then only a
+	// proof that saw earners counts.
+	noEarner := r.Managed == 0 && r.Records == 0 && r.RecordsErr == nil
+	earnersSeen := noEarner || (s.Proof != nil && s.Proof.Earners != nil && *s.Proof.Earners > 0)
 	// st.Proof.Green is ok and no leak, and every line parses: a proof
 	// Desktop cannot read is not held.
 	proven := s.Proof != nil && st.Proof != nil && st.Proof.Green && s.Proof.Gen == s.Gen && r.ListingOK && earnersSeen

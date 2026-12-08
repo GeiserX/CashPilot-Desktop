@@ -100,6 +100,11 @@ func (p *DockerProvider) Copies(ctx context.Context, slug string) ([]int, error)
 		return nil, err
 	}
 	defer cli.Close()
+	return copiesWith(ctx, cli, slug)
+}
+
+// copiesWith is Copies on cli.
+func copiesWith(ctx context.Context, cli *client.Client, slug string) ([]int, error) {
 	list, err := cli.ContainerList(ctx, client.ContainerListOptions{
 		All:     true,
 		Filters: make(client.Filters).Add("label", LabelManaged+"=true", LabelRuntime+"="+desktopRuntime, LabelService+"="+slug),
@@ -217,6 +222,11 @@ func (p *DockerProvider) RemoveCopy(ctx context.Context, slug string, n, stopTim
 		return err
 	}
 	defer cli.Close()
+	return p.removeCopyWith(ctx, cli, slug, n, stopTimeoutSeconds)
+}
+
+// removeCopyWith is RemoveCopy on cli.
+func (p *DockerProvider) removeCopyWith(ctx context.Context, cli *client.Client, slug string, n, stopTimeoutSeconds int) error {
 	// Not while a deploy of the same copy runs, as Remove.
 	defer p.lockReplacing(copyName(slug, n))()
 	name, err := managedCopy(ctx, cli, slug, n)

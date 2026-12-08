@@ -55,6 +55,12 @@ type Deployment struct {
 	WalletAddress string `json:"walletAddress"`
 	CreatedAt     string `json:"createdAt"`
 	UpdatedAt     string `json:"updatedAt"`
+	// Generation names this deployment of the slug. Each deploy or restore
+	// gives the row a new one (RecordDeployment), over a row that is there
+	// too. The refresh, a stop and a start keep it (UpsertDeployment), and
+	// give a new one only when they insert the row. A removal that read a
+	// row removes only that row (RemoveDeploymentGeneration).
+	Generation string `json:"-"`
 }
 
 type EarningsRecord struct {
@@ -410,15 +416,42 @@ func (s *Store) ListServiceDetails() map[string]string {
 	return out
 }
 
+// UpsertDeployment writes what Desktop reads of a deployment: its status and
+// stats after a refresh, a stop or a start. A row that is there keeps its
+// generation while dep names the container the row names. A row of another
+// container gets a new one: a refresh that lists a container another
+// process just made under the slug writes that container under a
+// generation no earlier read of the row holds. A new row gets a new one,
+// whatever dep carries: a stop that writes back a row another process
+// removed since starts a row of its own.
 func (s *Store) UpsertDeployment(dep Deployment) error {
+	return s.writeDeployment(dep, false)
+}
+
+// RecordDeployment writes the row of a container a deploy or a restore just
+// made. It always gives the row a new generation, over a row that is there
+// too: a removal that read the row before this deploy removes nothing of it
+// (RemoveDeploymentGeneration).
+func (s *Store) RecordDeployment(dep Deployment) error {
+	return s.writeDeployment(dep, true)
+}
+
+// writeDeployment is UpsertDeployment, and RecordDeployment with renew.
+func (s *Store) writeDeployment(dep Deployment, renew bool) error {
 	now := time.Now().UTC()
 	if dep.CreatedAt == "" {
 		dep.CreatedAt = now.Format(time.RFC3339Nano)
 	}
 	dep.UpdatedAt = now.Format(time.RFC3339Nano)
+	// SET reads the row as it was, so container_id here is the one before
+	// this write.
+	generation := "CASE WHEN container_id = excluded.container_id THEN generation ELSE excluded.generation END"
+	if renew {
+		generation = "excluded.generation"
+	}
 	_, err := s.execWrite(`
-		INSERT INTO deployments(slug, container_id, name, image, status, runtime, cpu_percent, memory_mb, created_at, updated_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO deployments(slug, container_id, name, image, status, runtime, cpu_percent, memory_mb, created_at, updated_at, generation)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(slug) DO UPDATE SET
 			container_id=excluded.container_id,
 			name=excluded.name,
@@ -427,9 +460,17 @@ func (s *Store) UpsertDeployment(dep Deployment) error {
 			runtime=excluded.runtime,
 			cpu_percent=excluded.cpu_percent,
 			memory_mb=excluded.memory_mb,
-			updated_at=excluded.updated_at
-	`, dep.Slug, dep.ContainerID, dep.Name, dep.Image, dep.Status, dep.Runtime, dep.CPUPercent, dep.MemoryMB, dep.CreatedAt, dep.UpdatedAt)
+			updated_at=excluded.updated_at,
+			generation=`+generation+`
+	`, dep.Slug, dep.ContainerID, dep.Name, dep.Image, dep.Status, dep.Runtime, dep.CPUPercent, dep.MemoryMB, dep.CreatedAt, dep.UpdatedAt, newGeneration())
 	return err
+}
+
+// newGeneration is a new Deployment.Generation.
+func newGeneration() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 // SetCustomImage records the image a deploy of slug used instead of the catalog's,
@@ -460,9 +501,46 @@ func (s *Store) DeleteDeployment(slug string) error {
 	return err
 }
 
+// RemoveDeploymentGeneration deletes slug's row only while it is generation
+// gen, and reports whether it deleted one. A row another process removed,
+// or deployed again, since gen was read stays as it is. When it deletes the
+// row it marks slug removed (MarkRemoved) in the same transaction, unless a
+// row of slug is there again by then: a deploy by another process that
+// lands right after the delete keeps no removal mark.
+func (s *Store) RemoveDeploymentGeneration(slug, gen string) (bool, error) {
+	var deleted bool
+	err := retryBusy(func() error {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		res, err := tx.Exec(`DELETE FROM deployments WHERE slug = ? AND generation = ?`, slug, gen)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			if _, err := tx.Exec(`INSERT OR REPLACE INTO removed_services(slug, removed_at)
+				SELECT ?, datetime('now') WHERE NOT EXISTS (SELECT 1 FROM deployments WHERE slug = ?)`, slug, slug); err != nil {
+				return err
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		deleted = n > 0
+		return nil
+	})
+	return deleted, err
+}
+
 func (s *Store) GetDeployment(slug string) (Deployment, bool, error) {
 	row := s.db.QueryRow(`
-		SELECT slug, container_id, name, image, status, runtime, cpu_percent, memory_mb, custom_image, instances, wallet_address, created_at, updated_at
+		SELECT slug, container_id, name, image, status, runtime, cpu_percent, memory_mb, custom_image, instances, wallet_address, created_at, updated_at, generation
 		FROM deployments WHERE slug = ?
 	`, slug)
 	dep, err := scanDeployment(row)
@@ -493,7 +571,7 @@ func (s *Store) Deployments() ([]Deployment, error) {
 // unless strict.
 func (s *Store) readDeployments(strict bool) ([]Deployment, error) {
 	rows, err := s.db.Query(`
-		SELECT slug, container_id, name, image, status, runtime, cpu_percent, memory_mb, custom_image, instances, wallet_address, created_at, updated_at
+		SELECT slug, container_id, name, image, status, runtime, cpu_percent, memory_mb, custom_image, instances, wallet_address, created_at, updated_at, generation
 		FROM deployments ORDER BY slug
 	`)
 	if err != nil {
@@ -1169,7 +1247,7 @@ type scanner interface {
 
 func scanDeployment(row scanner) (Deployment, error) {
 	var dep Deployment
-	err := row.Scan(&dep.Slug, &dep.ContainerID, &dep.Name, &dep.Image, &dep.Status, &dep.Runtime, &dep.CPUPercent, &dep.MemoryMB, &dep.CustomImage, &dep.Instances, &dep.WalletAddress, &dep.CreatedAt, &dep.UpdatedAt)
+	err := row.Scan(&dep.Slug, &dep.ContainerID, &dep.Name, &dep.Image, &dep.Status, &dep.Runtime, &dep.CPUPercent, &dep.MemoryMB, &dep.CustomImage, &dep.Instances, &dep.WalletAddress, &dep.CreatedAt, &dep.UpdatedAt, &dep.Generation)
 	if err != nil {
 		return Deployment{}, err
 	}
@@ -1203,7 +1281,8 @@ func (s *Store) migrate() error {
 			instances INTEGER NOT NULL DEFAULT 1,
 			wallet_address TEXT NOT NULL DEFAULT '',
 			created_at TEXT NOT NULL,
-			updated_at TEXT NOT NULL
+			updated_at TEXT NOT NULL,
+			generation TEXT NOT NULL DEFAULT ''
 		);
 		CREATE TABLE IF NOT EXISTS earnings (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1284,16 +1363,17 @@ func (s *Store) migrate() error {
 		// What a lead needs to command a worker (fleet_commands.go).
 		{"fleet_devices", "api_key_enc", "ALTER TABLE fleet_devices ADD COLUMN api_key_enc TEXT NOT NULL DEFAULT ''"},
 		{"fleet_devices", "report", "ALTER TABLE fleet_devices ADD COLUMN report TEXT NOT NULL DEFAULT ''"},
+		// Deployment.Generation.
+		{"deployments", "generation", "ALTER TABLE deployments ADD COLUMN generation TEXT NOT NULL DEFAULT ''"},
 	} {
-		has, err := s.columnExists(col.table, col.name)
-		if err != nil {
+		if err := s.addColumnIfMissing(col.table, col.name, col.ddl); err != nil {
 			return err
 		}
-		if !has {
-			if _, err := s.execWrite(col.ddl); err != nil {
-				return err
-			}
-		}
+	}
+	// A row from before Deployment.Generation, or one an older build inserted,
+	// gets one now. Only such a row has none.
+	if _, err = s.execWrite(`UPDATE deployments SET generation = lower(hex(randomblob(8))) WHERE generation = ''`); err != nil {
+		return err
 	}
 	if _, err = s.execWrite(stateBackupsDDL); err != nil {
 		return err
@@ -1319,12 +1399,8 @@ func (s *Store) migrate() error {
 		{"stopped_by_owner", `ALTER TABLE proxied_copies ADD COLUMN stopped_by_owner INTEGER NOT NULL DEFAULT 0`},
 		{"tripped", `ALTER TABLE proxied_copies ADD COLUMN tripped INTEGER NOT NULL DEFAULT 0`},
 	} {
-		if has, err := s.columnExists("proxied_copies", col.name); err != nil {
+		if err := s.addColumnIfMissing("proxied_copies", col.name, col.ddl); err != nil {
 			return err
-		} else if !has {
-			if _, err := s.execWrite(col.ddl); err != nil {
-				return err
-			}
 		}
 	}
 	if _, err = s.execWrite(routesDDL); err != nil {
@@ -1340,6 +1416,21 @@ func (s *Store) migrate() error {
 		return err
 	}
 	if _, err = s.execWrite(imageUpdatesDDL); err != nil {
+		return err
+	}
+	if _, err = s.execWrite(securevmSweepsDDL); err != nil {
+		return err
+	}
+	// Whether a sweep finished, and what it still owes the services
+	// (securevm_sweeps.go); a table made before them has neither. Not done
+	// is the default, so such a record's sweep runs again.
+	if err := s.addColumnIfMissing("securevm_sweeps", "done", `ALTER TABLE securevm_sweeps ADD COLUMN done INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("securevm_sweeps", "owed", `ALTER TABLE securevm_sweeps ADD COLUMN owed TEXT NOT NULL DEFAULT '[]'`); err != nil {
+		return err
+	}
+	if _, err = s.execWrite(securevmPlacementsDDL); err != nil {
 		return err
 	}
 	if err := s.migrateUsage(); err != nil {
@@ -1363,6 +1454,25 @@ func isSafeSQLIdentifier(s string) bool {
 		}
 	}
 	return true
+}
+
+// addColumnIfMissing runs ddl, an ALTER TABLE that adds column to table,
+// when table has no such column. Two processes can open the same store at
+// once, the window and the --daemon helper, and both can find the column
+// missing. An ALTER that fails is no error when the column is there after
+// all: the other process added it.
+func (s *Store) addColumnIfMissing(table, column, ddl string) error {
+	has, err := s.columnExists(table, column)
+	if err != nil || has {
+		return err
+	}
+	if _, err := s.execWrite(ddl); err != nil {
+		if has, recheck := s.columnExists(table, column); recheck == nil && has {
+			return nil
+		}
+		return err
+	}
+	return nil
 }
 
 // columnExists reports whether table has a column of the given name. Callers pass

@@ -17,6 +17,8 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"errors"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 )
 
 // The script, byte for byte as GeiserX/CashPilot has it at ScriptCommit.
@@ -59,14 +61,17 @@ func checkPin(b []byte) error {
 // Fixed paths the script uses in Desktop mode. Every read goes through
 // Deps.Root, so tests put them under a temporary folder.
 const (
-	DesktopDir      = "/var/lib/cashpilot-vm-desktop"
-	InstallFile     = DesktopDir + "/install.json"
-	KeyFile         = DesktopDir + "/worker.key"
-	Wrapper         = "/usr/local/sbin/cashpilot-vm-desktop"
-	InstalledScript = "/usr/local/sbin/cashpilot-vm" // the script's BIN
-	StatusDir       = "/run/cashpilot-vm-status"
-	StatusFile      = StatusDir + "/status.json"
-	RemoveFile      = StatusDir + "/remove.json"
+	DesktopDir  = allow.DesktopDir
+	InstallFile = allow.InstallFile
+	KeyFile     = DesktopDir + "/worker.key"
+	// ForwardPolicyMarker beside install.json also says the install closed
+	// the FORWARD policy (ledger forward_policy_set, :2437).
+	ForwardPolicyMarker = DesktopDir + "/forward_policy_set"
+	Wrapper             = "/usr/local/sbin/cashpilot-vm-desktop"
+	InstalledScript     = "/usr/local/sbin/cashpilot-vm" // the script's BIN
+	StatusDir           = "/run/cashpilot-vm-status"
+	StatusFile          = StatusDir + "/status.json"
+	RemoveFile          = StatusDir + "/remove.json"
 	// ServerUnit is the guest unit; with no DesktopDir it is a server-mode
 	// install, which Desktop leaves alone.
 	ServerUnit = "/etc/systemd/system/cashpilot-vm.service"

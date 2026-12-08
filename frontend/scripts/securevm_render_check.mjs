@@ -336,6 +336,93 @@ check("RULE 6: macOS kept items stay plain text", !clean.includes("data-copy-tex
 check("RULE 6: macOS and Windows keep the screen button", renderSecureVM(base(), { now }).includes('data-securevm-action="screen"') && winUp.includes('data-securevm-action="screen"'));
 check("RULE 6: macOS shows no command block", !green.includes("data-securevm-admin-command") && !absent.includes("data-securevm-admin-command"));
 
+// Linux, before the first install: the offer to remove CashPilot's own
+// copies, and the lines the sweep of host copies left.
+const lxCopies = renderSecureVM(linux({ installed: false, network: "absent", fence: "unproven", removeHostCopies: true, lastError: "These earners run on this computer: cashpilot-repocket." }), { now });
+check("RULE 6: Linux offers to remove CashPilot's own host copies", lxCopies.includes('data-securevm-action="remove-host-copies"') && lxCopies.includes(t("securevm.linux.removeHostCopies")), lxCopies);
+check("RULE 6: no offer without host copies", !renderSecureVM(linux({ installed: false, network: "absent", fence: "unproven" }), { now }).includes("remove-host-copies"));
+check("RULE 6: no offer while an action runs", !renderSecureVM(linux({ installed: false, removeHostCopies: true, busy: "install" }), { now }).includes("remove-host-copies"));
+check("RULE 6: macOS never offers it", !renderSecureVM(base({ installed: false, removeHostCopies: true }), { now }).includes("remove-host-copies"));
+const lxSwept = renderSecureVM(linux({ changes: ["When the Secure VM was installed, CashPilot removed <b>x</b> from this computer."] }), { now });
+check("RULE 6: Linux shows what the sweep did, escaped", lxSwept.includes("data-securevm-sweep") && lxSwept.includes("removed &lt;b&gt;x&lt;/b&gt; from"), lxSwept);
+check("RULE 6: macOS keeps its changes off the page", !renderSecureVM(base({ changes: ["a change"] }), { now }).includes("data-securevm-sweep"));
+
+// Linux placement rows: the allowlist line, taking an earner out, a row in
+// neither place, Try again for a deploy that may still finish, and each
+// row's lock while the gate is closed.
+const lxRows = renderSecureVM(linux({ apps: [
+  app({ slug: "repocket", name: "Repocket", placement: "vm", record: "placed", installed: "yes", running: "yes", layers: ["secure-vm", "vm-fence"] }),
+  app({ slug: "iproyal", name: "IPRoyal", placement: "vm", record: "deploying", detail: "Being put in the VM." }),
+  app({ slug: "earnfm", name: "EarnFM", placement: "host" }),
+  app({ slug: "proxylite", name: "ProxyLite", placement: "" }),
+] }), { now });
+const lxRow = (html, slug) => (html.match(new RegExp(`<div class="row" data-securevm-app="${slug}"[\\s\\S]*?</div>\\s*</div>`)) || [""])[0];
+check("RULE 6: Linux says why the other earners stay here", lxRows.includes("data-securevm-others-stay") && lxRows.includes(t("securevm.linux.othersStay").slice(0, 40)), lxRows);
+check("RULE 6: macOS has no allowlist line", !renderSecureVM(base({ apps: [app()] }), { now }).includes("data-securevm-others-stay"));
+check("RULE 6: a Linux VM row's host choice takes it out",
+  lxRow(lxRows, "repocket").includes(`data-securevm-place="host" data-slug="repocket">${t("securevm.linux.takeOut")}<`), lxRow(lxRows, "repocket"));
+check("RULE 6: macOS keeps This computer on a VM row",
+  renderSecureVM(base({ apps: [app({ placement: "vm" })] }), { now }).includes(`data-securevm-place="host" data-slug="grass">${t("securevm.host")}<`));
+check("RULE 6: Linux never starts an earner here from the page",
+  /data-securevm-place="host" data-slug="earnfm" disabled/.test(lxRow(lxRows, "earnfm")) && /data-securevm-place="host" data-slug="proxylite" disabled/.test(lxRow(lxRows, "proxylite")), lxRows);
+check("RULE 6: a Linux row in neither place says it runs nowhere",
+  lxRow(lxRows, "proxylite").includes("data-securevm-nowhere") && lxRow(lxRows, "proxylite").includes(t("securevm.linux.nowhere").slice(0, 20)) &&
+  !lxRow(lxRows, "earnfm").includes("data-securevm-nowhere") && !lxRow(lxRows, "repocket").includes("data-securevm-nowhere"), lxRows);
+check("RULE 6: before the install no row says nowhere",
+  !renderSecureVM(linux({ installed: false, network: "absent", fence: "unproven", apps: [app({ placement: "" })] }), { now }).includes("data-securevm-nowhere"));
+check("RULE 6: a deploy that may still finish offers Try again",
+  lxRow(lxRows, "iproyal").includes("data-securevm-try-again") && lxRow(lxRows, "iproyal").includes(t("securevm.linux.tryAgain")) &&
+  !lxRow(lxRows, "repocket").includes("data-securevm-try-again"), lxRows);
+check("RULE 6: Try again is off while an action runs",
+  /data-securevm-try-again data-slug="iproyal" disabled/.test(renderSecureVM(linux({ busy: "place", apps: [app({ slug: "iproyal", placement: "vm", record: "deploying" })] }), { now })));
+const lxGate = "The Secure VM's setup did not finish, so CashPilot runs this earner nowhere.";
+const lxClosed = renderSecureVM(linux({ installed: false, unfinished: true, network: "unknown", fence: "unknown",
+  apps: [app({ slug: "repocket", canVm: false, locked: lxGate }), app({ slug: "iproyal", canVm: false, locked: lxGate })] }), { now });
+check("RULE 6: each row says the gate is closed and offers no VM",
+  (lxClosed.match(/data-securevm-locked>The Secure VM&#039;s setup did not finish/g) || []).length === 2 &&
+  /data-securevm-place="vm" data-slug="repocket" disabled/.test(lxClosed), lxClosed);
+
+// Linux Undo: its question lists the earners that go and what it keeps.
+const lxPlan = { earners: ["Repocket", "<b>IPRoyal</b>"], kept: ["packages the install added: qemu-utils: sudo apt-get remove qemu-utils"] };
+const lxAskPlan = renderSecureVM(linux(), { now, askUndo: true, undoPlan: lxPlan });
+check("RULE 6: the Linux undo question lists the earners that go",
+  lxAskPlan.includes("data-securevm-undo-earners") && lxAskPlan.includes("<li>Repocket</li>") && lxAskPlan.includes("&lt;b&gt;IPRoyal&lt;/b&gt;") &&
+  lxAskPlan.includes(t("securevm.linux.undoEarners").slice(0, 30)), lxAskPlan);
+check("RULE 6: the Linux undo question lists what it keeps, with Copy",
+  lxAskPlan.includes("data-securevm-undo-kept") && lxAskPlan.includes(t("securevm.linux.undoKept").slice(0, 30)) &&
+  lxAskPlan.includes('data-copy-text="sudo apt-get remove qemu-utils"'), lxAskPlan);
+const lxAskEmpty = renderSecureVM(linux(), { now, askUndo: true, undoPlan: { earners: [], kept: null } });
+check("RULE 6: an empty plan lists nothing", !lxAskEmpty.includes("data-securevm-undo-earners") && !lxAskEmpty.includes("data-securevm-undo-kept"), lxAskEmpty);
+check("RULE 6: no plan before the undo question", !renderSecureVM(linux(), { now, undoPlan: lxPlan }).includes("data-securevm-undo-earners"));
+// Undo cannot be confirmed before its question shows what it deletes: while
+// the plan is read, and when it could not be read. Keep it stays.
+const undoYes = (html) => (html.match(/<button[^>]*data-securevm-action="undo"[^>]*>/) || [""])[0];
+const undoNo = (html) => (html.match(/<button[^>]*data-securevm-action="undo-cancel"[^>]*>/) || [""])[0];
+const lxAskLoading = renderSecureVM(linux(), { now, askUndo: true, undoPlan: null });
+check("RULE 6: while the plan is read, the question says so and Yes is off",
+  lxAskLoading.includes("data-securevm-undo-loading") && lxAskLoading.includes(t("securevm.linux.undoPlanLoading")) &&
+  / disabled/.test(undoYes(lxAskLoading)), lxAskLoading);
+const lxAskFailed = renderSecureVM(linux(), { now, askUndo: true, undoPlan: null, undoPlanError: "<i>boom</i>" });
+check("RULE 6: a plan that could not be read says so, escaped, and Yes is off",
+  lxAskFailed.includes("data-securevm-undo-plan-error") && lxAskFailed.includes("&lt;i&gt;boom&lt;/i&gt;") && !lxAskFailed.includes("<i>boom</i>") &&
+  / disabled/.test(undoYes(lxAskFailed)) && !lxAskFailed.includes("data-securevm-undo-loading"), lxAskFailed);
+check("RULE 6: an empty plan read lets Yes through", undoYes(lxAskEmpty) !== "" && !/ disabled/.test(undoYes(lxAskEmpty)), undoYes(lxAskEmpty));
+for (const [name, html] of [["loading", lxAskLoading], ["failed", lxAskFailed], ["read", lxAskEmpty]]) {
+  check(`RULE 6: Keep it is never off (${name})`, undoNo(html) !== "" && !/ disabled/.test(undoNo(html)), undoNo(html));
+}
+// While the Undo question is open, no placement changes the earners it lists.
+const lxAskApps = [app({ slug: "repocket", name: "Repocket", placement: "vm", record: "placed" }), app({ slug: "iproyal", name: "IPRoyal" }),
+  app({ slug: "earnapp", name: "EarnApp", placement: "vm", record: "deploying" })];
+const lxAskRows = renderSecureVM(linux({ apps: lxAskApps }), { now, askUndo: true, undoPlan: lxPlan });
+const placeButtons = (html) => html.match(/<button[^>]*data-securevm-place=[^>]*>/g) || [];
+check("RULE 6: every placement button is off while the Undo question is open",
+  placeButtons(lxAskRows).length >= 4 && placeButtons(lxAskRows).every((b) => / disabled/.test(b)) &&
+  placeButtons(lxAskRows).some((b) => b.includes("data-securevm-try-again")), placeButtons(lxAskRows).join("\n"));
+const lxRowsOpen = renderSecureVM(linux({ apps: lxAskApps }), { now });
+check("RULE 6: the same rows can be placed with no question open",
+  placeButtons(lxRowsOpen).some((b) => b.includes('data-securevm-place="vm" data-slug="iproyal"') && !/ disabled/.test(b)) &&
+  placeButtons(lxRowsOpen).some((b) => b.includes("data-securevm-try-again") && !/ disabled/.test(b)), placeButtons(lxRowsOpen).join("\n"));
+
 if (failures) {
   console.error(`\n${failures} of ${checks} Secure VM render checks failed`);
   process.exit(1);

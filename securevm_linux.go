@@ -3,13 +3,10 @@
 package main
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"os"
 	"runtime"
 
-	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm"
 	"github.com/GeiserX/CashPilot-Desktop/internal/securevm"
 )
@@ -17,18 +14,11 @@ import (
 func goos() string { return runtime.GOOS }
 
 // newSecureVMEngine is the QEMU/KVM engine (internal/linuxvm), which runs the
-// CashPilot server's own script in its Desktop mode.
-func newSecureVMEngine(*App) (securevm.Engine, error) {
-	return linuxvm.NewEngine(linuxHostCopies), nil
-}
-
-// linuxHostCopies is the list of host copies of the allowlisted earners that
-// gates the install command (design "Before the command is shown"). The
-// allowlist and the one predicate that defines a host copy come with the
-// gate in step 5. Until then this build cannot check this computer's
-// earners, so the install command stays hidden, with this reason.
-func linuxHostCopies(context.Context) ([]string, error) {
-	return nil, errors.New(i18n.T("go.linuxvm.hostCopiesUnchecked"))
+// CashPilot server's own script in its Desktop mode, over the App
+// (securevm_linuxdeps.go): the host-copy list on every engine, the sweep of
+// host copies, the placement records, the catalog and the saved settings.
+func newSecureVMEngine(a *App) (securevm.Engine, error) {
+	return linuxvm.NewEngineWith(a.linuxVMDeps()), nil
 }
 
 func runMacVMMain(string, []string) int {

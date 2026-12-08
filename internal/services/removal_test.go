@@ -2,11 +2,16 @@ package services
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 	"testing/fstest"
 
+	cerrdefs "github.com/containerd/errdefs"
+
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
+	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
 // identityServiceYAML is an entry that keeps something irreplaceable: the shape
@@ -145,5 +150,38 @@ func TestCriticalTargetsMatchesTheCatalogEntry(t *testing.T) {
 	targets := runtime.CriticalTargets(svc)
 	if len(targets) != 1 {
 		t.Fatalf("CriticalTargets = %+v", targets)
+	}
+}
+
+// A container that is already gone, for example removed with the docker CLI,
+// leaves a row nothing else clears. Remove clears it once the engine Desktop
+// uses answers that it holds no such container. An engine that cannot be
+// reached is no answer, and the row stays.
+func TestRemoveClearsTheRowOfAContainerAlreadyGone(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err      error
+		rowStays bool
+	}{
+		"gone":        {err: fmt.Errorf("inspect: %w", cerrdefs.ErrNotFound)},
+		"unreachable": {err: errors.New("dial unix /run/user/1000/docker.sock: connect: no such file or directory"), rowStays: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := newTestStore(t)
+			if err := st.UpsertDeployment(store.Deployment{Slug: "example"}); err != nil {
+				t.Fatal(err)
+			}
+			m := NewManager(&fakeProvider{removeErr: tc.err}, newRemovalCatalog(t), st)
+			err := m.Remove(context.Background(), "example", false, false)
+			if tc.rowStays != (err != nil) {
+				t.Fatalf("Remove = %v", err)
+			}
+			deps, derr := st.Deployments()
+			if derr != nil {
+				t.Fatal(derr)
+			}
+			if stays := len(deps) == 1; stays != tc.rowStays {
+				t.Fatalf("rows %+v, want the row kept: %v", deps, tc.rowStays)
+			}
+		})
 	}
 }
