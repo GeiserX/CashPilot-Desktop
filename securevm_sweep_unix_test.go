@@ -22,15 +22,6 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
-// The sweep follows an owed entry to a new socket file of its engine on a
-// real unix socket, through the production list, removals and pin: the ref
-// ListHostCopies names is the one the manager's pin checks (runtime.OnEngine
-// with the socket file and the ID on /info). Repocket is owed on engine-a's
-// socket file. The engine starts again with a new socket file at its path.
-// With the same ID, the retry goes to the new socket file, the engine's "no
-// such container" there clears the row, and the entry settles. With another
-// ID there, nothing but the list reaches that engine, and the entry and the
-// row stay.
 // sweepSocketEnv is a folder in /tmp, after symlinks, whose docker.sock is
 // the resolved engine (DOCKER_HOST), with no other engine the list reads. It
 // returns that socket's path.
@@ -86,6 +77,15 @@ func sweepSocketStore(t *testing.T) (*store.Store, *services.Manager) {
 	return st, services.NewManager(runtime.NewDockerProvider(), cat, st)
 }
 
+// The sweep follows an owed entry to a new socket file of its engine on a
+// real unix socket, through the production list, removals and sessions: the
+// ref ListHostCopies names is the one the manager's session is pinned to
+// (runtime.OpenEngine, with the socket file and the ID on /info). Repocket
+// is owed on engine-a's socket file. The engine starts again with a new
+// socket file at its path. With the same ID, the retry goes to the new
+// socket file, the engine's "no such container" there clears the row, and
+// the entry settles. With another ID there, nothing but the list reaches
+// that engine, and the entry and the row stay.
 func TestSweepOwedSlugFollowsItsEngineToANewSocketFileOnASocket(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -168,10 +168,12 @@ func TestSweepOwedSlugFollowsItsEngineToANewSocketFileOnASocket(t *testing.T) {
 // its ID on the next read, and an entry with no ID would never be the same
 // engine again (allow.EngineRef.Same). Repocket's copy of Desktop's runs on
 // the resolved engine, which gives engine-a. In the first run /info answers
-// an error and the services' removal fails: the list fails, and nothing is
-// owed or removed. In the second /info works and the removal fails again:
-// the copy goes by ID, and the entry stays owed with the engine's ID. The
-// third run settles it: the engine's "no such container" clears the row.
+// an error and the services' removal fails: the list fails, the container
+// stays, and nothing is owed or removed. In the second /info works and the
+// removal fails again: the copy goes by its ID on engine-a, the row stays,
+// and the run owes exactly the row's entry on engine-a, with the engine's
+// ID. The third run settles it: the engine's "no such container" clears the
+// row.
 func TestSweepOwesNoEntryFromAListWhoseInfoFailed(t *testing.T) {
 	sock := sweepSocketEnv(t)
 	d := sweepSocketEngine(t, sock, "engine-a")
@@ -180,6 +182,10 @@ func TestSweepOwesNoEntryFromAListWhoseInfoFailed(t *testing.T) {
 	st, m := sweepSocketStore(t)
 	if err := st.RecordDeployment(store.Deployment{Slug: "repocket", Name: "cashpilot-repocket", ContainerID: id, Status: "running", Runtime: "existing-docker"}); err != nil {
 		t.Fatal(err)
+	}
+	dep, ok, err := st.GetDeployment("repocket")
+	if err != nil || !ok {
+		t.Fatalf("row %v, %v", ok, err)
 	}
 	var failRemove bool
 	removeSlug := func(ctx context.Context, slug string, ref allow.EngineRef, gen string) error {
@@ -193,9 +199,18 @@ func TestSweepOwesNoEntryFromAListWhoseInfoFailed(t *testing.T) {
 	s.canon = runtime.CanonicalEngine
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	row := func() bool {
+		t.Helper()
+		_, ok, err := st.GetDeployment("repocket")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
 	var carried []store.SweepOwed
 	for n, info := range []int{http.StatusInternalServerError, 0, 0} {
 		d.FailInfoWith(info)
+		d.ResetCalls()
 		failRemove = n < 2
 		run, err := s.removeOurs(ctx, nil, nil, carried)
 		carried = run.owed
@@ -204,21 +219,42 @@ func TestSweepOwesNoEntryFromAListWhoseInfoFailed(t *testing.T) {
 				t.Fatalf("run %d owes %+v, with no ID of the engine", n+1, o)
 			}
 		}
-		if n < 2 && err == nil {
-			t.Fatalf("run %d: no error", n+1)
+		switch n {
+		case 0:
+			if err == nil {
+				t.Fatal("run 1: no error")
+			}
+			if _, ok := d.Container(id); !ok || len(run.owed) != 0 || len(run.removed) != 0 {
+				t.Fatalf("run 1: container there %v, owed %+v, removed %q", ok, run.owed, run.removed)
+			}
+		case 1:
+			if err == nil {
+				t.Fatal("run 2: no error")
+			}
+			if _, ok := d.Container(id); ok {
+				t.Fatal("run 2: the copy is still on engine-a")
+			}
+			if !slices.Contains(d.Calls(), "DELETE /containers/"+id) {
+				t.Fatalf("run 2: engine-a was not asked to remove the copy by its ID: %q", d.Calls())
+			}
+			if !row() {
+				t.Fatal("run 2: the row went")
+			}
+			want := store.SweepOwed{Slug: "repocket", Addr: "unix://" + sock, Daemon: "engine-a", Gen: dep.Generation}
+			if len(carried) != 1 || carried[0].Socket == (allow.SocketID{}) {
+				t.Fatalf("run 2 owes %+v, want the row's entry on engine-a", carried)
+			}
+			want.Socket = carried[0].Socket
+			if carried[0] != want {
+				t.Fatalf("run 2 owes %+v, want %+v", carried[0], want)
+			}
+		case 2:
+			if err != nil {
+				t.Fatalf("run 3: %v", err)
+			}
 		}
-		if n == 2 && err != nil {
-			t.Fatalf("run %d: %v", n+1, err)
-		}
 	}
-	_, row, err := st.GetDeployment("repocket")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(carried) != 0 || row {
-		t.Fatalf("owed %+v, row %v; want the entry settled and the row gone", carried, row)
-	}
-	if _, ok := d.Container("cashpilot-repocket"); ok {
-		t.Fatal("the copy stayed")
+	if len(carried) != 0 || row() {
+		t.Fatalf("owed %+v, row %v; want the entry settled and the row gone", carried, row())
 	}
 }
