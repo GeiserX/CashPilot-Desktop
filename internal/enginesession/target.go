@@ -40,6 +40,11 @@ type Target struct {
 	Context, Config, CertPath string
 	TLSVerify, Named          bool
 
+	// Given is the address as DOCKER_HOST, the context or the default
+	// socket named it, before symlinks: a unix socket's path as spelled
+	// there, which tells which runtime's path it was reached through.
+	Given string
+
 	// sock is the held socket file of a unix Host.
 	sock *heldSocket
 }
@@ -100,7 +105,7 @@ func ResolveTarget() (Target, error) {
 			}
 		}
 		t, err := hostTarget(host, cfg)
-		t.APIVersion, t.Named = version, true
+		t.APIVersion, t.Named, t.Given = version, true, host
 		if certs != "" && err == nil {
 			t.CertPath, t.TLSVerify = certs, verify
 		}
@@ -108,7 +113,9 @@ func ResolveTarget() (Target, error) {
 	}
 	ep := dockerhost.Resolve()
 	if ep.SSH != "" {
-		return Target{Context: ep.Context}, fmt.Errorf("the Docker context %s connects over ssh: %w", ep.Context, ErrUnsupported)
+		// The Target names the context and its ssh address, so a caller
+		// can name the engine it skips.
+		return Target{Host: ep.SSH, Context: ep.Context, Named: true}, fmt.Errorf("the Docker context %s connects over ssh: %w", ep.Context, ErrUnsupported)
 	}
 	host := ep.Host
 	if host == "" {
@@ -128,7 +135,7 @@ func ResolveTarget() (Target, error) {
 		cfg = c
 	}
 	t, err := hostTarget(host, cfg)
-	t.APIVersion, t.Named = version, ep.Named
+	t.APIVersion, t.Named, t.Given = version, ep.Named, host
 	if ep.Named {
 		t.Context, t.Config = ep.Context, ep.Config
 	}
@@ -186,6 +193,7 @@ func SocketTarget(path string) (Target, error) {
 	}
 	return Target{
 		Host:       "unix://" + real,
+		Given:      "unix://" + path,
 		APIVersion: strings.TrimSpace(os.Getenv(client.EnvOverrideAPIVersion)),
 		sock:       s,
 	}, nil
