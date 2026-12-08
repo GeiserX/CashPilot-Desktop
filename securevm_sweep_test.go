@@ -156,10 +156,17 @@ func (l *sweepLab) gateState() allow.GateState {
 
 // deploy is the user deploying slug: a row as a deploy writes it, with a
 // new generation over a row that is there too (store.RecordDeployment), and
-// no removal mark. It returns the row's generation.
+// no removal mark. Its container is the lab's copy of slug on the resolved
+// engine (rowIDs). It returns the row's generation.
 func (l *sweepLab) deploy(slug string) string {
 	l.t.Helper()
-	if err := l.st.RecordDeployment(store.Deployment{Slug: slug, Name: "cashpilot-" + slug, Status: "running", Runtime: "existing-docker"}); err != nil {
+	return l.deployID(slug, rowIDs[slug])
+}
+
+// deployID is deploy with the container id.
+func (l *sweepLab) deployID(slug, id string) string {
+	l.t.Helper()
+	if err := l.st.RecordDeployment(store.Deployment{Slug: slug, Name: "cashpilot-" + slug, ContainerID: id, Status: "running", Runtime: "existing-docker"}); err != nil {
 		l.t.Fatal(err)
 	}
 	if err := l.st.ClearRemoved(slug); err != nil {
@@ -362,6 +369,10 @@ func (l *sweepLab) removeID(_ context.Context, c allow.HostCopy) error {
 	}
 	return nil
 }
+
+// rowIDs are the containers the lab's deployment rows name: the ID of the
+// slug's copy of Desktop's on the resolved engine (oursHere for repocket).
+var rowIDs = map[string]string{"repocket": "a1", "honeygain": "h1"}
 
 // sweepID is an install_id, built at run time so no literal looks like a key.
 var sweepID = strings.Repeat("0123456789abcdef", 2)
@@ -1805,6 +1816,31 @@ func settledAll(t *testing.T, l *sweepLab) {
 	}
 }
 
+// The manager's removal takes the row's container, so the record names it
+// at once. Another copy of Desktop's of the slug the first list read there
+// counts only once its removal went: here it stays through the manager and
+// its removal by ID fails, so the record does not name it.
+func TestSweepNamesACopyOnlyOnceItWent(t *testing.T) {
+	l := newSweepLab(t)
+	l.copies = []allow.HostCopy{oursHere, oursHere2}
+	l.deploy("repocket")
+	l.onList = func(n int) {
+		if n == 2 && !slices.Contains(l.copies, oursHere2) {
+			l.copies = append(l.copies, oursHere2)
+		}
+	}
+	l.idErr = errors.New("permission denied")
+	if _, err := l.sweep(); err == nil {
+		t.Fatal("no error")
+	}
+	if !slices.Equal(l.slugs, []string{"repocket"}) || !slices.Equal(l.copies, []allow.HostCopy{oursHere2}) {
+		t.Fatalf("manager %q, left %+v", l.slugs, l.copies)
+	}
+	if rec, _, _ := l.st.GetSecureVMSweep(sweepID); !slices.Equal(rec.Removed, []string{oursHere.Name}) {
+		t.Fatalf("record %+v, want only %s removed", rec, oursHere.Name)
+	}
+}
+
 // A process whose record write failed keeps the entry it still owes in its
 // memory. Another process then reads the copy and removes it through the
 // services, at once or on its next run, and the user deploys the earner
@@ -2506,7 +2542,7 @@ func TestSweepCopyOnAnUnreadEngineGoesOnceItIsReadAgain(t *testing.T) {
 	l := newSweepLab(t)
 	l.at = tcp
 	l.copies = []allow.HostCopy{there}
-	g := l.deploy("repocket")
+	g := l.deployID("repocket", there.ID)
 	l.onList = func(n int) {
 		if n == 1 {
 			l.at = ""

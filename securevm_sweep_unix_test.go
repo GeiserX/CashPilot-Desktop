@@ -258,3 +258,52 @@ func TestSweepOwesNoEntryFromAListWhoseInfoFailed(t *testing.T) {
 		t.Fatalf("owed %+v, row %v; want the entry settled and the row gone", carried, row())
 	}
 }
+
+// The row's container is on another engine: Desktop deployed repocket on
+// engine B, and engine A, the one this process resolves, holds an older
+// copy of Desktop's under another ID. The manager removes by the row's ID,
+// and its "no such container" on A would clear the row of the copy that
+// still runs on B. So the sweep owes no entry on A: A's copy goes by its
+// ID, the row and its generation stay, nothing settles, and the record
+// names the copy only once its removal went.
+func TestSweepRowContainerOnAnotherEngine(t *testing.T) {
+	sock := sweepSocketEnv(t)
+	a := sweepSocketEngine(t, sock, "engine-a")
+	id := a.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:2.6.0", State: "running",
+		Labels: map[string]string{runtime.LabelManaged: "true", runtime.LabelRuntime: "existing-docker", runtime.LabelService: "repocket"}})
+	st, m := sweepSocketStore(t)
+	onB := strings.Repeat("b0", 32)
+	if err := st.RecordDeployment(store.Deployment{Slug: "repocket", Name: "cashpilot-repocket", ContainerID: onB, Status: "running", Runtime: "existing-docker"}); err != nil {
+		t.Fatal(err)
+	}
+	dep, _, err := st.GetDeployment("repocket")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newHostCopySweeper(runtime.ListHostCopies, m.RemoveOnEngine, runtime.RemoveHostCopy, st)
+	s.resolved = runtime.ResolvedEngine
+	s.canon = runtime.CanonicalEngine
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	run, err := s.removeOurs(ctx, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := a.Container(id); ok {
+		t.Fatal("A's copy is still there")
+	}
+	if !slices.Contains(a.Calls(), "DELETE /containers/"+id) || slices.Contains(a.Calls(), "GET /containers/"+onB+"/json") {
+		t.Fatalf("A was asked %q, want A's copy removed by its ID and no inspect of the row's", a.Calls())
+	}
+	after, ok, err := st.GetDeployment("repocket")
+	if err != nil || !ok || after.Generation != dep.Generation {
+		t.Fatalf("row %+v, %v, %v; want it kept", after, ok, err)
+	}
+	marks, err := st.RemovedSlugs()
+	if err != nil || marks["repocket"] {
+		t.Fatalf("marked removed %v, %v", marks["repocket"], err)
+	}
+	if len(run.settled) != 0 || len(run.owed) != 0 || !slices.Equal(run.removed, []string{"cashpilot-repocket"}) {
+		t.Fatalf("settled %+v, owed %+v, removed %q", run.settled, run.owed, run.removed)
+	}
+}

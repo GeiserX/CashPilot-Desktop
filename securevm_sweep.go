@@ -378,10 +378,11 @@ type sweepRun struct {
 // Its entries are the ones carried, which a record or this process still
 // owes, and one for each slug whose copies the first list reads on the
 // resolved engine, with the engine as that list read it and the generation
-// of the slug's deployment row as the store holds it then. A slug with no
-// row has no entry: its copies go by ID below, so one the second list does
-// not read, as on an engine no list reads once the resolved engine moved,
-// stays. The sweep covers the engines Desktop lists: an entry owed on an
+// of the slug's deployment row as the store holds it then, when the row's
+// container is one of those copies. A slug with no row, or whose row names
+// a container the list did not read there, has no entry: its copies go by
+// ID below and its row stays, so one the second list does not read, as on
+// an engine no list reads once the resolved engine moved, stays. The sweep covers the engines Desktop lists: an entry owed on an
 // engine no list reads stays owed until one does. Each entry goes to the
 // manager (removeSlug), pinned to its engine, and only while the engine
 // Desktop resolves is at that address: the manager opens one session there
@@ -394,15 +395,16 @@ type sweepRun struct {
 // manager is not asked again in that run. One the sweep cannot send to its
 // engine stays owed on it when the store holds no row of its generation, and
 // that is no failure: only a list that reads its engine shows its copies
-// gone. One that fails stays owed on its engine. The names of a slug's
-// copies count as removed once an entry of the slug settles by a removal
-// on the engine the first list read them on: the entry read with them, or
-// one carried from an earlier run.
+// gone. One that fails stays owed on its engine. When the manager removes
+// an entry's row, the row's container counts as removed if the first list
+// read it on that engine, and the slug's other copies the first list read
+// there count once the second list reads that engine without them.
 //
 // A second list then finds what is left, and each copy of Desktop's there
 // goes by ID. A copy on the resolved engine gets an entry from its row as it
-// is then, before it goes, unless that entry, with the row's generation, is
-// already owed there. An entry still owed is tried again after that, so its
+// is then, before it goes, when the row's container is one of the slug's
+// copies that list read there, unless that entry, with the row's
+// generation, is already owed there. An entry still owed is tried again after that, so its
 // deployment row goes too, unless a copy of its slug on the resolved engine
 // stayed, or a copy of Desktop's of its slug stayed on the engine the retry
 // would go to. When the second list read the entry's engine and no copy of
@@ -444,7 +446,29 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 	for _, o := range carried {
 		add(o)
 	}
+	// first are the copies of Desktop's the first list read on the resolved
+	// engine, after is the second list once it ran, and took are slug and
+	// engine of each removal the manager made.
+	type place struct {
+		slug string
+		ref  allow.EngineRef
+	}
+	var first []allow.HostCopy
+	var after *allow.Scan
+	var took []place
 	finish := func(err error) (sweepRun, error) {
+		if after != nil {
+			// A copy the first list read counts as removed through the
+			// manager once the second list read its engine without it.
+			for _, c := range first {
+				if slices.ContainsFunc(took, func(p place) bool { return p.slug == c.Slug && p.ref.Same(c.Ref()) }) &&
+					slices.ContainsFunc(after.Read, c.Ref().Same) && !slices.ContainsFunc(after.Copies, func(x allow.HostCopy) bool {
+					return x.ID == c.ID && x.Ref().Same(c.Ref())
+				}) {
+					run.removed = append(run.removed, c.Name)
+				}
+			}
+		}
 		run.owed = slices.SortedFunc(slices.Values(todo), store.CompareOwed)
 		slices.Sort(run.removed)
 		run.removed = slices.Compact(run.removed)
@@ -452,11 +476,22 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 	}
 	gone := func() bool { return keep != nil && !keep() }
 	// entry is slug's entry on the engine ref, with the generation of its
-	// row now.
-	entry := func(slug string, ref allow.EngineRef) (store.SweepOwed, bool, error) {
+	// row now. There is none unless the row's container is one of the
+	// copies of Desktop's of slug that list read on that engine: the manager
+	// removes by the row's container ID, and its "no such container" on an
+	// engine that never held it would clear the row of a copy that runs on
+	// another one. A refresh that writes another ID gives the row another
+	// generation, so an entry carried from an earlier run keeps this check.
+	// Without an entry, the copies go by ID and the row stays.
+	entry := func(slug string, ref allow.EngineRef, list allow.Scan) (store.SweepOwed, bool, error) {
 		dep, ok, err := s.store.GetDeployment(slug)
-		if err != nil || !ok {
+		if err != nil || !ok || dep.ContainerID == "" {
 			return store.SweepOwed{}, false, err
+		}
+		if !slices.ContainsFunc(list.Copies, func(c allow.HostCopy) bool {
+			return c.Ours && c.Engine == "" && c.Slug == slug && c.ID == dep.ContainerID && (c.Ref() == ref || c.Ref().Same(ref))
+		}) {
+			return store.SweepOwed{}, false, nil
 		}
 		return store.SweepOwed{Slug: slug, Addr: ref.Addr, Socket: ref.Socket, Daemon: ref.Daemon, Gen: dep.Generation}, true, nil
 	}
@@ -476,17 +511,17 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		return finish(errSweepInstallGone)
 	}
 	saw(scan)
-	names, at := map[string][]string{}, map[string]allow.EngineRef{}
+	at := map[string]allow.EngineRef{}
 	for _, c := range scan.Copies {
 		if c.Ours && c.Engine == "" {
-			names[c.Slug] = append(names[c.Slug], c.Name)
 			at[c.Slug] = c.Ref()
+			first = append(first, c)
 		}
 	}
 	// read are the entries read with the first list's copies.
 	read := map[store.SweepOwed]bool{}
 	for _, slug := range slices.Sorted(maps.Keys(at)) {
-		o, ok, err := entry(slug, at[slug])
+		o, ok, err := entry(slug, at[slug], scan)
 		if err != nil {
 			return finish(err)
 		}
@@ -563,17 +598,27 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 			delete(failed, o)
 			return nil
 		}
+		// row is the container the manager removes by its ID.
+		row := ""
+		if err == nil && o.Gen != "" {
+			if dep, ok, derr := s.store.GetDeployment(o.Slug); derr == nil && ok && dep.Generation == o.Gen {
+				row = dep.ContainerID
+			}
+		}
 		if err == nil {
 			err = s.removeSlug(ctx, o.Slug, ref, o.Gen)
 		}
 		switch {
 		case err == nil:
-			// The manager removed the row and its copy on ref's engine, so
-			// the copies the first list read of the slug there went with
-			// it: those read with o, and those of a carried entry whose
-			// engine is the one the list read them on.
-			if read[o] || (len(names[o.Slug]) > 0 && at[o.Slug].Same(ref)) {
-				run.removed = append(run.removed, names[o.Slug]...)
+			// The manager removed the row and its container on ref's
+			// engine, so that container, if the first list read it there,
+			// is gone. The slug's other copies the first list read there
+			// count once the second list reads that engine without them.
+			took = append(took, place{o.Slug, ref})
+			for _, c := range first {
+				if row != "" && c.ID == row && c.Slug == o.Slug && c.Ref().Same(ref) {
+					run.removed = append(run.removed, c.Name)
+				}
 			}
 		case errors.Is(err, services.ErrDeploymentSuperseded):
 			// The row is gone or replaced, but its copy may still run on o's
@@ -595,21 +640,18 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 			return finish(err)
 		}
 	}
-	after, err := s.list(ctx)
+	second, err := s.list(ctx)
 	if err != nil {
 		return finish(errors.Join(append(orderedErrs(failed), err)...))
 	}
-	run.left = allow.Scan{Skipped: after.Skipped, Read: after.Read}
-	saw(after)
+	after = &second
+	run.left = allow.Scan{Skipped: second.Skipped, Read: second.Read}
+	saw(second)
 	stays := map[string]bool{}
 	// kept are slug and engine of each copy of Desktop's still there, as the
 	// second list read it.
-	type place struct {
-		slug string
-		ref  allow.EngineRef
-	}
 	var kept []place
-	for _, c := range after.Copies {
+	for _, c := range second.Copies {
 		if !c.Ours {
 			run.left.Copies = append(run.left.Copies, c)
 			continue
@@ -623,7 +665,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		if c.Engine == "" {
 			// The row as it is now: an entry of an older generation owed
 			// here does not stand for it.
-			late, owe, err = entry(c.Slug, ref)
+			late, owe, err = entry(c.Slug, ref, second)
 			if err == nil && owe && slices.ContainsFunc(todo, func(o store.SweepOwed) bool {
 				return o.Slug == late.Slug && o.Gen == late.Gen && o.Ref().Same(ref)
 			}) {
@@ -669,13 +711,13 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 	clean = func(o store.SweepOwed) bool {
 		// Same is never true of a ref that names nothing to check, so such
 		// an entry is never clean.
-		return slices.ContainsFunc(after.Read, o.Ref().Same) && !keptOn(o.Slug, o.Ref())
+		return slices.ContainsFunc(second.Read, o.Ref().Same) && !keptOn(o.Slug, o.Ref())
 	}
 	var now allow.EngineRef
 	if s.resolved != nil {
 		if addr, err := s.resolved(); err == nil {
 			addr = s.engine(addr)
-			for _, ref := range after.Read {
+			for _, ref := range second.Read {
 				if ref.Addr == addr {
 					now = ref
 					break
