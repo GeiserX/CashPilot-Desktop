@@ -2,11 +2,19 @@ package runtime
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -152,6 +160,116 @@ func TestPinDialsThroughTheClientsOwnDial(t *testing.T) {
 	defer mu.Unlock()
 	if len(dials) != 2 || l.d.Conns() != 2 || dials[0] != want || dials[1] != want {
 		t.Fatalf("dials %q for %d connections, want one %q for each", dials, l.d.Conns(), want)
+	}
+}
+
+// A pinned request over tcp goes only to the engine's own address, never
+// through a proxy. With HTTP_PROXY and HTTPS_PROXY set and DOCKER_HOST
+// naming an engine that is not on loopback, the transport sends every
+// request to the proxy. A pinned remove there fails with ErrEngineChanged
+// and the proxy gets no connection, with a port in DOCKER_HOST or the
+// scheme's own (gate.direct). An unpinned request goes through the proxy,
+// as any client's does. The transport reads the proxy variables once in a
+// process, so each case runs in a process of its own.
+func TestPinnedRequestNeverGoesThroughAProxy(t *testing.T) {
+	if host := os.Getenv(pinProxyHostEnv); host != "" {
+		pinProxyCase(t, host)
+		return
+	}
+	for _, host := range []string{"tcp://203.0.113.5:2375", "tcp://203.0.113.5"} {
+		t.Run(host, func(t *testing.T) {
+			cmd := exec.Command(os.Args[0], "-test.run=^TestPinnedRequestNeverGoesThroughAProxy$", "-test.count=1")
+			cmd.Env = append(os.Environ(), pinProxyHostEnv+"="+host)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+		})
+	}
+}
+
+// pinProxyHostEnv names the DOCKER_HOST of the process that runs one case
+// of TestPinnedRequestNeverGoesThroughAProxy.
+const pinProxyHostEnv = "CASHPILOT_TEST_PIN_PROXY_HOST"
+
+// pinProxyCase runs one case of TestPinnedRequestNeverGoesThroughAProxy:
+// the engine is a fake on loopback, and the proxy in front of it counts the
+// connections it gets.
+func pinProxyCase(t *testing.T, host string) {
+	engine := harness.NewDocker()
+	t.Cleanup(engine.Close)
+	engine.SetEngineID("engine-a", false)
+	id := engine.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:1", State: "running"})
+	forward := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: strings.TrimPrefix(engine.Host(), "tcp://")})
+	var conns atomic.Int32
+	proxy := httptest.NewUnstartedServer(forward)
+	proxy.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			conns.Add(1)
+		}
+	}
+	proxy.Start()
+	t.Cleanup(proxy.Close)
+	for key, value := range map[string]string{"DOCKER_HOST": host, "DOCKER_CONTEXT": "", "DOCKER_CONFIG": t.TempDir(), "DOCKER_TLS_VERIFY": "",
+		"DOCKER_CERT_PATH": "", "DOCKER_API_VERSION": "", "HTTP_PROXY": proxy.URL, "HTTPS_PROXY": proxy.URL, "NO_PROXY": "", "REQUEST_METHOD": ""} {
+		t.Setenv(key, value)
+		if lower := strings.ToLower(key); key != "REQUEST_METHOD" && lower != key {
+			t.Setenv(lower, value)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	pinned, err := dockerClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pinned.Close()
+	ref := allow.EngineRef{Addr: host, Daemon: "engine-a"}
+	if _, err := pinned.ContainerRemove(OnEngine(ctx, ref), id, client.ContainerRemoveOptions{Force: true}); !errors.Is(err, ErrEngineChanged) {
+		t.Fatalf("pinned through the proxy: %v, want the engine-changed refusal", err)
+	}
+	if n := conns.Load(); n != 0 {
+		t.Fatalf("the proxy got %d connections from the pinned remove", n)
+	}
+	if _, ok := engine.Container(id); !ok {
+		t.Fatal("the container went")
+	}
+	unpinned, err := dockerClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unpinned.Close()
+	if _, err := unpinned.ContainerList(ctx, client.ContainerListOptions{All: true}); err != nil {
+		t.Fatalf("unpinned through the proxy: %v", err)
+	}
+	if conns.Load() == 0 {
+		t.Fatal("the unpinned list did not go through the proxy")
+	}
+}
+
+// direct is the address the transport dials for an engine when no proxy is
+// in the way: the one DOCKER_HOST names, with the scheme's port, 80 or 443
+// with TLS, when it names none.
+func TestPinDirectAddress(t *testing.T) {
+	for _, c := range []struct {
+		host string
+		tls  bool
+		want string
+	}{
+		{"tcp://203.0.113.5:2375", false, "203.0.113.5:2375"},
+		{"tcp://203.0.113.5:2376", true, "203.0.113.5:2376"},
+		{"tcp://203.0.113.5", false, "203.0.113.5:80"},
+		{"tcp://203.0.113.5", true, "203.0.113.5:443"},
+		{"tcp://[2001:db8::5]", false, "[2001:db8::5]:80"},
+		{"tcp://[2001:db8::5]:2376", true, "[2001:db8::5]:2376"},
+		{"tcp://engine.example", true, "engine.example:443"},
+	} {
+		g := &gate{}
+		if c.tls {
+			g.tls = &tls.Config{}
+		}
+		if got := g.direct(c.host); got != c.want {
+			t.Errorf("direct(%q), TLS %v = %q, want %q", c.host, c.tls, got, c.want)
+		}
 	}
 }
 
