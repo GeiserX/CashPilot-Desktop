@@ -79,6 +79,18 @@ func TestDeploySetsInitFromWhatTheImageRuns(t *testing.T) {
 	if got := created(map[string]any{"Entrypoint": []string{"/init"}}, []string{"/app/run"}); got == nil || !*got {
 		t.Fatalf("the catalog replaced the image's /init, yet the earner has no init: %v", got)
 	}
+	// A catalog entry that sets docker.init: false (ProxyLite) opts out even for a plain image.
+	fake := &fakeDocker{imageConfig: map[string]any{"Entrypoint": []string{"/app/main"}}}
+	fake.start(t)
+	spec := deploySpec("proxylite")
+	noInit := false
+	spec.Service.Docker.Init = &noInit
+	if _, err := (&DockerProvider{}).Deploy(context.Background(), spec, nil); err != nil {
+		t.Fatalf("Deploy with init=false: %v", err)
+	}
+	if got := createdHostConfig(t, fake).Init; got == nil || *got {
+		t.Fatalf("catalog docker.init=false still got Docker's init: %v", got)
+	}
 }
 
 // A proxied copy is created on its own path (deployProxied), so it gets the same.
@@ -98,6 +110,16 @@ func TestProxiedEarnerSetsInitFromWhatTheImageRuns(t *testing.T) {
 	}
 	if got := earnerInit([]string{"/usr/bin/tini", "--"}); got == nil || *got {
 		t.Fatalf("a tini image got Docker's init too: %v", got)
+	}
+	f := newFakeTunnelDocker()
+	req := deployRequest()
+	noInit := false
+	req.Service.Docker.Init = &noInit
+	if _, err := deployProxied(context.Background(), f, req); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.containers["cashpilot-earner-p3"].opts.HostConfig.Init; got == nil || *got {
+		t.Fatalf("proxied earner with catalog docker.init=false still got Docker's init: %v", got)
 	}
 }
 

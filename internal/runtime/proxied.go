@@ -1299,7 +1299,7 @@ func deployProxied(ctx context.Context, d tunnelDocker, req ProxiedDeploy) (Exit
 		removeSidecar(d, sidecarID)
 		return Exit{}, err
 	}
-	applyInit(opts.HostConfig, bringsOwnInit(entrypoint, cmd, opts.Config.Entrypoint, opts.Config.Cmd), facts.OSType)
+	applyInit(opts.HostConfig, catalogDisablesInit(req.Service) || bringsOwnInit(entrypoint, cmd, opts.Config.Entrypoint, opts.Config.Cmd), facts.OSType)
 	// With CASHPILOT_EARNER_SECRETS=file the secret values reach the copy as a file
 	// (secretenv.go). The env is the one earnerCreate built, from the config itself.
 	secrets := planSecrets(req.Service, req.Slug, envMap(opts.Config.Env), opts.Config.Cmd, opts.Config.Entrypoint, run, ArchFamily(facts.Architecture))

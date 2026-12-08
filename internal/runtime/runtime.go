@@ -433,7 +433,7 @@ func (p *DockerProvider) Deploy(ctx context.Context, spec DeploySpec, progress f
 	if bootsInitSystem(inspected.Config.Entrypoint, inspected.Config.Cmd, config.Entrypoint, config.Cmd) {
 		return ContainerInfo{}, errors.New(i18n.T("go.runtime.deploy.initImage", "image", image, "tag", "':lite'"))
 	}
-	applyInit(hostConfig, bringsOwnInit(inspected.Config.Entrypoint, inspected.Config.Cmd, config.Entrypoint, config.Cmd), facts.OSType)
+	applyInit(hostConfig, catalogDisablesInit(svc) || bringsOwnInit(inspected.Config.Entrypoint, inspected.Config.Cmd, config.Entrypoint, config.Cmd), facts.OSType)
 	// With CASHPILOT_EARNER_SECRETS=file the secret values leave the config here and
 	// reach the container as a file after the create (secretenv.go).
 	secrets := planSecrets(svc, spec.Slug, env, config.Cmd, config.Entrypoint,
@@ -2115,6 +2115,12 @@ var ownInits = map[string]bool{
 func bringsOwnInit(imageEntrypoint, imageCmd, entrypoint, cmd []string) bool {
 	first := mainProgram(imageEntrypoint, imageCmd, entrypoint, cmd)
 	return first == "/init" || ownInits[path.Base(first)]
+}
+
+// catalogDisablesInit reports whether the catalog entry explicitly opted out of
+// Docker's init (docker.init: false).
+func catalogDisablesInit(svc catalog.Service) bool {
+	return svc.Docker.Init != nil && !*svc.Docker.Init
 }
 
 // CatalogBringsOwnInit is bringsOwnInit for a file that cannot inspect the image,
