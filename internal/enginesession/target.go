@@ -1,0 +1,192 @@
+package enginesession
+
+import (
+	"crypto/tls"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	goruntime "runtime"
+	"strings"
+
+	"github.com/docker/go-connections/tlsconfig"
+	"github.com/moby/moby/client"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/dockerhost"
+	"github.com/GeiserX/CashPilot-Desktop/internal/engineid"
+)
+
+// Target is one frozen resolution of how to reach one engine. Nothing in it
+// is resolved again: Open dials Host, through the held socket file on a unix
+// socket, with TLS over tcp when TLS is set.
+type Target struct {
+	// Host is unix:///abs, the socket's path after symlinks, or
+	// tcp://h:p[/base]. An https:// address arrives here as tcp:// with TLS.
+	Host string
+	// TLS is the TLS the session speaks over tcp; nil is plain HTTP. Never
+	// set on a unix socket.
+	TLS *tls.Config
+	// APIVersion is DOCKER_API_VERSION as it was read; "" negotiates the
+	// version with the engine.
+	APIVersion string
+
+	// How Desktop reached the engine, for the command a user runs to remove
+	// a copy there. Context is the Docker context that named it, and Config
+	// the CLI config folder whose context store holds it, both "" unless a
+	// context named it. CertPath is DOCKER_CERT_PATH, absolute, and
+	// TLSVerify whether DOCKER_TLS_VERIFY was set, when DOCKER_HOST named a
+	// tcp engine with that TLS. Named is an engine DOCKER_HOST or a context
+	// named, not a guess from the home folder or the default socket.
+	Context, Config, CertPath string
+	TLSVerify, Named          bool
+
+	// sock is the held socket file of a unix Host.
+	sock *heldSocket
+}
+
+// Close lets go of the held socket file. Sessions open on it keep their
+// connection; a new Open on t fails.
+func (t Target) Close() error {
+	if t.sock == nil {
+		return nil
+	}
+	return t.sock.Close()
+}
+
+// Socket is the socket file t holds, zero over tcp.
+func (t Target) Socket() (id engineid.SocketID) {
+	if t.sock != nil {
+		id = t.sock.id
+	}
+	return id
+}
+
+// ResolveTarget resolves the engine Desktop works with, once: DOCKER_HOST
+// with DOCKER_CERT_PATH and DOCKER_TLS_VERIFY, else the current Docker
+// context with its TLS (dockerhost.Resolve), else dockerhost.DefaultSocket
+// or the runtime socket dockerhost finds in the home folder. It reads
+// DOCKER_API_VERSION once too.
+//
+// DOCKER_CERT_PATH is DOCKER_HOST's TLS, made absolute, and only for a tcp
+// or https engine: a unix socket speaks plain HTTP. https:// becomes tcp://
+// with TLS, and with no TLS material it fails with ErrNoTLS. ssh and npipe
+// fail with ErrUnsupported, and no engine at all with ErrNoTarget. On a
+// unix socket the file is opened and held (SocketTarget); when that fails,
+// the Target returned with the error still names Host and Named, so a caller
+// can tell a named engine that is not running from a guess.
+func ResolveTarget() (Target, error) {
+	version := strings.TrimSpace(os.Getenv(client.EnvOverrideAPIVersion))
+	if host := os.Getenv(client.EnvOverrideHost); host != "" {
+		var cfg *tls.Config
+		var certs string
+		verify := os.Getenv(client.EnvTLSVerify) != ""
+		if c := os.Getenv(client.EnvOverrideCertPath); c != "" && overTCP(host) {
+			// The client reads a relative folder from Desktop's working
+			// directory; a command runs in a terminal with its own.
+			certs = c
+			if abs, err := filepath.Abs(c); err == nil {
+				certs = abs
+			}
+			var err error
+			cfg, err = tlsconfig.Client(tlsconfig.Options{
+				CAFile:             filepath.Join(certs, "ca.pem"),
+				CertFile:           filepath.Join(certs, "cert.pem"),
+				KeyFile:            filepath.Join(certs, "key.pem"),
+				InsecureSkipVerify: !verify,
+				MinVersion:         tls.VersionTLS12,
+			})
+			if err != nil {
+				return Target{Host: host, Named: true}, fmt.Errorf("configure TLS from %s=%s: %w", client.EnvOverrideCertPath, c, err)
+			}
+		}
+		t, err := hostTarget(host, cfg)
+		t.APIVersion, t.Named = version, true
+		if certs != "" && err == nil {
+			t.CertPath, t.TLSVerify = certs, verify
+		}
+		return t, err
+	}
+	ep := dockerhost.Resolve()
+	if ep.SSH != "" {
+		return Target{Context: ep.Context}, fmt.Errorf("the Docker context %s connects over ssh: %w", ep.Context, ErrUnsupported)
+	}
+	host := ep.Host
+	if host == "" {
+		if goruntime.GOOS == "windows" || dockerhost.DefaultSocket == "" {
+			// The SDK's default there is a named pipe, which a session
+			// cannot dial, and its default is never taken silently.
+			return Target{}, ErrNoTarget
+		}
+		host = "unix://" + dockerhost.DefaultSocket
+	}
+	var cfg *tls.Config
+	if ep.TLS != nil && overTCP(host) {
+		c, err := ep.TLS.Config()
+		if err != nil {
+			return Target{Host: host, Named: ep.Named}, fmt.Errorf("could not read the TLS files of the Docker context %s: %w", ep.Context, err)
+		}
+		cfg = c
+	}
+	t, err := hostTarget(host, cfg)
+	t.APIVersion, t.Named = version, ep.Named
+	if ep.Named {
+		t.Context, t.Config = ep.Context, ep.Config
+	}
+	return t, err
+}
+
+// overTCP reports a host the session reaches over tcp: tcp:// or https://.
+func overTCP(host string) bool {
+	return strings.HasPrefix(host, "tcp://") || strings.HasPrefix(host, "https://")
+}
+
+// hostTarget is the Target of host, with cfg as its TLS over tcp. A unix
+// socket is opened and held (SocketTarget). https:// becomes tcp:// and
+// needs cfg. On an error the Target still names host.
+func hostTarget(host string, cfg *tls.Config) (Target, error) {
+	scheme, rest, ok := strings.Cut(host, "://")
+	switch {
+	case !ok || rest == "":
+		return Target{Host: host}, fmt.Errorf("%q: %w", host, ErrUnsupported)
+	case scheme == "unix":
+		t, err := SocketTarget(rest)
+		if err != nil {
+			return Target{Host: host}, err
+		}
+		return t, nil
+	case scheme == "https" && cfg == nil:
+		return Target{Host: host}, fmt.Errorf("%s: %w", host, ErrNoTLS)
+	case scheme == "tcp" || scheme == "https":
+		u, err := url.Parse("tcp://" + rest)
+		if err != nil || u.Host == "" {
+			return Target{Host: host}, fmt.Errorf("%q: %w", host, ErrUnsupported)
+		}
+		return Target{Host: "tcp://" + u.Host + strings.TrimSuffix(u.Path, "/"), TLS: cfg}, nil
+	}
+	return Target{Host: host}, fmt.Errorf("%s: %w", host, ErrUnsupported)
+}
+
+// SocketTarget is the engine on the unix socket at path. The path is
+// followed through its symlinks once (Canonical), and the socket file there
+// is opened and held without following a link (openSocket), so every
+// session on the Target dials that file, and the Ref carries its device and
+// inode. A missing path fails with an error that wraps fs.ErrNotExist.
+// DOCKER_API_VERSION is read once, as ResolveTarget reads it.
+func SocketTarget(path string) (Target, error) {
+	if path == "" {
+		return Target{}, ErrNoTarget
+	}
+	real, err := realPath(path)
+	if err != nil {
+		return Target{}, err
+	}
+	s, err := openSocket(real)
+	if err != nil {
+		return Target{}, err
+	}
+	return Target{
+		Host:       "unix://" + real,
+		APIVersion: strings.TrimSpace(os.Getenv(client.EnvOverrideAPIVersion)),
+		sock:       s,
+	}, nil
+}
