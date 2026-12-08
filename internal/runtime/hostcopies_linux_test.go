@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -84,10 +85,16 @@ func TestRemoveHostCopyRelinkedAfterTheCheck(t *testing.T) {
 
 // While a link to another engine comes and goes at the socket's path, a
 // remove that reports success has removed the copy on the engine that
-// listed it, every time.
+// listed it, every time. The test proves its own race: the swapping runs
+// before the removes start and keeps running through them, and one remove
+// made while the swapping waits with A's own socket at the path succeeds.
 func TestRemoveHostCopyWhileTheSocketIsRelinked(t *testing.T) {
 	l := newRelinkLab(t)
 	stop, done := make(chan struct{}), make(chan struct{})
+	// pause parks the swapping at the top of a cycle, where A's own socket
+	// is at the path, until the channel it carries closes.
+	pause := make(chan chan struct{})
+	var swaps atomic.Int64
 	var mu sync.Mutex
 	var swapErr error
 	go func() {
@@ -97,6 +104,12 @@ func TestRemoveHostCopyWhileTheSocketIsRelinked(t *testing.T) {
 			select {
 			case <-stop:
 				return
+			case release := <-pause:
+				select {
+				case <-release:
+				case <-stop:
+					return
+				}
 			default:
 			}
 			err := os.Rename(l.sockA, l.sockA+".old")
@@ -115,6 +128,7 @@ func TestRemoveHostCopyWhileTheSocketIsRelinked(t *testing.T) {
 				mu.Unlock()
 				return
 			}
+			swaps.Add(1)
 		}
 	}()
 	defer func() {
@@ -123,7 +137,46 @@ func TestRemoveHostCopyWhileTheSocketIsRelinked(t *testing.T) {
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	stopped := func(why string) {
+		t.Helper()
+		mu.Lock()
+		defer mu.Unlock()
+		t.Fatalf("%s: swaps %d, error %v", why, swaps.Load(), swapErr)
+	}
+	for swaps.Load() < 1 {
+		select {
+		case <-done:
+			stopped("the swapping stopped before it began")
+		case <-ctx.Done():
+			stopped("the swapping never began")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	reseed := func() string {
+		return l.a.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:2.6.0", Labels: desktopLabels, State: "running"})
+	}
 	c := l.c
+	// One remove while the swapping waits with A's socket at the path: it
+	// must succeed, so a remove that always fails cannot pass this test.
+	release := make(chan struct{})
+	select {
+	case pause <- release:
+	case <-done:
+		stopped("the swapping stopped before the checkpoint")
+	case <-ctx.Done():
+		stopped("the swapping never reached the checkpoint")
+	}
+	if err := RemoveHostCopy(ctx, c); err != nil {
+		close(release)
+		t.Fatalf("with A's own socket at the path: %v", err)
+	}
+	if _, ok := l.a.Container(c.ID); ok {
+		close(release)
+		t.Fatal("with A's own socket at the path, the copy is still there")
+	}
+	c.ID = reseed()
+	close(release)
+	before := swaps.Load()
 	removed := 0
 	for i := 0; i < 300 && removed < 20; i++ {
 		err := RemoveHostCopy(ctx, c)
@@ -134,7 +187,11 @@ func TestRemoveHostCopyWhileTheSocketIsRelinked(t *testing.T) {
 			t.Fatalf("attempt %d: the remove reported success and the copy is still there", i)
 		}
 		removed++
-		c.ID = l.a.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:2.6.0", Labels: desktopLabels, State: "running"})
+		c.ID = reseed()
+	}
+	t.Logf("%d removes succeeded while the socket was relinked", removed)
+	if swaps.Load() == before {
+		stopped("no swap ran while the removes ran")
 	}
 	mu.Lock()
 	defer mu.Unlock()
