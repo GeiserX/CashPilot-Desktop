@@ -21,7 +21,8 @@ import (
 // socket, with TLS over tcp when TLS is set.
 type Target struct {
 	// Host is unix:///abs, the socket's path after symlinks, or
-	// tcp://h:p[/base]. An https:// address arrives here as tcp:// with TLS.
+	// tcp://h:p[/base]. An http:// address arrives here as tcp://, and an
+	// https:// one as tcp:// with TLS.
 	Host string
 	// TLS is the TLS the session speaks over tcp; nil is plain HTTP. Never
 	// set on a unix socket.
@@ -72,9 +73,10 @@ func (t Target) Socket() (id engineid.SocketID) {
 // or the runtime socket dockerhost finds in the home folder. It reads
 // DOCKER_API_VERSION once too.
 //
-// DOCKER_CERT_PATH is DOCKER_HOST's TLS, made absolute, and only for a tcp
-// or https engine: a unix socket speaks plain HTTP. https:// becomes tcp://
-// with TLS, and with no TLS material it fails with ErrNoTLS. ssh and npipe
+// DOCKER_CERT_PATH is DOCKER_HOST's TLS, made absolute, and only for a tcp,
+// http or https engine: a unix socket speaks plain HTTP. http:// is tcp://
+// as the SDK reads it, and https:// becomes tcp:// with TLS; with no TLS
+// material it fails with ErrNoTLS. ssh and npipe
 // fail with ErrUnsupported, and no engine at all with ErrNoTarget. On a
 // unix socket the file is opened and held (SocketTarget); when that fails,
 // the Target returned with the error still names Host and Named, so a caller
@@ -142,14 +144,16 @@ func ResolveTarget() (Target, error) {
 	return t, err
 }
 
-// overTCP reports a host the session reaches over tcp: tcp:// or https://.
+// overTCP reports a host the session reaches over tcp: tcp://, http:// or
+// https://.
 func overTCP(host string) bool {
-	return strings.HasPrefix(host, "tcp://") || strings.HasPrefix(host, "https://")
+	return strings.HasPrefix(host, "tcp://") || strings.HasPrefix(host, "http://") || strings.HasPrefix(host, "https://")
 }
 
 // hostTarget is the Target of host, with cfg as its TLS over tcp. A unix
-// socket is opened and held (SocketTarget). https:// becomes tcp:// and
-// needs cfg. On an error the Target still names host.
+// socket is opened and held (SocketTarget). http:// is tcp://, as the SDK
+// dials both over tcp, and https:// becomes tcp:// and needs cfg. On an
+// error the Target still names host.
 func hostTarget(host string, cfg *tls.Config) (Target, error) {
 	scheme, rest, ok := strings.Cut(host, "://")
 	switch {
@@ -163,7 +167,7 @@ func hostTarget(host string, cfg *tls.Config) (Target, error) {
 		return t, nil
 	case scheme == "https" && cfg == nil:
 		return Target{Host: host}, fmt.Errorf("%s: %w", host, ErrNoTLS)
-	case scheme == "tcp" || scheme == "https":
+	case scheme == "tcp" || scheme == "http" || scheme == "https":
 		u, err := url.Parse("tcp://" + rest)
 		if err != nil || u.Host == "" {
 			return Target{Host: host}, fmt.Errorf("%q: %w", host, ErrUnsupported)
