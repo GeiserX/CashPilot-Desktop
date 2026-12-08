@@ -99,13 +99,15 @@ func TestBasePathAndHost(t *testing.T) {
 			t.Fatalf("Host headers %q, want %s", d.Hosts(), addr)
 		}
 	}
-	u, tu := unixEngine(t, "engine-u")
-	open(t, tu)
-	for _, h := range u.Hosts() {
-		if h != client.DummyHost {
-			t.Fatalf("Host headers on a unix socket %q", u.Hosts())
+	t.Run("unix", func(t *testing.T) {
+		u, tu := unixEngine(t, "engine-u")
+		open(t, tu)
+		for _, h := range u.Hosts() {
+			if h != client.DummyHost {
+				t.Fatalf("Host headers on a unix socket %q", u.Hosts())
+			}
 		}
-	}
+	})
 }
 
 // #3. Ping, both reads of /info, a list, an inspect, a stop, a remove and
@@ -403,25 +405,32 @@ func TestPodmanPerReadID(t *testing.T) {
 // #12. A Target with no address is an error, never the default socket: an
 // engine listening there gets no connection.
 func TestEmptyTargetIsError(t *testing.T) {
-	d, _ := unixEngine(t, "engine-a")
-	saved := dockerhost.DefaultSocket
-	dockerhost.DefaultSocket = strings.TrimPrefix(d.Host(), "unix://")
-	t.Cleanup(func() { dockerhost.DefaultSocket = saved })
-	if s, err := Open(testCtx(t), Target{}, pass); !errors.Is(err, ErrNoTarget) {
-		if s != nil {
-			s.Close()
+	emptyIsError := func(t *testing.T) {
+		t.Helper()
+		if s, err := Open(testCtx(t), Target{}, pass); !errors.Is(err, ErrNoTarget) {
+			if s != nil {
+				s.Close()
+			}
+			t.Fatalf("Open(Target{}): %v, want ErrNoTarget", err)
 		}
-		t.Fatalf("Open(Target{}): %v, want ErrNoTarget", err)
+		if _, err := SocketTarget(""); !errors.Is(err, ErrNoTarget) {
+			t.Fatalf("SocketTarget(\"\"): %v, want ErrNoTarget", err)
+		}
 	}
-	if _, err := SocketTarget(""); !errors.Is(err, ErrNoTarget) {
-		t.Fatalf("SocketTarget(\"\"): %v, want ErrNoTarget", err)
-	}
-	if _, err := Open(testCtx(t), Target{Host: d.Host()}, pass); !errors.Is(err, ErrNoTarget) {
-		t.Fatalf("a unix Target with no held socket: %v, want ErrNoTarget", err)
-	}
-	if n := d.Conns(); n != 0 {
-		t.Fatalf("%d connections, want 0", n)
-	}
+	emptyIsError(t)
+	t.Run("an engine at the default socket", func(t *testing.T) {
+		d, _ := unixEngine(t, "engine-a")
+		saved := dockerhost.DefaultSocket
+		dockerhost.DefaultSocket = strings.TrimPrefix(d.Host(), "unix://")
+		t.Cleanup(func() { dockerhost.DefaultSocket = saved })
+		emptyIsError(t)
+		if _, err := Open(testCtx(t), Target{Host: d.Host()}, pass); !errors.Is(err, ErrNoTarget) {
+			t.Fatalf("a unix Target with no held socket: %v, want ErrNoTarget", err)
+		}
+		if n := d.Conns(); n != 0 {
+			t.Fatalf("%d connections, want 0", n)
+		}
+	})
 }
 
 // OpenPinned refuses an engine that is not the one it was pinned to, before
@@ -429,25 +438,23 @@ func TestEmptyTargetIsError(t *testing.T) {
 // for an engine with no ID, another address, and a ref that names nothing.
 // The engine it was pinned to opens.
 func TestOpenPinnedRefusals(t *testing.T) {
-	t.Run("the same engine", func(t *testing.T) {
-		for _, e := range engines {
+	for _, e := range engines {
+		t.Run("the same engine/"+e.name, func(t *testing.T) {
 			_, tg := e.open(t, "engine-a")
 			s, err := OpenPinned(testCtx(t), tg, engineid.Ref{Addr: tg.Host, Socket: tg.Socket(), Daemon: "engine-a"}, pass)
 			if err != nil {
-				t.Fatalf("%s: %v", e.name, err)
+				t.Fatal(err)
 			}
 			s.Close()
-		}
-	})
-	t.Run("another ID", func(t *testing.T) {
-		for _, e := range engines {
+		})
+		t.Run("another ID/"+e.name, func(t *testing.T) {
 			d, tg := e.open(t, "engine-b")
 			if _, err := OpenPinned(testCtx(t), tg, engineid.Ref{Addr: tg.Host, Socket: tg.Socket(), Daemon: "engine-a"}, pass); !errors.Is(err, ErrEngineChanged) {
-				t.Fatalf("%s: %v, want ErrEngineChanged", e.name, err)
+				t.Fatalf("%v, want ErrEngineChanged", err)
 			}
 			sameCalls(t, d, openCalls...)
-		}
-	})
+		})
+	}
 	t.Run("no ID now", func(t *testing.T) {
 		d, tg := unixEngine(t, "engine-a")
 		d.FailInfo(true)
@@ -472,17 +479,17 @@ func TestOpenPinnedRefusals(t *testing.T) {
 		}
 		s.Close()
 	})
-	t.Run("another address", func(t *testing.T) {
-		for _, e := range engines {
+	for _, e := range engines {
+		t.Run("another address/"+e.name, func(t *testing.T) {
 			d, tg := e.open(t, "engine-a")
 			if _, err := OpenPinned(testCtx(t), tg, engineid.Ref{Addr: tg.Host + "0", Socket: tg.Socket(), Daemon: "engine-a"}, pass); !errors.Is(err, ErrEngineChanged) {
-				t.Fatalf("%s: %v, want ErrEngineChanged", e.name, err)
+				t.Fatalf("%v, want ErrEngineChanged", err)
 			}
 			if n := d.Conns(); n != 0 {
-				t.Fatalf("%s: %d connections, want 0", e.name, n)
+				t.Fatalf("%d connections, want 0", n)
 			}
-		}
-	})
+		})
+	}
 	t.Run("nothing to check", func(t *testing.T) {
 		d, tg := tcpEngine(t, "")
 		if _, err := OpenPinned(testCtx(t), tg, engineid.Ref{Addr: tg.Host}, pass); !errors.Is(err, ErrEngineChanged) {
