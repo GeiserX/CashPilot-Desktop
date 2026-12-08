@@ -3,8 +3,12 @@
 # (docs/design/secure-macos-vm.md). Intel only, so it runs under Rosetta. Its
 # database is encrypted. install-app.sh makes it keep the sign-in in
 # credentials.json, which gets the key "main" once an account signs in.
-# vm_stance: none found; its help centre lists "Desktop (Windows, Linux and
-#   MacOS)". https://uprock.com, read 2026-11-27.
+# vm_stance: barred. Its help centre lists "Desktop (Windows, Linux and MacOS)"
+#   (https://uprock.com, read 2026-11-27), but its earn-rate article says networks
+#   must follow its terms, "no Proxies, no Servers, no VMs", or the account may be
+#   terminated (https://help.uprock.com/en/articles/5220025-how-to-increase-earn-rateupt-earned,
+#   read 2026-12-08; the web catalog cites it as a terms_fit con). Whether UpRock
+#   stays in the Secure VM, or gets guest.refused like Honeygain, is still open.
 guest:
   macos:
     app: "UpRock Mining.app"
