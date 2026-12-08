@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,6 +31,61 @@ import (
 // such container" there clears the row, and the entry settles. With another
 // ID there, nothing but the list reaches that engine, and the entry and the
 // row stay.
+// sweepSocketEnv is a folder in /tmp, after symlinks, whose docker.sock is
+// the resolved engine (DOCKER_HOST), with no other engine the list reads. It
+// returns that socket's path.
+func sweepSocketEnv(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "sw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	// The list names a socket by its path after symlinks, and /tmp is one on
+	// macOS.
+	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(dir, "docker.sock")
+	for key, value := range map[string]string{"HOME": dir, "DOCKER_HOST": "unix://" + sock, "DOCKER_CONTEXT": "", "DOCKER_CONFIG": "",
+		"XDG_RUNTIME_DIR": "", "COLIMA_HOME": "", "DOCKER_TLS_VERIFY": "", "DOCKER_CERT_PATH": "", "DOCKER_API_VERSION": ""} {
+		t.Setenv(key, value)
+	}
+	savedDefault, savedPodman := dockerhost.DefaultSocket, dockerhost.PodmanSocket
+	dockerhost.DefaultSocket, dockerhost.PodmanSocket = filepath.Join(dir, "no-default.sock"), filepath.Join(dir, "no-podman.sock")
+	t.Cleanup(func() { dockerhost.DefaultSocket, dockerhost.PodmanSocket = savedDefault, savedPodman })
+	return sock
+}
+
+// sweepSocketEngine binds a new fake engine at sock that gives id on /info.
+func sweepSocketEngine(t *testing.T, sock, id string) *harness.Docker {
+	t.Helper()
+	d, err := harness.NewDockerUnix(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	d.SetListAll(true)
+	d.SetEngineID(id, false)
+	return d
+}
+
+// sweepSocketStore is a real store and the real services manager over the
+// engine Desktop resolves.
+func sweepSocketStore(t *testing.T) (*store.Store, *services.Manager) {
+	t.Helper()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	cat, err := catalog.LoadEmbedded(serviceFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st, services.NewManager(runtime.NewDockerProvider(), cat, st)
+}
+
 func TestSweepOwedSlugFollowsItsEngineToANewSocketFileOnASocket(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -40,46 +96,13 @@ func TestSweepOwedSlugFollowsItsEngineToANewSocketFileOnASocket(t *testing.T) {
 		{"another engine", "engine-b", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			dir, err := os.MkdirTemp("/tmp", "sw")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { os.RemoveAll(dir) })
-			// The list names a socket by its path after symlinks, and /tmp is
-			// one on macOS.
-			if dir, err = filepath.EvalSymlinks(dir); err != nil {
-				t.Fatal(err)
-			}
-			sock := filepath.Join(dir, "docker.sock")
-			for key, value := range map[string]string{"HOME": dir, "DOCKER_HOST": "unix://" + sock, "DOCKER_CONTEXT": "", "DOCKER_CONFIG": "",
-				"XDG_RUNTIME_DIR": "", "COLIMA_HOME": "", "DOCKER_TLS_VERIFY": "", "DOCKER_CERT_PATH": "", "DOCKER_API_VERSION": ""} {
-				t.Setenv(key, value)
-			}
-			savedDefault, savedPodman := dockerhost.DefaultSocket, dockerhost.PodmanSocket
-			dockerhost.DefaultSocket, dockerhost.PodmanSocket = filepath.Join(dir, "no-default.sock"), filepath.Join(dir, "no-podman.sock")
-			t.Cleanup(func() { dockerhost.DefaultSocket, dockerhost.PodmanSocket = savedDefault, savedPodman })
+			sock := sweepSocketEnv(t)
 			start := func(id string) *harness.Docker {
 				t.Helper()
-				d, err := harness.NewDockerUnix(sock)
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(d.Close)
-				d.SetListAll(true)
-				d.SetEngineID(id, false)
-				return d
+				return sweepSocketEngine(t, sock, id)
 			}
 			a := start("engine-a")
-			st, err := store.Open(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = st.Close() })
-			cat, err := catalog.LoadEmbedded(serviceFiles)
-			if err != nil {
-				t.Fatal(err)
-			}
-			m := services.NewManager(runtime.NewDockerProvider(), cat, st)
+			st, m := sweepSocketStore(t)
 			if err := st.RecordDeployment(store.Deployment{Slug: "repocket", Name: "cashpilot-repocket", ContainerID: "gone1", Status: "running", Runtime: "existing-docker"}); err != nil {
 				t.Fatal(err)
 			}
@@ -138,5 +161,64 @@ func TestSweepOwedSlugFollowsItsEngineToANewSocketFileOnASocket(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// An entry is never owed on an engine whose /info read failed: Docker gives
+// its ID on the next read, and an entry with no ID would never be the same
+// engine again (allow.EngineRef.Same). Repocket's copy of Desktop's runs on
+// the resolved engine, which gives engine-a. In the first run /info answers
+// an error and the services' removal fails: the list fails, and nothing is
+// owed or removed. In the second /info works and the removal fails again:
+// the copy goes by ID, and the entry stays owed with the engine's ID. The
+// third run settles it: the engine's "no such container" clears the row.
+func TestSweepOwesNoEntryFromAListWhoseInfoFailed(t *testing.T) {
+	sock := sweepSocketEnv(t)
+	d := sweepSocketEngine(t, sock, "engine-a")
+	id := d.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:2.6.0", State: "running",
+		Labels: map[string]string{runtime.LabelManaged: "true", runtime.LabelRuntime: "existing-docker", runtime.LabelService: "repocket"}})
+	st, m := sweepSocketStore(t)
+	if err := st.RecordDeployment(store.Deployment{Slug: "repocket", Name: "cashpilot-repocket", ContainerID: id, Status: "running", Runtime: "existing-docker"}); err != nil {
+		t.Fatal(err)
+	}
+	var failRemove bool
+	removeSlug := func(ctx context.Context, slug string, ref allow.EngineRef, gen string) error {
+		if failRemove {
+			return errors.New("still starting")
+		}
+		return m.RemoveOnEngine(ctx, slug, ref, gen)
+	}
+	s := newHostCopySweeper(runtime.ListHostCopies, removeSlug, runtime.RemoveHostCopy, st)
+	s.resolved = runtime.ResolvedEngine
+	s.canon = runtime.CanonicalEngine
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var carried []store.SweepOwed
+	for n, info := range []int{http.StatusInternalServerError, 0, 0} {
+		d.FailInfoWith(info)
+		failRemove = n < 2
+		run, err := s.removeOurs(ctx, nil, nil, carried)
+		carried = run.owed
+		for _, o := range run.owed {
+			if o.Daemon != "engine-a" {
+				t.Fatalf("run %d owes %+v, with no ID of the engine", n+1, o)
+			}
+		}
+		if n < 2 && err == nil {
+			t.Fatalf("run %d: no error", n+1)
+		}
+		if n == 2 && err != nil {
+			t.Fatalf("run %d: %v", n+1, err)
+		}
+	}
+	_, row, err := st.GetDeployment("repocket")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(carried) != 0 || row {
+		t.Fatalf("owed %+v, row %v; want the entry settled and the row gone", carried, row)
+	}
+	if _, ok := d.Container("cashpilot-repocket"); ok {
+		t.Fatal("the copy stayed")
 	}
 }

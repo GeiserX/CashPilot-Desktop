@@ -252,7 +252,9 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string, sock *pi
 	}
 	// Before the list's own bound starts, so a slow /info leaves the list
 	// and its inspects all of theirs.
-	how.Daemon = engineID(ctx, cli)
+	if how.Daemon, err = engineID(ctx, cli); err != nil {
+		return fmt.Errorf("%s: %w", addr, err)
+	}
 	lctx, cancel := context.WithTimeout(ctx, hostCopyListTimeout)
 	defer cancel()
 	res, err := cli.ContainerList(lctx, client.ContainerListOptions{All: true})
@@ -295,29 +297,39 @@ func (l *hostCopyLister) list(ctx context.Context, engine, addr string, sock *pi
 // the same one: Docker keeps it across restarts, so a new socket file of the
 // same engine names the same ID (allow.EngineRef.Same). Podman's compat API
 // gives a new one on each read, which names nothing, so that engine gets "".
-// A read that fails or takes longer than hostCopyInfoTimeout gives "" too,
-// as a docker-socket-proxy that lets the list through and refuses /info
-// does, and the list goes on. On a unix socket the engine is then named by
-// its address and socket file only; over tcp it names nothing to check it
-// by, so a pinned request there fails (OnEngine) and its copies are listed
-// but never removed. The reads have their own bound,
-// and come before the list's starts, so a slow /info uses up none of the
-// time the list and its inspects have.
-func engineID(ctx context.Context, cli *client.Client) string {
+// So does an engine that refuses /info (refusesInfo), as a
+// docker-socket-proxy that lets the list through does: each read there gives
+// none. On a unix socket such an engine is then named by its address and
+// socket file only; over tcp it names nothing to check it by, so a pinned
+// request there fails (OnEngine) and its copies are listed but never
+// removed. A read that fails in any other way, or takes longer than
+// hostCopyInfoTimeout, fails: the engine may give its ID on the next read,
+// and copies read with none would then never name the same engine again.
+// The reads have their own bound, and come before the list's starts, so a
+// slow /info uses up none of the time the list and its inspects have.
+func engineID(ctx context.Context, cli *client.Client) (string, error) {
 	ictx, cancel := context.WithTimeout(ctx, hostCopyInfoTimeout)
 	defer cancel()
 	var ids [2]string
 	for i := range ids {
 		res, err := cli.Info(ictx, client.InfoOptions{})
-		if err != nil {
-			return ""
+		switch {
+		case refusesInfo(err):
+			return "", nil
+		case err != nil:
+			return "", fmt.Errorf("reading the engine's ID: %w", err)
 		}
 		ids[i] = res.Info.ID
 	}
 	if ids[0] != ids[1] {
-		return ""
+		return "", nil
 	}
-	return ids[0]
+	return ids[0], nil
+}
+
+// refusesInfo reports an answer to /info that refuses it: 401, 403 or 404.
+func refusesInfo(err error) bool {
+	return cerrdefs.IsUnauthorized(err) || cerrdefs.IsPermissionDenied(err) || cerrdefs.IsNotFound(err)
 }
 
 // listedByID reports a list entry whose Image is an image ID, not a name.

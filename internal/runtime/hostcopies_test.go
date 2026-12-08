@@ -13,6 +13,7 @@ import (
 	"errors"
 	"math/big"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -646,17 +647,17 @@ func TestHostCopiesImageIDAfterTagMoved(t *testing.T) {
 }
 
 // A slow /info does not use up the list's own bound: an engine whose list
-// takes most of hostCopyListTimeout and whose /info times out still has
-// the time to inspect a container listed by its image ID. The copy is
-// listed, and the engine is named by no ID.
+// takes most of hostCopyListTimeout and whose /info takes most of
+// hostCopyInfoTimeout still has the time to inspect a container listed by
+// its image ID. The copy is listed, and the engine is named by its ID.
 func TestHostCopiesSlowInfoKeepsTheInspectBudget(t *testing.T) {
 	home := hostCopyEnv(t)
 	d := unixDocker(t, filepath.Join(home, ".colima", "default", "docker.sock"))
 	d.Seed(harness.Container{Name: "rp", Image: "repocket/repocket", State: "running"})
 	d.SetImage("repocket/repocket", "sha256:"+strings.Repeat("9", 64), "")
 	d.SetEngineID("engine-a", false)
-	d.BeforeCall("GET /containers/json", func() { time.Sleep(hostCopyListTimeout * 7 / 10) })
-	d.BeforeCall("GET /info", func() { time.Sleep(hostCopyInfoTimeout + 200*time.Millisecond) })
+	d.BeforeCall("GET /containers/json", func() { time.Sleep(hostCopyListTimeout * 3 / 4) })
+	d.BeforeCall("GET /info", func() { time.Sleep(hostCopyInfoTimeout * 4 / 5) })
 	scan, err := listHostCopies(t)
 	if err != nil {
 		t.Fatalf("a slow /info failed the list: %v", err)
@@ -664,8 +665,70 @@ func TestHostCopiesSlowInfoKeepsTheInspectBudget(t *testing.T) {
 	if got := copyKeys(scan); !slices.Equal(got, []string{" rp repocket running other"}) {
 		t.Fatalf("copies %q", got)
 	}
-	if len(scan.Read) != 1 || scan.Read[0].Daemon != "" {
-		t.Fatalf("read %+v, want the engine with no ID", scan.Read)
+	if len(scan.Read) != 1 || scan.Read[0].Daemon != "engine-a" {
+		t.Fatalf("read %+v, want the engine named by its ID", scan.Read)
+	}
+}
+
+// A read of /info that fails, by an error answer of the engine or by taking
+// longer than hostCopyInfoTimeout, fails the list and names the engine, on
+// the resolved engine over tcp as on a socket. Its copies would otherwise
+// carry no ID, and a later list that reads the engine's ID there names
+// another engine than theirs (allow.EngineRef.Same). An engine that refuses
+// /info (401, 403 or 404), as a docker-socket-proxy does, is read with no
+// ID: each read there gives none.
+func TestHostCopiesFailWhenAnEngineCannotGiveItsID(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		unix   bool
+		status int
+		slow   bool
+		fails  bool
+	}{
+		{"tcp, an engine error", false, http.StatusInternalServerError, false, true},
+		{"tcp, unavailable", false, http.StatusServiceUnavailable, false, true},
+		{"tcp, too slow", false, 0, true, true},
+		{"socket, an engine error", true, http.StatusInternalServerError, false, true},
+		{"socket, too slow", true, 0, true, true},
+		{"tcp, refused 401", false, http.StatusUnauthorized, false, false},
+		{"tcp, refused 403", false, http.StatusForbidden, false, false},
+		{"tcp, refused 404", false, http.StatusNotFound, false, false},
+		{"socket, refused 403", true, http.StatusForbidden, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := hostCopyEnv(t)
+			var d *harness.Docker
+			addr := ""
+			if c.unix {
+				sock := filepath.Join(home, ".colima", "default", "docker.sock")
+				d, addr = unixDocker(t, sock), "unix://"+sock
+			} else {
+				d = harness.NewDocker()
+				t.Cleanup(d.Close)
+				d.SetListAll(true)
+				t.Setenv("DOCKER_HOST", d.Host())
+				addr = d.Host()
+			}
+			d.SetEngineID("engine-a", false)
+			d.Seed(harness.Container{Name: "cashpilot-repocket", Image: "repocket/repocket:2.6.0", Labels: desktopLabels, State: "running"})
+			d.FailInfoWith(c.status)
+			if c.slow {
+				d.BeforeCall("GET /info", func() { time.Sleep(hostCopyInfoTimeout + 200*time.Millisecond) })
+			}
+			scan, err := listHostCopies(t)
+			if c.fails {
+				if err == nil || !strings.Contains(err.Error(), addr) {
+					t.Fatalf("list = %+v, %v; want it to fail naming %s", scan, err, addr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("an engine that refuses /info failed the list: %v", err)
+			}
+			if len(scan.Read) != 1 || scan.Read[0].Daemon != "" || len(scan.Copies) != 1 || scan.Copies[0].Daemon != "" {
+				t.Fatalf("read %+v, copies %+v; want the engine and its copy with no ID", scan.Read, scan.Copies)
+			}
+		})
 	}
 }
 
