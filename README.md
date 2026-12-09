@@ -11,7 +11,7 @@
   <a href="https://github.com/GeiserX/CashPilot-Desktop/stargazers"><img src="https://img.shields.io/github/stars/GeiserX/CashPilot-Desktop?style=flat-square&logo=github" alt="Stars"></a>
 </p>
 
-<p align="center"><strong>Every earner, every box, one view.</strong><br><a href="https://cashpilot.club">cashpilot.club</a> · <a href="https://x.com/CashPilotClub">@CashPilotClub on X</a></p>
+<p align="center"><strong>Every earner, every box, one view.</strong><br><a href="https://cashpilot.club">cashpilot.club</a> · <a href="https://x.com/CashPilotClub">@CashPilotClub on X</a> · <a href="https://discord.gg/UzsZYAh2yk">Discord</a> · <a href="https://github.com/GeiserX/CashPilot/discussions">Discussions</a></p>
 
 > CashPilot is now **CashPilotClub**. Only the name changed: your install, your data and the download links stay the same.
 
