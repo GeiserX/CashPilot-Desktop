@@ -11,8 +11,10 @@ on:
         type: string
         required: true
 
+# Read-only by default. Only the publish job, which creates the release and
+# signs its provenance, asks for more.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
