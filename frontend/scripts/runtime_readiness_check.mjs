@@ -490,7 +490,7 @@ await checkCase("Dashboard and Settings fence lines follow the runtime reading",
 });
 
 await checkCase("positive pipe poll followed by an inconclusive check", async () => {
-  const unknown = { ...stopped, reason: "unreachable", message: "CashPilot could not check Docker on this computer." };
+  const unknown = { ...stopped, reason: "unreachable", message: "CashPilotClub could not check Docker on this computer." };
   const inconclusive = reading(unknown, [{ ...stoppedRow, state: "unknown", text: unknown.message, action: null }]);
   let checks = 0;
   let polls = 0;
@@ -511,7 +511,7 @@ await checkCase("positive pipe poll followed by an inconclusive check", async ()
 
 await checkCase("remote engine readiness leaves an inconclusive local pipe answer as history", async () => {
   const remote = { ...ready, context: "remote" };
-  const localUnknown = { ...stoppedRow, state: "unknown", text: "CashPilot could not read whether Docker Desktop is running.", action: null };
+  const localUnknown = { ...stoppedRow, state: "unknown", text: "CashPilotClub could not read whether Docker Desktop is running.", action: null };
   const locallyAnswered = reading({ ...stopped, context: "remote" }, answered.steps);
   let checks = 0;
   let polls = 0;

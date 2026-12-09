@@ -1,0 +1,1 @@
+- CashPilot is now CashPilotClub. The app's screens, messages and installer text use the new name in every language. Your install, your data, your saved logins and the download links stay the same.

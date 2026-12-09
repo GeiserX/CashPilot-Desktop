@@ -352,7 +352,7 @@ func TestBuildGPURefusals(t *testing.T) {
 		facts   func(*testing.T) daemonInfo
 		wantErr string
 	}{
-		{"no nvidia on a sure read", gpuService("nvidia"), "gpu-miner", 1, watchtowerSysfs, "no NVIDIA GPU CashPilot can pass in (it sees: Intel)"},
+		{"no nvidia on a sure read", gpuService("nvidia"), "gpu-miner", 1, watchtowerSysfs, "no NVIDIA GPU CashPilotClub can pass in (it sees: Intel)"},
 		{"no amd on a sure read", gpuService("amd"), "gpu-miner", 1, watchtowerSysfs, "no AMD GPU"},
 		{"rocm without kfd", gpuService("amd", func(s *catalog.Service) { s.Docker.GPU.ROCm = true }), "gpu-miner", 1, func(t *testing.T) daemonInfo { return amdIntel(t, false) }, "/dev/kfd"},
 		{"render node past the ceiling", gpuService("amd"), "gpu-miner", 1, func(t *testing.T) daemonInfo {

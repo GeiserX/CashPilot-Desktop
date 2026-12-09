@@ -47,7 +47,7 @@ func TestParseJoinRefusesWithAPlainReason(t *testing.T) {
 	cases := []struct {
 		name, block, url, key, want string
 	}{
-		{"nothing at all", "", "", "", "address of your CashPilot is missing"},
+		{"nothing at all", "", "", "", "address of your CashPilotClub is missing"},
 		{"a paste with no known line", "hello there\nhttp://192.168.1.10:8080", "", "", "no CASHPILOT_UI_URL"},
 		{"no key", "", "http://192.168.1.10:8080", "", "key is missing"},
 		{"the key was never revealed", "CASHPILOT_UI_URL=http://192.168.1.10:8080\nCASHPILOT_API_KEY=••••••••", "", "", "Reveal API Key"},

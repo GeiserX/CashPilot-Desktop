@@ -89,10 +89,10 @@ func TestIsDesktopContainer(t *testing.T) {
 // label, and a container with no such label is still another CashPilot's.
 func TestOtherMakerNamesWhoMadeIt(t *testing.T) {
 	for _, tc := range []struct{ by, who string }{
-		{"compose", "CashPilot compose file"},
-		{"worker", "CashPilot worker"},
-		{"", "another CashPilot program"},
-		{"something-new", "another CashPilot program"},
+		{"compose", "CashPilotClub compose file"},
+		{"worker", "CashPilotClub worker"},
+		{"", "another CashPilotClub program"},
+		{"something-new", "another CashPilotClub program"},
 	} {
 		c := container.InspectResponse{Config: &container.Config{Labels: map[string]string{LabelManaged: "true", labelDeployedBy: tc.by}}}
 		who, manage, clear := otherMaker("cashpilot-honeygain", c)
@@ -155,7 +155,7 @@ func TestAWorkersContainerIsNeverDesktops(t *testing.T) {
 	// Every refusal names the container, and one that comes from Desktop's own
 	// ownership check also says a worker made it.
 	docker.ResetCalls()
-	const sayWorker, anyWords = "CashPilot worker", ""
+	const sayWorker, anyWords = "CashPilotClub worker", ""
 	for name, tc := range map[string]struct {
 		op   func() error
 		says string

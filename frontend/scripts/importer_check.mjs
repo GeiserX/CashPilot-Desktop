@@ -28,7 +28,7 @@ const preview = {
   source: "money4band",
   sourceName: "money4band",
   notices: ["Stop money4band first <b>now</b>"],
-  notImported: [{ key: "<script>k</script>", reason: "CashPilot has no such service." }],
+  notImported: [{ key: "<script>k</script>", reason: "CashPilotClub has no such service." }],
   rows: [
     {
       slug: "honeygain", name: "Honeygain", app: "honeygain", selected: true, offInSource: false, state: "ready", reason: "",

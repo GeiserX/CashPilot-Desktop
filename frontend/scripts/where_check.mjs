@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Browser-free checks on the Where box and the worker copies (render/where.ts,
-// render/workercopies.ts): a lead Desktop deploys to a CashPilot Docker worker and
+// render/workercopies.ts): a lead Desktop deploys to a CashPilotClub Docker worker and
 // commands its copies, as the web UI does.
 //
 //   1. THE SETUP CARD OFFERS THIS COMPUTER AND EACH WORKER THAT CAN TAKE A DEPLOY NOW,
@@ -147,7 +147,7 @@ const ok = { ask: "", message: "", worker: "attic", containerId: "c1", notes: nu
   check("RULE 5: a running copy has Stop, Restart and Remove; a stopped one Start and Remove", JSON.stringify(buttons) === JSON.stringify(["stop:1", "restart:1", "remove:1", "start:2", "remove:2"]), JSON.stringify(buttons));
   check("RULE 5: buttons name the worker and the service", html.includes('data-worker-id="4" data-slug="honeygain"'), html);
   check("RULE 5: copy 2 is named as a copy", html.includes("honeygain (copy 2)"), html);
-  check("RULE 5: a copy CashPilot did not deploy has no buttons and says why", html.includes("found&lt;x&gt;") && html.includes("did not deploy it") && !html.includes('data-slug="found'), html);
+  check("RULE 5: a copy CashPilotClub did not deploy has no buttons and says why", html.includes("found&lt;x&gt;") && html.includes("did not deploy it") && !html.includes('data-slug="found'), html);
   check("RULE 5: no button is off on a worker that takes commands", !html.includes("disabled"), html);
   const off = workerCopiesSection(4, { ...view, reason: "garage is offline, so it cannot take commands now." });
   check("RULE 5: a worker that takes no commands says why", off.includes("garage is offline"), off);
@@ -224,7 +224,7 @@ const ok = { ask: "", message: "", worker: "attic", containerId: "c1", notes: nu
   out = await runWorkerDeploy("honeygain", targets[1], null, null, c);
   check("RULE 8: a container that keeps changing ends the deploy",
     out.kind === "refused" && out.message.includes("Nothing was deployed") && c.log.deploys.length < 20, JSON.stringify(out));
-  const older = { ...ok, ask: "replace_existing", message: "Redeploy honeygain on attic? The existing container will be replaced, but its volumes are kept. Update CashPilot on attic so it can confirm the exact container before replacing it." };
+  const older = { ...ok, ask: "replace_existing", message: "Redeploy honeygain on attic? The existing container will be replaced, but its volumes are kept. Update CashPilotClub on attic so it can confirm the exact container before replacing it." };
   c = calls([older, ok], [true]);
   out = await runWorkerDeploy("honeygain", targets[1], null, null, c);
   check("RULE 8: an older worker is asked once and gets the yes alone",
@@ -259,7 +259,7 @@ const ok = { ask: "", message: "", worker: "attic", containerId: "c1", notes: nu
   const named = (n, who) => ({ ...ok, ask: "replace_existing", expectedContainer: id(n), workerIdentity: who,
     message: `Redeploy honeygain on attic? The existing container (${id(n).slice(0, 12)}) will be replaced, but its volumes are kept.` });
   const changedWorker = (who) => ({ ...ok, ask: "worker_changed", workerIdentity: who,
-    message: "attic is not the worker you answered about: another CashPilot worker now reports under that name, so your earlier answers do not count. Deploy honeygain to it?" });
+    message: "attic is not the worker you answered about: another CashPilotClub worker now reports under that name, so your earlier answers do not count. Deploy honeygain to it?" });
   const identity = { ...ok, ask: "identity_in_use", workerIdentity: "client-a@http://10.0.0.5:8081", message: "The Device ID for Ider already runs on first." };
   const a = "client-a@http://10.0.0.5:8081";
   const b = "client-b@http://10.0.0.9:8081";

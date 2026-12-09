@@ -62,7 +62,7 @@ for (const native of [[], null, undefined]) {
 const reasons = {
   "not-installed": notInstalled,
   "not-running": "Docker Desktop is installed, but its engine is not running. Open Docker Desktop, wait until it says the engine is running, then click Check again.",
-  "windows-containers": "Docker Desktop is set to Windows containers. The apps CashPilot runs are Linux containers, so none of them can start there. Right-click the Docker icon next to the clock, choose \"Switch to Linux containers\", then click Check again.",
+  "windows-containers": "Docker Desktop is set to Windows containers. The apps CashPilotClub runs are Linux containers, so none of them can start there. Right-click the Docker icon next to the clock, choose \"Switch to Linux containers\", then click Check again.",
   "access-denied": "Docker is running, but your Windows account may not use it. This happens when another account installed Docker Desktop. An administrator must add your account to the docker-users group, then you sign out and back in.",
   "wsl-missing": "Docker needs WSL, the Linux layer built into Windows, and it is not installed. Open PowerShell as administrator, run wsl --install --no-distribution, then restart the PC.",
   "wsl-outdated": "WSL on this PC is version 2.0.14.0, and Docker needs 2.1.5 or newer. Run wsl --update, then open Docker Desktop again.",

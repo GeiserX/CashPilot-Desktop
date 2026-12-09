@@ -75,7 +75,7 @@ const isWindowControl = (t) => "data-window-action" in t.attrs;
 const describe = (t) => `<${t.tag}${Object.entries(t.attrs).map(([k, v]) => ` ${k}="${v}"`).join("")}>`;
 
 // The brand bar main.ts draws on the first-run screens: a logo and a name, no control.
-const bar = `<header class="gate-bar"><span class="topbar-brand"><svg aria-hidden="true"></svg><span>CashPilot</span></span></header>`;
+const bar = `<header class="gate-bar"><span class="topbar-brand"><svg aria-hidden="true"></svg><span>CashPilotClub</span></span></header>`;
 // The first-run screens exactly as main.ts draws them, on each OS layout.
 const PLATFORMS = ["mac", "windows"];
 const screensOn = (platform) => ({

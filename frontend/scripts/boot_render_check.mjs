@@ -128,7 +128,7 @@ const script = (outcomes) => (call) => outcomes[Math.min(call, outcomes.length -
   const started = await run.boot();
   check("RULE 2: a real error shows the failed page at once", started === false && JSON.stringify(run.log) === JSON.stringify(["failed"]), JSON.stringify(run.log));
   check("RULE 2: no wait before a real error", run.clock() === 0, String(run.clock()));
-  check("RULE 2: the failed page names the error", run.root.innerHTML.includes("CashPilot failed to start") && run.root.innerHTML.includes("store: database is locked"), run.root.innerHTML);
+  check("RULE 2: the failed page names the error", run.root.innerHTML.includes("CashPilotClub failed to start") && run.root.innerHTML.includes("store: database is locked"), run.root.innerHTML);
   check("RULE 2: the failed page has a Try again button", /<button[^>]*data-boot-retry[^>]*>Try again<\/button>/.test(run.root.innerHTML), run.root.innerHTML);
   check("RULE 2: the failed page has the title bar, wired", run.root.innerHTML.endsWith(TITLEBAR) && run.wired() === 1, String(run.wired()));
   check("RULE 2: the Try again button is wired", run.root.buttons.length === 1 && run.root.buttons[0].listeners.length === 1, String(run.root.buttons.length));
@@ -205,7 +205,7 @@ const script = (outcomes) => (call) => outcomes[Math.min(call, outcomes.length -
 // ---------------------------------------------------------------------------
 {
   check("RULE 4: the starting page keeps the title bar", renderStarting(TITLEBAR).startsWith(TITLEBAR));
-  check("RULE 4: the starting page says it is starting", renderStarting(TITLEBAR).includes("Starting CashPilot"));
+  check("RULE 4: the starting page says it is starting", renderStarting(TITLEBAR).includes("Starting CashPilotClub"));
   check("RULE 4: the starting page is not a failure", !renderStarting(TITLEBAR).includes("failed"));
   const failed = renderFailed(TITLEBAR, new Error(`<img src=x onerror=alert(1)>`));
   check("RULE 4: the failed page keeps the title bar", failed.startsWith(TITLEBAR));
