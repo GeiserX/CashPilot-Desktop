@@ -297,9 +297,31 @@ jobs:
           test -s SHA256SUMS
 
       - name: Attest build provenance
+        id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: artifacts/desktop-*/*
+
+      # The same signed provenance, published with the release as a file, so it
+      # can be checked without GitHub's attestation API:
+      #   gh attestation verify <file> -R GeiserX/CashPilot-Desktop \
+      #     --bundle CashPilot-Desktop-provenance.intoto.jsonl
+      # One Sigstore bundle per line. cmd/provenancecheck refuses a file that is
+      # missing, unsigned, or leaves out any file in SHA256SUMS, and gh checks the
+      # signature on every file before the release is created.
+      - name: Write and check the provenance file
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          prov=artifacts/CashPilot-Desktop-provenance.intoto.jsonl
+          test -s "$BUNDLE" || { echo "::error::the attestation step wrote no bundle"; exit 1; }
+          jq -c . "$BUNDLE" > "$prov"
+          go run ./cmd/provenancecheck -sums artifacts/SHA256SUMS "$prov"
+          for f in artifacts/desktop-*/*; do
+            gh attestation verify "$f" --bundle "$prov" -R "$GITHUB_REPOSITORY"
+          done
 
       # The release notes are written for people who install the app: which file
       # to take, the two Windows warnings and what to click, then only the changes a
@@ -330,6 +352,7 @@ jobs:
           files: |
             artifacts/desktop-*/*
             artifacts/SHA256SUMS
+            artifacts/CashPilot-Desktop-provenance.intoto.jsonl
           body_path: ${{ runner.temp }}/release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -347,7 +370,8 @@ jobs:
           CashPilot-Desktop-darwin-arm64.zip|CashPilotClub Desktop for macOS (Apple silicon)
           CashPilot-Desktop-darwin-amd64.zip|CashPilotClub Desktop for macOS (Intel)
           CashPilot-Desktop-linux-amd64.tar.gz|CashPilotClub Desktop for Linux (x64)
-          SHA256SUMS|SHA256SUMS (checksums of every file)'
+          SHA256SUMS|SHA256SUMS (checksums of every file)
+          CashPilot-Desktop-provenance.intoto.jsonl|Build provenance (signed, for gh attestation verify)'
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[] | "\(.id) \(.name)"' > assets.txt
           test -s assets.txt
           while read -r id name; do
