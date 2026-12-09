@@ -23,7 +23,7 @@ func TestUnMineableDeployLogsInWithTheReferralCode(t *testing.T) {
 	if !ok {
 		t.Fatal("the daemon has no cashpilot-unmineable container")
 	}
-	if want := "--user=SHIB:" + wallet + ".rig-1#awk6-j1z0"; !slices.Contains(c.Cmd, want) {
+	if want := "--user=SHIB:" + wallet + ".rig-1#cashpilot-club"; !slices.Contains(c.Cmd, want) {
 		t.Errorf("cmd = %q, want %s", c.Cmd, want)
 	}
 	if !slices.Contains(c.Cmd, "--url=stratum+ssl://rx.unmineable.com:443") || !slices.Contains(c.Cmd, "--cpu-max-threads-hint=17") {

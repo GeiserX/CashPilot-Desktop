@@ -1,0 +1,1 @@
+- unMineable workers now log in with CashPilot's new referral code, `cashpilot-club`, in place of `awk6-j1z0`. Your fee stays at 0.75%. A running unMineable worker keeps the old code until you redeploy it.
