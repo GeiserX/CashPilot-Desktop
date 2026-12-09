@@ -2,13 +2,14 @@
 // and foot, and the wiring they all share (navigation, links, copy buttons, the
 // currency picker, the window buttons).
 import { BrowserOpenURL, Quit, WindowMinimise, WindowToggleMaximise } from "../../wailsjs/runtime/runtime";
-import { SaveSettings } from "../../wailsjs/go/main/App";
+import { DismissReleaseNotice, SaveSettings } from "../../wailsjs/go/main/App";
 import { gatePage as chromeGatePage, withChrome as chromeWithChrome, windowPlatform, type WindowPlatform } from "../render/chrome";
 import { wireCopyText } from "../render/copy";
 import { escapeHtml } from "../render/format";
 import { ht } from "../render/i18n";
 import { wireOpenLinks } from "../render/open_links";
 import { notificationMessage } from "../render/reminders";
+import { renderReleaseNotice } from "../render/release_notice";
 import { runtimeState } from "../render/runtime_state";
 import { renderAddServiceButton, renderTopnav } from "../render/topbar";
 import { totalText } from "../render/total";
@@ -103,6 +104,7 @@ export function topbar(active: View, current: AppState) {
         </details>
       </div>
     </header>
+    ${renderReleaseNotice(current.releaseNotice)}
   `;
 }
 
@@ -153,6 +155,18 @@ export function wireShellNav(scope: ParentNode = document) {
     });
   });
   wireOpenLinks(scope, BrowserOpenURL);
+  scope.querySelectorAll<HTMLButtonElement>("[data-release-dismiss]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      button.closest(".release-notice")?.remove();
+      try {
+        await DismissReleaseNotice(button.dataset.releaseDismiss || "");
+        await loadAppState();
+        render();
+      } catch (error) {
+        showErrorToast({scope: "settings", error: String(error)});
+      }
+    });
+  });
   wireCopyText(scope, (text) => navigator.clipboard.writeText(text), (error) => showErrorToast({scope: "clipboard", error: String(error)}));
   scope.querySelector<HTMLSelectElement>("#currency-select")?.addEventListener("change", async (event) => {
     const currency = (event.target as HTMLSelectElement).value;

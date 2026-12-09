@@ -387,6 +387,7 @@ export namespace catalog {
 	    criticalVolumes: CriticalVolume[];
 	    command: string;
 	    entrypoint: string[];
+	    init?: boolean;
 	    secretsInFile?: boolean;
 	    networkMode: string;
 	    runtime: string;
@@ -425,6 +426,7 @@ export namespace catalog {
 	        this.criticalVolumes = this.convertValues(source["criticalVolumes"], CriticalVolume);
 	        this.command = source["command"];
 	        this.entrypoint = source["entrypoint"];
+	        this.init = source["init"];
 	        this.secretsInFile = source["secretsInFile"];
 	        this.networkMode = source["networkMode"];
 	        this.runtime = source["runtime"];
@@ -1259,6 +1261,24 @@ export namespace config {
 		    return a;
 		}
 	}
+	export class UpdateCheck {
+	    lastCheck?: string;
+	    latest?: string;
+	    url?: string;
+	    dismissed?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UpdateCheck(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.lastCheck = source["lastCheck"];
+	        this.latest = source["latest"];
+	        this.url = source["url"];
+	        this.dismissed = source["dismissed"];
+	    }
+	}
 	export class AppConfig {
 	    firstRunComplete: boolean;
 	    displayCurrency: string;
@@ -1279,6 +1299,8 @@ export namespace config {
 	    upstreamHistoryPushedTo?: string;
 	    driftWarningsOff?: boolean;
 	    driftIgnored?: Record<string, string>;
+	    updateCheckOff?: boolean;
+	    updateCheck?: UpdateCheck;
 	    isolation?: string;
 	    isolationOn?: boolean;
 	    activityEnabled?: boolean;
@@ -1316,6 +1338,8 @@ export namespace config {
 	        this.upstreamHistoryPushedTo = source["upstreamHistoryPushedTo"];
 	        this.driftWarningsOff = source["driftWarningsOff"];
 	        this.driftIgnored = source["driftIgnored"];
+	        this.updateCheckOff = source["updateCheckOff"];
+	        this.updateCheck = this.convertValues(source["updateCheck"], UpdateCheck);
 	        this.isolation = source["isolation"];
 	        this.isolationOn = source["isolationOn"];
 	        this.activityEnabled = source["activityEnabled"];
@@ -1347,6 +1371,7 @@ export namespace config {
 		    return a;
 		}
 	}
+	
 	
 	
 
@@ -1734,6 +1759,20 @@ export namespace main {
 		    }
 		    return a;
 		}
+	}
+	export class ReleaseNotice {
+	    version: string;
+	    url: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ReleaseNotice(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.version = source["version"];
+	        this.url = source["url"];
+	    }
 	}
 	export class WorkerTarget {
 	    id: number;
@@ -2260,6 +2299,7 @@ export namespace main {
 	    stalls: StallAlert[];
 	    stallsServer: string;
 	    workerTargets: WorkerTarget[];
+	    releaseNotice?: ReleaseNotice;
 	
 	    static createFrom(source: any = {}) {
 	        return new AppState(source);
@@ -2297,6 +2337,7 @@ export namespace main {
 	        this.stalls = this.convertValues(source["stalls"], StallAlert);
 	        this.stallsServer = source["stallsServer"];
 	        this.workerTargets = this.convertValues(source["workerTargets"], WorkerTarget);
+	        this.releaseNotice = this.convertValues(source["releaseNotice"], ReleaseNotice);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -2958,6 +2999,7 @@ export namespace main {
 		    return a;
 		}
 	}
+	
 	
 	
 	export class RestoreVolume {

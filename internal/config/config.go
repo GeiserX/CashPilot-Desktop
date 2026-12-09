@@ -33,6 +33,18 @@ const (
 	keyringUserUpstreamWorker = "upstream-worker-key"
 )
 
+// UpdateCheck is the state of the release check (app_release_check.go).
+type UpdateCheck struct {
+	// LastCheck is when the last request was made (RFC3339), stamped before the
+	// request goes out, so a failed or interrupted one still counts for the day.
+	LastCheck string `json:"lastCheck,omitempty"`
+	// Latest is the newest release tag seen ("v2.4.0") and URL its release page.
+	Latest string `json:"latest,omitempty"`
+	URL    string `json:"url,omitempty"`
+	// Dismissed is the tag whose notice the user closed. A newer tag shows again.
+	Dismissed string `json:"dismissed,omitempty"`
+}
+
 type AppConfig struct {
 	FirstRunComplete       bool   `json:"firstRunComplete"`
 	DisplayCurrency        string `json:"displayCurrency"`
@@ -104,6 +116,13 @@ type AppConfig struct {
 	// (runtime.ShapeFingerprint) its drift warning was muted at. The mute holds
 	// until the catalog changes a field the check judges.
 	DriftIgnored map[string]string `json:"driftIgnored,omitempty"`
+	// UpdateCheckOff stops the daily request for the newest release. Its zero
+	// value keeps the check on (CASHPILOT_UPDATE_CHECK on the web). The check
+	// only reads and shows a note; it never installs anything.
+	UpdateCheckOff bool `json:"updateCheckOff,omitempty"`
+	// UpdateCheck is what the release check last saw, shared by the window and
+	// the background helper so the once-a-day limit holds across restarts.
+	UpdateCheck *UpdateCheck `json:"updateCheck,omitempty"`
 	// Isolation is the LAN isolation setting: "" or "auto" (fence new installs, leave
 	// an upgraded one as it is until the user switches), "on" or "off".
 	// CASHPILOT_ISOLATION on the web worker; see internal/runtime/lanfence.go.

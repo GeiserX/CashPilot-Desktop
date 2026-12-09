@@ -115,6 +115,8 @@ function wireBackendEvents() {
     void onBackendEvent();
     if (activeView === "settings") void loadImageUpdates();
   });
+  // The release check found a newer release (app_release_check.go).
+  EventsOn("release:changed", () => void onBackendEvent());
   EventsOn("app:error", (payload) => showErrorToast(payload));
   EventsOn("app:notice", (payload) => showInfoToast(payload));
   // Windows reopened CashPilot after a restart while this window was open.
