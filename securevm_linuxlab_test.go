@@ -418,6 +418,16 @@ func TestLinuxVMLab(t *testing.T) {
 	e := linuxvm.NewEngineWith(d)
 	progress := func(step string, fraction float64) { labf("progress: %s (%.2f)", step, fraction) }
 
+	// The cleanup below removes every host copy Desktop made, on every engine.
+	// So the lab starts only where there is none, of any allowlisted earner:
+	// what the cleanup removes is then only what this run made, and a run
+	// refused here registers no cleanup at all.
+	if scan, err := a.linuxHostCopies(ctx); err != nil {
+		t.Fatalf("the host-copy list: %v", err)
+	} else if len(scan.Copies) > 0 {
+		t.Fatalf("host copies are here before the lab made one: %+v; the lab needs a host with none, and removes only what it makes", scan.Copies)
+	}
+
 	// Registered before anything is made, so a failed run leaves nothing:
 	// the diagnostics first, then the VM, then the host copies.
 	t.Cleanup(func() {
@@ -432,9 +442,6 @@ func TestLinuxVMLab(t *testing.T) {
 		run, err := a.secureVMSweeper.removeOurs(cctx, nil, nil, nil)
 		labf("cleanup: host copies removed %q: %v", run.removed, err)
 	})
-	if len(labHostCopies(ctx, t, a, labSlug)) > 0 {
-		t.Fatalf("a host copy of %s is here before the lab made one", labSlug)
-	}
 	creds := labCreds(t)
 	if err := a.store.SaveCredentials(labSlug, creds); err != nil {
 		t.Fatal(err)
