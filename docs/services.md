@@ -37,7 +37,7 @@ Services CashPilot can deploy and manage automatically via Docker containers.
 | [Repocket](https://link.repocket.com/b1zM) | ✅ | ❌ | Undocumented | Undocumented | Gift Cards, Crypto |
 | [Storj](https://storj.dev/node/get-started/setup) | ✅ | ✅ | Unlimited | Undocumented \*\* | Crypto (STORJ) |
 | [Traffmonetizer](https://traffmonetizer.io/?aff=2111758) | ✅ | ✅ \*\*\* | Unlimited | Unlimited | Crypto (USDT), PayPal |
-| [unMineable (CPU mining, paid in your coin)](https://unmineable.com/?ref=awk6-j1z0) | ✅ | ✅ \*\*\*\* | No account | Undocumented | Crypto (the coin you pick) |
+| [unMineable (CPU mining, paid in your coin)](https://unmineable.com/?ref=cashpilot-club) | ✅ | ✅ \*\*\*\* | No account | Undocumented | Crypto (the coin you pick) |
 | [URnetwork](https://ur.io/c?bonus=1Q3G19) | ✅ | ✅ | Unlimited | Undocumented | Crypto |
 
 > **Undocumented** means the provider publishes no fixed limit. Check the provider's terms before running a second instance behind
@@ -52,7 +52,7 @@ Services CashPilot can deploy and manage automatically via Docker containers.
 >
 > \*\*\* Traffmonetizer's Terms of Service require a residential IP; running it on a VPS may not comply with those terms, so check before you deploy.
 >
-> \*\*\*\* Some hosting providers, including Hetzner Cloud, prohibit mining, so check your provider's terms before you deploy unMineable or Kryptex CPU miners on a VPS. Every unMineable worker CashPilot deploys carries CashPilot's referral code (#awk6-j1z0), which lowers your platform fee from 1% to 0.75% and pays CashPilot's maintainer 0.25% of your mining rewards. The electricity can cost more than the coins earned.
+> \*\*\*\* Some hosting providers, including Hetzner Cloud, prohibit mining, so check your provider's terms before you deploy unMineable or Kryptex CPU miners on a VPS. Every unMineable worker CashPilot deploys carries CashPilot's referral code (#cashpilot-club), which lowers your platform fee from 1% to 0.75% and pays CashPilot's maintainer 0.25% of your mining rewards. The electricity can cost more than the coins earned.
 >
 > \*\*\*\*\* IdlePay is not verified yet: we have found no independent proof that it pays out. It is a beta entry. Payouts are in USDT only, and IdlePay reviews each one by hand.
 

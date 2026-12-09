@@ -15,15 +15,16 @@ import (
 // referral.bonus. #850 before it made the CPU cap wrapper (#847) hold on x86 hosts
 // with no L3 of at least 2048K in sysfs, in the entry #844 created. #1046 then kept
 // the cap under an affinity or cpuset limit. #1163 changed only its rating block
-// (verdicts, notes and cons), not the command or the referral. If the web entry
+// (verdicts, notes and cons), not the command or the referral. The referral code
+// then moved from awk6-j1z0 to cashpilot-club. If the web entry
 // changes, vendor it with
 // catalogsync, check the referral tests below still describe it, and update this sum
 // in the same PR.
-const unMineableWebSHA256 = "ec1d15a1d6a05c1dad90755c9275d11185587cd2045543f6d9cf92da3adc7983"
+const unMineableWebSHA256 = "9d803efb8baf386012eff62355666175035e9e2cf67fa3f52f827a61c50aab8a"
 
 // unMineableReferral is CashPilot's unMineable referral code. unMineable reads it
 // from the "#code" after the worker name, so every worker must carry it.
-const unMineableReferral = "awk6-j1z0"
+const unMineableReferral = "cashpilot-club"
 
 func TestUnMineableIsTheWebEntry(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "services", "mining", "unmineable.yml"))
