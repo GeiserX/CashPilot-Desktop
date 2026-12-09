@@ -63,7 +63,7 @@ func run(args []string, stdout, stderr io.Writer, secret func(string) (string, e
 			return 1
 		}
 		fmt.Fprintf(stdout, "private key (keep this, offline; it opens your backups): %s\n", priv)
-		fmt.Fprintf(stdout, "public key (paste this into CashPilot): %s\n", pub)
+		fmt.Fprintf(stdout, "public key (paste this into CashPilotClub): %s\n", pub)
 		return 0
 	case "decrypt":
 	default:

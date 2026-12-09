@@ -98,7 +98,7 @@ func firewallCreateScript(name, program string, nets []string) string {
 	return `$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 Get-NetFirewallRule -DisplayName ` + psQuote(name) + ` -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-New-NetFirewallRule -DisplayName ` + psQuote(name) + ` -Description ` + psQuote("Created by CashPilot. Keeps the VPN customers of this program off your private networks. Deleted when the service is removed from CashPilot.") + ` -Direction Outbound -Action Block -Program ` + psQuote(program) + ` -RemoteAddress ` + strings.Join(quoted, ",") + ` -Profile Any -Enabled True | Out-Null
+New-NetFirewallRule -DisplayName ` + psQuote(name) + ` -Description ` + psQuote("Created by CashPilotClub. Keeps the VPN customers of this program off your private networks. Deleted when the service is removed from CashPilotClub.") + ` -Direction Outbound -Action Block -Program ` + psQuote(program) + ` -RemoteAddress ` + strings.Join(quoted, ",") + ` -Profile Any -Enabled True | Out-Null
 `
 }
 

@@ -2378,7 +2378,7 @@ type ManagedRuntimePlan struct {
 
 func ManagedRuntimeRoadmap() ManagedRuntimePlan {
 	return ManagedRuntimePlan{
-		Summary:   "CashPilot will first support existing Docker-compatible runtimes, then add a managed VM appliance so untrusted passive-income containers can run away from the host OS.",
+		Summary:   "CashPilotClub will first support existing Docker-compatible runtimes, then add a managed VM appliance so untrusted passive-income containers can run away from the host OS.",
 		Providers: []string{"cashpilot-vm-docker", "cashpilot-vm-containerd", "rootless-linux"},
 		Phases: []string{
 			"macOS: Lima-style VM using Apple Virtualization where available.",
