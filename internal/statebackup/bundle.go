@@ -193,15 +193,15 @@ type Header struct {
 func splitBundle(bundle []byte) (Header, []byte, []byte, error) {
 	var h Header
 	if len(bundle) < 4 {
-		return h, nil, nil, fail("not a CashPilot backup file")
+		return h, nil, nil, fail("not a CashPilotClub backup file")
 	}
 	n := binary.BigEndian.Uint32(bundle[:4])
 	if n == 0 || uint64(len(bundle)) < 4+uint64(n) {
-		return h, nil, nil, fail("not a CashPilot backup file")
+		return h, nil, nil, fail("not a CashPilotClub backup file")
 	}
 	headerBytes := bundle[4 : 4+n]
 	if err := json.Unmarshal(headerBytes, &h); err != nil || h.Magic != Magic {
-		return h, nil, nil, fail("not a CashPilot backup file")
+		return h, nil, nil, fail("not a CashPilotClub backup file")
 	}
 	if h.Version != Version {
 		return h, nil, nil, fail("unsupported backup version %d", h.Version)

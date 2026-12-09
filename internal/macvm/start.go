@@ -236,7 +236,7 @@ const portSettle = 2 * time.Second
 
 // errPortAmbiguous means two VMs added a port at once, so the start could not
 // tell which one is the Secure VM's.
-var errPortAmbiguous = errors.New("another virtual machine started at the same moment, so CashPilot could not tell which network port is the Secure VM's")
+var errPortAmbiguous = errors.New("another virtual machine started at the same moment, so CashPilotClub could not tell which network port is the Secure VM's")
 
 // settle watches the bridges for portSettle and returns a new vmenet member
 // other than cut, or "" when none showed.

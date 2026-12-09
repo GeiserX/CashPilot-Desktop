@@ -86,19 +86,19 @@ func TestGPUProblems(t *testing.T) {
 		t.Fatalf("the valid entry has problems: %v", problems)
 	}
 	cases := map[string]func(*Service){
-		"CashPilot sets the NVIDIA_ variables itself": func(s *Service) { s.Docker.Env = []EnvVar{{Key: "nvidia_visible_devices"}} },
-		"docker.devices /dev/dri/renderD128":          func(s *Service) { s.Docker.Devices = []string{"/dev/dri/renderD128:/dev/dri/renderD128"} },
-		"docker.devices /dev/dri:":                    func(s *Service) { s.Docker.Devices = []string{"/dev/dri/"} },
-		"docker.devices /dev/kfd":                     func(s *Service) { s.Docker.Devices = []string{"/dev/kfd"} },
-		"vendor must be one of":                       func(s *Service) { s.Docker.GPU.Vendor = "apple" },
-		`count must be 1 or "all"`:                    func(s *Service) { s.Docker.GPU.Count = 4 },
-		"rocm must be true or false":                  func(s *Service) { s.Docker.GPU.ROCm = "no" },
-		"rocm is for vendor amd only":                 func(s *Service) { s.Docker.GPU.ROCm = true },
-		"needs requirements.gpu: true":                func(s *Service) { s.Requirements.GPU = false },
-		"pinned by digest":                            func(s *Service) { s.Docker.Image = "example/gpu-miner:1.0" },
-		"each architecture alternative":               func(s *Service) { s.Docker.ImageByArch = map[string]string{"arm64": "example/gpu-miner:arm"} },
-		"docker.runtime: runc":                        func(s *Service) { s.Docker.Runtime = "runsc" },
-		"network_mode: host":                          func(s *Service) { s.Docker.NetworkMode = "HOST" },
+		"CashPilotClub sets the NVIDIA_ variables itself": func(s *Service) { s.Docker.Env = []EnvVar{{Key: "nvidia_visible_devices"}} },
+		"docker.devices /dev/dri/renderD128":              func(s *Service) { s.Docker.Devices = []string{"/dev/dri/renderD128:/dev/dri/renderD128"} },
+		"docker.devices /dev/dri:":                        func(s *Service) { s.Docker.Devices = []string{"/dev/dri/"} },
+		"docker.devices /dev/kfd":                         func(s *Service) { s.Docker.Devices = []string{"/dev/kfd"} },
+		"vendor must be one of":                           func(s *Service) { s.Docker.GPU.Vendor = "apple" },
+		`count must be 1 or "all"`:                        func(s *Service) { s.Docker.GPU.Count = 4 },
+		"rocm must be true or false":                      func(s *Service) { s.Docker.GPU.ROCm = "no" },
+		"rocm is for vendor amd only":                     func(s *Service) { s.Docker.GPU.ROCm = true },
+		"needs requirements.gpu: true":                    func(s *Service) { s.Requirements.GPU = false },
+		"pinned by digest":                                func(s *Service) { s.Docker.Image = "example/gpu-miner:1.0" },
+		"each architecture alternative":                   func(s *Service) { s.Docker.ImageByArch = map[string]string{"arm64": "example/gpu-miner:arm"} },
+		"docker.runtime: runc":                            func(s *Service) { s.Docker.Runtime = "runsc" },
+		"network_mode: host":                              func(s *Service) { s.Docker.NetworkMode = "HOST" },
 	}
 	for want, mutate := range cases {
 		svc := validGPUService()

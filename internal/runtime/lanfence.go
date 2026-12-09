@@ -500,7 +500,7 @@ func checkFenceNetwork(n *network.Inspect) error {
 	// a missing option is as bad as "true".
 	for _, opt := range []string{optMasquerade, optICC} {
 		if !strings.EqualFold(n.Options[opt], "false") {
-			return fmt.Errorf("%w: the %s network does not have %s=false, so the fence cannot hold on it. Remove the network so CashPilot can create it again", errFenceConflict, FenceNetwork, opt)
+			return fmt.Errorf("%w: the %s network does not have %s=false, so the fence cannot hold on it. Remove the network so CashPilotClub can create it again", errFenceConflict, FenceNetwork, opt)
 		}
 	}
 	return nil
@@ -523,7 +523,7 @@ func ensureNetwork(ctx context.Context, cli fenceAPI) (*network.Inspect, error) 
 	}
 	if other != nil {
 		if len(other.Containers) > 0 {
-			return nil, fmt.Errorf("%w: a network named %s already exists, CashPilot did not create it, and containers use it. Remove it so CashPilot can create its own", errFenceConflict, FenceNetwork)
+			return nil, fmt.Errorf("%w: a network named %s already exists, CashPilotClub did not create it, and containers use it. Remove it so CashPilotClub can create its own", errFenceConflict, FenceNetwork)
 		}
 		if _, err := cli.NetworkRemove(ctx, other.ID, client.NetworkRemoveOptions{}); err != nil {
 			return nil, err

@@ -331,13 +331,13 @@ type OtherCopiesError struct {
 
 func (e *OtherCopiesError) Error() string {
 	if e.Recorded {
-		return fmt.Sprintf("%s is set to run %d copies on that computer, and a redeploy starts every copy, so your CashPilot cannot name every container it would touch. Redeploy it in CashPilot Desktop on that computer, or lower it to one copy there", e.Name, e.Copies+1)
+		return fmt.Sprintf("%s is set to run %d copies on that computer, and a redeploy starts every copy, so your CashPilotClub cannot name every container it would touch. Redeploy it in CashPilotClub Desktop on that computer, or lower it to one copy there", e.Name, e.Copies+1)
 	}
 	copies := "copies"
 	if e.Copies == 1 {
 		copies = "copy"
 	}
-	return fmt.Sprintf("%s has %d more %s on that computer, and a redeploy replaces them too, so your CashPilot cannot name every container it would replace. Redeploy it in CashPilot Desktop on that computer, or lower it to one copy there", e.Name, e.Copies, copies)
+	return fmt.Sprintf("%s has %d more %s on that computer, and a redeploy replaces them too, so your CashPilotClub cannot name every container it would replace. Redeploy it in CashPilotClub Desktop on that computer, or lower it to one copy there", e.Name, e.Copies, copies)
 }
 
 func (e *OtherCopiesError) Unwrap() error { return runtime.ErrNoDeployTarget }

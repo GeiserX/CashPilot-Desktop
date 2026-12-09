@@ -293,7 +293,7 @@ func CustomAsService(slug string, def CustomDefinition, reveal bool) catalog.Ser
 		Slug:             slug,
 		Category:         "custom",
 		Status:           "custom",
-		Description:      "Added by you from " + def.Image + ". CashPilot has not reviewed this image.",
+		Description:      "Added by you from " + def.Image + ". CashPilotClub has not reviewed this image.",
 		ShortDescription: "Your image: " + def.Image,
 		Docker:           docker,
 		Custom:           true,

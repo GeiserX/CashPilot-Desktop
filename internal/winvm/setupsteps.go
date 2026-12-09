@@ -162,7 +162,7 @@ func SetupScript(op string, webDownload bool) (string, error) {
 	case OpHypervisorLaunch:
 		return prelude() + fmt.Sprintf(hypervisorScript, CodeToolMissing, psCode(CodeLaunchAuto), toolLimit(op)), nil
 	}
-	return "", fmt.Errorf("%q is not a change CashPilot makes with admin rights", op)
+	return "", fmt.Errorf("%q is not a change CashPilotClub makes with admin rights", op)
 }
 
 // wslScript runs System32's wsl.exe with args. The install first reads the WSL

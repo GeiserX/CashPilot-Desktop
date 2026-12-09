@@ -60,7 +60,7 @@ func (m *Manager) ScalingLimit(svc catalog.Service) ScalingLimit {
 		return ScalingLimit{1, name + " knows each device by its " + label + ", which two copies would share."}
 	}
 	if m.kindForService(svc) == nativeRuntimeKind {
-		return ScalingLimit{1, name + " runs here as a program rather than a container, and CashPilot runs it once."}
+		return ScalingLimit{1, name + " runs here as a program rather than a container, and CashPilotClub runs it once."}
 	}
 	return ScalingLimit{MaxInstances, ""}
 }

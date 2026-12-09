@@ -124,7 +124,7 @@ func TestServerDeployRefusesNvidiaVariables(t *testing.T) {
 			spec["env"].(map[string]string)["NVIDIA_VISIBLE_DEVICES"] = "all"
 		}
 		w := call(t, app, http.MethodPost, "/api/containers/"+slug+"/deploy", testWorkerKey, spec)
-		if w.Code != http.StatusForbidden || !strings.Contains(detailText(t, w), "CashPilot sets the NVIDIA_ variables itself") {
+		if w.Code != http.StatusForbidden || !strings.Contains(detailText(t, w), "CashPilotClub sets the NVIDIA_ variables itself") {
 			t.Fatalf("%s: %d %s, want 403", slug, w.Code, w.Body.String())
 		}
 		if _, ok := app.Docker.Container("cashpilot-" + slug); ok {
