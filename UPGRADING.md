@@ -167,7 +167,7 @@ These steps apply to a computer that was joined to a CashPilotClub server in 1.x
 4. On Windows, also press **Allow through Windows Firewall** on the same card.
    CashPilotClub does not listen until Windows Firewall lets it in.
 
-The details are in [Join my CashPilotClub](docs/configuration.md#join-my-cashpilot).
+The details are in [Join my CashPilotClub](docs/configuration.md#join-my-cashpilotclub).
 
 #### If your CashPilotClub refuses this computer's key
 
