@@ -1,6 +1,6 @@
-# Contributing to CashPilot Desktop
+# Contributing to CashPilotClub Desktop
 
-Thanks for your interest in improving CashPilot Desktop! This is a cross-platform
+Thanks for your interest in improving CashPilotClub Desktop! This is a cross-platform
 desktop app ([Wails](https://wails.io) + Go + vanilla TypeScript) for deploying and
 monitoring passive-income and DePIN services. This guide gets you from a clone to a
 merged pull request.
@@ -52,7 +52,7 @@ npm --prefix frontend run build          # tsc typecheck + Vite production build
 | `internal/runtime` | Docker/Podman container abstraction |
 | `internal/services` | Deployment lifecycle orchestration |
 | `fleet_server.go` | Loopback worker/mobile heartbeat API |
-| `services/` | The service catalog, vendored from the CashPilot web repository |
+| `services/` | The service catalog, vendored from the CashPilotClub web repository |
 | `catalog-overlay/` | The Desktop-only deltas applied on top of the vendored catalog |
 | `internal/catalogsync`, `cmd/catalogsync` | The sync and the drift check |
 | `frontend/src/main.ts` | The whole vanilla-TS SPA |
@@ -62,7 +62,7 @@ npm --prefix frontend run build          # tsc typecheck + Vite production build
 ### Add or update a service in the catalog
 
 **`services/` is not edited here.** It is a vendored copy of
-[the CashPilot web catalog](https://github.com/GeiserX/CashPilot/tree/main/services),
+[the CashPilotClub web catalog](https://github.com/GeiserX/CashPilot/tree/main/services),
 which is where a provider is added, retired, or corrected. Desktop copies it:
 
 ```bash

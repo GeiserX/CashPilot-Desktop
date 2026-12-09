@@ -1,6 +1,6 @@
 # Managed Runtime Roadmap
 
-CashPilot Desktop starts with external Docker-compatible runtimes because that gets the product usable quickly. The longer-term goal is a CashPilot-managed runtime appliance so passive-income and DePIN containers run inside an environment we control.
+CashPilotClub Desktop starts with external Docker-compatible runtimes because that gets the product usable quickly. The longer-term goal is a CashPilotClub-managed runtime appliance so passive-income and DePIN containers run inside an environment we control.
 
 ## Provider Interface
 

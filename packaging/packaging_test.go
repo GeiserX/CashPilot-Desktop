@@ -236,8 +236,8 @@ func TestEveryPublishedAssetHasALabel(t *testing.T) {
 		default:
 			continue
 		}
-		if !strings.HasPrefix(label, "CashPilot Desktop for "+system+" ") {
-			t.Errorf("%s is labelled %q; want it to start with \"CashPilot Desktop for %s\"", a, label, system)
+		if !strings.HasPrefix(label, "CashPilotClub Desktop for "+system+" ") {
+			t.Errorf("%s is labelled %q; want it to start with \"CashPilotClub Desktop for %s\"", a, label, system)
 		}
 	}
 	for a := range labels {

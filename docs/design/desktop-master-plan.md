@@ -1,6 +1,6 @@
-# CashPilot Desktop — Master Plan
+# CashPilotClub Desktop — Master Plan
 
-> The plan of record for taking CashPilot Desktop from "works on the maintainer's machine" to a
+> The plan of record for taking CashPilotClub Desktop from "works on the maintainer's machine" to a
 > genuinely usable, signed, cross-platform passive‑income app that a non‑technical person can install and
 > run. It confirms the architecture, sets the delivery order, and lists what expansion looks like.
 >
@@ -11,7 +11,7 @@
 - **What it is today:** a Wails v2 + Go desktop app (v0.5.0) that detects a container runtime
   (Docker/Podman/Colima/Lima), deploys and manages passive‑income service containers, stores credentials
   encrypted with an OS‑keychain‑protected master key, and ships a **49‑service catalog** with **15 earnings
-  collectors** already implemented. The container‑management core is solid and matches the CashPilot server.
+  collectors** already implemented. The container‑management core is solid and matches the CashPilotClub server.
 - **The gap to "usable":** automatic (scheduled) earnings collection, correct multi‑currency earnings math,
   a real earnings dashboard, cross‑platform system tray + auto‑update, and **signed installers for
   macOS / Windows / Linux**. A large in‑progress feature branch (fleet server, settings, currency selector,
@@ -31,7 +31,7 @@ through the **Docker SDK** (Docker / Podman / Colima / Lima).
 
 ```mermaid
 flowchart TB
-  subgraph Desktop["CashPilot Desktop — Wails v2 + Go"]
+  subgraph Desktop["CashPilotClub Desktop — Wails v2 + Go"]
     UI["Frontend (TypeScript + Vite)\nDashboard · Catalog · Settings · Fleet"]
     App["app.go — Wails-bound API"]
     UI <-->|Wails bindings| App
@@ -52,7 +52,7 @@ flowchart TB
 
 **Key architectural choices:**
 
-- **One source of truth for the catalog.** The service catalog is YAML, shared with the CashPilot server.
+- **One source of truth for the catalog.** The service catalog is YAML, shared with the CashPilotClub server.
   The desktop embeds a vendored copy at build time (offline‑first) and a CI **parity test** keeps the copy
   honest and asserts every catalog collector slug has a matching Go collector (and vice‑versa). No runtime
   catalog download in the core path.
@@ -60,7 +60,7 @@ flowchart TB
   a new `internal/exchange` service that normalizes mixed‑currency balances (crypto + fiat) to the user's
   display currency before any totals are shown.
 - **Fleet = desktop‑as‑master.** The in‑progress `fleet_server.go` exposes a token‑authenticated heartbeat
-  API compatible with the CashPilot server's worker protocol, so a real worker (or the Android agent) can
+  API compatible with the CashPilotClub server's worker protocol, so a real worker (or the Android agent) can
   report into the desktop. It binds to loopback by default and gains liveness + a remote‑command channel
   before it ships.
 - **Signing and auto‑update are CI concerns**, not framework concerns — which is exactly why the framework
@@ -73,7 +73,7 @@ user‑facing gain. Code signing is done by `codesign` / `signtool` / `gpg` in C
 remote GUI testing is identical either way. Tauri's one real advantage — a built‑in signed updater — is
 replaced by a single bounded `internal/updater` slice. A mid‑flight framework swap is not justified.
 
-## Feature parity with the CashPilot server
+## Feature parity with the CashPilotClub server
 
 The desktop collapses the server's UI + Worker split into one local process. Parity target:
 
@@ -162,7 +162,7 @@ These make the app safe and honest for the person running it, and are part of th
 
 An always‑on arm64 macOS machine (full Xcode, Colima + Docker) is the
 verification surface. Each build is deployed there, driven remotely, and screenshotted into `docs/`. Real
-service credentials from the existing CashPilot deployment are imported for realistic earnings testing. This
+service credentials from the existing CashPilotClub deployment are imported for realistic earnings testing. This
 is what makes "genuinely usable" checkable rather than claimed.
 
 ## What we need from the maintainer (human‑decision items)
@@ -179,7 +179,7 @@ Tracked in more detail alongside this plan; none block the early slices:
 
 ## Differentiation (the moat)
 
-CashPilot Desktop is the **only signed, native, one‑click GUI** aggregator — every comparable multi‑service
+CashPilotClub Desktop is the **only signed, native, one‑click GUI** aggregator — every comparable multi‑service
 tool requires Docker and a terminal. Combined with the **broadest curated catalog** (bandwidth + DePIN +
 compute + storage, with residential/VPS and per‑IP metadata) and an **ecosystem** no competitor has
 (fleet/worker orchestration, Android agent, MCP server, Home Assistant, n8n), the strategy is to protect

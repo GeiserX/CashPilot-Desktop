@@ -1,12 +1,12 @@
 # Custom services
 
 A custom service is an image you add yourself, from Docker Hub or any other registry, for a
-service the catalog does not list yet. CashPilot Desktop deploys it on this computer, shows it
+service the catalog does not list yet. CashPilotClub Desktop deploys it on this computer, shows it
 on the dashboard, and lets you stop, start, read the logs of and remove it like any other
 service. You do not edit any YAML.
 
-CashPilot has not reviewed a custom image. It runs with exactly the restrictions every catalog
-service runs with, and CashPilot cannot read its earnings. The CashPilot web app has the same
+CashPilotClub has not reviewed a custom image. It runs with exactly the restrictions every catalog
+service runs with, and CashPilotClub cannot read its earnings. The CashPilotClub web app has the same
 feature, with the same rules.
 
 ## Adding one
@@ -20,7 +20,7 @@ then fill in:
 | **Image** | `publisher/image:tag`, a full registry path such as `ghcr.io/publisher/image:1.4.2`, or a digest such as `publisher/image@sha256:...`. An image with no tag or the `latest` tag is accepted with a warning, because every redeploy then pulls whatever the publisher pushed last. |
 | **Environment variables** | Up to 50 name and value pairs, stored encrypted like every credential. Tick **Secret** for a token or password: its value is never shown again, and leaving it blank when you edit keeps the stored one. |
 | **Command** | Optional. One line, passed to the image as its command. `${NAME}` is replaced by the value of variable `NAME`. It is split into arguments, never run through a shell. |
-| **Data path** | Optional. A path inside the container, such as `/data`. CashPilot keeps it in a Docker volume of its own, `cashpilot-custom-<name>-data`, so it survives redeploys. The container itself is `cashpilot-custom-<name>`. Blank means nothing is kept. |
+| **Data path** | Optional. A path inside the container, such as `/data`. CashPilotClub keeps it in a Docker volume of its own, `cashpilot-custom-<name>-data`, so it survives redeploys. The container itself is `cashpilot-custom-<name>`. Blank means nothing is kept. |
 | **Memory limit** | From `32m` to `16g`. Defaults to `512m`. |
 
 Then choose **Deploy** on it. A service with a data path runs one copy; one without can run
@@ -51,7 +51,7 @@ https://github.com/GeiserX/CashPilot
 
 ## What it does not do
 
-- **No earnings.** CashPilot has no collector for it, so the dashboard shows a dash for its
+- **No earnings.** CashPilotClub has no collector for it, so the dashboard shows a dash for its
   balance. Check its earnings on the provider's own site.
 - **No compose export.** Its variables stay encrypted in the app's database.
 - **Redeploys use the saved definition.** The image and variables are changed by editing the
@@ -62,7 +62,7 @@ https://github.com/GeiserX/CashPilot
 
 1. On the dashboard, choose **Remove** on it. You are asked separately whether to delete its data
    volume too; saying no keeps the data for a later deploy.
-2. Then, under **Catalog**, **Your custom services**, choose **Delete**. CashPilot refuses while
+2. Then, under **Catalog**, **Your custom services**, choose **Delete**. CashPilotClub refuses while
    the service is still deployed here. A data volume you kept in step 1 stays; a new custom
    service never gets the same internal name, so it never mounts it. Delete it by hand when you
    no longer need it: `docker volume rm cashpilot-custom-<name>-data`.

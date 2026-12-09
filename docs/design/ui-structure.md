@@ -34,7 +34,7 @@ frontend/src/
     toast.ts         error and info toasts
     language.ts      the language from Go and the Settings picker
     consent.ts       session consent, behind its one shared queue
-    join.ts          the Join my CashPilot form (first run and Settings)
+    join.ts          the Join my CashPilotClub form (first run and Settings)
     refresh.ts       read deployments and state again, then draw
     deploy_consent.ts the deploy consent question the wizard and Import both ask
     dom.ts           small form reads more than one screen needs

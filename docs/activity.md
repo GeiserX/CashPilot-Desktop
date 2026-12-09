@@ -69,7 +69,7 @@ read-only filesystem, no new privileges, 32 processes and 48 MiB at most, a
 `cashpilot.probe=activity` and `cashpilot.probe.worker=<this app>`, and it is
 removed on every path. Before each round the app removes any helper of its own
 that is left, any finished helper of another app (its log still holds that
-round's addresses), and any stopped helper from an older CashPilot that
+round's addresses), and any stopped helper from an older CashPilotClub that
 labelled no worker. It never touches another app's running helper.
 
 Programs run natively (not in a container) show "native program" and are not
@@ -107,5 +107,5 @@ port, and counts, never an address.
 
 ## Not covered
 
-A Desktop paired with a CashPilot server sends no Activity to it, and a Desktop
+A Desktop paired with a CashPilotClub server sends no Activity to it, and a Desktop
 running as a hub does not switch Activity on for its remote workers.
