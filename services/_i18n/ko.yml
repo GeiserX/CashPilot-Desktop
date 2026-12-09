@@ -3978,7 +3978,7 @@ unmineable.requirements.hosting_note:
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
   text: "unMineable은 플랫폼 수수료 1%를 부과합니다. CashPilot은 모든 워커 이름 뒤에 추천 코드(#cashpilot-club)를 붙이며, 이로써 수수료가 0.75%로 낮아집니다. 그러면 unMineable이 채굴 보상의 0.25%를 CashPilot 관리자에게 지급하며, 사용자는 99.25%를 갖습니다. 코인마다 지급 기준액이 있습니다(예: 0.03 XMR)."
-  source: "009c367f43f9"
+  source: "6287ce9a3acf"
 unmineable.disclosure.sells:
   text: "컴퓨팅"
   source: "b04a12f6483e"
