@@ -23,6 +23,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"sort"
 	"strings"
@@ -150,6 +151,9 @@ func check(provenancePath, sumsPath string) error {
 		return err
 	}
 	pf, err := os.Open(provenancePath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%s does not exist: the release would ship without its provenance", provenancePath)
+	}
 	if err != nil {
 		return err
 	}
@@ -172,18 +176,16 @@ func check(provenancePath, sumsPath string) error {
 }
 
 func run(args []string, stdout io.Writer) error {
-	fs := flag.NewFlagSet("provenancecheck", flag.ContinueOnError)
-	sums := fs.String("sums", "", "the release's SHA256SUMS (required)")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if *sums == "" || fs.NArg() != 1 {
+	flags := flag.NewFlagSet("provenancecheck", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	sums := flags.String("sums", "", "the release's SHA256SUMS (required)")
+	if err := flags.Parse(args); err != nil || *sums == "" || flags.NArg() != 1 {
 		return errors.New("usage: provenancecheck -sums SHA256SUMS <provenance.intoto.jsonl>")
 	}
-	if err := check(fs.Arg(0), *sums); err != nil {
+	if err := check(flags.Arg(0), *sums); err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "%s covers every file in %s\n", fs.Arg(0), *sums)
+	fmt.Fprintf(stdout, "%s covers every file in %s\n", flags.Arg(0), *sums)
 	return nil
 }
 
