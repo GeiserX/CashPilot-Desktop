@@ -9,7 +9,7 @@ through this proxy** and a service already deployed here. The copy runs with
 the same settings as that service, under its own device name (`-p3` is added
 for proxy 3). Copies run on this computer only.
 
-This is the same feature as the CashPilot web app's
+This is the same feature as the CashPilotClub web app's
 ([proxied copies](https://geiserx.github.io/CashPilot/proxies/)), with the
 differences listed in [Where Desktop differs](#where-desktop-differs).
 
@@ -59,7 +59,7 @@ cannot change this setting.
 | HTTP CONNECT | host, port, optional user and password | TCP only. Name lookups still work (see [DNS](#dns)). |
 | Tailscale exit node | an auth key, the exit node's name or 100.x address, and optionally a login server (for headscale) | Traffic leaves from the exit node's connection. See [Tailscale exit nodes](#tailscale-exit-nodes). |
 
-Any provider works. Nothing in CashPilot is specific to one.
+Any provider works. Nothing in CashPilotClub is specific to one.
 
 SOCKS5 and HTTP CONNECT send the proxy user and password in the clear, so
 anyone on the path between this computer and the proxy can read them and use

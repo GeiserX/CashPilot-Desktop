@@ -2,7 +2,7 @@
 
 > **The question this answers:** with Docker, tracking an earner is easy — the daemon keeps containers
 > running, restarts them, starts them at boot, and reports status/stats/logs. **How do you get the same for a
-> native process that CashPilot runs directly?** This doc is the design, synthesized from a 3-researcher study
+> native process that CashPilotClub runs directly?** This doc is the design, synthesized from a 3-researcher study
 > (OS service managers, supervision architecture + prior art, and tracking/resource-limits). Companion:
 > [`BRANCH-2-RUNTIME.md`](./BRANCH-2-RUNTIME.md) (the native-first pivot this extends).
 
@@ -11,14 +11,14 @@
 1. **Hand supervision to the OS, not to a detached child.** A process started by the Wails GUI is its *child*;
    when the app closes it's orphaned (keeps running but **never restarts on crash, never starts on boot**).
    Docker-parity means an **OS-level supervisor** becomes the parent.
-2. **Run one CashPilot "helper," kept alive by the OS, that supervises the earners** — the same two-level model
+2. **Run one CashPilotClub "helper," kept alive by the OS, that supervises the earners** — the same two-level model
    as Docker (the OS keeps `dockerd` alive; `dockerd` applies per-container restart policies). The OS keeps
-   **one small CashPilot process** alive; that helper keeps the earners alive.
+   **one small CashPilotClub process** alive; that helper keeps the earners alive.
 3. **This is a *relocation*, not a rewrite.** `internal/runtime/native.go` is already a full supervisor
    (backoff restart, a persistent registry, PID-identity-guarded orphan re-adoption), and `fleet_server.go` is
    already a loopback API a thin UI queries. Option C just moves the supervisor into a helper the OS keeps
    alive.
-4. **Zero extra binaries to sign** — the *same signed* CashPilot executable runs as the UI when you launch it
+4. **Zero extra binaries to sign** — the *same signed* CashPilotClub executable runs as the UI when you launch it
    and as the daemon when the OS launches it (a one-flag "dual role"). The OS only ever launches *our* signed
    binary; the unsigned third-party earners are its children.
 5. **Tracking (status/CPU/mem/logs/crash-loop) is a solved, cheap, cross-platform problem.** **Hard resource
@@ -38,12 +38,12 @@
         └───────────────────────────────┬──────────────────────────────────┘
                                          │ launches (our SIGNED binary, --daemon)
                                 ┌────────▼─────────┐        loopback API (fleet_server.go)
-                                │  CashPilot HELPER │◀───────────────────────────────────┐
+                                │  CashPilotClub HELPER │◀───────────────────────────────────┐
                                 │  = native.go      │                                     │
                                 │  supervisor       │  spawns + backoff-restarts          │
                                 └───┬───────┬───────┘                                     │
                           child ┌───▼──┐ ┌──▼───┐ child                          ┌────────┴────────┐
-                                │earner│ │earner│  … (unsigned 3rd-party bins)   │  CashPilot UI   │
+                                │earner│ │earner│  … (unsigned 3rd-party bins)   │  CashPilotClub UI   │
                                 └──────┘ └──────┘                                │ (thin dashboard)│
                                                                                  └─────────────────┘
 ```
@@ -91,7 +91,7 @@ path is admin-SCM only, so the no-admin Windows logon-task is a non-`kardianos` 
 
 ## Tracking — Docker-`ps`/`stats`/`logs` parity (the cheap, solved part)
 
-CashPilot already has most of the machinery (a registry keyed by slug, PID-identity via exe-path+createTime,
+CashPilotClub already has most of the machinery (a registry keyed by slug, PID-identity via exe-path+createTime,
 bounded rotating logs, a health-score model). The service manager supplies the rest:
 
 | Signal | How | Rating |
@@ -164,14 +164,14 @@ not CI-runtime-verified here. All paths are fail-safe (any error → uncapped, n
 
 **The two honest "can'ts":** per-process **network bytes** and **bandwidth caps** don't have a good cross-platform
 native answer. That's fine — every consumer earner already exposes its own bandwidth setting + reports earnings via
-its dashboard API (which CashPilot's collectors already read), so we surface *that* instead of trying to out-instrument
+its dashboard API (which CashPilotClub's collectors already read), so we surface *that* instead of trying to out-instrument
 the OS.
 
 ---
 
 ## Phased implementation plan
 
-- **Phase A — dual-role helper skeleton.** Add a `--daemon` mode to the CashPilot binary (`Interactive()` split):
+- **Phase A — dual-role helper skeleton.** Add a `--daemon` mode to the CashPilotClub binary (`Interactive()` split):
   headless, runs the `native.go` supervisor + the loopback API (`fleet_server.go`), no window. UI unchanged when
   launched normally. *Behavior-preserving; nothing auto-registers yet.*
 - **Phase B — OS-persistence registration.** Install/remove the helper as a per-user login agent
@@ -212,6 +212,6 @@ Synthesized from a 3-researcher panel (2026-07-09): OS service managers (Apple `
 supervision architecture + prior art (Docker Desktop, Tailscale `tailscaled`, Ollama, Syncthing, EarnApp/Pawns/Grass,
 `kardianos/service`); and tracking/limits (gopsutil, systemd cgroup-v2 directives, Windows Job Objects, macOS
 `taskpolicy`/`setrlimit`, per-process-network feasibility). **High confidence** on the mechanisms, the "engine + thin
-UI at login" pattern, and that it maps onto CashPilot's existing `native.go`/`fleet_server.go`. **Medium** on exact
+UI at login" pattern, and that it maps onto CashPilotClub's existing `native.go`/`fleet_server.go`. **Medium** on exact
 Gatekeeper/SmartScreen behavior for a *background-launched* downloaded binary (the safe answer — strip quarantine/MotW
 + sign — holds regardless) and on macOS `launchctl print` field stability (use `launchctl list`).

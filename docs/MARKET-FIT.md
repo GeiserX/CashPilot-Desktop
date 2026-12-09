@@ -15,7 +15,7 @@
 ## TL;DR
 
 1. **There is a real, validated pain and an uncontested lane.** Five independent open-source projects
-   (money4band, income-generator, the sibling `CashPilot`, and others) converged on "run + track many
+   (money4band, income-generator, the sibling `CashPilotClub`, and others) converged on "run + track many
    earning apps," which proves the pain is real. **None of them is a polished, native, cross-platform
    desktop GUI with a fleet view** — that lane is genuinely open.
 2. **But the winning story is not "easiest proxyware launcher for everyone."** That framing collides with
@@ -66,7 +66,7 @@ squarely into the audience where the trust/AV/ISP-terms scrutiny is highest.
 
 > **Nuance that reframes the product itself:** the data proving "GUI beats CLI" (Dockge/Komodo's 25–36×
 > star lead over money4band) is about **web dashboards**, not native desktop apps. For a homelabber whose
-> server runs 24/7 while their laptop sleeps, a **web dashboard fits better** — and the sibling `CashPilot`
+> server runs 24/7 while their laptop sleeps, a **web dashboard fits better** — and the sibling `CashPilotClub`
 > repo *is* that. So the desktop app's genuinely *unique* wedge is Branch 2 (a zero-install app for
 > non-technical users). Absent the bundled runtime, the desktop partly competes with your own web product.
 > **This desktop-vs-web question deserves a deliberate answer, not a default.**
@@ -140,7 +140,7 @@ segment currently blocked.
 | **EarnApp / Honeygain dashboards** | First-party web dashboards | Large user bases | Official, trusted payout | Single-vendor; no cross-service consolidation; no fleet view |
 | **Generic Docker GUIs (Dockge, Komodo, Portainer)** | Container management, not earnings | 15k / 10.2k / very large ★ | Proven GUI demand in the target audience | Not earnings-aware; no passive-income catalog or blended earnings |
 | **DePIN aggregators / Grass desktop** | Per-protocol node apps | Varies | One-click per protocol | Single-protocol; no unified multi-protocol + bandwidth + storage view |
-| **`CashPilot` (sibling, web/FastAPI)** | Your own earlier web version | **24★, top-5 on `bandwidth-sharing` topic** | Existing audience, web-native (fits Hugo) | Partly overlaps the desktop — decide the relationship |
+| **`CashPilotClub` (sibling, web/FastAPI)** | Your own earlier web version | **24★, top-5 on `bandwidth-sharing` topic** | Existing audience, web-native (fits Hugo) | Partly overlaps the desktop — decide the relationship |
 
 **The uncontested lane:** a **polished, native, cross-platform desktop app with a true multi-machine fleet
 view and a blended, honest earnings dashboard**. Concrete wedges to lead with: (1) **never collide** with
@@ -220,7 +220,7 @@ This is the biggest risk to the project, and it's mostly about **framing and def
 ## Distribution & growth (sequenced)
 
 **Phase 0 — now, hours of work, zero risk:**
-1. **Cross-link the sibling `CashPilot` (24★) ↔ `CashPilot-Desktop`** — a "successor / desktop client"
+1. **Cross-link the sibling `CashPilotClub` (24★) ↔ `CashPilot-Desktop`** — a "successor / desktop client"
    banner both ways transfers an existing audience for free. Costs minutes, no community-rule risk.
 2. **Move the affiliate disclosure** up next to the catalog table (the cheap FTC-proximity fix above).
 
@@ -259,7 +259,7 @@ Ordered by leverage for the recommended **Branch 1** (homelab observability). Mo
 default-off, and zero-config for a single server — matching the public-project design guidance.
 
 1. **Never collide with existing tooling** — "bring your own Watchtower/Portainer," scoped labels, opt-out
-   of anything CashPilot manages. This is table-stakes for Hugo and a concrete money4band failure to beat.
+   of anything CashPilotClub manages. This is table-stakes for Hugo and a concrete money4band failure to beat.
 2. **Honest earnings UX** — ranges + qualifiers, reliable-vs-speculative split, diminishing-returns
    warning, GPU-net-of-electricity. (Trust *and* product.)
 3. **Fleet view polish** — the multi-machine consolidated health + earnings dashboard is the core wedge;
@@ -271,7 +271,7 @@ default-off, and zero-config for a single server — matching the public-project
 6. **Prometheus/metrics as a first-class integration** (already shipped, opt-in) — feeds Hugo's existing
    Grafana instead of replacing it.
 7. **Resolve desktop-vs-web deliberately** — decide whether the desktop is the primary client for Hugo (and
-   how it relates to the sibling web `CashPilot`), or the bundled-runtime play for Dana. Don't drift.
+   how it relates to the sibling web `CashPilotClub`), or the bundled-runtime play for Dana. Don't drift.
 8. **Remote-deploy fleet** (see companion docs) — the multi-machine control plane is what makes "fleet
    observability" real; ship it with **per-worker keys** and the responsible defaults documented there.
 9. **(Branch 2, only if chosen) managed/bundled runtime** — the big lift that unlocks Dana; scope as a
@@ -287,13 +287,13 @@ These need a human judgment call; the roadmap branches on them.
    of delighted homelabbers + referrals? *Almost everything above branches here.* (Recommended: the
    latter — Branch 1.)
 2. **Desktop app, or web dashboard?** For always-on-server homelabbers a web dashboard may fit better (and
-   the sibling `CashPilot` already is one). Is the desktop the primary client, a companion, or the
+   the sibling `CashPilotClub` already is one). Is the desktop the primary client, a companion, or the
    bundled-runtime play for non-technical users?
 3. **How hard to curate the catalog?** Foreground legitimate compute/storage and honestly de-emphasize (or
    drop) the riskiest IP-resale bandwidth apps — or keep breadth and rely on risk labels?
 4. **Invest in the bundled runtime (Branch 2)?** It unlocks the biggest audience (Dana) but is a
    near-second-product and lands in the highest-scrutiny trust zone.
-5. **Relationship to the sibling `CashPilot`?** Successor, companion, or merge — and cross-link accordingly.
+5. **Relationship to the sibling `CashPilotClub`?** Successor, companion, or merge — and cross-link accordingly.
 
 ---
 
@@ -301,7 +301,7 @@ These need a human judgment call; the roadmap branches on them.
 
 **High confidence (verified directly this study):** the five-convergent-OSS-tools signal and money4band's
 422★/68-forks/CLI-TUI nature and Watchtower-collision issue; Dockge (~15k★) and Komodo (~10.2k★) vs
-money4band; the sibling `CashPilot` at 24★ (top-5 on the `bandwidth-sharing` topic) with no cross-link
+money4band; the sibling `CashPilotClub` at 24★ (top-5 on the `bandwidth-sharing` topic) with no cross-link
 today; Uptime Kuma's ~$5.5k-all-time / ~$132-mo donations at 88.9k★; GitHub Sponsors 0% individual fee;
 awesome-selfhosted's 4-month age rule + category mismatch (money4band absent); documented proxyware
 trojanization + ISP-AUP risk; Show HN / Product Hunt mechanics.

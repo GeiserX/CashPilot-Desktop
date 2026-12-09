@@ -7,7 +7,7 @@ cask "cashpilot-desktop" do
          intel: "0000000000000000000000000000000000000000000000000000000000000000"
 
   url "https://github.com/GeiserX/CashPilot-Desktop/releases/download/v#{version}/CashPilot-Desktop-darwin-#{arch}.zip"
-  name "CashPilot Desktop"
+  name "CashPilotClub Desktop"
   desc "Deploy and track bandwidth sharing, DePIN, mining, GPU and storage earners"
   homepage "https://github.com/GeiserX/CashPilot-Desktop"
 

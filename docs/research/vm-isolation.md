@@ -127,7 +127,7 @@ VM: a LinuxKit guest under Virtualization.framework on macOS, and a WSL2 guest o
 Windows. The section above already records the Windows half of this, and notes
 that Salad ships its own WSL2 distribution.
 
-So on the two platforms where anyone actually runs CashPilot Desktop, **every
+So on the two platforms where anyone actually runs CashPilotClub Desktop, **every
 third-party earning binary is already inside a virtual machine.** A second VM
 layer would be rebuilding, at considerable cost, a boundary the platform hands
 you for free.
@@ -159,7 +159,7 @@ that matters: a container escape there lands on the user's own kernel.
 
 2. **On Linux, document the VM option rather than automating it.** This is the
    only platform where a VM adds a boundary that is not already there. But it is
-   also where CashPilot most often runs on a server that does nothing else, which
+   also where CashPilotClub most often runs on a server that does nothing else, which
    is the "calculated risk" this page opens by acknowledging. A page describing
    how to run the whole stack inside a VM — and being honest that it costs
    nothing in GPU earnings, per the measurements above — serves the users who

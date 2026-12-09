@@ -1,18 +1,18 @@
 # Moving from InternetIncome
 
-CashPilot Desktop can read InternetIncome's `properties.conf`, and the files
+CashPilotClub Desktop can read InternetIncome's `properties.conf`, and the files
 where it keeps your EarnApp and ProxyRack device ids, and bring them over. You
-check everything before CashPilot saves it. The CashPilot web app has the same
+check everything before CashPilotClub saves it. The CashPilotClub web app has the same
 import, with the same rules but one: a value with spaces at either end is
 trimmed there, as its deploy form trims what you type, and marked to retype
 here.
 
 ## Before you start
 
-InternetIncome runs on Linux. Copy its files to the computer running CashPilot
+InternetIncome runs on Linux. Copy its files to the computer running CashPilotClub
 Desktop, or paste their text.
 
-Stop InternetIncome before you deploy the same services from CashPilot behind
+Stop InternetIncome before you deploy the same services from CashPilotClub behind
 the same connection. Two copies behind one connection earn as one, and the same
 device id must not run twice. In the InternetIncome folder, run:
 
@@ -36,7 +36,7 @@ From the InternetIncome folder:
 - `proxyrack.txt`, if you ran ProxyRack. One device UUID per line
   ([lines 817 to 827](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/internetIncome.sh#L817-L827)).
 
-CashPilot takes the first device in each file: the one your main container
+CashPilotClub takes the first device in each file: the one your main container
 used and the one you linked to your account. The other lines belonged to proxy
 copies, and the page tells you how many it left out.
 
@@ -46,7 +46,7 @@ A value in single quotes is taken as written, as the comments in
 [properties.conf](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/properties.conf)
 advise. A value outside single quotes that holds `$`, a backtick, a space or
 another character the shell would change is not what the file shows, so
-CashPilot asks you to retype it rather than run a shell to find out.
+CashPilotClub asks you to retype it rather than run a shell to find out.
 
 ## How to import
 
@@ -61,7 +61,7 @@ CashPilot asks you to retype it rather than run a shell to find out.
 
 ## What comes over
 
-| InternetIncome app | Keys read | CashPilot service | What comes over |
+| InternetIncome app | Keys read | CashPilotClub service | What comes over |
 |---|---|---|---|
 | `repocket` | `REPOCKET_API` | Repocket | API key (add your email) |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | token |
@@ -82,17 +82,17 @@ These apps are listed but not brought over:
 
 | InternetIncome app | Why |
 |---|---|
-| `urnetwork` | InternetIncome uses a session token. CashPilot signs URnetwork in with your email and password. |
-| `grass` | Grass runs as a browser extension. CashPilot only tracks it, with the access token from the Grass dashboard. |
-| `titan`, `ebesucher`, `wipter` | CashPilot tracks these, but there is no container to deploy. |
+| `urnetwork` | InternetIncome uses a session token. CashPilotClub signs URnetwork in with your email and password. |
+| `grass` | Grass runs as a browser extension. CashPilotClub only tracks it, with the access token from the Grass dashboard. |
+| `titan`, `ebesucher`, `wipter` | CashPilotClub tracks these, but there is no container to deploy. |
 | `peer2profit` | No longer available. |
 
-Settings for apps CashPilot does not have (antGain, Adnade and others) are
+Settings for apps CashPilotClub does not have (antGain, Adnade and others) are
 listed by name as not read.
 
 ## What never comes over
 
-- **`DEVICE_NAME`.** CashPilot names the device itself. Your old devices stay
+- **`DEVICE_NAME`.** CashPilotClub names the device itself. Your old devices stay
   listed as offline in each provider's dashboard until you remove them there.
 - **Proxies** (`USE_PROXIES`, `proxies.txt`). Add each one in the Proxies
   section of the Fleet page, then run copies of your services through it; adding
@@ -104,9 +104,9 @@ listed by name as not read.
 - **`BROWSER_USERNAME` and `BROWSER_PASSWORD`**, InternetIncome's own browser
   login.
 
-## A service you already set up in CashPilot
+## A service you already set up in CashPilotClub
 
-If a service already has values saved in CashPilot, the import keeps them and
+If a service already has values saved in CashPilotClub, the import keeps them and
 only fills fields that are empty. The page tells you which values it left as
 they were.
 
@@ -117,7 +117,7 @@ first, then import again.
 
 ## Earnings tracking
 
-CashPilot keeps one set of values per service, read by both the container and
+CashPilotClub keeps one set of values per service, read by both the container and
 the earnings tracking. For Honeygain, IPRoyal Pawns and Bitping the container
 login is also the account login, so tracking works as soon as you save. Other
 services need an earnings login the container never uses; add it in the deploy
@@ -125,7 +125,7 @@ form, or from **Settings > Earnings Collection**.
 
 ## Mysterium
 
-Importing turns Mysterium on, but CashPilot starts a new node with a new
+Importing turns Mysterium on, but CashPilotClub starts a new node with a new
 identity. The old node's keystore and any unsettled earnings stay in
 InternetIncome's `mysterium-data` folder. Settle them first.
 
@@ -133,5 +133,5 @@ InternetIncome's `mysterium-data` folder. Settle them first.
 
 - Nothing in the files is run or expanded, and no address in them is fetched.
 - The files are read once and not kept. What you save is stored encrypted, like
-  every other credential in CashPilot.
+  every other credential in CashPilotClub.
 - Secrets are shown only as "set" on the page.

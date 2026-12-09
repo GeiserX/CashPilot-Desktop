@@ -5,7 +5,7 @@ keystore, the Storj node identity, the Anyone relay keys, a Sia host wallet. The
 catalog marks those folders as `critical_volumes`. There is no copy anywhere else,
 so a wiped disk or a new machine loses the node and whatever balance it held.
 
-CashPilot refuses to delete those volumes when a service is removed. It cannot
+CashPilotClub refuses to delete those volumes when a service is removed. It cannot
 protect them from a dead disk, so the dashboard asks you to keep a copy.
 
 ## The Back these up card
@@ -26,19 +26,19 @@ marked, the card folds into one quiet line. **Undo** takes a confirmation back.
 
 A confirmation lapses, and the card asks again, when:
 
-- **the volume changed.** CashPilot keeps a fingerprint of where the state lives:
+- **the volume changed.** CashPilotClub keeps a fingerprint of where the state lives:
   the named volume and its creation time, or the host folder of a bind mount.
   Removing the volume and making a new one, or pointing the service somewhere
   else, changes it. Redeploying over the same volume (every image update) does not.
 - **six months have passed.** The fingerprint cannot see a new identity generated
   inside the same volume, so the time limit covers that.
 
-CashPilot keeps nothing that could open the file. The passphrase is used once and
+CashPilotClub keeps nothing that could open the file. The passphrase is used once and
 dropped; with a public key no secret enters the app at all. Lose the passphrase or
 the private key and the backup is gone, by design. There is no upload and no
 scheduled backup: a timer would need a stored key.
 
-The file format is the CashPilot web app's, so either app's tool opens either
+The file format is the CashPilotClub web app's, so either app's tool opens either
 app's backups.
 
 ## Restore from the app
@@ -133,10 +133,10 @@ docker run --rm -i --network none -v mysterium-data:/var/lib/mysterium-node \
 
 The volume name and path are the ones in the service's catalog entry
 (`docker.volumes`). If the service already runs with a new identity, remove it in
-CashPilot first, keeping its volumes, and move that volume's contents aside.
+CashPilotClub first, keeping its volumes, and move that volume's contents aside.
 
-**3. Deploy the service** from CashPilot. It finds the restored volume and starts
+**3. Deploy the service** from CashPilotClub. It finds the restored volume and starts
 with the old identity.
 
 To make a key pair for public-key mode, run `go run ./cmd/cpbackup keygen` in that checkout. Keep the private key
-offline and give CashPilot only the public one.
+offline and give CashPilotClub only the public one.

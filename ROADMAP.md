@@ -1,6 +1,6 @@
-# CashPilot Desktop Roadmap
+# CashPilotClub Desktop Roadmap
 
-> Living document. Tracks planned features for the desktop app specifically. Server-side features live in the [CashPilot roadmap](https://github.com/GeiserX/CashPilot/blob/main/ROADMAP.md).
+> Living document. Tracks planned features for the desktop app specifically. Server-side features live in the [CashPilotClub roadmap](https://github.com/GeiserX/CashPilot/blob/main/ROADMAP.md).
 
 ---
 
@@ -35,7 +35,7 @@
 
 - [x] Fleet heartbeat API (token-authenticated worker/mobile heartbeats; desktop-as-master, loopback by default)
 - [x] Fleet status display (nodes, services, earnings)
-- [x] Remote deploy from a joined CashPilot server to this Desktop (2.0, needs CashPilot 3.0.0)
+- [x] Remote deploy from a joined CashPilotClub server to this Desktop (2.0, needs CashPilotClub 3.0.0)
 - [ ] Flight sheets — pre-built service bundles deployable with one click
 
 ## Milestone 4 — Smart Features

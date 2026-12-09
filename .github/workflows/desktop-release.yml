@@ -340,11 +340,11 @@ jobs:
           TAG: ${{ inputs.version || github.ref_name }}
         run: |
           set -euo pipefail
-          labels='CashPilot-Desktop-windows-amd64-setup.exe|CashPilot Desktop for Windows (installer, x64)
-          CashPilot-Desktop-windows-amd64.exe|CashPilot Desktop for Windows (portable, x64)
-          CashPilot-Desktop-darwin-arm64.zip|CashPilot Desktop for macOS (Apple silicon)
-          CashPilot-Desktop-darwin-amd64.zip|CashPilot Desktop for macOS (Intel)
-          CashPilot-Desktop-linux-amd64.tar.gz|CashPilot Desktop for Linux (x64)
+          labels='CashPilot-Desktop-windows-amd64-setup.exe|CashPilotClub Desktop for Windows (installer, x64)
+          CashPilot-Desktop-windows-amd64.exe|CashPilotClub Desktop for Windows (portable, x64)
+          CashPilot-Desktop-darwin-arm64.zip|CashPilotClub Desktop for macOS (Apple silicon)
+          CashPilot-Desktop-darwin-amd64.zip|CashPilotClub Desktop for macOS (Intel)
+          CashPilot-Desktop-linux-amd64.tar.gz|CashPilotClub Desktop for Linux (x64)
           SHA256SUMS|SHA256SUMS (checksums of every file)'
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[] | "\(.id) \(.name)"' > assets.txt
           test -s assets.txt

@@ -16,16 +16,16 @@ Prefer a disposable Windows 11 Pro VM with nested virtualization. Enable `Expose
 - Run every command from an SSH session as the admin account. Never sign in over RDP or at the console. Never open VMConnect or run `logoff`, `tsdiscon`, `shutdown` or `Restart-Computer`.
 - If the test host has an owner's RDP session, check it and its network path before each stage. Use only `qwinsta` and `Get-NetTCPConnection -LocalPort 3389` to read the session. Confirm the session ID and the interface that carries its traffic. Stop and report if any step could disrupt that session.
 - Stop and report any unexpected inventory change, failed read or ambiguous identity. Take read-only evidence after a stop.
-- Before CashPilot changes an existing object, match its live identity to the run's journal. Stop if an action would target an unrecorded object.
+- Before CashPilotClub changes an existing object, match its live identity to the run's journal. Stop if an action would target an unrecorded object.
 - For manual fixture changes and cleanup, match the live identity to the fixture ledger. Never select a mutation target by name, MAC address or path pattern alone.
 - On a shared test host, record NAT coexistence as untested. Read the NAT list before each Setup. If the list has no foreign NAT, continue the run. Otherwise, keep the foreign NAT in place. Record that successful Setup is blocked. Go directly to [Verify cleanup](#verify-cleanup).
 
 ## Record the baseline
 
 1. Record the candidate commit, Windows build and PowerShell versions. Build the product and `winvmlab` binaries for Windows amd64.
-2. Save `before.json` before any fixture creation or Setup. Use the inventory below. Keep it in a private evidence directory outside CashPilot's data.
+2. Save `before.json` before any fixture creation or Setup. Use the inventory below. Keep it in a private evidence directory outside CashPilotClub's data.
 3. Read Enhanced Session policy with `Get-VMHost`. If Setup requires the policy off and it is on, stop and ask the owner. Leave the policy untouched.
-4. Check for a real CashPilot install under `C:\ProgramData\CashPilot`. Run product-name Setup only if that directory is free of production data.
+4. Check for a real CashPilotClub install under `C:\ProgramData\CashPilot`. Run product-name Setup only if that directory is free of production data.
 5. Confirm that the owner approves the test account and the network paths used by proof.
 6. To calculate the required free RAM, start with the guest memory plus 1 GiB. Add `MemoryMaximum` minus `MemoryAssigned` for each running VM that uses Dynamic Memory. Stop if free RAM is below the total.
 7. The volume that `t2-build.ps1` prints must have room for the 128 GiB guest disk plus 20 GiB. If `bunker` has disks on that volume, also reserve room for each of its dynamic disks to grow to full size. Stop if the volume has less free space than the total.
@@ -49,8 +49,8 @@ Record every other VM that exists before the run. Include its ID, name, state an
 | Host policy and packet monitor | Record `EnableEnhancedSessionMode` from `Get-VMHost`. Save the filter list from `pktmon filter list` and the session configuration from `pktmon status` and `Get-EtwTraceSession -Name PktMon`. Record filter names and clauses, session state and trace path. |
 | NAT | Use `Get-NetNat` for the full list. Record names, provider instance IDs, prefixes, settings, static mappings, external addresses and their port ranges. |
 | Hyper-V Administrators | Record the member SIDs of local group `S-1-5-32-578`. |
-| CashPilot tasks | Record the registered tasks under `\CashPilot\`. Save the task paths, names and registration XML. |
-| CashPilot firewall and proof registrations | Record the rules in group `CashPilotVM`, the selected lab groups `cpd-svm-<n>` and their `-proof` groups. Include rule IDs, descriptions and filters. Record the GUIDs and `ElementName` values for proof keys under `HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices`. |
+| CashPilotClub tasks | Record the registered tasks under `\CashPilot\`. Save the task paths, names and registration XML. |
+| CashPilotClub firewall and proof registrations | Record the rules in group `CashPilotVM`, the selected lab groups `cpd-svm-<n>` and their `-proof` groups. Include rule IDs, descriptions and filters. Record the GUIDs and `ElementName` values for proof keys under `HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices`. |
 
 Use the same fields and ordering for every JSON file. Sort arrays by provider ID or by stable field values when the provider has no ID. Serialize selected fields with `ConvertTo-Json -Depth 32`. Compare the JSON with `git diff --no-index -- before.json after.json` or another JSON diff tool.
 
@@ -71,11 +71,11 @@ Stop and report any other difference.
 3. Record the MAC that Hyper-V assigns to the management vNIC on `decoy-internal`. Verify that the MAC starts with `00-15-5D` and that no other adapter uses it. Choose an unused subnet outside host subnets, non-default routes and NAT prefixes.
 4. For the collision number, create an internal switch and a VM named `cpd-svm-<collision>`. These are throwaway fixtures. Put a distinct 32-hex `cashpilot-owner=` tag in the switch and VM Notes. Keep the VM off.
 5. Create a harmless disabled rule in the `cpd-svm-<collision>` firewall group and another in `cpd-svm-<collision>-proof`. Register a disabled task at `\CashPilot\VMGuard-cpd-svm-<collision>`. Use the decoy tag in their descriptions.
-6. Create a test GuestCommunicationServices key with a fresh GUID. Start its `ElementName` with `CashPilot Secure VM proof cpd-svm-<collision>.`
+6. Create a test GuestCommunicationServices key with a fresh GUID. Start its `ElementName` with `CashPilotClub Secure VM proof cpd-svm-<collision>.`
 7. Skip this step on a shared test host. On the disposable nested guest, use a separate refusal run for the decoy NAT. Windows WinNAT supports one internal NAT prefix. [WinNAT documentation](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/setup-nat-network)
    - If the guest already has a NAT, leave it in place. Report that the decoy NAT test is blocked.
    - If the NAT list is empty, create `cpd-svm-<nat-collision>` as the decoy NAT on the decoy subnet. Keep its instance free of other name collisions.
-8. Save `decoys-before.json` before CashPilot touches either lab instance. Record the same fields as the host baseline for each fixture. Include all VM, switch and adapter IDs. Record the file identities and parent chains. Include the NAT provider ID, task path and XML, firewall rule IDs and filters, and registry key GUID.
+8. Save `decoys-before.json` before CashPilotClub touches either lab instance. Record the same fields as the host baseline for each fixture. Include all VM, switch and adapter IDs. Record the file identities and parent chains. Include the NAT provider ID, task path and XML, firewall rule IDs and filters, and registry key GUID.
 9. Run Setup for the collision number. Require refusal. Run Remove against the same instance with no ownership journal for the decoys. Require it to report the matching objects and leave them in place. Save and diff the decoy inventory after each command.
 10. If you created the decoy NAT, run Setup and Remove for its instance number. Require Setup to refuse the NAT collision. Require Remove to list the NAT. Diff the NAT inventory after both commands. Remove only the decoy NAT by its recorded provider ID at the end of this run.
 11. Save a fresh baseline for the remaining decoys. If the NAT list is empty, continue to step 12.
@@ -89,8 +89,8 @@ Stop and report any other difference.
 
 1. Check the recorded filters and session again before Setup runs its proof. If someone else's session is active, keep it running. Require the candidate to refuse capture. Stop and report the blocked successful proof.
 2. If the baseline has filters, leave them in place. Check that proof either refuses or reports incomplete evidence. Stop and report that the unfiltered proof is blocked.
-3. For a negative filter test, add only a uniquely named CashPilot test filter. Record its exact definition. Run this test only with no active session and an empty filter baseline.
-4. Stop only a CashPilot test session whose trace path and file ID match the run ledger. Remove only the run's filters. Use a clear-all command only if the baseline was empty and every live filter is recorded for this run. If identity is uncertain, stop and report.
+3. For a negative filter test, add only a uniquely named CashPilotClub test filter. Record its exact definition. Run this test only with no active session and an empty filter baseline.
+4. Stop only a CashPilotClub test session whose trace path and file ID match the run ledger. Remove only the run's filters. Use a clear-all command only if the baseline was empty and every live filter is recorded for this run. If identity is uncertain, stop and report.
 5. Capture the final filter list and session configuration. Diff them against the baseline. Stop and report any difference.
 6. Keep trace files private. ETL and pcapng files can contain packet headers from every NIC, including `bunker`'s. Delete the run's trace files by their recorded identities after review. Keep only the proof results and interface counts. [Pktmon filter commands](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/pktmon-filter)
 

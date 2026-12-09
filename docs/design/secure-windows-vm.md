@@ -2,7 +2,7 @@
 
 - **Status:** accepted. The lab ran on 2026-11-24 and 2026-11-25. A live run of the real engine on 2026-11-27 closed Q3 (unbinding `ms_tcpip6` alone) and Q4 (the locale-free drop-counter read). It also closed the host reboot part of Q5 and the boot trigger of Q8. It answered Q13 for the narrow listeners, with one finding. Q16 still waits for a host sleep. §6 lists every open item.
 - **Scope:** Windows hosts only. Exactly one Hyper-V VM. Only for services that have no Docker or native path.
-- **Overrides:** `docs/research/vm-isolation.md:120` ("Do not build a VM orchestrator"), for this one case. The rule that CashPilot never runs inside a guest stays. `docs/design/managed-runtime.md` (a Linux VM for containers) is not affected.
+- **Overrides:** `docs/research/vm-isolation.md:120` ("Do not build a VM orchestrator"), for this one case. The rule that CashPilotClub never runs inside a guest stays. `docs/design/managed-runtime.md` (a Linux VM for containers) is not affected.
 
 Words used here:
 
@@ -16,7 +16,7 @@ Words used here:
 
 ## 1. Decision
 
-CashPilot-Desktop builds one Hyper-V VM, `CashPilot-VM`, from the user's own Windows 11 ISO and key. Every desktop-only earner runs in it. CashPilot stays on the host. It reads the guest only over PowerShell Direct. The fence lives outside the guest:
+CashPilot-Desktop builds one Hyper-V VM, `CashPilot-VM`, from the user's own Windows 11 ISO and key. Every desktop-only earner runs in it. CashPilotClub stays on the host. It reads the guest only over PowerShell Direct. The fence lives outside the guest:
 
 1. **L1:** an Internal switch with its own WinNAT prefix, a /29 in 172.16/12.
 2. **L2:** port ACLs. They deny every private, special and multicast range, all IPv6, the host's own addresses, the user's public IPs and every prefix routed through a tunnel. **The gateway's MAC comes from static neighbour entries, so no Allow rule exists** (§3, Q1).
@@ -31,7 +31,7 @@ The fence is proven red, then green, at install, before any earner exists.
 |---|---|---|
 | 1 | Who holds Hyper-V rights | Setup adds the user to Hyper-V Administrators (`S-1-5-32-578`). The lab showed what this gives (Q6). The setup text says it plainly. |
 | 2 | Enhanced Session | The host owner turns it off before product Setup. The setting applies to the whole host. |
-| 3 | Code signing | **Phase 2 ships unsigned.** We buy no certificate for now. The release job signs when the secrets exist and skips the step otherwise, so a missing certificate never fails the Windows release. Windows shows a SmartScreen warning on download, and the wizard and `docs/secure-vm.md` explain it. The admin prompt is not affected: it elevates `powershell.exe` (`RunElevated`, `internal/runtime/firewall_windows.go`), so it shows "Windows PowerShell" with Microsoft as the verified publisher. It never says "Unknown publisher" for CashPilot. The cost of a certificate is still open. |
+| 3 | Code signing | **Phase 2 ships unsigned.** We buy no certificate for now. The release job signs when the secrets exist and skips the step otherwise, so a missing certificate never fails the Windows release. Windows shows a SmartScreen warning on download, and the wizard and `docs/secure-vm.md` explain it. The admin prompt is not affected: it elevates `powershell.exe` (`RunElevated`, `internal/runtime/firewall_windows.go`), so it shows "Windows PowerShell" with Microsoft as the verified publisher. It never says "Unknown publisher" for CashPilotClub. The cost of a certificate is still open. |
 | 4 | 90-day trial | Only as a small "testing only" link, never the default. |
 | 5 | Honeygain | Stays out of the VM. |
 | 6 | Minimum host | 12 GB RAM and 100 GB free on the instance data volume. |
@@ -214,7 +214,7 @@ A throwaway local user ran a probe through a scheduled task, which gives a fresh
 - Another account's WSL in mirrored mode ran throughout. It mirrored our `vEthernet` into its VM: an "FSE Switch (vEthernet (<our switch>))" network appeared. The L2 Deny on the gateway covers this.
 - Docker Desktop 4.73.1 is installed, but we did not start its engine, because it needs an interactive session.
 
-**Answer:** yes, on build 26300, with prefixes that do not overlap. **Design:** Setup still refuses to start while any other NetNat exists (`nat-exists`). Its message names the NAT and its prefix and says that CashPilot will not change or remove it. Windows keys a NAT by its name, so a NAT has no identity apart from its name, and Setup cannot prove that a NAT is someone else's. A user who no longer needs the other NAT removes it, and Setup then picks a free /29. The live test adds a run with Docker Desktop started.
+**Answer:** yes, on build 26300, with prefixes that do not overlap. **Design:** Setup still refuses to start while any other NetNat exists (`nat-exists`). Its message names the NAT and its prefix and says that CashPilotClub will not change or remove it. Windows keys a NAT by its name, so a NAT has no identity apart from its name, and Setup cannot prove that a NAT is someone else's. A user who no longer needs the other NAT removes it, and Setup then picks a free /29. The live test adds a run with Docker Desktop started.
 
 ### Q8. The guard starts the VM
 
@@ -255,8 +255,8 @@ The installer files matched the expected SHA-256 values. Their signers were vali
 
 - Install mode no longer switches the console to `cpadmin`. It keeps `earner` at the console.
 - Most earner installers install per user and need no admin.
-- An installer that needs admin raises UAC in `earner`'s session. The user types `cpadmin`'s credentials into the prompt. CashPilot can type them with "Type clipboard text".
-- When install mode ends, CashPilot rotates `cpadmin`'s password as before.
+- An installer that needs admin raises UAC in `earner`'s session. The user types `cpadmin`'s credentials into the prompt. CashPilotClub can type them with "Type clipboard text".
+- When install mode ends, CashPilotClub rotates `cpadmin`'s password as before.
 - Every app first starts in `earner`'s session, so it registers its own autostart there.
 - The design's fallback (one admin autologon account) is not needed.
 
