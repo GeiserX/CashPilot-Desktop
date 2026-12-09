@@ -3,7 +3,7 @@
 // Sensors kind the onocoy entry brought.
 //
 //   1. ONLY docker.official: false MARKS AN IMAGE THIRD-PARTY. Unset means the
-//      provider's or CashPilot's own, as on the web.
+//      provider's or CashPilotClub's own, as on the web.
 //   2. THE TICK IS ASKED ONLY WHEN THE IMAGE GETS A SECRET OR A PASSWORD. A
 //      third-party image with nothing secret to receive gets the badge, no tick.
 //   3. AN UNTICKED DEPLOY STOPS BEFORE ANY CALL, HERE OR ON A WORKER, AND SAYS WHY.

@@ -31,7 +31,7 @@ function checkDockerGate(scenario) {
     nativeAvailable: true, nativeServices: ["MystNodes"], version: "", context: "", tools: null,
   };
   const ready = { ...stopped, available: true, reason: "running", message: "Docker's engine answered." };
-  const unknown = { ...stopped, reason: "unreachable", message: "CashPilot could not reach Docker." };
+  const unknown = { ...stopped, reason: "unreachable", message: "CashPilotClub could not reach Docker." };
   const docker = { slug: "honeygain", name: "Honeygain", category: "bandwidth", docker: { image: "honeygain/honeygain:1", env: [] } };
   const native = { slug: "mystnodes", name: "MystNodes", category: "bandwidth", docker: { image: "mysteriumnetwork/myst:1", env: [] } };
   const deployment = (service, runtime) => ({
@@ -193,7 +193,7 @@ function checkDockerGate(scenario) {
     out.fleet.unknown = fleet();
     out.fleet.typedAfterUnknown = typed();
 
-    // Docker starts outside CashPilot, with no event: opening Fleet reads it again.
+    // Docker starts outside CashPilotClub, with no event: opening Fleet reads it again.
     await setRuntime(stopped);
     await view("activity", () => q(".activity-controls"));
     await pause();

@@ -9,7 +9,7 @@
 //   2. A balance with no reading is an em dash, never 0.00, in the table as in
 //      the earning chip. A figure is in the display currency only when a live
 //      rate converted it.
-//   3. A platform CashPilot reads but does not run here keeps its row.
+//   3. A platform CashPilotClub reads but does not run here keeps its row.
 //   4. The catalog keeps the sign-up (referral) link on every row that has one.
 //   5. A mining service is labelled Mining and gets its own catalog tab and wizard
 //      card, instead of showing only under All with the raw word "mining".

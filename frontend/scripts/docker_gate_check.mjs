@@ -35,7 +35,7 @@ function check(name, condition, detail = "") {
 
 const stopped = { available: false, reason: "not-running", nativeAvailable: true, nativeServices: ["MystNodes"], message: "Docker Desktop is installed but not running." };
 const missing = { ...stopped, reason: "not-installed", message: "Docker is not installed." };
-const unknown = { ...stopped, reason: "unreachable", message: "CashPilot could not reach Docker." };
+const unknown = { ...stopped, reason: "unreachable", message: "CashPilotClub could not reach Docker." };
 const ready = { ...stopped, available: true, reason: "running", message: "Docker's engine answered." };
 const states = { stopped, missing, unknown, ready };
 

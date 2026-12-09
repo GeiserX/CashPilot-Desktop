@@ -63,7 +63,7 @@ func TestAGPUServiceRunsOnce(t *testing.T) {
 func TestACustomServiceCannotSetAnNvidiaVariable(t *testing.T) {
 	for _, key := range []string{"NVIDIA_VISIBLE_DEVICES", "nvidia_driver_capabilities"} {
 		_, err := validateCustomEnv([]CustomEnv{{Key: key, Value: "all"}}, nil)
-		if err == nil || !strings.Contains(err.Error(), "CashPilot sets the NVIDIA_ variables itself") {
+		if err == nil || !strings.Contains(err.Error(), "CashPilotClub sets the NVIDIA_ variables itself") {
 			t.Fatalf("%s: err = %v", key, err)
 		}
 	}

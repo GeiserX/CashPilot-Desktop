@@ -113,7 +113,7 @@ func TestCheckedLookupRefusesAWorkersContainer(t *testing.T) {
 	app.Docker.SetLabel("cashpilot-honeygain", runtime.LabelRuntime, "")
 	app.Docker.SetLabel("cashpilot-honeygain", "cashpilot.deployed-by", "worker")
 	w := call(t, app, http.MethodGet, checkedPath, testWorkerKey, nil)
-	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "CashPilot worker") {
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "CashPilotClub worker") {
 		t.Fatalf("lookup of a worker's container: %d %s; want 409 saying a worker made it", w.Code, w.Body.String())
 	}
 }

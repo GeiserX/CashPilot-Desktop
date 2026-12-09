@@ -14,7 +14,7 @@
 // that main.ts CONTAINS a null guard passes against a build where the guard is
 // unreachable.
 //
-// Modelled on CashPilot's own browser-free harnesses (currency_check.mjs,
+// Modelled on CashPilotClub's own browser-free harnesses (currency_check.mjs,
 // fleet_staleness_check.mjs, ...), which are wired into CI the same way.
 //
 //   node scripts/fleet_render_check.mjs        # against ./.harness-build

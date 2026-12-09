@@ -12,8 +12,8 @@ import (
 	"testing"
 )
 
-// idWorker is a CashPilot worker that names the container a deploy would replace
-// (CashPilot #831): its lookup answers the full Docker ID, and its checked deploy
+// idWorker is a CashPilotClub worker that names the container a deploy would replace
+// (CashPilotClub #831): its lookup answers the full Docker ID, and its checked deploy
 // replaces only the container the request expects, under one lock.
 type idWorker struct {
 	srv *httptest.Server
@@ -28,7 +28,7 @@ type idWorker struct {
 	// dropReply makes the next deploy finish on the worker and close the connection
 	// before it answers.
 	dropReply bool
-	// older makes it answer as a worker before CashPilot #831 (a rollback): its
+	// older makes it answer as a worker before CashPilotClub #831 (a rollback): its
 	// lookup names no container, and a deploy with replace_existing replaces
 	// whatever container runs.
 	older bool
@@ -87,7 +87,7 @@ func newIDWorker(t *testing.T) *idWorker {
 			}
 		}
 		if expected != w.current && !w.older && body["replace_existing"] == true && expected == "none" {
-			// CashPilot #831 refuses the bare flag of an older Desktop and says so.
+			// CashPilotClub #831 refuses the bare flag of an older Desktop and says so.
 			current := w.current
 			w.mu.Unlock()
 			rw.WriteHeader(http.StatusConflict)
@@ -178,7 +178,7 @@ func TestARedeployReplacesOnlyTheContainerTheOwnerSaw(t *testing.T) {
 	if _, posts := worker.state(); err != nil || asked.Ask != askReplace || asked.ExpectedContainer != first || len(posts) != 0 {
 		t.Fatalf("redeploy = %+v, %v, posts %v; want a question about %s and no deploy", asked, err, posts, first)
 	}
-	if !strings.Contains(asked.Message, first[:12]) || strings.Contains(asked.Message, "Update CashPilot") {
+	if !strings.Contains(asked.Message, first[:12]) || strings.Contains(asked.Message, "Update CashPilotClub") {
 		t.Fatalf("question %q must name container %s", asked.Message, first[:12])
 	}
 	result, err := app.DeployToWorker("plain", approve(req, asked))
@@ -321,7 +321,7 @@ func TestADroppedSuccessfulReplyIsNotDeployedAgainUnasked(t *testing.T) {
 }
 
 func TestAnOlderWorkerKeepsTheReplaceFlagAndSaysToUpdate(t *testing.T) {
-	// A worker whose lookup does not name the container (before CashPilot #831).
+	// A worker whose lookup does not name the container (before CashPilotClub #831).
 	app := newLeadApp(t)
 	worker := newFakeDockerWorker(t)
 	enrolWorker(t, app, "garage", worker.srv.URL, nil)
@@ -336,7 +336,7 @@ func TestAnOlderWorkerKeepsTheReplaceFlagAndSaysToUpdate(t *testing.T) {
 	if err != nil || asked.Ask != askReplace || asked.ExpectedContainer != "" || worker.count() != 1 {
 		t.Fatalf("redeploy = %+v, %v", asked, err)
 	}
-	if !strings.Contains(asked.Message, "The existing container will be replaced") || !strings.Contains(asked.Message, "Update CashPilot on garage") {
+	if !strings.Contains(asked.Message, "The existing container will be replaced") || !strings.Contains(asked.Message, "Update CashPilotClub on garage") {
 		t.Fatalf("older worker question %q must keep its words and say to update the worker", asked.Message)
 	}
 	if result, err := app.DeployToWorker("plain", approve(req, asked)); err != nil || result.Ask != "" || worker.count() != 2 {
@@ -375,7 +375,7 @@ func TestAWorkerWithoutTheCheckedRouteSaysToUpdate(t *testing.T) {
 	enrolWorker(t, app, "garage", worker.URL, nil)
 	req := WorkerDeployRequest{WorkerID: workerID(t, app, "garage"), Values: map[string]string{"TOKEN": "typed"}}
 	asked, err := app.DeployToWorker("plain", req)
-	if err != nil || asked.Ask != askReplace || asked.ExpectedContainer != "" || !strings.Contains(asked.Message, "Update CashPilot on garage") {
+	if err != nil || asked.Ask != askReplace || asked.ExpectedContainer != "" || !strings.Contains(asked.Message, "Update CashPilotClub on garage") {
 		t.Fatalf("redeploy = %+v, %v", asked, err)
 	}
 	if result, err := app.DeployToWorker("plain", approve(req, asked)); err != nil || result.ContainerID != "legacy" {
@@ -388,7 +388,7 @@ func TestAWorkerWithoutTheCheckedRouteSaysToUpdate(t *testing.T) {
 	}
 }
 
-// setOlder rolls the worker back to a release before CashPilot #831, or forward again.
+// setOlder rolls the worker back to a release before CashPilotClub #831, or forward again.
 func (w *idWorker) setOlder(older bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -413,7 +413,7 @@ func TestAYesForOneContainerIsAskedAgainWhenTheWorkerStopsNamingIt(t *testing.T)
 		t.Fatalf("yes for %s on a rolled-back worker = %+v, %v, worker runs %s, posts %v; want the older-worker question and no deploy",
 			seen[:12], again, err, current, posts)
 	}
-	for _, want := range []string{"does not count", "The existing container will be replaced", "Update CashPilot on garage"} {
+	for _, want := range []string{"does not count", "The existing container will be replaced", "Update CashPilotClub on garage"} {
 		if !strings.Contains(again.Message, want) {
 			t.Fatalf("new question %q must say %q", again.Message, want)
 		}

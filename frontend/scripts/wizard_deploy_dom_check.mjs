@@ -55,7 +55,7 @@ function checkWizard(scenario) {
   const workerRequests = [];
   const localRequests = [];
   const questions = [];
-  // A worker that names its container (CashPilot #831): "" for an older one. A
+  // A worker that names its container (CashPilotClub #831): "" for an older one. A
   // question can find another container in place once the owner answers it.
   let namedContainer = "";
   let swapOnQuestion = "";
@@ -127,7 +127,7 @@ function checkWizard(scenario) {
         localToken = savedPassword = token;
         state.deployments = [deployment];
         events["deployment:changed"]();
-        throw Error("[deploy_credentials_saved] copy 2 of Fixture failed to start. CashPilot saved your new credentials and will use them on retry.");
+        throw Error("[deploy_credentials_saved] copy 2 of Fixture failed to start. CashPilotClub saved your new credentials and will use them on retry.");
       }
       localToken = savedPassword = token;
       state.deployments = [deployment];
@@ -245,7 +245,7 @@ function checkWizard(scenario) {
     const unavailable = { ...beforeRedraw, statusAfterRedraw: status(), workerDeploys, localAdminChecks };
     const token = () => q(`[data-wizard-env="${secretKey}"]`);
     const retryNotice = () => notice().includes("Your secret changes were not saved.") &&
-      notice().includes("CashPilot will use them if you retry in this card.");
+      notice().includes("CashPilotClub will use them if you retry in this card.");
     const selectWorker = async () => {
       state.workerTargets = [{ id: 23, name: "garage", online: true, services: [] }];
       events["earnings:changed"]();

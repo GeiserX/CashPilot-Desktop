@@ -59,7 +59,7 @@ check("closed: no worker snippet to copy", !fresh.includes("data-fleet-copy") &&
 check("closed: no LAN address is offered", !fresh.includes("192.168.1.10"), fresh);
 check("closed: names hub mode off", fresh.includes("Accept workers (hub mode) is off"), fresh);
 check("closed: names the loopback listener", fresh.includes("listens on 127.0.0.1:8085, which only this PC can reach"), fresh);
-check("closed: gives the change that lets them in", fresh.includes("<strong>Accept workers (hub mode)</strong> to true") && fresh.includes("<strong>Fleet Bind Address</strong> to this PC's LAN or Tailscale address") && fresh.includes("restart CashPilot"), fresh);
+check("closed: gives the change that lets them in", fresh.includes("<strong>Accept workers (hub mode)</strong> to true") && fresh.includes("<strong>Fleet Bind Address</strong> to this PC's LAN or Tailscale address") && fresh.includes("restart CashPilotClub"), fresh);
 check("closed: says the risk, trusted network only", fresh.includes("only on a home network or a tailnet you trust"), fresh);
 check("closed: a button opens Settings", /data-view="settings"/.test(fresh), fresh);
 
@@ -80,7 +80,7 @@ check("open: no closed notice", !open.includes("Other machines cannot connect") 
 check("open: the key stays masked", !open.includes("fk-0123456789abcdef0123"), open);
 
 const pending = card(reach({ hubOff: true, thisPcOnly: true, restartPending: true }));
-check("a saved bind waits for a restart, and the page says so", pending.includes("takes effect after you restart CashPilot"), pending);
+check("a saved bind waits for a restart, and the page says so", pending.includes("takes effect after you restart CashPilotClub"), pending);
 check("no pending note without a pending change", !fresh.includes("takes effect after you restart"), fresh);
 
 if (failures > 0) {

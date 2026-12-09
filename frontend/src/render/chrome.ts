@@ -56,13 +56,13 @@ function titlebar(platform: WindowPlatform): string {
   if (platform === "mac") {
     return `
     <div class="titlebar">${macControls()}
-      <span>CashPilot Desktop</span>
+      <span>CashPilotClub Desktop</span>
     </div>
   `;
   }
   return `
     <div class="titlebar titlebar-win">
-      <span>CashPilot Desktop</span>${windowsControls()}
+      <span>CashPilotClub Desktop</span>${windowsControls()}
     </div>
   `;
 }

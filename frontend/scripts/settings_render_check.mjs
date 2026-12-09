@@ -116,7 +116,7 @@ function drawnInput(html) {
   }
   return {value: attrs.value ?? "", readOnly: "readonly" in attrs, dataset, hasAttribute: (name) => name in attrs};
 }
-const address = setting({key: "CASHPILOT_UPSTREAM_URL", label: "CashPilot server", value: 'http://old.example:8080/?a="b"&c'});
+const address = setting({key: "CASHPILOT_UPSTREAM_URL", label: "CashPilotClub server", value: 'http://old.example:8080/?a="b"&c'});
 const untouched = drawnInput(renderEnvSetting(address));
 check("Save: a field drawn with a value and left unchanged is not sent", !("upstreamUrl" in settingsSaveValues([settingField(untouched)])), JSON.stringify(settingField(untouched)));
 const edited = drawnInput(renderEnvSetting(address));

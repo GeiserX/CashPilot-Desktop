@@ -202,7 +202,7 @@ func TestFirewallNextAsksBeforeCreating(t *testing.T) {
 func TestFirewallCreateFailedNamesTheDeclinedPrompt(t *testing.T) {
 	nets := []string{"100.64.0.0/10", "169.254.0.0/16"}
 	declined := firewallCreateFailed("mysterium", nets, "w", fmt.Errorf("%w: ", exitErr(ExitCancelled))).Error()
-	for _, want := range []string{"mysterium is not running", "you chose No at the Windows permission prompt", "100.64.0.0/10, 169.254.0.0/16", "If it was running before this deploy, CashPilot stopped it for the deploy, and it stays stopped", "click Deploy again and choose Yes"} {
+	for _, want := range []string{"mysterium is not running", "you chose No at the Windows permission prompt", "100.64.0.0/10, 169.254.0.0/16", "If it was running before this deploy, CashPilotClub stopped it for the deploy, and it stays stopped", "click Deploy again and choose Yes"} {
 		if !strings.Contains(declined, want) {
 			t.Errorf("declined: %q lacks %q", declined, want)
 		}

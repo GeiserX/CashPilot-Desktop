@@ -72,7 +72,7 @@ func TestAYesAboutOneWorkerNeverReachesAnotherWithTheSameName(t *testing.T) {
 			if result.WorkerIdentity == "" || result.WorkerIdentity == asked.WorkerIdentity || result.ExpectedContainer != "" {
 				t.Fatalf("worker question = %+v; want B's identity and no container", result)
 			}
-			for _, want := range []string{"garage", "another CashPilot worker", "do not count"} {
+			for _, want := range []string{"garage", "another CashPilotClub worker", "do not count"} {
 				if !strings.Contains(result.Message, want) {
 					t.Fatalf("worker question %q must say %q", result.Message, want)
 				}
@@ -188,7 +188,7 @@ func TestAWorkerAtANewAddressIsAskedAboutAsItself(t *testing.T) {
 		t.Fatalf("yes after the address changed = %+v, %v; want the worker question and no POST", result, err)
 	}
 	want := "garage now reports at a new address, " + after.srv.URL + "."
-	if !strings.Contains(result.Message, want) || strings.Contains(result.Message, "another CashPilot worker") {
+	if !strings.Contains(result.Message, want) || strings.Contains(result.Message, "another CashPilotClub worker") {
 		t.Fatalf("question %q must say %q and not name another worker", result.Message, want)
 	}
 }
@@ -205,7 +205,7 @@ func TestALateOlderWorkerRefusalSaysToUpdateTheWorker(t *testing.T) {
 	if err != nil || asked.Ask != askReplace || asked.ExpectedContainer != "" || current != dockerID(2) || len(posts) != 1 {
 		t.Fatalf("late refusal = %+v, %v, worker runs %s, posts %v; want the older-worker question", asked, err, current, posts)
 	}
-	for _, want := range []string{"The existing container will be replaced", "Update CashPilot on garage"} {
+	for _, want := range []string{"The existing container will be replaced", "Update CashPilotClub on garage"} {
 		if !strings.Contains(asked.Message, want) {
 			t.Fatalf("late question %q must say %q", asked.Message, want)
 		}
