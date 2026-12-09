@@ -345,6 +345,20 @@ code { color: var(--text-primary); }
 }
 .footer-link:hover { color: var(--text-primary); }
 
+/* A newer release is out (render/release_notice.ts): one quiet line under the
+   top bar, closed with ×. */
+.release-notice {
+  display: flex; gap: 8px; align-items: center;
+  max-width: var(--page-max); width: 100%; margin: 0 auto; padding: 8px 24px;
+  color: var(--text-muted); font-size: var(--fs-2);
+  border-bottom: 1px solid var(--border-color);
+}
+.release-notice-close {
+  margin-left: auto; padding: 0 6px; background: none; border: 0;
+  color: var(--text-muted); font-size: var(--fs-3); line-height: 1;
+}
+.release-notice-close:hover { color: var(--text-primary); }
+
 /* ----- Blocks (the console has sections, not cards) ----- */
 section { margin-bottom: 28px; }
 .card, .panel { margin-bottom: 28px; }

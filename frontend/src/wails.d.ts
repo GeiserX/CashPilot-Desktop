@@ -157,6 +157,8 @@ declare module "../wailsjs/go/main/App" {
   export function GetImageUpdates(): Promise<ImageUpdatesView>;
   export function SaveImageUpdates(mode: string, hour: number, apps: Record<string, string>): Promise<ImageUpdateSettings>;
   export function RunImageUpdates(): Promise<void>;
+  // Closes the newer-release note until the next release (app_release_check.go).
+  export function DismissReleaseNotice(version: string): Promise<void>;
 }
 
 export interface ImageUpdateSettings {
@@ -572,6 +574,14 @@ export interface AppState {
   // The Docker workers the deploy form's Where box offers; null when this computer
   // sends workers no commands (joined, or not accepting workers).
   workerTargets?: WorkerTarget[] | null;
+  // A newer CashPilotClub Desktop release is out; null when there is none to show.
+  releaseNotice?: ReleaseNotice | null;
+}
+
+// ReleaseNotice mirrors the Go ReleaseNotice (app_release_check.go).
+export interface ReleaseNotice {
+  version: string;
+  url: string;
 }
 
 // WorkerTarget mirrors the Go WorkerTarget (lead_workers.go).
