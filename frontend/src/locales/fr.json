@@ -884,7 +884,7 @@
   "go.app.firewall.allowFailed": "impossible d'autoriser la règle de pare-feu {rule}",
   "go.app.firewall.cleanupUnknown": "L'état du nettoyage du Pare-feu Windows est inconnu.",
   "go.app.firewall.cleanupQueryFailed": "Le Pare-feu Windows n'a pas pu être interrogé. Réessayez la suppression.",
-  "go.app.firewall.cleanupPending": "La règle CashPilotClub est toujours dans le Pare-feu Windows. Approuvez la demande d'administrateur pour la supprimer.",
+  "go.app.firewall.cleanupPending": "La règle CashPilot est toujours dans le Pare-feu Windows. Approuvez la demande d'administrateur pour la supprimer.",
   "go.app.firewall.removalPending": "la suppression de la règle de Pare-feu Windows {rule} est en attente",
   "go.app.firewall.stillThere": "Windows a toujours la règle",
   "go.app.uninstall.failed": "ÉCHEC : {message}",

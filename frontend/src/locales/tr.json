@@ -884,7 +884,7 @@
   "go.app.firewall.allowFailed": "{rule} güvenlik duvarı kuralına izin verilemedi",
   "go.app.firewall.cleanupUnknown": "Windows Güvenlik Duvarı temizlik durumu bilinmiyor.",
   "go.app.firewall.cleanupQueryFailed": "Windows Güvenlik Duvarı sorgulanamadı. Kaldırmayı yeniden deneyin.",
-  "go.app.firewall.cleanupPending": "CashPilotClub kuralı hâlâ Windows Güvenlik Duvarı'nda. Kaldırmak için yönetici istemini onaylayın.",
+  "go.app.firewall.cleanupPending": "CashPilot kuralı hâlâ Windows Güvenlik Duvarı'nda. Kaldırmak için yönetici istemini onaylayın.",
   "go.app.firewall.removalPending": "{rule} Windows Güvenlik Duvarı kuralının kaldırılması bekliyor",
   "go.app.firewall.stillThere": "Windows'ta kural hâlâ var",
   "go.app.uninstall.failed": "BAŞARISIZ: {message}",

@@ -884,7 +884,7 @@
   "go.app.firewall.allowFailed": "hindi mapayagan ang firewall rule na {rule}",
   "go.app.firewall.cleanupUnknown": "Hindi alam ang status ng paglilinis ng Windows Firewall.",
   "go.app.firewall.cleanupQueryFailed": "Hindi ma-query ang Windows Firewall. Subukang muli ang pag-alis.",
-  "go.app.firewall.cleanupPending": "Nasa Windows Firewall pa ang rule ng CashPilotClub. Aprubahan ang administrator prompt para alisin ito.",
+  "go.app.firewall.cleanupPending": "Nasa Windows Firewall pa ang rule ng CashPilot. Aprubahan ang administrator prompt para alisin ito.",
   "go.app.firewall.removalPending": "nakabinbin ang pag-alis ng Windows Firewall rule na {rule}",
   "go.app.firewall.stillThere": "Nasa Windows pa ang rule",
   "go.app.uninstall.failed": "NABIGO: {message}",

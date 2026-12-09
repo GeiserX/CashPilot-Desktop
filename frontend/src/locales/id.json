@@ -884,7 +884,7 @@
   "go.app.firewall.allowFailed": "tidak dapat mengizinkan aturan firewall {rule}",
   "go.app.firewall.cleanupUnknown": "Status pembersihan Windows Firewall tidak diketahui.",
   "go.app.firewall.cleanupQueryFailed": "Windows Firewall tidak dapat dibaca. Coba hapus lagi.",
-  "go.app.firewall.cleanupPending": "Aturan CashPilotClub masih ada di Windows Firewall. Setujui permintaan administrator untuk menghapusnya.",
+  "go.app.firewall.cleanupPending": "Aturan CashPilot masih ada di Windows Firewall. Setujui permintaan administrator untuk menghapusnya.",
   "go.app.firewall.removalPending": "penghapusan aturan Windows Firewall {rule} tertunda",
   "go.app.firewall.stillThere": "Windows masih memiliki aturan itu",
   "go.app.uninstall.failed": "GAGAL: {message}",

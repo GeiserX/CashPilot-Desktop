@@ -884,7 +884,7 @@
   "go.app.firewall.allowFailed": "无法允许防火墙规则 {rule}",
   "go.app.firewall.cleanupUnknown": "Windows 防火墙清理状态未知。",
   "go.app.firewall.cleanupQueryFailed": "无法查询 Windows 防火墙。请重试移除。",
-  "go.app.firewall.cleanupPending": "CashPilotClub 规则仍在 Windows 防火墙中。请批准管理员提示以将其移除。",
+  "go.app.firewall.cleanupPending": "CashPilot 规则仍在 Windows 防火墙中。请批准管理员提示以将其移除。",
   "go.app.firewall.removalPending": "Windows 防火墙规则 {rule} 的移除尚待完成",
   "go.app.firewall.stillThere": "Windows 中仍有该规则",
   "go.app.uninstall.failed": "失败：{message}",

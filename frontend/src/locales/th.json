@@ -884,7 +884,7 @@
   "go.app.firewall.allowFailed": "อนุญาตกฎไฟร์วอลล์ {rule} ไม่ได้",
   "go.app.firewall.cleanupUnknown": "ไม่ทราบสถานะการล้าง Windows Firewall",
   "go.app.firewall.cleanupQueryFailed": "สอบถาม Windows Firewall ไม่ได้ ลองนำออกอีกครั้ง",
-  "go.app.firewall.cleanupPending": "กฎของ CashPilotClub ยังอยู่ใน Windows Firewall อนุมัติหน้าต่างผู้ดูแลระบบเพื่อนำออก",
+  "go.app.firewall.cleanupPending": "กฎของ CashPilot ยังอยู่ใน Windows Firewall อนุมัติหน้าต่างผู้ดูแลระบบเพื่อนำออก",
   "go.app.firewall.removalPending": "การนำกฎ Windows Firewall {rule} ออกยังรอดำเนินการ",
   "go.app.firewall.stillThere": "Windows ยังมีกฎนี้อยู่",
   "go.app.uninstall.failed": "ล้มเหลว: {message}",

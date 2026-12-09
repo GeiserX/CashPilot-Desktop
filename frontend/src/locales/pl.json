@@ -884,7 +884,7 @@
   "go.app.firewall.allowFailed": "nie udało się zezwolić na regułę zapory {rule}",
   "go.app.firewall.cleanupUnknown": "Stan czyszczenia Zapory Windows jest nieznany.",
   "go.app.firewall.cleanupQueryFailed": "Nie udało się odpytać Zapory Windows. Ponów usuwanie.",
-  "go.app.firewall.cleanupPending": "Reguła CashPilotClub nadal jest w Zaporze Windows. Zatwierdź prośbę administratora, aby ją usunąć.",
+  "go.app.firewall.cleanupPending": "Reguła CashPilot nadal jest w Zaporze Windows. Zatwierdź prośbę administratora, aby ją usunąć.",
   "go.app.firewall.removalPending": "usuwanie reguły Zapory Windows {rule} czeka na wykonanie",
   "go.app.firewall.stillThere": "Windows nadal ma tę regułę",
   "go.app.uninstall.failed": "BŁĄD: {message}",
