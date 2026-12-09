@@ -47,3 +47,7 @@ Yes. Pick **Join my CashPilotClub** on the other machines -- they join your Cash
 **How do I uninstall CashPilotClub Desktop on Windows?**
 
 Use Settings > Apps > Installed apps, as for any app. The uninstaller removes the app, its shortcuts and its background helper. It asks whether to also stop and remove the earning apps it started, and whether to delete your data. By default it keeps both, so your containers keep earning and a new install finds your data. It never touches containers that CashPilotClub Desktop did not make. The details are in [Getting started](getting-started.md#uninstall-on-windows).
+
+**Where can I ask a question or talk to other users?**
+
+Ask in [GitHub Discussions](https://github.com/GeiserX/CashPilot/discussions) or on the [CashPilotClub Discord](https://discord.gg/UzsZYAh2yk). Report a bug in the [Desktop issues](https://github.com/GeiserX/CashPilot-Desktop/issues).
