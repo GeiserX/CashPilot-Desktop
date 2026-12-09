@@ -324,7 +324,7 @@ func writeDownloads(b *strings.Builder, r Release) {
 		b.WriteString("3. Open the file. The first time, Windows may say \"Windows protected your PC\". Click **More info**, then **Run anyway**.\n")
 		switch {
 		case installer != "":
-			b.WriteString("4. Follow the installer. CashPilot Desktop is then in the Start menu, and you can remove it in Settings > Apps > Installed apps.\n")
+			b.WriteString("4. Follow the installer. CashPilot Desktop is then in the Start menu, and you can remove it in Settings > Apps > Installed apps, where it is listed as CashPilotClub Desktop.\n")
 		default:
 			b.WriteString("4. The app opens. The file is the app, so keep it in a folder you will find again.\n")
 		}
@@ -341,8 +341,8 @@ func writeDownloads(b *strings.Builder, r Release) {
 		if mac != "" && macIntel != "" {
 			b.WriteString("Not sure which Mac you have? Open the Apple menu > **About This Mac**. **Chip** means Apple silicon. **Processor** with an Intel name means Intel.\n\n")
 		}
-		b.WriteString("1. Open the zip file, then drag CashPilot Desktop to Applications.\n")
-		b.WriteString("2. Open CashPilot Desktop. The first time, macOS asks: \"CashPilot Desktop\" is an app downloaded from the Internet. Are you sure you want to open it? Click **Open**.\n")
+		b.WriteString("1. Open the zip file, then drag `cashpilot-desktop.app` to Applications.\n")
+		b.WriteString("2. Open cashpilot-desktop. The first time, macOS asks: \"cashpilot-desktop\" is an app downloaded from the Internet. Are you sure you want to open it? Click **Open**.\n")
 		b.WriteString("\nThe app is signed and notarized by Apple. macOS still asks once for every app downloaded from the Internet.\n")
 	}
 	if linux != "" {
