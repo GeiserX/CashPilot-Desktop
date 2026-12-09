@@ -2028,6 +2028,7 @@
   "main.settings.collection.help": "स्वचालित कमाई ट्रैकिंग के लिए क्रेडेंशियल। मैनुअल/मोबाइल वाली सेवाओं को कंटेनर डिप्लॉय किए बिना ट्रैक किया जा सकता है।",
   "main.settings.import.help": "money4band, CashFactory या InternetIncome से आ रहे हैं? अपनी सेवाओं के लॉगिन फिर से टाइप करने के बजाय उन्हें यहाँ ले आएँ।",
   "main.settings.import.open": "इंपोर्ट करें",
+  "main.settings.support": "क्या आपको CashPilotClub पसंद है? इसे {sponsors} या {coffee} पर सहयोग दें।",
   "main.restore.discardConfirm": "{slug} का अधूरा पुनर्स्थापन हटाएँ? CashPilot इसका कंटेनर और पुनर्स्थापन के बनाए वॉल्यूम हटाता है, और कुछ नहीं। फिर Deploy और Start इसे फिर से स्वीकार करते हैं।",
   "main.restore.discarded": "{slug} का अधूरा पुनर्स्थापन हटा दिया गया।",
   "main.restore.typeName": "इस फ़ाइल से पुनर्स्थापित करने के लिए {service} टाइप करें",

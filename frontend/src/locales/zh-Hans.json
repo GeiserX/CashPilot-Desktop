@@ -2028,6 +2028,7 @@
   "main.settings.collection.help": "用于自动跟踪收益的凭据。手动/移动优先的服务无需部署容器即可跟踪。",
   "main.settings.import.help": "从 money4band、CashFactory 或 InternetIncome 迁移过来？直接导入你的服务登录信息，无需重新输入。",
   "main.settings.import.open": "导入",
+  "main.settings.support": "喜欢 CashPilotClub？欢迎通过 {sponsors} 或 {coffee} 支持它。",
   "main.restore.discardConfirm": "删除 {slug} 的未完成恢复？CashPilot 会移除其容器以及恢复所创建的卷，不会移除其他任何内容。之后“部署”和“启动”将重新接受它。",
   "main.restore.discarded": "已删除 {slug} 的未完成恢复。",
   "main.restore.typeName": "输入 {service} 以从此文件恢复它",

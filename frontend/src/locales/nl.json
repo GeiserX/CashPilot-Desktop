@@ -2028,6 +2028,7 @@
   "main.settings.collection.help": "Inloggegevens om inkomsten automatisch bij te houden. Handmatige of mobiele diensten kun je bijhouden zonder een container uit te rollen.",
   "main.settings.import.help": "Kom je van money4band, CashFactory of InternetIncome? Neem je dienstlogins over in plaats van ze opnieuw te typen.",
   "main.settings.import.open": "Importeren",
+  "main.settings.support": "Vind je CashPilotClub handig? Steun het via {sponsors} of {coffee}.",
   "main.restore.discardConfirm": "Het gedeeltelijke herstel van {slug} verwijderen? CashPilot verwijdert de container en de volumes die het herstel heeft gemaakt, en verder niets. Daarna accepteren Uitrollen en Starten het weer.",
   "main.restore.discarded": "Het gedeeltelijke herstel van {slug} is verwijderd.",
   "main.restore.typeName": "Typ {service} om het vanuit dit bestand te herstellen",

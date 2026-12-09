@@ -8,7 +8,9 @@
 //
 //   node scripts/settings_render_check.mjs      # against ./.harness-build
 
-import { renderEnvSetting, settingField, settingsSaveValues, unsavedDrafts } from "../.harness-build/render/settings.js";
+import { renderEnvSetting, renderSupportLine, SUPPORT_LINKS, settingField, settingsSaveValues, unsavedDrafts } from "../.harness-build/render/settings.js";
+import { setLocale } from "../.harness-build/render/i18n.js";
+import { readFileSync } from "node:fs";
 
 let failures = 0;
 let checks = 0;
@@ -127,6 +129,20 @@ check("Save: a typed secret is read as a secret and sent", (() => {
   return f.secret && f.name === "upstreamKey" && settingsSaveValues([f]).upstreamKey === "new-key";
 })(), JSON.stringify(settingField(typedSecret)));
 check("Save: an untouched secret box is not sent", Object.keys(settingsSaveValues([settingField(drawnInput(renderEnvSetting(secrets[0])))])).length === 0);
+
+// The support line: one sentence, two buttons the shell opens in the browser,
+// in the user's language, with nothing else drawn around it.
+const support = renderSupportLine();
+const urls = [...support.matchAll(/data-url="([^"]+)"/g)].map((m) => m[1]);
+check("Support: the line links GitHub Sponsors and Buy Me a Coffee, nothing else", JSON.stringify(urls) === JSON.stringify([SUPPORT_LINKS.sponsors, SUPPORT_LINKS.coffee]), support);
+check("Support: the sentence is drawn, not its key", support.includes("CashPilotClub") && !support.includes("main.settings.support") && !support.includes("{sponsors}"), support);
+check("Support: the links are buttons, not raw text", (support.match(/<button class="footer-link"/g) || []).length === 2, support);
+check("Support: a single paragraph, no card", support.startsWith("<p ") && !support.includes("<section"), support);
+const es = JSON.parse(readFileSync(new URL("../src/locales/es.json", import.meta.url), "utf8"));
+setLocale("es", es);
+const supportEs = renderSupportLine();
+check("Support: the line follows the chosen language", supportEs.includes("Apóyalo") && (supportEs.match(/data-url=/g) || []).length === 2, supportEs);
+setLocale("en", {});
 
 if (failures > 0) {
   console.error(`\n${failures} of ${checks} settings checks FAILED`);

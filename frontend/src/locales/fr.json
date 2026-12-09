@@ -2028,6 +2028,7 @@
   "main.settings.collection.help": "Identifiants pour le suivi automatique des gains. Les services manuels ou d'abord mobiles peuvent être suivis sans déployer de conteneur.",
   "main.settings.import.help": "Vous venez de money4band, CashFactory ou InternetIncome ? Reprenez vos identifiants de services au lieu de les saisir à nouveau.",
   "main.settings.import.open": "Importer",
+  "main.settings.support": "Vous aimez CashPilotClub ? Soutenez-le sur {sponsors} ou {coffee}.",
   "main.restore.discardConfirm": "Supprimer la restauration partielle de {slug} ? CashPilot supprime son conteneur et les volumes créés par la restauration, et rien d'autre. Déployer et Démarrer l'acceptent alors à nouveau.",
   "main.restore.discarded": "La restauration partielle de {slug} a été supprimée.",
   "main.restore.typeName": "Saisissez {service} pour le restaurer depuis ce fichier",

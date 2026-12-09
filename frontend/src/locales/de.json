@@ -2028,6 +2028,7 @@
   "main.settings.collection.help": "Zugangsdaten für die automatische Verfolgung der Einnahmen. Manuelle Dienste oder Dienste, die vor allem mobil laufen, lassen sich verfolgen, ohne einen Container bereitzustellen.",
   "main.settings.import.help": "Du kommst von money4band, CashFactory oder InternetIncome? Übernimm deine Dienst-Logins, statt sie neu einzutippen.",
   "main.settings.import.open": "Importieren",
+  "main.settings.support": "Dir gefällt CashPilotClub? Unterstütze es über {sponsors} oder {coffee}.",
   "main.restore.discardConfirm": "Die teilweise Wiederherstellung von {slug} löschen? CashPilot entfernt ihren Container und die Volumes, die die Wiederherstellung erstellt hat, und sonst nichts. Danach akzeptieren Bereitstellen und Starten den Dienst wieder.",
   "main.restore.discarded": "Die teilweise Wiederherstellung von {slug} wurde gelöscht.",
   "main.restore.typeName": "Tippe {service} ein, um es aus dieser Datei wiederherzustellen",

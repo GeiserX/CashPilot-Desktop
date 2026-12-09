@@ -2063,6 +2063,7 @@
   "main.settings.collection.help": "Credentials for automated earnings tracking. Manual/mobile-first services can be tracked without deploying a container.",
   "main.settings.import.help": "Coming from money4band, CashFactory or InternetIncome? Bring your service logins over instead of typing them again.",
   "main.settings.import.open": "Import",
+  "main.settings.support": "Like CashPilotClub? Support it on {sponsors} or {coffee}.",
   "main.restore.discardConfirm": "Delete the partial restore of {slug}? CashPilot removes its container and the volumes the restore made, and nothing else. Then Deploy and Start accept it again.",
   "main.restore.discarded": "The partial restore of {slug} was deleted.",
   "main.restore.typeName": "Type {service} to restore it from this file",

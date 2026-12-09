@@ -2028,6 +2028,7 @@
   "main.settings.collection.help": "자동 수익 추적을 위한 자격 증명입니다. 수동/모바일 우선 서비스는 컨테이너를 배포하지 않고도 추적할 수 있습니다.",
   "main.settings.import.help": "money4band, CashFactory 또는 InternetIncome에서 오셨습니까? 다시 입력하지 말고 서비스 로그인 정보를 가져오십시오.",
   "main.settings.import.open": "가져오기",
+  "main.settings.support": "CashPilotClub이 마음에 드십니까? {sponsors} 또는 {coffee}에서 후원할 수 있습니다.",
   "main.restore.discardConfirm": "{slug}의 불완전한 복원을 삭제하시겠습니까? CashPilot은 해당 컨테이너와 복원이 만든 볼륨만 제거하며, 다른 것은 제거하지 않습니다. 그러면 배포와 시작을 다시 사용할 수 있습니다.",
   "main.restore.discarded": "{slug}의 불완전한 복원을 삭제했습니다.",
   "main.restore.typeName": "이 파일에서 복원하려면 {service}을(를) 입력하십시오",

@@ -2028,6 +2028,7 @@
   "main.settings.collection.help": "Credenciais para o acompanhamento automático de ganhos. Serviços manuais ou voltados para celular podem ser acompanhados sem implantar um contêiner.",
   "main.settings.import.help": "Vindo do money4band, CashFactory ou InternetIncome? Traga os logins dos seus serviços em vez de digitá-los de novo.",
   "main.settings.import.open": "Importar",
+  "main.settings.support": "Gosta do CashPilotClub? Apoie o projeto no {sponsors} ou no {coffee}.",
   "main.restore.discardConfirm": "Excluir a restauração parcial de {slug}? O CashPilot remove o contêiner dela e os volumes que a restauração criou, e nada mais. Depois Implantar e Iniciar voltam a aceitá-lo.",
   "main.restore.discarded": "A restauração parcial de {slug} foi excluída.",
   "main.restore.typeName": "Digite {service} para restaurá-lo a partir deste arquivo",

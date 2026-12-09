@@ -2028,6 +2028,7 @@
   "main.settings.collection.help": "Mga credential para sa awtomatikong pagsubaybay ng kita. Masusubaybayan ang mga manual o mobile-first na serbisyo nang hindi nagde-deploy ng container.",
   "main.settings.import.help": "Galing ka ba sa money4band, CashFactory o InternetIncome? Ilipat ang mga login mo sa serbisyo sa halip na i-type muli ang mga ito.",
   "main.settings.import.open": "Mag-import",
+  "main.settings.support": "Gusto mo ba ang CashPilotClub? Suportahan ito sa {sponsors} o {coffee}.",
   "main.restore.discardConfirm": "Burahin ang hindi natapos na restore ng {slug}? Aalisin ng CashPilot ang container nito at ang mga volume na ginawa ng restore, at wala nang iba. Pagkatapos, tatanggapin itong muli ng I-deploy at Simulan.",
   "main.restore.discarded": "Nabura ang hindi natapos na restore ng {slug}.",
   "main.restore.typeName": "I-type ang {service} para i-restore ito mula sa file na ito",
