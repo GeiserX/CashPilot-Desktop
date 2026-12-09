@@ -1,0 +1,1 @@
+- List AntGain, Trees App and Kryptex Pool Ethereum Classic in the catalog, with their referral links. Trees App is not offered in the Secure VM.

@@ -100,6 +100,12 @@ type Service struct {
 	Collector        CollectorMetadata `json:"collector" yaml:"collector"`
 	Payout           Payout            `json:"payout" yaml:"payout"`
 	Disclosure       Disclosure        `json:"disclosure" yaml:"disclosure"`
+	// Terms is a person's reading of the provider's own terms (services/_schema.yml
+	// `terms:`), required on every web entry added since the catalog intake rules.
+	// Nil for the older entries. Desktop carries it and keeps its Secure VM gate on
+	// the overlay's guest block: a provider with no guest block is never placed in
+	// the VM, whatever the verdict says. The block never reaches the frontend.
+	Terms *Terms `json:"-" yaml:"terms"`
 	// Mining is a miner's own fee (services/_schema.yml `mining:`), which the deploy
 	// wizard shows before the miner runs. Nil for anything that is not a miner.
 	Mining *Mining `json:"mining" yaml:"mining"`
@@ -316,6 +322,18 @@ type DeviceLink struct {
 	// slugs and status, not text, so it reads the fields and has nothing to mask.
 	IDShape       string `json:"idShape,omitempty" yaml:"id_shape"`
 	IDShapeUnique bool   `json:"idShapeUnique,omitempty" yaml:"id_shape_unique"`
+}
+
+// Terms records where a provider's terms are, when a person read them, and
+// whether they ban running it in a virtual machine.
+type Terms struct {
+	URL     string `json:"url" yaml:"url"`
+	Checked string `json:"checked" yaml:"checked"`
+	// VM is allowed, refused or ambiguous. refused means the terms ban VMs or
+	// virtualisation; ambiguous means the wording could mean either and a person
+	// decides. A residential-IP or "no servers, VPNs or proxies" rule is not a VM ban.
+	VM      string `json:"vm" yaml:"vm"`
+	VMQuote string `json:"vmQuote,omitempty" yaml:"vm_quote"`
 }
 
 // Disclosure is what a service does with the user's machine, in plain words. An
