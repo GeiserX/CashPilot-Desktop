@@ -32,7 +32,7 @@ make test
 The full design, grounded in the code, is in [How it works](how-it-works.md).
 
 ```
-CashPilot Desktop (Wails 2.x)
+CashPilotClub Desktop (Wails 2.x)
 ├── Go Backend (app.go, internal/)
 │   ├── Container runtime    — Docker/Podman detection, deploy/stop/restart
 │   ├── Earnings collectors  — Polls service APIs for earnings

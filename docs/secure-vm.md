@@ -1,8 +1,8 @@
 # Secure VM on Windows
 
-The Secure VM is a separate Windows 11 PC inside your PC, for earners that run only as desktop apps. A network fence keeps it off your files, your home network and the logins CashPilot keeps. CashPilot proves the fence before the VM goes online, and a guard keeps it cut off when the fence changes.
+The Secure VM is a separate Windows 11 PC inside your PC, for earners that run only as desktop apps. A network fence keeps it off your files, your home network and the logins CashPilotClub keeps. CashPilotClub proves the fence before the VM goes online, and a guard keeps it cut off when the fence changes.
 
-It is opt-in. Open **Security** in CashPilot Desktop. Install, Verify and Remove are one click each, and each one shows one Windows permission prompt.
+It is opt-in. Open **Security** in CashPilotClub Desktop. Install, Verify and Remove are one click each, and each one shows one Windows permission prompt.
 
 ## What it needs
 
@@ -19,9 +19,9 @@ Before you buy a licence for it, compare the cost with what the VM can earn. In 
 
 1. Download the Windows 11 ISO from Microsoft: https://www.microsoft.com/software-download/windows11
 2. In **Security**, choose **Choose the Windows 11 ISO** and pick the file.
-3. Pick the edition of your key (Home or Pro) and type the key. CashPilot opens the ISO and checks that it has that edition before anything changes.
+3. Pick the edition of your key (Home or Pro) and type the key. CashPilotClub opens the ISO and checks that it has that edition before anything changes.
 4. Choose **Install**. Windows shows one permission prompt, for Windows PowerShell, with Microsoft as the publisher.
-5. Wait. Windows installs itself in the VM, in about 30 to 60 minutes. The page shows the current step. When the build ends, CashPilot proves the fence and shows each step of the proof.
+5. Wait. Windows installs itself in the VM, in about 30 to 60 minutes. The page shows the current step. When the build ends, CashPilotClub proves the fence and shows each step of the proof.
 
 What the permission prompt does:
 
@@ -29,7 +29,7 @@ What the permission prompt does:
 - It adds your Windows account to Hyper-V Administrators. That group can control every VM on this PC, so other programs that run as you can too. The guard checks the VM every 60 seconds and cuts it off if its fence changes.
 - It approves the network the PC is on now as the one the VM earns on. The VM never earns on a metered connection.
 
-CashPilot keeps the passwords of the two guest accounts (`cpadmin` and `earner`) in Windows Credential Manager. The key goes to setup once and is not kept.
+CashPilotClub keeps the passwords of the two guest accounts (`cpadmin` and `earner`) in Windows Credential Manager. The key goes to setup once and is not kept.
 
 ## Install your earners
 
@@ -37,15 +37,15 @@ On Windows you install earners by hand in the VM:
 
 1. Choose **Show its screen**. The VM window opens.
 2. Download each earner from its official download page inside the VM, install it and sign in.
-3. Never sign in to your email, wallet or password manager inside the VM. Never type a password of this PC, or your CashPilot one, in the VM window: an app in the VM can draw a fake password box there.
+3. Never sign in to your email, wallet or password manager inside the VM. Never type a password of this PC, or your CashPilotClub one, in the VM window: an app in the VM can draw a fake password box there.
 
-If the VM locks, use the guest's `earner` account to sign back in. On the host, search Start for **Credential Manager**, then open **Windows Credentials > Generic Credentials**. CashPilot stores the guest passwords in `CashPilot Desktop:securevm-guest-passwords`. Credential Manager hides the value, so open PowerShell under the Windows account that installed the VM and run this command to show the guest's `earner` password.
+If the VM locks, use the guest's `earner` account to sign back in. On the host, search Start for **Credential Manager**, then open **Windows Credentials > Generic Credentials**. CashPilotClub stores the guest passwords in `CashPilot Desktop:securevm-guest-passwords`. Credential Manager hides the value, so open PowerShell under the Windows account that installed the VM and run this command to show the guest's `earner` password.
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\CashPilot Desktop\CashPilot Desktop.exe" --vm-earner-password | Write-Output
 ```
 
-For a portable copy or a custom install location, use the full path to that CashPilot executable. Type the password on the VM's Windows sign-in screen.
+For a portable copy or a custom install location, use the full path to that CashPilotClub executable. Type the password on the VM's Windows sign-in screen.
 
 The Security page does not yet move earners into the VM or read their state from inside it. Check them in the VM window and on each vendor's dashboard.
 
@@ -57,7 +57,7 @@ The Security page does not yet move earners into the VM or read their state from
 
 ## Remove
 
-Choose **Remove the Secure VM**. Windows shows one permission prompt. CashPilot removes the VM, its disk, the switch, the NAT, the firewall rules and the guard task. Anything it could not remove is listed with the reason.
+Choose **Remove the Secure VM**. Windows shows one permission prompt. CashPilotClub removes the VM, its disk, the switch, the NAT, the firewall rules and the guard task. Anything it could not remove is listed with the reason.
 
 Two things stay on purpose, and you can remove them by hand:
 
@@ -66,14 +66,14 @@ Two things stay on purpose, and you can remove them by hand:
 
 Enhanced Session stays off until you turn it on again in Hyper-V Settings.
 
-Uninstalling CashPilot Desktop does not remove the Secure VM. Remove it in CashPilot first.
+Uninstalling CashPilotClub Desktop does not remove the Secure VM. Remove it in CashPilotClub first.
 
 ## The Windows download is not code-signed
 
-CashPilot Desktop for Windows is not code-signed yet.
+CashPilotClub Desktop for Windows is not code-signed yet.
 
 - **SmartScreen** may warn when you open the download. Choose **More info**, then **Run anyway**.
-- **Smart App Control** (Windows 11) may block CashPilot or its Secure VM guard. Microsoft Defender's cloud check can allow an app it considers safe. If it cannot make that determination, Smart App Control requires a valid signature. Check the setting in Windows Security > App & browser control > Smart App Control. [Microsoft's Smart App Control FAQ](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions)
+- **Smart App Control** (Windows 11) may block CashPilotClub or its Secure VM guard. Microsoft Defender's cloud check can allow an app it considers safe. If it cannot make that determination, Smart App Control requires a valid signature. Check the setting in Windows Security > App & browser control > Smart App Control. [Microsoft's Smart App Control FAQ](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions)
 - **Check the download.** Each release has a `SHA256SUMS` file. In PowerShell, compare the output of `Get-FileHash .\CashPilot-Desktop-windows-amd64-setup.exe` with the line for that file. With the GitHub CLI, `gh attestation verify <file> -R GeiserX/CashPilot-Desktop` checks that the release workflow built it.
 
 The admin prompt is not affected: it elevates Windows PowerShell, which Microsoft signs.

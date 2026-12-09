@@ -2,7 +2,7 @@
 
 - **Status:** accepted. The lab ran on 2026-11-27, and `internal/macvm` builds it. Decision 1 is made: the Secure VM is for personal, non-commercial use, and the app says so before Install. The guest is made by writing the agent into its disk before its first boot, not by typing through Setup Assistant (M6). §6 lists what stays open.
 - **Scope:** macOS hosts on Apple silicon only. Exactly one macOS guest. Only for services that have no Docker or native path.
-- **Overrides:** `docs/research/vm-isolation.md:120` ("Do not build a VM orchestrator"), for this one case, the same way `docs/design/secure-windows-vm.md` does on Windows. The reason is security, not earnings. The rule that CashPilot never runs inside a guest stays. `docs/design/managed-runtime.md` (a Linux VM for containers) is not affected.
+- **Overrides:** `docs/research/vm-isolation.md:120` ("Do not build a VM orchestrator"), for this one case, the same way `docs/design/secure-windows-vm.md` does on Windows. The reason is security, not earnings. The rule that CashPilotClub never runs inside a guest stays. `docs/design/managed-runtime.md` (a Linux VM for containers) is not affected.
 
 Words used here:
 
@@ -20,7 +20,7 @@ Words used here:
 
 ## 1. Decision
 
-CashPilot-Desktop builds one macOS guest, `CashPilot-VM`, from Apple's own restore image (IPSW). Every desktop-only earner runs in it. CashPilot stays on the host. It reads the guest only through the guest agent over virtio-vsock (`tart exec`). The fence lives outside the guest:
+CashPilot-Desktop builds one macOS guest, `CashPilot-VM`, from Apple's own restore image (IPSW). Every desktop-only earner runs in it. CashPilotClub stays on the host. It reads the guest only through the guest agent over virtio-vsock (`tart exec`). The fence lives outside the guest:
 
 1. **L1, softnet:** Tart runs the guest with `--net-softnet-block "@host,<own public IPs>"`. Softnet already drops every packet to a private, shared, link-local or multicast IPv4 address and all IPv6. The block list adds the host itself and the user's public IPs. Softnet is fail-closed: if it dies, Tart powers the guest off.
 2. **L2, pf:** a root anchor on the guest's bridge. It blocks IPv6 both ways, the host's multicast and broadcast toward the guest (Bonjour), every packet to the gateway except DHCP, and the same private and own-IP list. It kills the guest's old pf states when it loads.
@@ -37,10 +37,10 @@ The fence is proven red, then green, at install, before any earner exists.
 | 1 | The macOS licence (§4, M8) | **Decided:** personal, non-commercial use only. Apple's licence allows two macOS guests per Mac for development, testing, macOS Server or "personal, non-commercial use", and excludes "relay service" use. The Secure VM is opt-in, one per Mac, and the user installs it for their own Mac. |
 | 2 | Tart and softnet licences | Download pinned releases on demand, like the native earners. Do not bundle them. Both allow our use (M8). |
 | 3 | SUID softnet | Accept it for phase 1. It is the only setuid binary we add, root-owned, in a root-owned folder. Phase 2 can remove it (M8). |
-| 4 | Setup Assistant | **Decided: skip it.** Before the first boot, the admin step writes the guest agent, its LaunchDaemon and `.AppleSetupDone` into the guest's Data volume. The guest boots straight to the login window with no account. CashPilot then makes the standard user `earner` through the agent (M6). |
+| 4 | Setup Assistant | **Decided: skip it.** Before the first boot, the admin step writes the guest agent, its LaunchDaemon and `.AppleSetupDone` into the guest's Data volume. The guest boots straight to the login window with no account. CashPilotClub then makes the standard user `earner` through the agent (M6). |
 | 5 | FileVault in the guest | Off. Autologin needs it off. The host's FileVault covers the guest's disk image (M7). |
 | 6 | Earner set | Wipter, Grass, Teneo and Theta. Unsigned apps are refused (M10). A provider whose terms ban VMs is never offered in any VM: Honeygain, EarnApp and UpRock ("no Proxies, no Servers, no VMs") stay on this computer. Earlier versions ran UpRock in the VM; a copy left there shows as in the VM with the VM choice locked, and This computer takes it out. |
-| 7 | macOS updates in the guest | Turn off automatic OS downloads in the image and keep the background security data updates. CashPilot moves the guest to a new macOS version when it re-proves the fence (M13). |
+| 7 | macOS updates in the guest | Turn off automatic OS downloads in the image and keep the background security data updates. CashPilotClub moves the guest to a new macOS version when it re-proves the fence (M13). |
 | 8 | Compute earners | Theta runs other people's compute jobs. It is inside the fence, so it cannot reach the LAN. We propose to keep it and to say so in the app's text (M12). UpRock, which crawls web pages, left the set by its terms (row 6). |
 
 ---
@@ -74,7 +74,7 @@ The fence is proven red, then green, at install, before any earner exists.
 | M7 | **Yes.** Two accounts, FileVault off, Keychain works only in the user's session. | `earner` logs in by itself after every boot. `/etc/kcpassword` is root, mode 600. The admin password was rotated, and the old one is refused. `security` over SSH fails with "User interaction is not allowed". It works through `launchctl asuser`. | Rotate the admin password per clone. Run anything that needs the Keychain through `launchctl asuser`. |
 | M8 | **Tart, softnet and VZ allow it. Apple's licence does not.** | VZ refused a third macOS guest. The SLA excludes "relay service" use. Tart and softnet are under source-available licences that allow non-competing use. Code-Hex/vz (MIT) is a Go binding to VZ. | Decision 1. Phase 2 can drive VZ from Go and drop the setuid softnet. |
 | M9 | **Yes for the cap. No for pf drop counters.** | A dummynet pipe of 10 Mbit/s cut upload to 8.9 Mbit/s. Download was not touched. Removing it gave back full speed. pf counted 0 for packets that softnet had already dropped. | The slider is an upload limit. The tile does not show "blocked packets" from pf. |
-| M10 | **Yes.** Notarized apps install. Unsigned ones are refused. | Five apps passed the SHA-256, Team ID and Gatekeeper checks. Spide ("no usable signature") and Noderr (no Team ID) were refused. Two apps need Rosetta. | Apps go to `/Applications` as root. CashPilot updates them from the catalog pin. |
+| M10 | **Yes.** Notarized apps install. Unsigned ones are refused. | Five apps passed the SHA-256, Team ID and Gatekeeper checks. Spide ("no usable signature") and Noderr (no Team ID) were refused. Two apps need Rosetta. | Apps go to `/Applications` as root. CashPilotClub updates them from the catalog pin. |
 | M11 | **Yes.** Four apps by a file, Theta by its process. | Wipter, Teneo, Grass and UpRock write a file or key only after sign-in. Theta has no account. UpRock's database is encrypted, so its marker is its credentials file (§7). | The reader returns presence and a state word only. |
 | M12 | **No vendor in the set forbids VMs.** EarnApp does, so it is out. | Read on 2026-11-27. The table is in §4. | The catalog gets three macOS fixes and one new entry. |
 | M13 | **Yes, beside Colima.** The cost is 6 GB of RAM and about 1.4 CPU cores. | Colima's VM ran for the whole lab. The guest's memory footprint was its full 6 GB. CPU averaged 1.44 cores, of which macOS's own update scan was 0.66. The disk used 38 GB of 80. VZ held host sleep back by 30 s. | The setup check needs 6 GB of free RAM. Decision 7. |
@@ -240,7 +240,7 @@ Packer typed capital letters and symbols. Our own VNC client (`vncdotool`) could
 - The guest boots with no account: no admin, no password, no SSH. Root reaches it only through the agent over vsock.
 - After the green proof, `internal/macvm/scripts/provision.sh` makes the standard user `earner` with a random password and turns on its autologin. It also keeps the guest awake, turns Spotlight, Screen Sharing and Remote Login off, checks Gatekeeper, sets public DNS, turns automatic macOS upgrades off and sets UTC.
 - This replaces Packer and the Setup Assistant typing, which succeeded in 1 of 3 builds.
-- CashPilot keeps the earner's password nowhere on the host. The guest keeps it in one place: `/etc/kcpassword`, the obfuscated copy that autologin needs, owned by root with mode 600. macOS only obfuscates that file, so a process that runs as root in the guest can read the password. Such a process can already do everything the earner can. The guest has no admin account, so the password opens no admin door.
+- CashPilotClub keeps the earner's password nowhere on the host. The guest keeps it in one place: `/etc/kcpassword`, the obfuscated copy that autologin needs, owned by root with mode 600. macOS only obfuscates that file, so a process that runs as root in the guest can read the password. Such a process can already do everything the earner can. The guest has no admin account, so the password opens no admin door.
 
 ### M7. Accounts, FileVault and Keychain
 
@@ -318,7 +318,7 @@ Grass, Teneo and UpRock registered their own login items in `earner`'s session. 
 
 - The catalog pins URL, SHA-256 and Team ID per app. A failed check refuses the app.
 - Rosetta is installed in the image.
-- CashPilot updates the apps from the catalog pin.
+- CashPilotClub updates the apps from the catalog pin.
 - Apps without a login item get a LaunchAgent in `/Library/LaunchAgents`.
 
 ### M11. Sign-in markers

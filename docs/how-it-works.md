@@ -1,6 +1,6 @@
 # How it works
 
-This document describes how CashPilot Desktop is put together, grounded in the
+This document describes how CashPilotClub Desktop is put together, grounded in the
 code as it stands (`v0.6.0`). It is meant to get a new contributor productive:
 what each piece does, how the pieces are wired, and where the load-bearing
 decisions live. Symbol references use `path/file.go:Symbol`.
@@ -9,7 +9,7 @@ decisions live. Symbol references use `path/file.go:Symbol`.
 
 ## 1. Overview
 
-CashPilot Desktop is a local-first, cross-platform desktop application for
+CashPilotClub Desktop is a local-first, cross-platform desktop application for
 deploying and monitoring passive-income and DePIN ("Decentralized Physical
 Infrastructure Network") services — bandwidth-sharing, storage, and GPU/CPU
 compute providers that pay you for idle machine resources. It runs those
@@ -175,7 +175,7 @@ Collect. The scheduler lives entirely in `app.go`:
 ### `fleet_server.go` — worker/mobile heartbeat API
 
 A small `net/http` server (`fleet_server.go:fleetAPIServer`) that lets external
-CashPilot workers or mobile companions on the LAN report in. It binds to
+CashPilotClub workers or mobile companions on the LAN report in. It binds to
 `config.FleetBindAddress:FleetPort` — **`127.0.0.1:8085` by default** — so it is
 loopback-only unless the user explicitly changes the bind address. Two routes:
 
@@ -217,7 +217,7 @@ provider imposes none) and `Referral.Program` (`nil` = unchecked, not a verified
 
 ### `services/` and `catalog-overlay/` — where the catalog comes from
 
-`services/` is a **vendored copy** of the CashPilot web catalog, not a Desktop
+`services/` is a **vendored copy** of the CashPilotClub web catalog, not a Desktop
 source file. `cmd/catalogsync` fetches `GeiserX/CashPilot@main` (or a local
 checkout with `-src`), copies each file byte for byte, applies the Desktop-only
 deltas declared in `catalog-overlay/`, and deletes anything upstream dropped.
@@ -344,13 +344,13 @@ Responsibilities:
   `limactl`, `nerdctl`) via `detectTools`.
 - **Ownership:** a container is Desktop's only when it carries both
   `cashpilot.managed=true` and `cashpilot.runtime=existing-docker`
-  (`IsDesktopContainer`). A CashPilot worker on the same Docker uses the same
+  (`IsDesktopContainer`). A CashPilotClub worker on the same Docker uses the same
   `cashpilot-<slug>` names and `cashpilot.managed=true`, but never
   `cashpilot.runtime`. So every listing asks for both labels. A start, stop,
   restart, remove or log read by slug refuses a container without them, and a
   redeploy refuses a worker's container.
 - **`Deploy`** pulls the image, then creates+starts a container named
-  `cashpilot-<slug>` with CashPilot labels (`cashpilot.managed=true`,
+  `cashpilot-<slug>` with CashPilotClub labels (`cashpilot.managed=true`,
   `cashpilot.runtime=existing-docker`, etc.), `unless-stopped` restart policy, and env/ports/volumes/caps from the catalog
   entry. A fence-gated earner (Mysterium) gets restart policy `no` instead, and the
   app starts it itself right after it has applied the LAN fence

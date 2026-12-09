@@ -1,10 +1,10 @@
-# CashPilot Desktop Edge-Case Audit
+# CashPilotClub Desktop Edge-Case Audit
 
 Date: 2026-05-25
 
 ## Scope
 
-This pass compared the Wails desktop app against the original CashPilot web app workflows for:
+This pass compared the Wails desktop app against the original CashPilotClub web app workflows for:
 
 - onboarding and runtime readiness
 - dashboard navigation and empty states
@@ -35,13 +35,13 @@ The tray icon was installed during startup, before the UI was reliably ready. In
 
 ### Sidebar branding
 
-The desktop sidebar had a hand-built CSS sun. It now uses the same SVG mark as the original CashPilot logo instead of reinventing the asset.
+The desktop sidebar had a hand-built CSS sun. It now uses the same SVG mark as the original CashPilotClub logo instead of reinventing the asset.
 
 ### Delete did not clean Docker volumes
 
 Desktop removal previously called Docker with `RemoveVolumes: false`, so anonymous volumes were left behind and named volumes were never cleaned. The original app has an explicit `delete_volumes` removal path. Desktop removal now:
 
-- verifies the target container is CashPilot-managed
+- verifies the target container is CashPilotClub-managed
 - collects Docker volume mounts from the container
 - removes the container with anonymous volume cleanup enabled
 - removes named Docker volumes attached to that managed container
@@ -51,7 +51,7 @@ Redeploy still preserves volumes, which is the right behavior for stateful servi
 
 ### Stale deployments after manual Docker deletion
 
-Refreshing deployments upserted containers that still existed, but did not remove store rows for containers deleted outside CashPilot. Refresh now removes stale deployment records when the runtime is reachable and the managed container is gone.
+Refreshing deployments upserted containers that still existed, but did not remove store rows for containers deleted outside CashPilotClub. Refresh now removes stale deployment records when the runtime is reachable and the managed container is gone.
 
 ### Missing Start action
 
@@ -77,7 +77,7 @@ These are still not fully equivalent to the original web app:
 
 - Fresh launch after monitor changes: app window visible on the current screen.
 - Installed app identity: bundle ID, product version, iconfile, and app name all match.
-- Menubar: sun status item appears, opens a CashPilot menu, and Quit works.
+- Menubar: sun status item appears, opens a CashPilotClub menu, and Quit works.
 - Onboarding runtime guides: links open externally; macOS guides do not mention WSL2.
 - Dashboard empty state: no services, no earnings, runtime ready/offline states.
 - Catalog: category filters, search, signup links, and setup buttons.

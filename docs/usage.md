@@ -26,7 +26,7 @@ earnings come first, with the count of containers up at the far end. Next is
 **Needs attention**: every stopped container, unreadable balance or outdated image,
 each with the button that fixes it (Start, Fix credentials, Open). Then the earnings
 per day over 7 or 30 days, and the services table with status, health, balance, CPU,
-memory and how far each balance is from its cash-out minimum. A platform CashPilot
+memory and how far each balance is from its cash-out minimum. A platform CashPilotClub
 reads a balance for but does not run on this machine keeps its row there too.
 
 ![Dashboard](images/screenshots/02-dashboard.png)
@@ -98,7 +98,7 @@ keychain.
 
 ## Fleet
 
-Run CashPilot across more than one machine: point workers or a mobile companion at
+Run CashPilotClub across more than one machine: point workers or a mobile companion at
 the desktop's loopback API and they register automatically. Silent devices are
 flipped offline and long-dead ones are reaped, so the list stays honest.
 

@@ -2,7 +2,7 @@
 
 > **What this is.** The design + roadmap for **Branch 2**: turning CashPilot-Desktop into a **zero-install,
 > native macOS/Linux/Windows app for the mass market** (non-technical "beermoney" users). The sibling
-> **`CashPilot` (web) stays the homelabber tool**; the desktop app is the native, complementary product.
+> **`CashPilotClub` (web) stays the homelabber tool**; the desktop app is the native, complementary product.
 > This doc synthesizes a four-researcher study (native-client landscape, runtime-bundling options,
 > signing/AV/notarization, and how it maps onto the existing `internal/runtime` code). Companion:
 > [`managed-runtime.md`](./design/managed-runtime.md) (the earlier VM-first sketch, now scoped as a *later, lazy*

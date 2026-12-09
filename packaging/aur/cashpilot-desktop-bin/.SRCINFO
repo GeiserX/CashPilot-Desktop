@@ -22,6 +22,6 @@ pkgbase = cashpilot-desktop-bin
 	source = cashpilot-desktop.desktop
 	sha256sums = 770a5b6ad26b67defb9b906c5ff3f0f92e03e75c94c1b92e3e70d0360fe23456
 	sha256sums = c2327d215ffa8d33ebe80ec9a6d58ae5b6cd62c329d980f2739da1f19fe8586c
-	sha256sums = 8d7796596e15e1431b2513ae8da5e919dfa057131495b7a1e074ff122b0934ed
+	sha256sums = e88ed881f9cfb4f79d1d4ead0ac6f2880c5bfbb00ee3fc2646b1083dd31f64d5
 
 pkgname = cashpilot-desktop-bin

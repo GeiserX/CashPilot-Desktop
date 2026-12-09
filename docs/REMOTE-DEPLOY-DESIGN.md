@@ -1,4 +1,4 @@
-# CashPilot Desktop — Remote Multi-Server Deploy: Architecture & Implementation Plan
+# CashPilotClub Desktop — Remote Multi-Server Deploy: Architecture & Implementation Plan
 
 > Status: **design** (drives the implementation PRs; no code yet).
 > Grounded in the code as it stands on branch `chore/v0.9.0`. Symbol references use `path/file.go:Symbol` and `path/file.py:line`.
@@ -8,9 +8,9 @@
 
 ## 1. The gap, in one paragraph
 
-CashPilot Desktop is a Wails + Go GUI that manages **only its own local Docker socket**. Its fleet server (`fleet_server.go`) is **heartbeat-RECEIVE only**: remote workers and mobiles POST `/api/workers/heartbeat`, the desktop records their presence (`store.UpsertFleetHeartbeat`, `store.ListFleetDevices`), and that is the end of the relationship. The desktop **cannot deploy to, stop, restart, remove, or read logs from any remote machine.** Every lifecycle method the GUI calls — `App.DeployService`, `StopService`, `StartService`, `RestartService`, `RemoveService`, `GetLogs` (`app.go:774-856`) — runs against the **local** runtime through `services.Manager` (`internal/services/manager.go`). The operator runs this app on three home servers and drives each one separately; the single biggest missing capability is **managing all of them from one desktop**.
+CashPilotClub Desktop is a Wails + Go GUI that manages **only its own local Docker socket**. Its fleet server (`fleet_server.go`) is **heartbeat-RECEIVE only**: remote workers and mobiles POST `/api/workers/heartbeat`, the desktop records their presence (`store.UpsertFleetHeartbeat`, `store.ListFleetDevices`), and that is the end of the relationship. The desktop **cannot deploy to, stop, restart, remove, or read logs from any remote machine.** Every lifecycle method the GUI calls — `App.DeployService`, `StopService`, `StartService`, `RestartService`, `RemoveService`, `GetLogs` (`app.go:774-856`) — runs against the **local** runtime through `services.Manager` (`internal/services/manager.go`). The operator runs this app on three home servers and drives each one separately; the single biggest missing capability is **managing all of them from one desktop**.
 
-The production original — CashPilot (Python/FastAPI, `/Users/me/repos/personal/CashPilot`) — already solves this: a **UI** container proxies deploy/stop/restart/remove/logs commands to per-server **worker** containers over an authenticated, SSRF-guarded channel, and each worker runs a hardened deploy-spec validator before touching Docker. This document ports that capability to the Desktop, reusing the Desktop's existing catalog, runtime, and bearer-token plumbing, and adapting the security-critical parts **verbatim**.
+The production original — CashPilotClub (Python/FastAPI, `/Users/me/repos/personal/CashPilot`) — already solves this: a **UI** container proxies deploy/stop/restart/remove/logs commands to per-server **worker** containers over an authenticated, SSRF-guarded channel, and each worker runs a hardened deploy-spec validator before touching Docker. This document ports that capability to the Desktop, reusing the Desktop's existing catalog, runtime, and bearer-token plumbing, and adapting the security-critical parts **verbatim**.
 
 This is [`ROADMAP.md`](../ROADMAP.md) **Milestone 3 → "Remote deploy from master to this Desktop node"** and [`docs/design/desktop-master-plan.md`](design/desktop-master-plan.md) **Phase 7 → "the desktop can deploy to a connected worker."**
 
@@ -32,14 +32,14 @@ The moment we add the **outbound command channel** that the same plan schedules 
 
 ## 2. Recommended architecture (the decisions)
 
-### 2.1 Worker model — RECOMMENDATION: a headless `--worker` mode of the same Desktop binary, wire-compatible with the existing CashPilot Python worker
+### 2.1 Worker model — RECOMMENDATION: a headless `--worker` mode of the same Desktop binary, wire-compatible with the existing CashPilotClub Python worker
 
 The task poses three options. Reasoned from first principles for a **cross-platform OSS desktop app** whose users are mostly non-technical, while not breaking the operator's real 3-server setup:
 
 | Option | What it is | Verdict |
 |---|---|---|
 | **(a) Headless "worker mode" of the Desktop binary** | `cashpilot-desktop --worker`: same Go binary, no GUI; connects to the local runtime, serves an authenticated deploy API, heartbeats out to the master. | **RECOMMENDED (primary).** |
-| **(b) Reuse existing CashPilot Python worker containers** | Point the desktop at the operator's already-running `drumsergio/cashpilot-worker` containers. | **KEEP as a compatibility path**, not the default (couples two repos; bad OSS UX to ask users to run a Python container from another project). |
+| **(b) Reuse existing CashPilotClub Python worker containers** | Point the desktop at the operator's already-running `drumsergio/cashpilot-worker` containers. | **KEEP as a compatibility path**, not the default (couples two repos; bad OSS UX to ask users to run a Python container from another project). |
 | **(c) SSH-based remote Docker** | Desktop opens SSH / `DOCKER_HOST=ssh://…` to each server. | **REJECT as the built-in default** (documented as an advanced manual alternative). |
 
 **Why (a) over (c) SSH.** SSH is attractive for the operator (keys everywhere, homelab) but is the wrong *default* for OSS:
