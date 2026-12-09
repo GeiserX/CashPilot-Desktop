@@ -61,8 +61,35 @@ func mutate(t *testing.T, f func(b map[string]any, st map[string]any)) string {
 }
 
 func TestTheReleasedProvenancePasses(t *testing.T) {
-	if err := run([]string{"-sums", fixtureSums, fixtureProvenance}, io.Discard); err != nil {
+	var out strings.Builder
+	if err := run([]string{"-sums", fixtureSums, fixtureProvenance}, &out); err != nil {
 		t.Fatalf("the v2.3.0 provenance should pass: %v", err)
+	}
+	if !strings.Contains(out.String(), "covers every file in") {
+		t.Errorf("output %q does not say the provenance covers the release", out.String())
+	}
+}
+
+func TestBadArgumentsAndChecksumsFail(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"no -sums", []string{fixtureProvenance}, "usage"},
+		{"no provenance file", []string{"-sums", fixtureSums}, "usage"},
+		{"an unknown flag", []string{"-x", "-sums", fixtureSums, fixtureProvenance}, "usage"},
+		{"SHA256SUMS missing", []string{"-sums", filepath.Join(t.TempDir(), "SHA256SUMS"), fixtureProvenance}, "SHA256SUMS"},
+		{"SHA256SUMS malformed", []string{"-sums", write(t, "SHA256SUMS", "abc file\n"), fixtureProvenance}, "is not"},
+		{"SHA256SUMS empty", []string{"-sums", write(t, "SHA256SUMS", "\n"), fixtureProvenance}, "lists no files"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := run(c.args, io.Discard)
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("error %v; want it to say %q", err, c.want)
+			}
+		})
 	}
 }
 
@@ -77,7 +104,7 @@ func TestProvenanceThatWouldNotProveTheReleaseFails(t *testing.T) {
 		{
 			name:       "the provenance file was never written",
 			provenance: filepath.Join(t.TempDir(), "missing.intoto.jsonl"),
-			want:       "no such file",
+			want:       "does not exist: the release would ship without its provenance",
 		},
 		{
 			name:       "the provenance file is empty",
@@ -118,6 +145,32 @@ func TestProvenanceThatWouldNotProveTheReleaseFails(t *testing.T) {
 				st["predicateType"] = "https://spdx.dev/Document/v2.3"
 			}),
 			want: "want SLSA provenance",
+		},
+		{
+			name:       "a JSON line that is not a Sigstore bundle",
+			provenance: write(t, "p.intoto.jsonl", `{"mediaType":"application/json"}`+"\n"),
+			want:       "not a Sigstore bundle",
+		},
+		{
+			name: "a bundle with a bare signature and no envelope",
+			provenance: mutate(t, func(b, _ map[string]any) {
+				delete(b, "dsseEnvelope")
+			}),
+			want: "no DSSE envelope",
+		},
+		{
+			name: "an envelope around something other than in-toto",
+			provenance: mutate(t, func(b, _ map[string]any) {
+				b["dsseEnvelope"].(map[string]any)["payloadType"] = "text/plain"
+			}),
+			want: "not an in-toto statement",
+		},
+		{
+			name: "an old in-toto statement type",
+			provenance: mutate(t, func(_, st map[string]any) {
+				st["_type"] = "https://in-toto.io/Statement/v0.1"
+			}),
+			want: "statement type",
 		},
 		{
 			name:       "a plain checksum file under the provenance name",
