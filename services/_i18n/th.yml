@@ -3978,7 +3978,7 @@ unmineable.requirements.hosting_note:
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
   text: "unMineable เก็บค่าธรรมเนียมแพลตฟอร์ม 1% CashPilot เติมรหัสแนะนำ (#cashpilot-club) ต่อท้ายชื่อเวิร์กเกอร์ทุกตัว ซึ่งลดค่าธรรมเนียมเหลือ 0.75% จากนั้น unMineable จะจ่าย 0.25% ของรางวัลการขุดให้ผู้ดูแล CashPilot ส่วนผู้ขุดได้ 99.25% แต่ละเหรียญมีเกณฑ์การจ่ายเงินของตนเอง เช่น 0.03 XMR"
-  source: "009c367f43f9"
+  source: "6287ce9a3acf"
 unmineable.disclosure.sells:
   text: "การประมวลผล"
   source: "b04a12f6483e"
