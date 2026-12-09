@@ -2028,6 +2028,7 @@
   "main.settings.collection.help": "Otomatik kazanç takibi için kimlik bilgileri. Elle takip edilen veya mobil öncelikli hizmetler konteyner dağıtmadan takip edilebilir.",
   "main.settings.import.help": "money4band, CashFactory veya InternetIncome'dan mı geliyorsunuz? Hizmet girişlerinizi yeniden yazmak yerine aktarın.",
   "main.settings.import.open": "İçe aktar",
+  "main.settings.support": "CashPilotClub'ı beğendiniz mi? {sponsors} veya {coffee} üzerinden destekleyin.",
   "main.restore.discardConfirm": "{slug} için yarım kalan geri yükleme silinsin mi? CashPilot yalnızca onun konteynerini ve geri yüklemenin oluşturduğu birimleri kaldırır. Ardından Dağıt ve Başlat onu yeniden kabul eder.",
   "main.restore.discarded": "{slug} için yarım kalan geri yükleme silindi.",
   "main.restore.typeName": "Bu dosyadan geri yüklemek için {service} yazın",

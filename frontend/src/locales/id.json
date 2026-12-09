@@ -2028,6 +2028,7 @@
   "main.settings.collection.help": "Kredensial untuk pelacakan penghasilan otomatis. Layanan manual/yang mengutamakan seluler dapat dilacak tanpa menerapkan kontainer.",
   "main.settings.import.help": "Pindah dari money4band, CashFactory, atau InternetIncome? Bawa login layanan Anda alih-alih mengetiknya lagi.",
   "main.settings.import.open": "Impor",
+  "main.settings.support": "Suka CashPilotClub? Dukung lewat {sponsors} atau {coffee}.",
   "main.restore.discardConfirm": "Hapus pemulihan {slug} yang tidak lengkap? CashPilot menghapus kontainernya dan volume yang dibuat pemulihan, dan tidak ada yang lain. Lalu Terapkan dan Mulai menerimanya lagi.",
   "main.restore.discarded": "Pemulihan {slug} yang tidak lengkap telah dihapus.",
   "main.restore.typeName": "Ketik {service} untuk memulihkannya dari file ini",

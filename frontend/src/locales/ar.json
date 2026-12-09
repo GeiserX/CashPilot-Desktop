@@ -2028,6 +2028,7 @@
   "main.settings.collection.help": "بيانات الاعتماد لتتبّع الأرباح تلقائيًا. يمكن تتبّع الخدمات اليدوية أو المخصّصة للهاتف أولًا بدون نشر حاوية.",
   "main.settings.import.help": "قادم من money4band أو CashFactory أو InternetIncome؟ انقل بيانات تسجيل الدخول لخدماتك بدلًا من كتابتها من جديد.",
   "main.settings.import.open": "استيراد",
+  "main.settings.support": "هل أعجبك CashPilotClub؟ ادعمه عبر {sponsors} أو {coffee}.",
   "main.restore.discardConfirm": "حذف الاستعادة الجزئية لـ {slug}؟ يزيل CashPilot حاويتها ووحدات التخزين التي أنشأتها الاستعادة، ولا شيء غير ذلك. بعدها يقبلها «نشر» و«تشغيل» من جديد.",
   "main.restore.discarded": "حُذفت الاستعادة الجزئية لـ {slug}.",
   "main.restore.typeName": "اكتب {service} لاستعادته من هذا الملف",

@@ -2028,6 +2028,7 @@
   "main.settings.collection.help": "Dane logowania do automatycznego śledzenia zarobków. Usługi ręczne lub przeznaczone głównie na telefon można śledzić bez wdrażania kontenera.",
   "main.settings.import.help": "Przechodzisz z money4band, CashFactory lub InternetIncome? Przenieś swoje dane logowania do usług, zamiast wpisywać je ponownie.",
   "main.settings.import.open": "Importuj",
+  "main.settings.support": "Podoba ci się CashPilotClub? Wesprzyj go przez {sponsors} lub {coffee}.",
   "main.restore.discardConfirm": "Usunąć częściowe przywracanie {slug}? CashPilot usunie jego kontener i wolumeny utworzone przez przywracanie, i nic więcej. Potem Wdróż i Uruchom znów będą działać.",
   "main.restore.discarded": "Częściowe przywracanie {slug} zostało usunięte.",
   "main.restore.typeName": "Wpisz {service}, aby przywrócić z tego pliku",

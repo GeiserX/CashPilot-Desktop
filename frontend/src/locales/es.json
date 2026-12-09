@@ -2028,6 +2028,7 @@
   "main.settings.collection.help": "Credenciales para el seguimiento automático de ganancias. Los servicios manuales o pensados para móvil se pueden seguir sin desplegar un contenedor.",
   "main.settings.import.help": "¿Vienes de money4band, CashFactory o InternetIncome? Trae tus inicios de sesión de los servicios en lugar de volver a escribirlos.",
   "main.settings.import.open": "Importar",
+  "main.settings.support": "¿Te gusta CashPilotClub? Apóyalo en {sponsors} o en {coffee}.",
   "main.restore.discardConfirm": "¿Borrar la restauración parcial de {slug}? CashPilot quita su contenedor y los volúmenes que creó la restauración, y nada más. Después Desplegar e Iniciar vuelven a aceptarlo.",
   "main.restore.discarded": "Se borró la restauración parcial de {slug}.",
   "main.restore.typeName": "Escribe {service} para restaurarlo desde este archivo",

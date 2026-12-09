@@ -2028,6 +2028,7 @@
   "main.settings.collection.help": "Thông tin đăng nhập để tự động theo dõi thu nhập. Các dịch vụ thủ công hoặc ưu tiên di động có thể được theo dõi mà không cần triển khai container.",
   "main.settings.import.help": "Bạn chuyển từ money4band, CashFactory hoặc InternetIncome sang? Hãy chuyển thông tin đăng nhập dịch vụ của bạn sang thay vì nhập lại.",
   "main.settings.import.open": "Nhập",
+  "main.settings.support": "Bạn thích CashPilotClub? Hãy ủng hộ qua {sponsors} hoặc {coffee}.",
   "main.restore.discardConfirm": "Xóa phần khôi phục dở dang của {slug}? CashPilot sẽ gỡ container của nó và các volume mà lần khôi phục đã tạo, ngoài ra không gì khác. Sau đó Triển khai và Khởi động sẽ lại chấp nhận nó.",
   "main.restore.discarded": "Đã xóa phần khôi phục dở dang của {slug}.",
   "main.restore.typeName": "Nhập {service} để khôi phục nó từ tệp này",

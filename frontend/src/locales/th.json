@@ -2028,6 +2028,7 @@
   "main.settings.collection.help": "ข้อมูลรับรองสำหรับติดตามรายได้อัตโนมัติ บริการที่ติดตามด้วยตนเองหรือเน้นมือถือติดตามได้โดยไม่ต้องติดตั้งใช้งานคอนเทนเนอร์",
   "main.settings.import.help": "ย้ายมาจาก money4band, CashFactory หรือ InternetIncome ใช่ไหม นำข้อมูลเข้าสู่ระบบของบริการมาได้โดยไม่ต้องพิมพ์ใหม่",
   "main.settings.import.open": "นำเข้า",
+  "main.settings.support": "ชอบ CashPilotClub ไหม สนับสนุนได้ทาง {sponsors} หรือ {coffee}",
   "main.restore.discardConfirm": "ลบการกู้คืน {slug} บางส่วนหรือไม่ CashPilot จะนำคอนเทนเนอร์และวอลุ่มที่การกู้คืนสร้างไว้ออก และไม่แตะสิ่งอื่น จากนั้น ติดตั้งใช้งาน และ เริ่ม จะใช้ได้อีกครั้ง",
   "main.restore.discarded": "ลบการกู้คืน {slug} บางส่วนแล้ว",
   "main.restore.typeName": "พิมพ์ {service} เพื่อกู้คืนจากไฟล์นี้",

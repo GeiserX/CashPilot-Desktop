@@ -2028,6 +2028,7 @@
   "main.settings.collection.help": "Credenziali per il monitoraggio automatico dei guadagni. I servizi manuali o pensati per il telefono si possono monitorare senza distribuire un container.",
   "main.settings.import.help": "Arrivi da money4band, CashFactory o InternetIncome? Importa gli accessi ai tuoi servizi invece di digitarli di nuovo.",
   "main.settings.import.open": "Importa",
+  "main.settings.support": "Ti piace CashPilotClub? Sostienilo su {sponsors} o {coffee}.",
   "main.restore.discardConfirm": "Eliminare il ripristino parziale di {slug}? CashPilot rimuove il suo container e i volumi creati dal ripristino, e nient'altro. Dopodiché Distribuisci e Avvia lo accettano di nuovo.",
   "main.restore.discarded": "Il ripristino parziale di {slug} è stato eliminato.",
   "main.restore.typeName": "Digita {service} per ripristinarlo da questo file",

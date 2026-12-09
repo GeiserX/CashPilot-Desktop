@@ -2028,6 +2028,7 @@
   "main.settings.collection.help": "収益の自動追跡用の認証情報です。手動またはモバイル主体のサービスは、コンテナをデプロイせずに追跡できます。",
   "main.settings.import.help": "money4band、CashFactory、InternetIncome から移行しますか? サービスのログイン情報を入力し直す代わりに、そのまま移行できます。",
   "main.settings.import.open": "インポート",
+  "main.settings.support": "CashPilotClub を気に入っていただけましたか？{sponsors} または {coffee} で応援できます。",
   "main.restore.discardConfirm": "{slug} の途中までの復元を削除しますか? CashPilot はそのコンテナと、復元で作成したボリュームのみを削除します。その後、デプロイと開始が再び受け付けられます。",
   "main.restore.discarded": "{slug} の途中までの復元を削除しました。",
   "main.restore.typeName": "このファイルから復元するには {service} と入力してください",
