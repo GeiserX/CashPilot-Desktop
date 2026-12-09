@@ -237,7 +237,7 @@ func mapStatus(r Readings) securevm.Status {
 			st.Fence = securevm.FenceUnknown
 			st.Reason = i18n.T("go.linuxvm.leakUncut", "lines", lines, "command", "sudo cashpilot-vm stop")
 		}
-	case base && proven:
+	case proven || (s.Proof != nil && s.Proof.OK && !s.Proof.Leak): // MUTANT: a green last proof reads held
 		st.Fence = securevm.FenceHeld
 	case base:
 		st.Fence = securevm.FenceUnproven
