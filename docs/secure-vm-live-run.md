@@ -71,7 +71,7 @@ Stop and report any other difference.
 3. Record the MAC that Hyper-V assigns to the management vNIC on `decoy-internal`. Verify that the MAC starts with `00-15-5D` and that no other adapter uses it. Choose an unused subnet outside host subnets, non-default routes and NAT prefixes.
 4. For the collision number, create an internal switch and a VM named `cpd-svm-<collision>`. These are throwaway fixtures. Put a distinct 32-hex `cashpilot-owner=` tag in the switch and VM Notes. Keep the VM off.
 5. Create a harmless disabled rule in the `cpd-svm-<collision>` firewall group and another in `cpd-svm-<collision>-proof`. Register a disabled task at `\CashPilot\VMGuard-cpd-svm-<collision>`. Use the decoy tag in their descriptions.
-6. Create a test GuestCommunicationServices key with a fresh GUID. Start its `ElementName` with `CashPilotClub Secure VM proof cpd-svm-<collision>.`
+6. Create a test GuestCommunicationServices key with a fresh GUID. Start its `ElementName` with `CashPilot Secure VM proof cpd-svm-<collision>.`
 7. Skip this step on a shared test host. On the disposable nested guest, use a separate refusal run for the decoy NAT. Windows WinNAT supports one internal NAT prefix. [WinNAT documentation](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/setup-nat-network)
    - If the guest already has a NAT, leave it in place. Report that the decoy NAT test is blocked.
    - If the NAT list is empty, create `cpd-svm-<nat-collision>` as the decoy NAT on the decoy subnet. Keep its instance free of other name collisions.

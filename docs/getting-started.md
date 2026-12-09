@@ -19,7 +19,7 @@ Download the latest release for your system from https://github.com/GeiserX/Cash
 | **CashPilotClub Desktop for Windows**, portable (x64) | `CashPilot-Desktop-windows-amd64.exe` | The app itself; run it from any folder. It installs nothing and has no uninstaller. The same SmartScreen warning applies |
 | **CashPilotClub Desktop for macOS** (Apple silicon, M1 or newer, macOS 12 or newer) | `CashPilot-Desktop-darwin-arm64.zip` | Unzip it and double-click `cashpilot-desktop.app`. It is signed and notarized, so Gatekeeper lets it open; macOS only asks once to confirm an app downloaded from the internet |
 | **CashPilotClub Desktop for macOS** (Intel, macOS 12 or newer) | `CashPilot-Desktop-darwin-amd64.zip` | The same app for a Mac with an Intel processor, opened the same way. Apple menu > About This Mac shows **Chip** on Apple silicon and **Processor** on Intel. The Secure VM needs Apple silicon, so the Intel build does not offer it |
-| **CashPilotClub Desktop for Linux** (x64) | `CashPilot-Desktop-linux-amd64.tar.gz` | Extract it and run `CashPilotClub Desktop`; it needs GTK 3 and WebKitGTK 4.1 |
+| **CashPilotClub Desktop for Linux** (x64) | `CashPilot-Desktop-linux-amd64.tar.gz` | Extract it and run `CashPilot Desktop`; it needs GTK 3 and WebKitGTK 4.1 |
 
 ### Windows: installer or portable
 
@@ -29,7 +29,7 @@ The background helper (Settings > Background Earning) starts the copy you opened
 
 ### Uninstall on Windows
 
-Open Settings > Apps > Installed apps, find CashPilotClub Desktop and click Uninstall. The uninstaller always removes the app, its shortcuts, its entry in Installed apps, the background helper's scheduled task and the reminder that reopens the Docker setup after a restart. It asks about two more things, and both start unticked:
+Open Settings > Apps > Installed apps, find CashPilotClub Desktop (named CashPilot Desktop if you installed it before the rename) and click Uninstall. The uninstaller always removes the app, its shortcuts, its entry in Installed apps, the background helper's scheduled task and the reminder that reopens the Docker setup after a restart. It asks about two more things, and both start unticked:
 
 - **Stop and remove the earning apps CashPilotClub Desktop started.** This removes only the containers CashPilotClub Desktop made, and its native earning apps with their Windows Firewall rules. It never touches other containers, such as those of a CashPilotClub worker. Docker volumes stay. Unticked, the containers keep running in Docker.
 - **Delete my CashPilotClub data.** This deletes the settings, the earnings database, the logs and the saved logins, with their keys in the Windows Credential Manager. Unticked, they stay, and a new install or the portable exe finds them again.

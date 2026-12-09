@@ -28,7 +28,7 @@ go test ./packaging/
 
 The tag must be a release with both Mac zips. Releases from before the Intel build have no `CashPilot-Desktop-darwin-amd64.zip`, and `render.sh` stops with a message that says so.
 
-`render.sh` downloads the four release assets the packages install (the two macOS zips, the Linux tarball and the Windows installer) and the icon at that tag. It checks that each zip holds `cashpilot-desktop.app` and the tarball holds `CashPilotClub Desktop`. It then writes the version and the sha256 of each file into all three packages, renames the winget version directory and regenerates the AUR `.SRCINFO`.
+`render.sh` downloads the four release assets the packages install (the two macOS zips, the Linux tarball and the Windows installer) and the icon at that tag. It checks that each zip holds `cashpilot-desktop.app` and the tarball holds `CashPilot Desktop`. It then writes the version and the sha256 of each file into all three packages, renames the winget version directory and regenerates the AUR `.SRCINFO`.
 
 `go test ./packaging/` checks three things. Every package downloads an asset name that `.github/workflows/desktop-release.yml` really publishes. All packages name the same version. Every checksum is a well-formed sha256, and the AUR `.SRCINFO` matches the `PKGBUILD`.
 
