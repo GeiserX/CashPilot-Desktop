@@ -15,13 +15,13 @@
 
 > CashPilot is now **CashPilotClub**. Only the name changed: your install, your data and the download links stay the same.
 
-CashPilotClub Desktop is CashPilotClub as a desktop app for macOS (Apple silicon and Intel), Windows and Linux. It deploys and tracks the software that earns from your spare bandwidth, compute and disk (bandwidth sharing, DePIN nodes, crypto mining, GPU compute and storage). CashPilotClub can fence the apps it runs off your home network, so they reach the internet and nothing else. It runs as the full CashPilotClub dashboard (Run everything here) or as one more box in a CashPilotClub fleet you already have (Join my CashPilotClub). Earners with a container image run in Docker or Podman, and the app tracks the browser-extension and desktop-only ones.
+CashPilotClub Desktop is CashPilotClub as a desktop app for macOS (Apple silicon; Intel from the next release), Windows and Linux. It deploys and tracks the software that earns from your spare bandwidth, compute and disk (bandwidth sharing, DePIN nodes, crypto mining, GPU compute and storage). CashPilotClub can fence the apps it runs off your home network, so they reach the internet and nothing else. It runs as the full CashPilotClub dashboard (Run everything here) or as one more box in a CashPilotClub fleet you already have (Join my CashPilotClub). Earners with a container image run in Docker or Podman, and the app tracks the browser-extension and desktop-only ones.
 
 <p align="center">
   <img src="docs/images/screenshots/02-dashboard.png" alt="CashPilotClub Desktop dashboard" width="80%">
 </p>
 
-CashPilotClub Desktop is at 2.0 and does not update itself: get new versions from the [releases page](https://github.com/GeiserX/CashPilot-Desktop/releases). What changed in each major version, and the steps to upgrade: [UPGRADING.md](UPGRADING.md).
+CashPilotClub Desktop does not update itself: get new versions from the [releases page](https://github.com/GeiserX/CashPilot-Desktop/releases). The Release badge above shows the latest version. What changed in each major version, and the steps to upgrade: [UPGRADING.md](UPGRADING.md).
 
 ## Features
 
@@ -42,7 +42,7 @@ CashPilotClub Desktop is at 2.0 and does not update itself: get new versions fro
 1. Download the app from the [latest release](https://github.com/GeiserX/CashPilot-Desktop/releases/latest). Docker or Podman must be installed; the wizard helps if it is missing.
    - **CashPilotClub Desktop for Windows**: the installer, `CashPilot-Desktop-windows-amd64-setup.exe`. It installs for your account with no admin prompt and adds an uninstaller to Settings > Apps. The portable `CashPilot-Desktop-windows-amd64.exe` runs from any folder and installs nothing. Both use the same data.
      The Windows build is not code-signed yet. SmartScreen may warn: choose More info, then Run anyway. Smart App Control (Windows 11) may block CashPilotClub if Microsoft's cloud check cannot confirm it is safe. Check the file against the release's `SHA256SUMS` ([details](docs/secure-vm.md#the-windows-download-is-not-code-signed)).
-   - **CashPilotClub Desktop for macOS**: `CashPilot-Desktop-darwin-arm64.zip` for Apple silicon (M1 or newer), or `CashPilot-Desktop-darwin-amd64.zip` for an Intel Mac. Both need macOS 12 or newer.
+   - **CashPilotClub Desktop for macOS**: `CashPilot-Desktop-darwin-arm64.zip` for Apple silicon (M1 or newer). It needs macOS 12 or newer. There is no Intel build in the current release (v2.3.0). The next release adds `CashPilot-Desktop-darwin-amd64.zip` for an Intel Mac.
    - **CashPilotClub Desktop for Linux**: `CashPilot-Desktop-linux-amd64.tar.gz`, for x64.
 2. Launch the app and pick how it runs: **Run everything here** (it collects your earnings and shows the dashboard) or **Join my CashPilotClub** (paste the block from your CashPilotClub's Fleet page, Add a box; the app tests the connection before it saves anything).
 3. Browse the service catalog, deploy containers, and watch earnings from the dashboard or the tray.
