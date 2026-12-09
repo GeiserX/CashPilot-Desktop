@@ -40,7 +40,7 @@ var errTwoCopies = errors.New("a copy of the Secure VM that Tart does not list s
 type copiesError struct{ pids []int }
 
 func (e copiesError) Error() string {
-	return fmt.Sprintf("Tart says the Secure VM is not running, but process %s still runs it or holds its disk open. A start now could run two copies from the same disk, so CashPilot did not start it. It starts the VM once those processes are gone", joinPIDs(e.pids))
+	return fmt.Sprintf("Tart says the Secure VM is not running, but process %s still runs it or holds its disk open. A start now could run two copies from the same disk, so CashPilotClub did not start it. It starts the VM once those processes are gone", joinPIDs(e.pids))
 }
 
 func (e copiesError) Unwrap() error { return errTwoCopies }

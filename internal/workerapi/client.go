@@ -336,7 +336,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 func unknownDeployReply(status int) *Error {
 	return &Error{
 		Status: status, Unknown: true,
-		Message: "The worker deploy outcome is unknown. CashPilot did not get a complete success reply. Check the worker before trying again.",
+		Message: "The worker deploy outcome is unknown. CashPilotClub did not get a complete success reply. Check the worker before trying again.",
 	}
 }
 

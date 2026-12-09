@@ -27,7 +27,7 @@ import (
 const joinTimeout = 20 * time.Second
 
 // errJoinedNoCollect is what a manual Collect answers while joined.
-var errJoinedNoCollect = errors.New("this computer is joined to your CashPilot, which reads the earnings; this computer does not log in to the provider accounts while joined")
+var errJoinedNoCollect = errors.New("this computer is joined to your CashPilotClub, which reads the earnings; this computer does not log in to the provider accounts while joined")
 
 // refreshConfig reads the config file again if the other process (the window
 // or the background helper) saved a change, so a join or a switch made in one

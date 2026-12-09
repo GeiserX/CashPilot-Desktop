@@ -426,12 +426,12 @@ func (a *App) guard(next http.HandlerFunc) http.HandlerFunc {
 		if !a.workerAPIWanted() {
 			// A resync can shut down the server handling this request.
 			a.workerAPI.guardResync.Go(a.syncWorkerAPI)
-			detail(w, http.StatusServiceUnavailable, "This computer does not take commands from a CashPilot right now")
+			detail(w, http.StatusServiceUnavailable, "This computer does not take commands from a CashPilotClub right now")
 			return
 		}
 		key := a.currentWorkerKey()
 		if key == "" {
-			detail(w, http.StatusServiceUnavailable, "This computer has no key from your CashPilot yet")
+			detail(w, http.StatusServiceUnavailable, "This computer has no key from your CashPilotClub yet")
 			return
 		}
 		if !keyMatches(r.Header.Get("Authorization"), key) {
@@ -567,7 +567,7 @@ func (a *App) handleWorkerDeploy(w http.ResponseWriter, r *http.Request) {
 	svc, _ := a.catalog.Get(slug)
 	if err := workerapi.CheckRemoteWalletDeploy(svc); err != nil {
 		// Refuse before deploy or last-command recording can write anything.
-		detail(w, http.StatusForbidden, fmt.Sprintf("%s. Open CashPilot Desktop on that computer to deploy it. Nothing was deployed", err))
+		detail(w, http.StatusForbidden, fmt.Sprintf("%s. Open CashPilotClub Desktop on that computer to deploy it. Nothing was deployed", err))
 		return
 	}
 	// This route replaces whatever runs, as it always did: an older CashPilot sends
@@ -617,7 +617,7 @@ func (a *App) handleWorkerDeployTarget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if errors.Is(err, runtime.ErrNoDeployTarget) {
-		detail(w, http.StatusConflict, fmt.Sprintf("%s runs as a program on that computer, not in a container, so your CashPilot cannot name what a redeploy would replace. Redeploy it in CashPilot Desktop on that computer", svc.Name))
+		detail(w, http.StatusConflict, fmt.Sprintf("%s runs as a program on that computer, not in a container, so your CashPilotClub cannot name what a redeploy would replace. Redeploy it in CashPilotClub Desktop on that computer", svc.Name))
 		return
 	}
 	if err != nil {
@@ -654,7 +654,7 @@ func (a *App) handleWorkerDeployChecked(w http.ResponseWriter, r *http.Request) 
 	}
 	svc, _ := a.catalog.Get(slug)
 	if err := workerapi.CheckRemoteWalletDeploy(svc); err != nil {
-		detail(w, http.StatusForbidden, fmt.Sprintf("%s. Open CashPilot Desktop on that computer to deploy it. Nothing was deployed", err))
+		detail(w, http.StatusForbidden, fmt.Sprintf("%s. Open CashPilotClub Desktop on that computer to deploy it. Nothing was deployed", err))
 		return
 	}
 	status, answer, err := a.deployForServer(slug, svc, spec, &expected)
@@ -679,7 +679,7 @@ func (a *App) handleWorkerDeployChecked(w http.ResponseWriter, r *http.Request) 
 
 func isJSONNull(v json.RawMessage) bool { return bytes.Equal(bytes.TrimSpace(v), []byte("null")) }
 
-const oneCopyPerDeploy = "CashPilot Desktop takes one copy per deploy from your CashPilot; add more copies on this computer"
+const oneCopyPerDeploy = "CashPilotClub Desktop takes one copy per deploy from your CashPilotClub; add more copies on this computer"
 
 func notInCatalog(slug string) string {
 	return fmt.Sprintf("'%s' is not in this computer's catalog, so it cannot be deployed here", slug)
@@ -701,7 +701,7 @@ func (a *App) deployForServer(slug string, svc catalog.Service, spec workerDeplo
 		return refuse(http.StatusForbidden, notInCatalog(slug))
 	}
 	if svc.ManualOnly {
-		return refuse(http.StatusForbidden, fmt.Sprintf("%s has no container, so it cannot be deployed from your CashPilot", svc.Name))
+		return refuse(http.StatusForbidden, fmt.Sprintf("%s has no container, so it cannot be deployed from your CashPilotClub", svc.Name))
 	}
 	if !catalogImage(svc, spec.Image) {
 		return refuse(http.StatusForbidden, fmt.Sprintf("'%s' runs only the image this computer's catalog pins", slug))
@@ -717,7 +717,7 @@ func (a *App) deployForServer(slug string, svc catalog.Service, spec workerDeplo
 	}
 	if len(nvidiaKeys) > 0 {
 		slices.Sort(nvidiaKeys)
-		return refuse(http.StatusForbidden, fmt.Sprintf("CashPilot sets the %s variables itself; refused: %s", catalog.GPUEnvPrefix, strings.Join(nvidiaKeys, ", ")))
+		return refuse(http.StatusForbidden, fmt.Sprintf("CashPilotClub sets the %s variables itself; refused: %s", catalog.GPUEnvPrefix, strings.Join(nvidiaKeys, ", ")))
 	}
 	if err := a.services.ValidateDeploy(slug, spec.Env); err != nil {
 		return refuse(http.StatusBadRequest, oneLine(err.Error()))
@@ -837,7 +837,7 @@ func (a *App) handleWorkerRemove(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	deleteData := q.Get("delete_volumes") == "true"
 	if q.Get("allow_delete_critical") == "true" {
-		msg := "Deleting data that cannot be recovered is done on this computer, not from your CashPilot. Nothing was removed."
+		msg := "Deleting data that cannot be recovered is done on this computer, not from your CashPilotClub. Nothing was removed."
 		a.recordServerCommand("remove", slug, false, msg)
 		detail(w, http.StatusForbidden, map[string]string{"error": "step_up_rejected", "message": msg})
 		return

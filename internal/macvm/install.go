@@ -55,7 +55,7 @@ func daemonPlist(p Paths) string {
 // lookupOwner resolves the owner's uid and home.
 func lookupOwner(name string) (int, string, error) {
 	if !ValidOwner(name) {
-		return 0, "", fmt.Errorf("%q is not a user CashPilot can set up a VM for", name)
+		return 0, "", fmt.Errorf("%q is not a user CashPilotClub can set up a VM for", name)
 	}
 	u, err := user.Lookup(name)
 	if err != nil {
@@ -288,7 +288,7 @@ func (d *Daemon) Install(ctx context.Context, req InstallRequest) error {
 		return err
 	}
 	if len(deny) == 0 {
-		return errors.New("CashPilot could not learn this connection's public IP, which the fence must block. Check the internet connection and try again")
+		return errors.New("CashPilotClub could not learn this connection's public IP, which the fence must block. Check the internet connection and try again")
 	}
 	// Keep the Internet Sharing preference as it was the first time, so
 	// Remove can put it back after softnet rewrote it.
@@ -338,7 +338,7 @@ func (d *Daemon) stopForInstall(ctx context.Context, inst Install) error {
 		}
 	}
 	if run, err := d.running(ctx, inst); err != nil || run {
-		return errors.New("the VM did not stop, and it must not run while CashPilot writes the guest agent into its disk. Restart the Mac, then try again")
+		return errors.New("the VM did not stop, and it must not run while CashPilotClub writes the guest agent into its disk. Restart the Mac, then try again")
 	}
 	return nil
 }

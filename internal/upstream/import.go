@@ -77,7 +77,7 @@ type ImportResponse struct {
 // predates the feature. Distinct from a transient failure because the caller
 // must stop asking rather than retry: a CashPilot older than v1.16.0 will
 // answer 404 on every heartbeat for as long as it runs.
-var ErrImportUnsupported = errors.New("upstream: this CashPilot server does not accept an earnings import")
+var ErrImportUnsupported = errors.New("upstream: this CashPilotClub server does not accept an earnings import")
 
 // Confirmed reports whether this Desktop is fully enrolled with the server.
 //
