@@ -132,9 +132,7 @@ func TestHostCopiesListEveryEngine(t *testing.T) {
 	def.Seed(harness.Container{Name: "repocket-from-compose", Image: "busybox:1", Labels: map[string]string{LabelManaged: "true", LabelService: "repocket", "cashpilot.deployed-by": "compose"}, State: "exited"})
 	def.Seed(harness.Container{Name: "web", Image: "nginx:1"})
 	colima.Seed(harness.Container{Name: "cashpilot-proxylite-2", Image: "busybox:1", State: "exited"})
-	colima.Seed(harness.Container{Name: "mine", Image: "packetstream/psclient:latest", State: "running"})
-	// Traffmonetizer's terms keep it out of the VM, so its copy is no host copy.
-	colima.Seed(harness.Container{Name: "tm", Image: "traffmonetizer/cli_v2:arm64v8", State: "running"})
+	colima.Seed(harness.Container{Name: "mine", Image: "traffmonetizer/cli_v2:arm64v8", State: "running"})
 	podmanUser.Seed(harness.Container{Name: "pop", Image: "docker.io/proxyrack/pop:latest"})
 	podmanSystem.Seed(harness.Container{Name: "earn", Image: "docker.io/earnfm/earnfm-client@sha256:" + strings.Repeat("ab", 32), State: "paused"})
 
@@ -145,7 +143,7 @@ func TestHostCopiesListEveryEngine(t *testing.T) {
 	want := []string{
 		" cashpilot-repocket repocket running ours",
 		"unix://" + colimaSock + " cashpilot-proxylite-2 proxylite exited other",
-		"unix://" + colimaSock + " mine packetstream running other",
+		"unix://" + colimaSock + " mine traffmonetizer running other",
 		"unix://" + dockerhost.DefaultSocket + " repocket-from-compose repocket exited other",
 		"unix://" + dockerhost.PodmanSocket + " earn earnfm paused other",
 		"unix://" + podmanUserSock + " pop proxyrack created other",

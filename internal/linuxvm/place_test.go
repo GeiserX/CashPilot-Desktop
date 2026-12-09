@@ -235,46 +235,17 @@ func TestPlaceUsesClientIDDeviceNameAmd64(t *testing.T) {
 	if l.worker.timeouts[0] != workerapi.DeployTimeout(svc.Docker.StopTimeout) {
 		t.Fatalf("timeout %v", l.worker.timeouts[0])
 	}
-	// An earner with arm images: the guest gets the amd64 one. No allowlisted
-	// earner has arm images today, so a copy of repocket gets two.
-	rp := mustService(t, l.cat, "repocket")
-	rp.Docker.ImageByArch = map[string]string{"arm64": "repocket/repocket:arm64v8", "arm": "repocket/repocket:arm32v7"}
-	l.e.d.Service = func(slug string) (catalog.Service, bool) {
-		if slug == "repocket" {
-			return rp, true
-		}
-		return l.cat.Get(slug)
-	}
-	// Built at run time: a UUIDv4 shape of zeros, nothing like a real key.
-	l.stored = map[string]string{"RP_EMAIL": "earner@example.com", "RP_API_KEY": strings.Repeat("0", 8) + "-0000-4000-8000-" + strings.Repeat("0", 12)}
-	if err := l.place("repocket", securevm.VM); err != nil {
-		t.Fatal(err)
-	}
-	if got := l.worker.deploys[1].Image; got != rp.Docker.Image || slices.Contains(mapValues(rp.Docker.ImageByArch), got) {
-		t.Fatalf("repocket image %q, want the amd64 %q", got, rp.Docker.Image)
-	}
-}
-
-// Traffmonetizer's terms keep it out of a VM (catalog guest.refused), so the
-// VM never gets it, even with its settings saved.
-func TestPlaceRefusesAnEarnerTheTermsKeepOut(t *testing.T) {
-	l := newPlaceLab(t)
+	// traffmonetizer has arm images: the guest gets the amd64 one.
 	tm := mustService(t, l.cat, "traffmonetizer")
-	if tm.Guest == nil || tm.Guest.Refused != "terms" {
-		t.Fatalf("traffmonetizer's guest block %+v, want refused: terms", tm.Guest)
-	}
 	l.stored = map[string]string{}
 	for _, f := range tm.Docker.Env {
 		l.stored[f.Key] = "v" + strconv.Itoa(len(f.Key))
 	}
-	if err := l.place("traffmonetizer", securevm.VM); err == nil {
-		t.Fatal("the VM took traffmonetizer")
+	if err := l.place("traffmonetizer", securevm.VM); err != nil {
+		t.Fatal(err)
 	}
-	if len(l.worker.deploys) != 0 {
-		t.Fatalf("%d deploys sent for traffmonetizer", len(l.worker.deploys))
-	}
-	if _, ok := l.record("traffmonetizer"); ok {
-		t.Fatal("a placement record was written for traffmonetizer")
+	if got := l.worker.deploys[1].Image; got != tm.Docker.Image || slices.Contains(mapValues(tm.Docker.ImageByArch), got) {
+		t.Fatalf("traffmonetizer image %q, want the amd64 %q", got, tm.Docker.Image)
 	}
 }
 

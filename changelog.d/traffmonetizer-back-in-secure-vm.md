@@ -1,0 +1,1 @@
+- Traffmonetizer can run in the Linux Secure VM again. Its terms ban server, VPN and proxy IPs, and a VM on your own computer uses your home connection.
