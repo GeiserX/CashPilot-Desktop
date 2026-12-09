@@ -3978,7 +3978,7 @@ unmineable.requirements.hosting_note:
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
   text: "unMineable берёт комиссию платформы 1%. CashPilot добавляет свой реферальный код (#cashpilot-club) после имени каждого воркера, что снижает вашу комиссию до 0.75%. Затем unMineable платит мейнтейнеру CashPilot 0.25% ваших вознаграждений за майнинг; вы сохраняете 99.25%. У каждой монеты свой порог выплаты, например 0.03 XMR."
-  source: "009c367f43f9"
+  source: "6287ce9a3acf"
 unmineable.disclosure.sells:
   text: "вычисления"
   source: "b04a12f6483e"
