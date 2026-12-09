@@ -884,7 +884,7 @@
   "go.app.firewall.allowFailed": "ファイアウォール ルール {rule} を許可できませんでした",
   "go.app.firewall.cleanupUnknown": "Windows ファイアウォールのクリーンアップの状態は不明です。",
   "go.app.firewall.cleanupQueryFailed": "Windows ファイアウォールを照会できませんでした。削除を再試行してください。",
-  "go.app.firewall.cleanupPending": "CashPilotClub のルールがまだ Windows ファイアウォールに残っています。削除するには管理者の確認画面で承認してください。",
+  "go.app.firewall.cleanupPending": "CashPilot のルールがまだ Windows ファイアウォールに残っています。削除するには管理者の確認画面で承認してください。",
   "go.app.firewall.removalPending": "Windows ファイアウォール ルール {rule} の削除が保留中です",
   "go.app.firewall.stillThere": "Windows にまだルールが残っています",
   "go.app.uninstall.failed": "失敗: {message}",

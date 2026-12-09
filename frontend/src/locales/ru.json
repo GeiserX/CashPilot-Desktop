@@ -884,7 +884,7 @@
   "go.app.firewall.allowFailed": "не удалось разрешить правило брандмауэра {rule}",
   "go.app.firewall.cleanupUnknown": "Состояние очистки брандмауэра Windows неизвестно.",
   "go.app.firewall.cleanupQueryFailed": "Не удалось опросить брандмауэр Windows. Повторите удаление.",
-  "go.app.firewall.cleanupPending": "Правило CashPilotClub всё ещё есть в брандмауэре Windows. Подтвердите запрос администратора, чтобы удалить его.",
+  "go.app.firewall.cleanupPending": "Правило CashPilot всё ещё есть в брандмауэре Windows. Подтвердите запрос администратора, чтобы удалить его.",
   "go.app.firewall.removalPending": "ожидается удаление правила брандмауэра Windows {rule}",
   "go.app.firewall.stillThere": "В Windows всё ещё есть это правило",
   "go.app.uninstall.failed": "ОШИБКА: {message}",

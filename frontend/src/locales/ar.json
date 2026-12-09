@@ -884,7 +884,7 @@
   "go.app.firewall.allowFailed": "تعذّر السماح بقاعدة جدار الحماية {rule}",
   "go.app.firewall.cleanupUnknown": "حالة تنظيف جدار حماية Windows غير معروفة.",
   "go.app.firewall.cleanupQueryFailed": "تعذّر الاستعلام من جدار حماية Windows. أعد محاولة الإزالة.",
-  "go.app.firewall.cleanupPending": "لا تزال قاعدة CashPilotClub في جدار حماية Windows. وافق على طلب المسؤول لإزالتها.",
+  "go.app.firewall.cleanupPending": "لا تزال قاعدة CashPilot في جدار حماية Windows. وافق على طلب المسؤول لإزالتها.",
   "go.app.firewall.removalPending": "إزالة قاعدة جدار حماية Windows {rule} معلّقة",
   "go.app.firewall.stillThere": "لا تزال القاعدة موجودة في Windows",
   "go.app.uninstall.failed": "فشل: {message}",

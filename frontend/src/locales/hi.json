@@ -884,7 +884,7 @@
   "go.app.firewall.allowFailed": "फ़ायरवॉल नियम {rule} की अनुमति नहीं दी जा सकी",
   "go.app.firewall.cleanupUnknown": "Windows Firewall की सफ़ाई की स्थिति अज्ञात है।",
   "go.app.firewall.cleanupQueryFailed": "Windows Firewall से जानकारी नहीं मिल सकी। हटाना फिर से आज़माएँ।",
-  "go.app.firewall.cleanupPending": "CashPilotClub नियम अभी भी Windows Firewall में है। इसे हटाने के लिए एडमिनिस्ट्रेटर संकेत को मंज़ूरी दें।",
+  "go.app.firewall.cleanupPending": "CashPilot नियम अभी भी Windows Firewall में है। इसे हटाने के लिए एडमिनिस्ट्रेटर संकेत को मंज़ूरी दें।",
   "go.app.firewall.removalPending": "Windows Firewall नियम {rule} हटाना बाकी है",
   "go.app.firewall.stillThere": "Windows में नियम अभी भी है",
   "go.app.uninstall.failed": "विफल: {message}",

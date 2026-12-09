@@ -884,7 +884,7 @@
   "go.app.firewall.allowFailed": "kon firewallregel {rule} niet toestaan",
   "go.app.firewall.cleanupUnknown": "De status van het opschonen van Windows Firewall is onbekend.",
   "go.app.firewall.cleanupQueryFailed": "Windows Firewall kon niet worden opgevraagd. Probeer het verwijderen opnieuw.",
-  "go.app.firewall.cleanupPending": "De CashPilotClub-regel staat nog in Windows Firewall. Keur de beheerdersvraag goed om hem te verwijderen.",
+  "go.app.firewall.cleanupPending": "De CashPilot-regel staat nog in Windows Firewall. Keur de beheerdersvraag goed om hem te verwijderen.",
   "go.app.firewall.removalPending": "verwijdering van Windows Firewall-regel {rule} staat nog open",
   "go.app.firewall.stillThere": "Windows heeft de regel nog",
   "go.app.uninstall.failed": "MISLUKT: {message}",

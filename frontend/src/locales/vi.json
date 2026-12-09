@@ -884,7 +884,7 @@
   "go.app.firewall.allowFailed": "không thể cho phép quy tắc tường lửa {rule}",
   "go.app.firewall.cleanupUnknown": "Không rõ trạng thái dọn dẹp Windows Firewall.",
   "go.app.firewall.cleanupQueryFailed": "Không thể truy vấn Windows Firewall. Hãy thử gỡ lại.",
-  "go.app.firewall.cleanupPending": "Quy tắc của CashPilotClub vẫn còn trong Windows Firewall. Hãy chấp thuận hộp thoại quản trị viên để gỡ nó.",
+  "go.app.firewall.cleanupPending": "Quy tắc của CashPilot vẫn còn trong Windows Firewall. Hãy chấp thuận hộp thoại quản trị viên để gỡ nó.",
   "go.app.firewall.removalPending": "việc gỡ quy tắc Windows Firewall {rule} đang chờ",
   "go.app.firewall.stillThere": "Windows vẫn còn quy tắc này",
   "go.app.uninstall.failed": "THẤT BẠI: {message}",

@@ -884,7 +884,7 @@
   "go.app.firewall.allowFailed": "방화벽 규칙 {rule}을(를) 허용하지 못했습니다",
   "go.app.firewall.cleanupUnknown": "Windows 방화벽 정리 상태를 알 수 없습니다.",
   "go.app.firewall.cleanupQueryFailed": "Windows 방화벽을 조회할 수 없습니다. 제거를 다시 시도하십시오.",
-  "go.app.firewall.cleanupPending": "CashPilotClub 규칙이 아직 Windows 방화벽에 있습니다. 제거하려면 관리자 확인 창을 승인하십시오.",
+  "go.app.firewall.cleanupPending": "CashPilot 규칙이 아직 Windows 방화벽에 있습니다. 제거하려면 관리자 확인 창을 승인하십시오.",
   "go.app.firewall.removalPending": "Windows 방화벽 규칙 {rule}의 제거가 대기 중입니다",
   "go.app.firewall.stillThere": "Windows에 아직 규칙이 있습니다",
   "go.app.uninstall.failed": "실패: {message}",

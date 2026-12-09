@@ -885,7 +885,7 @@
   "go.app.firewall.allowFailed": "could not allow firewall rule {rule}",
   "go.app.firewall.cleanupUnknown": "Windows Firewall cleanup status is unknown.",
   "go.app.firewall.cleanupQueryFailed": "Windows Firewall could not be queried. Retry removal.",
-  "go.app.firewall.cleanupPending": "The CashPilotClub rule is still in Windows Firewall. Approve the administrator prompt to remove it.",
+  "go.app.firewall.cleanupPending": "The CashPilot rule is still in Windows Firewall. Approve the administrator prompt to remove it.",
   "go.app.firewall.removalPending": "removal of Windows Firewall rule {rule} is pending",
   "go.app.firewall.stillThere": "Windows still has the rule",
   "go.app.uninstall.failed": "FAILED: {message}",

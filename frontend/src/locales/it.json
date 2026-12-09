@@ -884,7 +884,7 @@
   "go.app.firewall.allowFailed": "impossibile consentire la regola del firewall {rule}",
   "go.app.firewall.cleanupUnknown": "Lo stato della pulizia di Windows Firewall è sconosciuto.",
   "go.app.firewall.cleanupQueryFailed": "Non è stato possibile interrogare Windows Firewall. Riprova la rimozione.",
-  "go.app.firewall.cleanupPending": "La regola di CashPilotClub è ancora in Windows Firewall. Approva la richiesta di amministratore per rimuoverla.",
+  "go.app.firewall.cleanupPending": "La regola di CashPilot è ancora in Windows Firewall. Approva la richiesta di amministratore per rimuoverla.",
   "go.app.firewall.removalPending": "la rimozione della regola di Windows Firewall {rule} è in sospeso",
   "go.app.firewall.stillThere": "Windows ha ancora la regola",
   "go.app.uninstall.failed": "NON RIUSCITO: {message}",
