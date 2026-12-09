@@ -66,6 +66,8 @@ export function DeployToWorker(arg1:string,arg2:main.WorkerDeployRequest):Promis
 
 export function DiscardPartialRestore(arg1:string):Promise<void>;
 
+export function DismissReleaseNotice(arg1:string):Promise<void>;
+
 export function DockerDesktopEngineReady():Promise<boolean>;
 
 export function EnableIsolation():Promise<main.IsolationResult>;

@@ -15,6 +15,7 @@ export function envInputName(key: string) {
     CASHPILOT_FLEET_BIND: "fleetBindAddress",
     CASHPILOT_FLEET_PORT: "fleetPort",
     CASHPILOT_FLEET_SERVER: "fleetServerEnabled",
+    CASHPILOT_UPDATE_CHECK: "updateCheck",
     CASHPILOT_DRIFT_WARNINGS: "driftWarnings",
     CASHPILOT_ISOLATION: "isolation",
     CASHPILOT_MINERS: "miners",

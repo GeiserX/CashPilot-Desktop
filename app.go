@@ -365,6 +365,9 @@ func (a *App) startCore(ctx context.Context) error {
 	// Resolve an interrupted Windows rule change before opening the worker API.
 	if a.window {
 		a.recoverServerCommandsFirewall()
+		// The newest release, at most once a day (app_release_check.go). Only
+		// the window shows the note, so the headless helper never asks.
+		a.startReleaseCheck(ctx)
 	}
 	// While joined, the server deploys and stops services here (worker_api.go).
 	// Before the heartbeat loop, as a join does (mode.go): the loop's first
@@ -547,6 +550,9 @@ type AppState struct {
 	// WorkerTargets are the Docker workers the deploy form's Where box offers
 	// (lead_workers.go); nil when this computer sends workers no commands.
 	WorkerTargets []WorkerTarget `json:"workerTargets"`
+	// ReleaseNotice says a newer CashPilotClub Desktop release is out, or is nil
+	// (app_release_check.go).
+	ReleaseNotice *ReleaseNotice `json:"releaseNotice"`
 }
 
 // RouteState is what the deploy form needs to offer a route.
@@ -792,6 +798,7 @@ func (a *App) GetAppState() (AppState, error) {
 		Stalls:           a.currentStalls(),
 		StallsServer:     a.stallServer(time.Now()),
 		WorkerTargets:    a.workerTargets(),
+		ReleaseNotice:    releaseNotice(a.cfg.Config()),
 	}, nil
 }
 
@@ -1333,6 +1340,7 @@ func (a *App) GetSettingsState() (SettingsState, error) {
 		{Key: "CASHPILOT_FLEET_SERVER", Label: i18n.T("go.app.settings.fleetServer.label"), Value: strconv.FormatBool(cfg.FleetServerEnabled), Source: i18n.T("go.app.settings.source.config"), Help: i18n.T("go.app.settings.fleetServer.help")},
 		{Key: "CASHPILOT_FLEET_BIND", Label: i18n.T("go.app.settings.fleetBind.label"), Value: cfg.FleetBindAddress, Source: i18n.T("go.app.settings.source.config"), Help: i18n.T("go.app.settings.fleetBind.help")},
 		{Key: "CASHPILOT_FLEET_PORT", Label: i18n.T("go.app.settings.fleetPort.label"), Value: strconv.Itoa(cfg.FleetPort), Source: i18n.T("go.app.settings.source.config"), Help: i18n.T("go.app.settings.fleetPort.help")},
+		{Key: "CASHPILOT_UPDATE_CHECK", Label: i18n.T("go.app.settings.updateCheck.label"), Value: strconv.FormatBool(!cfg.UpdateCheckOff), Source: i18n.T("go.app.settings.source.config"), Help: i18n.T("go.app.settings.updateCheck.help")},
 		{Key: "CASHPILOT_DRIFT_WARNINGS", Label: i18n.T("go.app.settings.driftWarnings.label"), Value: strconv.FormatBool(!cfg.DriftWarningsOff), Source: i18n.T("go.app.settings.source.config"), Help: i18n.T("go.app.settings.driftWarnings.help")},
 		{Key: "CASHPILOT_ISOLATION", Label: i18n.T("go.app.settings.isolation.label"), Value: runtime.FenceSetting(cfg.Isolation), Source: i18n.T("go.app.settings.source.config"), Help: isolationHelp(a.catalog.ListVisible())},
 		{Key: "CASHPILOT_MINERS", Label: i18n.T("go.app.settings.miners.label"), Value: cfg.Miners, Source: i18n.T("go.app.settings.source.config"), Help: i18n.T("go.app.settings.miners.help")},
@@ -1399,6 +1407,15 @@ func (a *App) SaveSettings(values map[string]string) (SettingsState, error) {
 			cfg.DriftWarningsOff = true
 		default:
 			cfg.DriftWarningsOff = false
+		}
+	}
+	if value, present := values["updateCheck"]; present {
+		// Presence-keyed, with the spellings the web accepts for CASHPILOT_UPDATE_CHECK.
+		switch strings.ToLower(strings.TrimSpace(value)) {
+		case "off", "false", "0", "no":
+			cfg.UpdateCheckOff = true
+		default:
+			cfg.UpdateCheckOff = false
 		}
 	}
 	if value, present := values["isolation"]; present {
@@ -1476,6 +1493,7 @@ func (a *App) SaveSettings(values map[string]string) (SettingsState, error) {
 			cur.FleetServerEnabled = cfg.FleetServerEnabled && !joined
 		}
 		cur.DriftWarningsOff = cfg.DriftWarningsOff
+		cur.UpdateCheckOff = cfg.UpdateCheckOff
 		cur.Isolation = cfg.Isolation
 		if cfg.Isolation == "off" {
 			cur.IsolationOn = false
