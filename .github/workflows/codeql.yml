@@ -1,0 +1,75 @@
+name: CodeQL
+
+# Static analysis of the Go backend, the TypeScript frontend, the Python helpers
+# and these workflows, on every pull request, every push to main and once a week
+# (new queries find new things in old code). Findings go to the Security tab
+# (code scanning), and a pull request shows the ones it adds.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '33 5 * * 2' # Tuesdays, 05:33 UTC
+  workflow_dispatch:
+
+# Read-only at the top level. The one job asks for what CodeQL needs.
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # Uploads the results to code scanning.
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: go
+            build-mode: manual
+          - language: javascript-typescript
+            build-mode: none
+          - language: python
+            build-mode: none
+          - language: actions
+            build-mode: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - if: matrix.language == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.11'
+          cache: true
+
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      # Built as CI builds it (ci.yml), plus a Windows build, so the code that
+      # runs only on Windows (the Secure VM, Docker setup, the installer helpers)
+      # is analyzed too. Neither build needs cgo: the Wails window is only
+      # linked by `wails build`, which the release runs.
+      - name: Build (Go)
+        if: matrix.language == 'go'
+        run: |
+          go generate ./internal/shimbin
+          go build ./...
+          GOOS=windows GOARCH=amd64 go build ./...
+
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
