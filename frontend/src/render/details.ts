@@ -229,12 +229,8 @@ export function deviceLinkText(service: Service | undefined, values: Record<stri
   return [t("details.linkDevice"), retrying || link.steps.trim(), id, url].filter(Boolean).join("\n");
 }
 
-/**
- * The last two labels of an https link's host, or "" when it is not https, has no
- * such host, or sits under a registry suffix such as co.uk, whose last two labels
- * every other site there shares. internal/catalog.RegistrableDomain is the same.
- */
-export function registrableDomain(raw: string | undefined | null): string {
+/** The lower-case host of an https link, or "" when it is not https, has no host, or is an IP address. */
+function httpsHost(raw: string | undefined | null): string {
   const link = String(raw || "");
   if (!link.startsWith("https://")) return "";
   let host: string;
@@ -243,7 +239,20 @@ export function registrableDomain(raw: string | undefined | null): string {
   } catch {
     return "";
   }
-  const labels = host.split(".").filter(Boolean);
+  // The URL parser writes every IPv4 form as dotted digits and IPv6 in brackets.
+  if (!host || host.startsWith("[") || /^[0-9.]+$/.test(host)) return "";
+  return host;
+}
+
+/**
+ * The last two labels of an https link's host, or "" when it is not https, has no
+ * such host, is an IP address, or sits under a registry suffix such as co.uk,
+ * whose last two labels every other site there shares. Go's
+ * internal/catalog.RegistrableDomain also reads the public-suffix list; the
+ * claim button checks Go's answer through dailyReward.site.
+ */
+export function registrableDomain(raw: string | undefined | null): string {
+  const labels = httpsHost(raw).split(".").filter(Boolean);
   if (labels.length < 2) return "";
   const [second, last] = labels.slice(-2);
   if (last.length === 2 && REGISTRY_SECOND_LEVELS.has(second)) return "";
@@ -255,14 +264,22 @@ const REGISTRY_SECOND_LEVELS = new Set(["ac", "co", "com", "edu", "gob", "go", "
 /**
  * The claim page of a daily reward, or "" when there is none to offer: only https
  * on the provider's own domain (its website, dashboard or signup link), because
- * fake claim sites exist. Go drops a block that breaks this rule; this is the same
- * rule again at the button.
+ * fake claim sites exist. Go drops a block that breaks this rule and names the
+ * shared domain in dailyReward.site, by the public-suffix list, so another
+ * tenant of github.io is not the provider. This is the same rule again at the
+ * button: the claim host and one of the provider's links must both sit under site.
  */
 export function dailyRewardUrl(service: Service): string {
   const url = (service.dailyReward?.url || "").trim();
+  const site = (service.dailyReward?.site || "").toLowerCase();
   const domain = registrableDomain(url);
-  if (!domain) return "";
-  const own = [service.website, service.cashout?.dashboardUrl, service.referral?.signupUrl].some((link) => registrableDomain(link) === domain);
+  if (!domain || !site || !(site === domain || site.endsWith(`.${domain}`))) return "";
+  const under = (link: string | undefined | null) => {
+    const host = httpsHost(link);
+    return host !== "" && (host === site || host.endsWith(`.${site}`));
+  };
+  if (!under(url)) return "";
+  const own = [service.website, service.cashout?.dashboardUrl, service.referral?.signupUrl].some(under);
   return own ? url : "";
 }
 

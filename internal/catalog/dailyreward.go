@@ -18,6 +18,7 @@ package catalog
 import (
 	"fmt"
 	"log"
+	"net"
 	"net/url"
 	"regexp"
 	"sort"
@@ -25,6 +26,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"golang.org/x/net/publicsuffix"
 	"gopkg.in/yaml.v3"
 )
 
@@ -47,6 +49,10 @@ type DailyReward struct {
 	URL     string `json:"url,omitempty" yaml:"url"`
 	Source  string `json:"source,omitempty" yaml:"source"`
 	Checked string `json:"checked" yaml:"checked"`
+	// Site is the registrable domain that URL shares with one of the service's
+	// own links, set when the block is checked. The frontend checks the claim
+	// button against it, because it has no public-suffix list of its own.
+	Site string `json:"site,omitempty" yaml:"-"`
 	// AutoClaim is the verdict on the provider's terms for a tool that claims
 	// with the user's own login. Desktop never claims, so the verdict is read
 	// to keep parity with the web and never reaches the frontend.
@@ -227,6 +233,7 @@ func dailyRewardProblem(svc Service) string {
 		if !own {
 			return dailyRewardOffDomain
 		}
+		d.Site = domain
 	}
 	return ""
 }
@@ -247,11 +254,11 @@ var registrySecondLevels = map[string]bool{
 	"ne": true, "net": true, "nom": true, "or": true, "org": true,
 }
 
-// RegistrableDomain is the last two labels of an https URL's host, or "" when
-// the URL is not https, has no such host, or sits under a second-level registry
-// suffix (acme.co.uk, acme.com.br). For those the last two labels are the
-// suffix that every other site under it shares, so "" refuses the link instead
-// of matching a lookalike. Port of _registrable_domain in the web loader.
+// RegistrableDomain is the domain an https URL's host was registered under, by
+// the public-suffix list (so tenant.github.io, not github.io), or "" when the URL
+// is not https, its host is an IP address or a public suffix itself, or it sits
+// under a second-level registry suffix such as acme.co.uk or acme.com.br. The
+// web loader's _registrable_domain refuses those last ones, and so does this.
 func RegistrableDomain(raw string) string {
 	if !strings.HasPrefix(raw, "https://") {
 		return ""
@@ -269,11 +276,21 @@ func RegistrableDomain(raw string) string {
 	if len(labels) < 2 {
 		return ""
 	}
+	host := strings.Join(labels, ".")
 	last, second := labels[len(labels)-1], labels[len(labels)-2]
+	// Two different addresses share their last two numbers, so an IP address
+	// never matches; no top-level domain is all digits (0x7f.1 included).
+	if net.ParseIP(host) != nil || strings.Trim(last, "0123456789") == "" || strings.HasPrefix(last, "0x") {
+		return ""
+	}
 	if utf8.RuneCountInString(last) == 2 && registrySecondLevels[second] {
 		return ""
 	}
-	return second + "." + last
+	domain, err := publicsuffix.EffectiveTLDPlusOne(host)
+	if err != nil {
+		return ""
+	}
+	return domain
 }
 
 // mapping returns a mapping node's values by key and its keys in order. bad is
