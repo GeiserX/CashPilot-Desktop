@@ -25,7 +25,7 @@ Services CashPilotClub can deploy and manage automatically via Docker containers
 | [Bitping](https://app.bitping.com) | ✅ | ✅ | Unlimited | Undocumented | Crypto (SOL) |
 | [Earn.fm](https://earn.fm/ref/GEISYB91) | ✅ | ✅ | Unlimited | 1 | Crypto |
 | [EarnApp](https://earnapp.com/i/TSMD9wSm) | ✅ | ❌ | Unlimited | Undocumented \* | PayPal, Gift Cards, Wise |
-| [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014) | ✅ | ❌ | 10 | 1 | PayPal, Crypto |
+| [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014) | ✅ | ❌ | 10 | 1 | PayPal, Gift cards |
 | [IdlePay](https://idlepay.io/?ref=5896D60E) | ✅ | ✅ | Unlimited | 1 | Crypto (USDT) \*\*\*\*\* |
 | [Kryptex Pool (Monero)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ \*\*\*\* | Undocumented | Undocumented | BTC, USDT or gift cards from your Kryptex balance |
 | [Kryptex Pool (Tari RandomX)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ \*\*\*\* | Undocumented | Undocumented | BTC from your Kryptex balance |
@@ -37,7 +37,7 @@ Services CashPilotClub can deploy and manage automatically via Docker containers
 | [ProxyRack](https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn) | ✅ | ✅ | 500 | Undocumented | PayPal, Gift cards, Bank |
 | [Repocket](https://link.repocket.com/b1zM) | ✅ | ❌ | Undocumented | Undocumented | Gift Cards, Crypto |
 | [Storj](https://storj.dev/node/get-started/setup) | ✅ | ✅ | Unlimited | Undocumented \*\* | Crypto (STORJ) |
-| [Traffmonetizer](https://traffmonetizer.io/?aff=2111758) | ✅ | ✅ \*\*\* | Unlimited | Unlimited | Crypto (USDT), PayPal |
+| [Traffmonetizer](https://traffmonetizer.io/?aff=2111758) | ✅ | ✅ \*\*\* | Unlimited | Unlimited | Crypto (USDT), bank transfer |
 | [unMineable (CPU mining, paid in your coin)](https://unmineable.com/?ref=cashpilot-club) | ✅ | ✅ \*\*\*\* | No account | Undocumented | Crypto (the coin you pick) |
 | [URnetwork](https://ur.io/c?bonus=1Q3G19) | ✅ | ✅ | Unlimited | Undocumented | Crypto |
 

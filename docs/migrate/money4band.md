@@ -52,7 +52,7 @@ writes (`<APP>_<FLAG>`, for example `REPOCKET_APIKEY`).
 | `iproyalpawns` | IPRoyal Pawns | email, password |
 | `packetstream` | PacketStream | CID |
 | `traffmonetizer` | Traffmonetizer | token |
-| `repocket` | Repocket | email, API key |
+| `repocket` | Repocket | API key |
 | `earnfm` | Earn.fm | API key |
 | `proxyrack` | ProxyRack | API key, device UUID |
 | `proxylite` | ProxyLite | user id |
