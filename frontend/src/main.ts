@@ -44,7 +44,7 @@ import { renderCatalog } from "./screens/catalog";
 import { renderImport, renderImportIfShown } from "./screens/import";
 import { hideRevealedSeed, renderDashboard } from "./screens/dashboard";
 import { closeWizardDeployDrafts, dropNewWalletPhrase, openWizard, renderSetupWizard, resetWizardForNav, wizardPreflightDraws, wizardSelected, wizardStep, wizardSummaryServices } from "./screens/wizard";
-let onboardingStep: "welcome" | "mode" | "join" | "runtime" = "welcome";
+let onboardingStep: "welcome" | "mode" | "join" | "providers" | "runtime" = "welcome";
 // The path the first run is on: "lead" (Run everything here), "follower" (Join my
 // CashPilot), or "" before the choice. It decides which steps the bar shows.
 let firstRunPath: Mode = "";
@@ -299,6 +299,10 @@ function renderOnboarding(current: AppState) {
     renderJoinStep();
     return;
   }
+  if (onboardingStep === "providers") {
+    showProvidersStep(current);
+    return;
+  }
   const runtime = current.runtime;
   // Until the first reading of this PC lands, the card says it is checking: the
   // generic message would tell a PC with virtualization off to open Docker.
@@ -435,10 +439,26 @@ function renderModeStep() {
         return;
       }
       firstRunPath = "lead";
-      onboardingStep = "runtime";
+      onboardingStep = "providers";
       render();
     });
   });
+}
+
+// First run, the sign-up step: the providers to open accounts with before
+// deploying. Skip and Continue both move on to the runtime; nothing is saved, so a
+// restart after the mode choice resumes at the runtime and never shows it again.
+function showProvidersStep(current: AppState) {
+  root.innerHTML = firstRunScreen("providers", {bar: gateBar(), path: firstRunPath, platform: chromePlatform, services: current.services});
+  wireChrome();
+  wireShellNav(root);
+  const next = () => {
+    onboardingStep = "runtime";
+    requestScrollReset();
+    render();
+  };
+  document.querySelector("#providers-continue")?.addEventListener("click", next);
+  document.querySelector("#providers-skip")?.addEventListener("click", next);
 }
 
 // First run, the join step of Join my CashPilot.

@@ -1,0 +1,163 @@
+#!/usr/bin/env node
+// Browser-free checks on first run's sign-up step (render/providers.ts), the
+// Desktop port of the web app's onboarding step 3 (GeiserX/CashPilot
+// app/routers/auth.py onboarding_signup_providers).
+//
+// THE RULE: a Sign up button opens the catalog's signup_url character for
+// character, so the referral code survives to the click (the same rule as
+// details_check.mjs). A provider with a referral link gets that link and no
+// other: never a second link to its website beside it. A provider without one
+// gets its website, once. The line under the list says links may carry a code.
+//
+// The order is measured fit and safety, the same as the web app's first run.
+//
+//   node scripts/providers_check.mjs      # against ./.harness-build
+
+import { renderProvidersStep, signupProviders } from "../.harness-build/render/providers.js";
+import { firstRunScreen } from "../.harness-build/render/firstrun.js";
+
+let failures = 0;
+let checks = 0;
+
+function check(name, condition, detail = "") {
+  checks++;
+  if (condition) return;
+  failures++;
+  console.error(`FAIL  ${name}${detail ? `\n      ${detail}` : ""}`);
+}
+
+const rating = (grade, score, unknownCount = 0) => ({ rated: true, grade, score, unknownCount });
+
+function svc(slug, extra = {}) {
+  return {
+    slug,
+    name: extra.name || slug[0].toUpperCase() + slug.slice(1),
+    category: "bandwidth",
+    status: "active",
+    website: `https://www.${slug}.example`,
+    referral: { signupUrl: `https://${slug}.example/ref/CODE1`, code: "CODE1", ...(extra.referral || {}) },
+    requirements: { containerProhibited: false, ...(extra.requirements || {}) },
+    ratingResult: extra.ratingResult ?? rating("B", 50),
+    ...Object.fromEntries(Object.entries(extra).filter(([k]) => !["referral", "requirements", "ratingResult", "name"].includes(k))),
+  };
+}
+
+const dataUrls = (html) => [...html.matchAll(/data-url="([^"]*)"/g)].map((m) => m[1].replaceAll("&amp;", "&"));
+const row = (html, slug) => {
+  const start = html.indexOf(`data-slug="${slug}"`);
+  if (start < 0) return "";
+  const next = html.indexOf('class="onboarding-provider-row"', start);
+  return html.slice(start, next < 0 ? undefined : next);
+};
+
+// ---------------------------------------------------------------------------
+// THE RULE: the Sign up button carries signup_url verbatim.
+// ---------------------------------------------------------------------------
+{
+  const odd = "https://dashboard.honeygain.com/ref/SERGIB4014?utm=x&b=%20y";
+  const honeygain = svc("honeygain", { name: "Honeygain", website: "https://www.honeygain.com", referral: { signupUrl: odd, code: "SERGIB4014" } });
+  const html = renderProvidersStep([honeygain]);
+  const urls = dataUrls(row(html, "honeygain"));
+  check("THE RULE: the first link of a referral row is signup_url, character for character", urls[0] === odd, urls.join(" | "));
+  check("the Sign up button never opens the bare website", !row(html, "honeygain").match(/btn-secondary[^>]*data-url="https:\/\/www\.honeygain\.com"/), row(html, "honeygain"));
+  check("a provider with a referral link gets exactly one link, the referral one", urls.length === 1 && urls[0] === odd, urls.join(" | "));
+  check("no link to the provider's website beside the referral link", !urls.includes("https://www.honeygain.com"), urls.join(" | "));
+  check("the disclosure is under a list with a referral link", html.includes("referral code that supports CashPilotClub at no cost to you"), html);
+  check("the disclosure promises no second link", html.includes("at no cost to you.</p>"), html);
+}
+
+// THE RULE across a mixed list: every row has exactly one link; a referral row's
+// link is its signup_url, a row without a code opens its website.
+{
+  const list = [
+    svc("ref1"),
+    svc("ref2", { website: "https://ref2.example/home" }),
+    svc("nocode", { referral: { signupUrl: "", code: "" } }),
+    svc("codeonly", { referral: { signupUrl: "", code: "X" } }),
+  ];
+  const html = renderProvidersStep(list);
+  for (const s of list) {
+    const urls = dataUrls(row(html, s.slug));
+    const want = s.referral.code && s.referral.signupUrl ? s.referral.signupUrl : s.website;
+    check(`${s.slug}: exactly one link, ${want}`, urls.length === 1 && urls[0] === want, urls.join(" | "));
+  }
+  check("no row offers a link without the code", !/without a referral code/i.test(html), html);
+}
+
+// A provider with no referral code: one link, its website, and no bonus.
+{
+  const plain = svc("plain", { referral: { signupUrl: "", code: "", bonus: { referee: "$5" } } });
+  const html = renderProvidersStep([plain]);
+  const urls = dataUrls(html);
+  check("no referral: Sign up opens the website", urls.length === 1 && urls[0] === "https://www.plain.example", urls.join(" | "));
+  check("no referral: exactly one link, no second button", dataUrls(row(html, "plain")).length === 1, html);
+  check("no referral: no bonus line", !html.includes("$5"), html);
+  check("no referral anywhere: no disclosure line", !html.includes("supports CashPilotClub"), html);
+}
+
+// Code without signup_url is not a referral link either (the web's has_referral).
+{
+  const p = signupProviders([svc("half", { referral: { signupUrl: "", code: "X" } })])[0];
+  check("a code without a signup_url is not a referral", p && !p.hasReferral && p.signupUrl === "https://www.half.example", JSON.stringify(p));
+}
+
+// Bonus and typed code only with a referral link.
+{
+  const dawn = svc("dawn", { name: "Dawn", referral: { signupUrl: "https://dawn.example/ref", code: "2QLQV97F", codeEntry: "2QLQV97F", bonus: { referee: "5,000 points", referrer: "10%" } } });
+  const html = renderProvidersStep([dawn]);
+  check("the referee bonus shows with a referral", html.includes("New-user bonus with this link:") && html.includes("5,000 points"), html);
+  check("the referrer's bonus never shows", !html.includes("10%"), html);
+  check("a code typed by hand shows, with a Copy button", html.includes("<code>2QLQV97F</code>") && html.includes('data-copy-text="2QLQV97F"'), html);
+}
+
+// ---------------------------------------------------------------------------
+// The order: fit and safety, the web app's onboarding_signup_providers sort.
+// ---------------------------------------------------------------------------
+{
+  const list = [
+    svc("dgrade", { priority: 1, ratingResult: rating("D", 90) }),
+    svc("unrated", { priority: 1, ratingResult: { rated: false, grade: "", score: 99, unknownCount: 0 } }),
+    svc("bhigh", { ratingResult: rating("B", 80) }),
+    svc("agrade", { priority: 99, ratingResult: rating("A", 10) }),
+    svc("blow", { ratingResult: rating("B", 40) }),
+    svc("bunk", { ratingResult: rating("B", 80, 3) }),
+    svc("bzz", { name: "zz", ratingResult: rating("B", 80) }),
+    svc("baa", { name: "Aa", ratingResult: rating("B", 80) }),
+  ];
+  const order = signupProviders(list).map((p) => p.service.slug).join(",");
+  check("ordered by grade, then score, then fewer unknowns, then name; unrated last",
+    order === "agrade,baa,bhigh,bzz,bunk,blow,dgrade,unrated", order);
+}
+
+// ---------------------------------------------------------------------------
+// Who is listed.
+// ---------------------------------------------------------------------------
+{
+  const list = [
+    svc("ok"),
+    svc("beta", { status: "beta" }),
+    svc("retired", { status: "retired" }),
+    svc("broken", { status: "broken" }),
+    svc("prohibited", { requirements: { containerProhibited: true } }),
+    svc("walletonly", { referral: { account: false } }),
+    svc("nolink", { website: "", referral: { signupUrl: "", code: "" } }),
+    svc("mine", { custom: true }),
+  ];
+  const slugs = signupProviders(list).map((p) => p.service.slug).sort().join(",");
+  check("active and beta only; no container ban, no wallet-only, no link-less, no custom", slugs === "beta,ok", slugs);
+  check("an empty catalog draws no list and no disclosure", !renderProvidersStep([]).includes("onboarding-providers") && !renderProvidersStep(null).includes("supports CashPilotClub"));
+}
+
+// ---------------------------------------------------------------------------
+// The screen: steps bar, Continue and Skip, never a modal.
+// ---------------------------------------------------------------------------
+{
+  const html = firstRunScreen("providers", { bar: "<header></header>", path: "lead", platform: "mac", services: [svc("ok")] });
+  check("the bar marks Providers as step 3 of 4", html.includes('aria-label="Step 3 of 4"') && html.includes('class="gate-step active" data-step="providers"'), html);
+  check("Continue and Skip both exist", html.includes('id="providers-continue"') && html.includes('id="providers-skip"'), html);
+  check("no dialog, no modal", !/<dialog|modal/i.test(html), html);
+  check("the name is escaped", renderProvidersStep([svc("x", { name: "<b>X</b>" })]).includes("&lt;b&gt;X&lt;/b&gt;"));
+}
+
+console.log(`providers_check: ${checks - failures}/${checks} passed`);
+if (failures) process.exit(1);
