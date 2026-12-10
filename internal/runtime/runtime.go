@@ -327,8 +327,9 @@ func (p *DockerProvider) Deploy(ctx context.Context, spec DeploySpec, progress f
 		return ContainerInfo{}, errors.New(i18n.T("go.runtime.deploy.noImage", "name", svc.Name))
 	}
 	// Two copies would share the same host directories and fight over the same host
-	// ports. The manager refuses this first; this is the backstop.
-	if spec.Instance > 1 && (len(svc.Docker.Volumes) > 0 || svc.Docker.PublishesPorts()) {
+	// ports. The manager refuses this first; this is the backstop. A volume_per_copy
+	// entry is the exception for volumes: copy N mounts its own <name>-N.
+	if spec.Instance > 1 && (svc.Docker.PublishesPorts() || (len(svc.Docker.Volumes) > 0 && !svc.Docker.PerCopyVolumes())) {
 		return ContainerInfo{}, errors.New(i18n.T("go.runtime.deploy.runsOnce", "name", svc.Name))
 	}
 
@@ -374,7 +375,10 @@ func (p *DockerProvider) Deploy(ctx context.Context, spec DeploySpec, progress f
 	if err := checkRuntime(svc, facts.Runtimes); err != nil {
 		return ContainerInfo{}, err
 	}
-	mounts := buildMounts(svc.Docker.Volumes, env)
+	// Copy N of a volume_per_copy entry mounts its own volumes (catalog.CopyVolumes).
+	// Copy 1 mounts the catalog's volumes as they are.
+	volumes := svc.Docker.CopyVolumes(spec.Instance)
+	mounts := buildMounts(volumes, env)
 
 	stopTimeout := StopTimeoutSeconds(svc)
 	name := copyName(spec.Slug, spec.Instance)
@@ -545,7 +549,7 @@ func (p *DockerProvider) Deploy(ctx context.Context, spec DeploySpec, progress f
 		// it does not inherit what the container before it had mounted.
 		var kept []KeptMount
 		if !custom {
-			mounts, kept = keepLiveMounts(mounts, svc.Docker.Volumes, env, live.Container)
+			mounts, kept = keepLiveMounts(mounts, volumes, env, live.Container)
 			hostConfig.Mounts = mounts
 		}
 		for _, k := range kept {

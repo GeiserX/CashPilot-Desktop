@@ -376,6 +376,12 @@ type DockerConfig struct {
 	Env       []EnvVar `json:"env" yaml:"env"`
 	Ports     []string `json:"ports" yaml:"ports"`
 	Volumes   []string `json:"volumes" yaml:"volumes"`
+	// VolumePerCopy gives each copy of the service its own named volumes: copy N
+	// mounts "<name>-N" (CopyVolumeName), copy 1 the name itself, so copies can run
+	// on one machine and each keeps its own state (Traffmonetizer's device id).
+	// Named volumes only, and never with critical_volumes: the loader drops it
+	// otherwise, as the web catalog refuses it (app/catalog.py validate_volume_per_copy).
+	VolumePerCopy bool `json:"volumePerCopy,omitempty" yaml:"volume_per_copy"`
 	// CriticalVolumes marks the mounts whose loss is unrecoverable — node
 	// identities, keystores, generated wallets — so deleting one has to be an
 	// explicit act rather than a side effect of tidying up.
@@ -813,6 +819,10 @@ func normalize(svc *Service) {
 	}
 	svc.Mining = normalizeMining(svc.Slug, svc.Mining)
 	normalizeDailyReward(svc)
+	if problem := svc.Docker.volumePerCopyProblem(); problem != "" {
+		log.Printf("catalog: %s: dropped docker.volume_per_copy: %s", svc.Slug, problem)
+		svc.Docker.VolumePerCopy = false
+	}
 	svc.Docker.HealthSignals = normalizeSignals(svc.Slug, svc.Docker.HealthSignals)
 	if svc.Docker.HealthProbe != nil {
 		svc.Docker.HealthProbe = jsonSafe(svc.Docker.HealthProbe).(map[string]any)
@@ -1216,4 +1226,89 @@ func catalogLess(a, b Service) bool {
 		return a.Category < b.Category
 	}
 	return a.Name < b.Name
+}
+
+// perCopyVolumeName is a literal Docker volume name, as app/catalog.py _VOLUME_NAME.
+var perCopyVolumeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+
+// namedVolumeSource is the volume name of a "name:/target" mapping, and false for a
+// host folder (or anything that is not a plain name), as app/catalog.py _named_source.
+func namedVolumeSource(mapping string) (string, bool) {
+	source, _, _ := strings.Cut(mapping, ":")
+	if source == "" || strings.ContainsAny(source[:1], "/.~$") {
+		return "", false
+	}
+	return source, true
+}
+
+// volumePerCopyProblem says why docker.volume_per_copy cannot apply to d, or "".
+func (d DockerConfig) volumePerCopyProblem() string {
+	if !d.VolumePerCopy {
+		return ""
+	}
+	if len(d.Volumes) == 0 {
+		return "docker.volume_per_copy needs docker.volumes"
+	}
+	for _, mapping := range d.Volumes {
+		if _, ok := namedVolumeSource(mapping); !ok {
+			return "docker.volume_per_copy works only with a named volume, not a host folder"
+		}
+	}
+	for _, mapping := range d.Volumes {
+		// A literal volume name and an absolute target, as the web catalog requires:
+		// copy N's volume is named from it, so nothing may be filled in later.
+		source, target, _ := strings.Cut(mapping, ":")
+		target, _, _ = strings.Cut(target, ":")
+		if !perCopyVolumeName.MatchString(source) || !strings.HasPrefix(target, "/") {
+			return fmt.Sprintf("docker.volume_per_copy needs each volume as name:/absolute/target, got %q", mapping)
+		}
+	}
+	if len(d.CriticalVolumes) > 0 {
+		return "docker.volume_per_copy cannot be combined with docker.critical_volumes"
+	}
+	return ""
+}
+
+// PerCopyVolumes reports whether each copy of the service mounts its own named
+// volumes. It checks the rules again, so a Service built in code is held to them too.
+func (d DockerConfig) PerCopyVolumes() bool {
+	return d.VolumePerCopy && d.volumePerCopyProblem() == ""
+}
+
+// CopyVolumeName is the named volume copy instance mounts in place of source.
+// Copy 1 keeps source; copy N mounts "<source>-N".
+func CopyVolumeName(source string, instance int) string {
+	if instance <= 1 {
+		return source
+	}
+	return fmt.Sprintf("%s-%d", source, instance)
+}
+
+// CopyVolumes is docker.volumes as copy instance mounts them: each named source
+// renamed by CopyVolumeName for a volume_per_copy entry, and unchanged otherwise.
+func (d DockerConfig) CopyVolumes(instance int) []string {
+	if instance <= 1 || !d.PerCopyVolumes() {
+		return d.Volumes
+	}
+	out := make([]string, len(d.Volumes))
+	for i, mapping := range d.Volumes {
+		source, _ := namedVolumeSource(mapping)
+		out[i] = CopyVolumeName(source, instance) + mapping[len(source):]
+	}
+	return out
+}
+
+// OwnCopyVolumes are the named volumes copy instance alone mounts, the ones that go
+// with it. None for copy 1, whose volumes are the service's, or for an entry
+// without volume_per_copy, whose copies have no volumes of their own.
+func (d DockerConfig) OwnCopyVolumes(instance int) []string {
+	if instance <= 1 || !d.PerCopyVolumes() {
+		return nil
+	}
+	out := make([]string, 0, len(d.Volumes))
+	for _, mapping := range d.Volumes {
+		source, _ := namedVolumeSource(mapping)
+		out = append(out, CopyVolumeName(source, instance))
+	}
+	return out
 }

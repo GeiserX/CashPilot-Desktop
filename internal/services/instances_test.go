@@ -77,7 +77,7 @@ func (f *copyFake) LogsCopy(_ context.Context, _ string, n, _ int) (string, erro
 	return "logs of copy " + strconv.Itoa(n), f.copyErr
 }
 
-func (f *copyFake) RemoveCopy(_ context.Context, _ string, n, _ int) error {
+func (f *copyFake) RemoveCopy(_ context.Context, _ string, n, _ int, _ []string) error {
 	f.calls = append(f.calls, "remove "+strconv.Itoa(n))
 	if f.copyErr != nil {
 		return f.copyErr

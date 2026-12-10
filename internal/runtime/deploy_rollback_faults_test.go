@@ -386,11 +386,11 @@ func TestARemoveCopyThatFailsCanBeRetried(t *testing.T) {
 				t.Fatal(err)
 			}
 			fail(docker)
-			if err := p.RemoveCopy(context.Background(), svc.Slug, 2, 5); err == nil {
+			if err := p.RemoveCopy(context.Background(), svc.Slug, 2, 5, nil); err == nil {
 				t.Fatal("RemoveCopy succeeded although Docker refused the removal")
 			}
 			docker.ClearFailures()
-			if err := p.RemoveCopy(context.Background(), svc.Slug, 2, 5); err != nil {
+			if err := p.RemoveCopy(context.Background(), svc.Slug, 2, 5, nil); err != nil {
 				t.Fatalf("RemoveCopy again: %v", err)
 			}
 			p.RecoverSetAside(context.Background())
@@ -557,7 +557,7 @@ func TestACopyLeftOnlySetAsideCanBeRemoved(t *testing.T) {
 	if err != nil || !slices.Equal(copies, []int{2}) {
 		t.Fatalf("Copies = %v, %v; want [2]", copies, err)
 	}
-	if err := p.RemoveCopy(context.Background(), svc.Slug, 2, 5); err != nil {
+	if err := p.RemoveCopy(context.Background(), svc.Slug, 2, 5, nil); err != nil {
 		t.Fatalf("RemoveCopy: %v", err)
 	}
 	sameBox(t, box(docker, svc.Slug), map[string]string{})
@@ -658,7 +658,7 @@ func TestARemovalWaitsForADeployInFlight(t *testing.T) {
 			return p.Remove(context.Background(), svc.Slug, RemoveOptions{})
 		}},
 		"a copy": {2, func(p *DockerProvider) error {
-			return p.RemoveCopy(context.Background(), svc.Slug, 2, 5)
+			return p.RemoveCopy(context.Background(), svc.Slug, 2, 5, nil)
 		}},
 	} {
 		t.Run(what, func(t *testing.T) {

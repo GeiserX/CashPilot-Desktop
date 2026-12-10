@@ -1861,6 +1861,12 @@ func (a *App) RemoveService(slug string, deleteData, allowCritical bool) error {
 	}
 	if err := a.services.Remove(a.ctx, slug, deleteData, allowCritical); err != nil {
 		a.emitError("remove", err)
+		// The service went, but a copy's volume stayed on disk: the screens still
+		// have to drop the service.
+		var left *runtime.VolumesLeftError
+		if errors.As(err, &left) {
+			a.emitEvent("deployment:changed", slug)
+		}
 		return err
 	}
 	// emitEvent, not EventsEmit: the raw call log.Fatalf's the whole process when the

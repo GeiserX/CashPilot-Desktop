@@ -34,8 +34,8 @@ func (b Bound) Copies(ctx context.Context, slug string) ([]int, error) {
 }
 
 // RemoveCopy is DockerProvider.RemoveCopy on the bound client.
-func (b Bound) RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int) error {
-	return b.p.removeCopyWith(ctx, b.cli, slug, n, stopTimeoutSeconds)
+func (b Bound) RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int, volumes []string) error {
+	return b.p.removeCopyWith(ctx, b.cli, slug, n, stopTimeoutSeconds, volumes)
 }
 
 // RemoveAllProxied is DockerProvider.RemoveAllProxied on the bound client.
