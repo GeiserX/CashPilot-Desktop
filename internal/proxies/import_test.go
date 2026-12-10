@@ -188,12 +188,39 @@ func TestImportTheOnlySensibleReadingWins(t *testing.T) {
 }
 
 func TestImportALineThatFitsTwoShapesIsRefused(t *testing.T) {
-	l := importOne(t, "user.name:12345:proxy.example.com:8080", "socks5")
-	if l.Error != i18n.T("go.proxies.import.ambiguousShape") || l.OK() {
-		t.Fatalf("%+v", l)
+	for _, text := range []string{
+		"user.name:12345:proxy.example.com:8080",
+		// A dotted name first may be a user name: host-first and user:pass@ both fit.
+		"alice.example:1080:session@gate.example.net:7000",
+	} {
+		t.Run(text, func(t *testing.T) {
+			l := importOne(t, text, "socks5")
+			if l.Error != i18n.T("go.proxies.import.ambiguousShape") || l.OK() {
+				t.Fatalf("%+v", l)
+			}
+			if l.Host != "" || l.Username != "" {
+				t.Fatalf("an ambiguous line keeps no reading: %+v", l)
+			}
+		})
 	}
-	if l.Host != "" || l.Username != "" {
-		t.Fatalf("an ambiguous line keeps no reading: %+v", l)
+}
+
+// A comma, tab or space line splits at its first three separators: the password
+// keeps any after them, as in the web app.
+func TestImportADelimitedPasswordKeepsTheSeparatorsAfterTheThird(t *testing.T) {
+	for _, tc := range []struct{ text, password string }{
+		{"gate.example.net,7000,user,pa,ss", "pa,ss"},
+		{"gate.example.net\t7000\tuser\tpa\tss", "pa\tss"},
+		{"gate.example.net 7000 user pa ss", "pa ss"},
+	} {
+		t.Run(tc.text, func(t *testing.T) {
+			l := importOne(t, tc.text, "socks5")
+			got := []any{l.Error, l.Host, l.Port, l.Username, l.Password}
+			want := []any{"", "gate.example.net", 7000, "user", tc.password}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("got %v, want %v", got, want)
+			}
+		})
 	}
 }
 

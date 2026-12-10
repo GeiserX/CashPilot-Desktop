@@ -31,6 +31,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
@@ -332,7 +333,9 @@ func parseImportURL(number int, scheme, rest string) ImportLine {
 
 // importDelimited reads a comma, tab or space separated line; false when the line is
 // not one. Only a split that gives host, port[, user, password] counts, so a comma or
-// a space inside a password of a colon line does not make it one.
+// a space inside a password of a colon line does not make it one. The line splits at
+// its first three separators only, so the password keeps any after them
+// ("host,port,user,pa,ss" has the password "pa,ss"), as in the web app.
 func importDelimited(number int, text, defaultKind string) (ImportLine, bool) {
 	for _, sep := range []string{",", "\t", ""} {
 		var fields []string
@@ -341,12 +344,12 @@ func importDelimited(number int, text, defaultKind string) (ImportLine, bool) {
 			if !strings.Contains(text, " ") {
 				continue
 			}
-			fields = strings.Fields(text)
+			fields = fieldsN(text, 4)
 		default:
 			if !strings.Contains(text, sep) {
 				continue
 			}
-			for _, f := range strings.Split(text, sep) {
+			for _, f := range strings.SplitN(text, sep, 4) {
 				fields = append(fields, strings.TrimSpace(f))
 			}
 		}
@@ -364,6 +367,25 @@ func importDelimited(number int, text, defaultKind string) (ImportLine, bool) {
 		return line, true
 	}
 	return ImportLine{}, false
+}
+
+// fieldsN splits s at runs of white space into at most n fields, as Python's
+// str.split(None, n-1): the last field is the rest of s, its own spaces kept.
+func fieldsN(s string, n int) []string {
+	var out []string
+	s = strings.TrimLeftFunc(s, unicode.IsSpace)
+	for len(out) < n-1 && s != "" {
+		i := strings.IndexFunc(s, unicode.IsSpace)
+		if i < 0 {
+			break
+		}
+		out = append(out, s[:i])
+		s = strings.TrimLeftFunc(s[i:], unicode.IsSpace)
+	}
+	if s != "" {
+		out = append(out, s)
+	}
+	return out
 }
 
 type importReading struct {
@@ -416,10 +438,12 @@ func parseImportPlain(number int, text, defaultKind string) ImportLine {
 			readings["at"] = importReading{host, n, user, password}
 		}
 	}
-	// An IPv4 address or name followed by a port at the start is a host: no user name
-	// looks like that, so host:port:user:pass wins over a user:pass@ reading (an
-	// e-mail user name holds "@").
-	if _, ok := readings["hpup"]; ok {
+	// An IPv4 address followed by a port at the start is a host: no user name looks
+	// like that, so host:port:user:pass wins over a user:pass@ reading (an e-mail user
+	// name holds "@"). A dotted name there can be a user name
+	// ("alice.example:1080:session@gate.example.net:7000"), so that line keeps both
+	// readings and is refused.
+	if _, ok := readings["hpup"]; ok && isIPv4(parts[0]) {
 		delete(readings, "at")
 	}
 	switch len(readings) {

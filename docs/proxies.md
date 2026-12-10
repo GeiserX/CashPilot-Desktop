@@ -112,11 +112,29 @@ time with **Add proxy**. One paste holds at most 500 proxies and 100,000
 characters.
 
 A password may hold `:`, `@`, `/`, `'`, `"`, `$`, a comma or a space. In a
-URL, write the user and password percent-encoded, as URLs need. In the other
-shapes, the password is the last field and keeps every character. In the
-four-field shapes the host must be an IPv4 address or a name with a dot. A
-line that still fits two shapes, such as `user.name:1234:gate.example.net:8080`,
-is refused rather than guessed: write it as a URL.
+URL, write the user and password percent-encoded, as URLs need. The other
+shapes have limits:
+
+- `host:port:user:password`: the password is the last field and keeps every
+  character, `:` too.
+- `user:password@host:port`: the user name ends at the first `:` and the
+  password runs to the last `@`, so the password may hold `:` and `@`. The
+  user name cannot hold `:`.
+- `user:password:host:port`: exactly four fields, so the password cannot
+  hold `:`.
+- Separated by commas or tabs: the line splits at its first three
+  separators, so the password keeps any after them, but spaces at its start
+  and end are dropped.
+
+The table shows only that a line has a password, never the password, so it
+cannot show where one was cut. For a password with spaces at either end, or
+with `:` in the `user:password:host:port` shape, use a URL with the password
+percent-encoded. In the four-field shapes the host must be an IPv4 address or
+a name with a dot; for a host like `localhost`, use `user:password@host:port`
+or a URL. A line that still fits two shapes, such as
+`user.name:1234:gate.example.net:8080` or
+`alice.example:1080:session@gate.example.net:7000`, is refused rather than
+guessed: write it as a URL.
 
 **Check the list** reads every line and adds nothing. The table shows the
 type, host and port of each line, whether it has a user and a password (never
