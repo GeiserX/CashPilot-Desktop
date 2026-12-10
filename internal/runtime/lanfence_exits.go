@@ -200,3 +200,10 @@ func (p *DockerProvider) SetOtherExits(read func() (ips []string, complete bool)
 func (p *DockerProvider) EgressIP(ctx context.Context) string {
 	return p.fence.egressIP(ctx)
 }
+
+// KnownEgressIP is the address the last egress lookup found, "" before one has.
+// It never asks the echo service and never waits for a lookup in flight.
+func (p *DockerProvider) KnownEgressIP() string {
+	ip, _ := p.fence.egressKnown.Load().(string)
+	return ip
+}

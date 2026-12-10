@@ -3,6 +3,8 @@
 //   npx vite build
 //   CHROME_BIN=/path/to/chrome node scripts/preview_screens.mjs [out] [view...]
 //
+// PREVIEW_WINDOW=1280,2400 draws a taller window, to see a long page whole.
+//
 // For each view it writes three files:
 //   <view>.png         a screenshot
 //   <view>.html        the #app element once the view has settled
@@ -147,10 +149,41 @@ function fixture(view, marker) {
       { slug: "earnapp", name: "EarnApp", configured: false, collector: "api" },
     ],
     config: state.config,
+    ipChecks: {
+      mode: "local",
+      lists: ["dc", "dc_asn", "vpn", "vpn_asn", "tor", "drop", "drop_asn", "ipsum"].map((id) => ({ id, source: "dc_list", present: true, rows: 1200, ageSeconds: 3600 })),
+      networks: { present: true, ageSeconds: 86_400, rows: 500_000 },
+    },
+  };
+  // IP checks scores, on documentation addresses and invented networks.
+  const ipFlags = (extra = {}) => ({ hosting: false, vpn: false, proxy: null, tor: false, abuse: false, ...extra });
+  const ipScore = (ip, verdict, score, ipType, reasons, asn, flags = {}) => ({
+    ip, verdict, score, ipType, flags: ipFlags(flags), reasons, mode: "local", state: "local_only",
+    asn: asn ? { number: asn[0], name: asn[1], country: asn[2] } : null,
+  });
+  const homeLine = ipScore("203.0.113.7", "fair", 63, "residential", ["residential_asn"], [64500, "EXAMPLE-BROADBAND", "DE"]);
+  const rented = ipScore("198.51.100.24", "poor", 27, "hosting", ["hosting_list"], [64501, "Example Cloud Hosting", "NL"], { hosting: true });
+  const friend = ipScore("203.0.113.45", "fair", 63, "residential", ["residential_asn"], [64502, "EXAMPLE-FIBRE", "ES"]);
+  const torExit = ipScore("192.0.2.66", "poor", 23, "hosting", ["tor_exit"], null, { tor: true });
+  const noCap = { enabled: false, capBytes: 0, thresholdPct: 90, resetDay: 0, usedBytes: 0, periodStart: "", cappedAt: "", capReason: "" };
+  const proxy = (id, name, kind, host, port, exitNode, exitIp, country, score, copies) => ({
+    id, name, kind, host, port, exitNode, loginServer: "", rotating: false, secrets: { username: kind === "socks5", password: kind === "socks5", auth_key: kind === "tailscale" },
+    cap: noCap, lastExitIp: exitIp, lastCountry: country, lastCheckedAt: iso(20), lastTest: { ok: true, at: iso(20), error: "" }, lastExitScore: score, copies,
+  });
+  const copy = (slug, name, exitIp, country, score) => ({ slug, name, status: "running", tunnelStatus: "running", exitIp, exitCountry: country, exitScore: score, stoppedByCap: false, tripped: false, reduced: [] });
+  const proxiesState = {
+    proxies: [
+      proxy(1, "Rented SOCKS5", "socks5", "proxy.example.net", 1080, "", "198.51.100.24", "NL", rented, [copy("honeygain", "Honeygain", "198.51.100.24", "NL", rented)]),
+      proxy(2, "Friend's line", "tailscale", "", 0, "friend-router", "203.0.113.45", "ES", friend, [copy("earnapp", "EarnApp", "203.0.113.45", "ES", friend)]),
+      proxy(3, "Free proxy", "http", "free.example.org", 8080, "", "192.0.2.66", "", torExit, []),
+    ],
+    candidates: [], tunnelImage: "example/tunnel:1.0", tunnelImageError: "",
   };
   const fleetState = {
-    workers: 2, mobiles: 1, online: 2, services: 5,
+    workers: 3, mobiles: 1, online: 3, services: 5,
     devices: [
+      // This computer, first, as GetFleetState sends it.
+      { id: 0, name: "example-pc", kind: "desktop", endpoint: "local", os: "darwin", arch: "arm64", status: "online", services: ["honeygain", "earnapp", "mysterium", "storj"], lastSeen: iso(0), createdAt: "" },
       { id: 1, name: "garage-pi", kind: "worker", endpoint: "http://192.0.2.20:8081", os: "linux", arch: "arm64", status: "online", services: ["honeygain", "earnapp"], lastSeen: iso(2), createdAt: iso(60 * 24 * 30) },
       { id: 2, name: "attic-nuc", kind: "worker", endpoint: "http://192.0.2.21:8081", os: "linux", arch: "amd64", status: "online", services: ["storj"], lastSeen: iso(1), createdAt: iso(60 * 24 * 12) },
       { id: 3, name: "old-phone", kind: "mobile", endpoint: "", os: "android", arch: "arm64", status: "offline", services: [], lastSeen: iso(60 * 26), createdAt: iso(60 * 24 * 40) },
@@ -158,6 +191,7 @@ function fixture(view, marker) {
     uiUrl: "http://127.0.0.1:8090", localApiUrl: "http://127.0.0.1:8090/api",
     reach: { open: false, hubOff: false, thisPcOnly: true, notListening: false, listen: "127.0.0.1:8090", restartPending: false },
     apiKey: "example-fleet-key", apiListening: true, workerSnippet: "docker run -d example/worker", mobileSnippet: "example-mobile-snippet", workerCommands: null,
+    thisLine: homeLine,
   };
   const activityView = {
     enabled: true, days: 1, rawHours: 48, lastWindow: NOW / 1000,
@@ -181,7 +215,7 @@ function fixture(view, marker) {
     HostCheck: () => ({ facts: {}, runtime: structuredClone(runtime), runtimeNotice: null, steps: null, setupFinished: false }),
     GetSettingsState: () => structuredClone(settingsState),
     GetFleetState: () => structuredClone(fleetState),
-    GetProxiesState: () => ({ proxies: [], candidates: [], tunnelImage: "example/tunnel:1.0", tunnelImageError: "" }),
+    GetProxiesState: () => structuredClone(proxiesState),
     GetActivity: () => structuredClone(activityView),
     GetModeState: () => ({ mode: "lead", name: "example-pc", pairing: null, hubOn: true, hubDevices: ["garage-pi", "attic-nuc"] }),
     GetImageUpdates: () => ({ settings: { mode: "notify" }, rows: [] }),
@@ -271,11 +305,16 @@ const server = createServer((request, response) => {
   const file = normalize(join(dist, decodeURIComponent(url.pathname)));
   const inside = relative(dist, file);
   if (inside.startsWith("..") || isAbsolute(inside)) return response.writeHead(403).end();
+  // Read first: a missing file (Chrome asks for /favicon.ico) is a 404, never a
+  // second writeHead after the 200, which newer Node versions throw on.
+  let body;
   try {
-    response.writeHead(200, { "content-type": TYPES[extname(file)] || "application/octet-stream" }).end(readFileSync(file));
+    body = readFileSync(file);
   } catch {
     response.writeHead(404).end();
+    return;
   }
+  response.writeHead(200, { "content-type": TYPES[extname(file)] || "application/octet-stream" }).end(body);
 });
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const base = `http://127.0.0.1:${server.address().port}/`;
@@ -285,7 +324,7 @@ try {
   for (const view of views) {
     const chrome = (...flags) => promisify(execFile)(process.env.CHROME_BIN, [
       "--headless", "--disable-background-networking", "--no-first-run", "--hide-scrollbars",
-      "--force-device-scale-factor=1", "--window-size=1280,900", `--user-agent=${MAC_AGENT}`,
+      "--force-device-scale-factor=1", `--window-size=${process.env.PREVIEW_WINDOW || "1280,900"}`, `--user-agent=${MAC_AGENT}`,
       `--user-data-dir=${join(temp, "profile")}`, "--virtual-time-budget=10000",
       ...flags, `${base}?view=${view}`,
     ], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/ipscore"
 )
 
 // The assessment is checked against the REAL vendored catalog rather than
@@ -548,5 +549,55 @@ func TestTheHostingNoteIsParsedAndNotShown(t *testing.T) {
 				t.Errorf("arch %q: the hosting note is shown: %q", arch, text)
 			}
 		}
+	}
+}
+
+// With a score for this computer's line, the home-line finding says what the
+// local lists found instead of "cannot check". The connection leaves the
+// unchecked list only when the lists settled it (poor or good): a fair line is
+// still on the user, so it stays listed. Without a score, the old precondition
+// stands.
+func TestTheHomeLineFindingFollowsThisComputersLine(t *testing.T) {
+	honeygain := service(t, "honeygain")
+	n := func(v int) *int { return &v }
+	cases := []struct {
+		name    string
+		line    *ipscore.Score
+		verdict string
+		says    string
+		checked bool // the finding names the line instead of "cannot check"
+		listed  bool // the connection is still in the unchecked list
+	}{
+		{"no line", nil, CheckYourself, "cannot check what kind of connection", false, true},
+		{"checks off", &ipscore.Score{IP: "203.0.113.7", Verdict: ipscore.Unknown, State: ipscore.Off, Mode: "off"}, CheckYourself, "cannot check what kind of connection", false, true},
+		{"nothing in the lists", &ipscore.Score{IP: "203.0.113.7", Verdict: ipscore.Unknown, State: ipscore.LocalOnly, Reasons: []string{"no_data"}}, CheckYourself, "cannot check what kind of connection", false, true},
+		{"poor line", &ipscore.Score{IP: "198.51.100.4", Verdict: ipscore.Poor, Score: n(27), State: ipscore.LocalOnly, Reasons: []string{"hosting_list"}}, Reduced, "198.51.100.4", true, false},
+		{"fair line", &ipscore.Score{IP: "203.0.113.7", Verdict: ipscore.Fair, Score: n(63), State: ipscore.LocalOnly, Reasons: []string{"residential_asn"}}, CheckYourself, "203.0.113.7", true, true},
+		{"fair name guess", &ipscore.Score{IP: "203.0.113.9", Verdict: ipscore.Fair, Score: n(59), State: ipscore.LocalOnly, Reasons: []string{"hosting_guess"}}, CheckYourself, "203.0.113.9", true, true},
+		{"good line", &ipscore.Score{IP: "203.0.113.8", Verdict: ipscore.Good, Score: n(100), State: ipscore.LocalOnly, Reasons: []string{"worker_says_residential"}}, CheckYourself, "203.0.113.8", true, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			report := Assess(Input{Service: honeygain, DaemonArch: "x86_64", Line: tc.line})
+			f, ok := findingWith(report, "home internet connection")
+			if !ok || f.Verdict != tc.verdict || !strings.Contains(f.Message, tc.says) {
+				t.Fatalf("finding %+v (found %v), want %s saying %q", f, ok, tc.verdict, tc.says)
+			}
+			if tc.checked && strings.Contains(f.Message, "cannot check") {
+				t.Fatalf("a scored line still says it cannot check: %q", f.Message)
+			}
+			if tc.line != nil && tc.checked && !strings.Contains(f.Message, ReasonText(tc.line.Reasons[0])) {
+				t.Fatalf("the reason is missing: %q", f.Message)
+			}
+			unchecked := strings.Join(report.NotChecked, "|")
+			if listed := strings.Contains(unchecked, "home or datacentre"); listed != tc.listed {
+				t.Fatalf("connection listed as unchecked = %v, want %v: %v", listed, tc.listed, report.NotChecked)
+			}
+		})
+	}
+	// A poor line makes a residential-only service a likely loss.
+	poor := Assess(Input{Service: honeygain, DaemonArch: "x86_64", Line: cases[3].line})
+	if severity[poor.Verdict] < severity[Reduced] {
+		t.Fatalf("report verdict %s on a poor line", poor.Verdict)
 	}
 }

@@ -12,6 +12,7 @@ import { renderFleetConnect } from "../render/fleet_reach";
 import { type FleetSnippet, renderFleetSnippets } from "../render/fleet_snippets";
 import { escapeHtml } from "../render/format";
 import { ht, t } from "../render/i18n";
+import { renderThisLine } from "../render/ipquality";
 import { minerRows, minersToDraw, minerTick, renderMiners, tickGate, watchesMiners } from "../render/miners";
 import { fleetRedrawIsCurrent, keepsLiveProxyEditor, proxyValuesFrom, renderProxiesSection } from "../render/proxies";
 import { copyCommandQuestion, workerCopiesSection } from "../render/workercopies";
@@ -97,7 +98,7 @@ export async function renderFleet() {
               <span class="card-title">${ht("main.fleet.devices")}</span>
             </div>
             <div class="fleet-list">
-              ${fleet.devices.map((device) => renderFleetDevice(device, shownMiners?.[String(device.id)]) + (device.kind === "worker" ? workerCopiesSection(device.id, fleet.workerCommands?.[String(device.id)]) : "")).join("")}
+              ${fleet.devices.map((device) => renderFleetDevice(device, shownMiners?.[String(device.id)], device.id === 0 ? renderThisLine(fleet.thisLine) : "") + (device.kind === "worker" ? workerCopiesSection(device.id, fleet.workerCommands?.[String(device.id)]) : "")).join("")}
             </div>
           </section>
 
@@ -172,13 +173,15 @@ function keepFleetMinersFresh(drawn: FleetState) {
   }, 15_000);
 }
 
-function renderFleetDevice(device: FleetState["devices"][number], miners?: MinerSnapshot | null) {
+// line is "This computer's line" (render/ipquality.ts), drawn on this computer's own card.
+function renderFleetDevice(device: FleetState["devices"][number], miners?: MinerSnapshot | null, line = "") {
   return `
     <article class="fleet-device ${device.kind}">
       <div class="split">
         <div>
           <strong><span class="runtime-dot ${device.status === "online" ? "ok" : "warn"}"></span> ${escapeHtml(device.name)}</strong>
           <p class="muted compact-copy">${escapeHtml(device.endpoint || t("main.fleet.device.noEndpoint"))} · ${escapeHtml(device.os || t("main.fleet.device.unknownOs"))} ${escapeHtml(device.arch || "")} · ${escapeHtml(device.lastSeen || t("main.fleet.device.neverSeen"))}</p>
+          ${line}
         </div>
         <div class="device-actions">
           <span class="badge">${escapeHtml(deviceKindLabel(device.kind))}</span>

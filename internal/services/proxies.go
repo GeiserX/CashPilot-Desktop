@@ -14,6 +14,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/ipscore"
 	"github.com/GeiserX/CashPilot-Desktop/internal/proxies"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
@@ -55,6 +56,9 @@ type proxyState struct {
 	// is never undone by a retry that read the mark before it, and two starts never
 	// overlap. Other copies never wait on it.
 	copyMu sync.Map
+	// exitScores is the local IP quality engine's answer for a set of exit IPs
+	// (internal/ipquality), nil for no scores. Set once by SetExitScorer.
+	exitScores func(ips []string) map[string]ipscore.Score
 	// last is the latest status read, for the UI.
 	lastMu sync.Mutex
 	last   []runtime.ProxiedCopy
@@ -166,7 +170,52 @@ func (m *Manager) ListProxies() ([]proxies.View, error) {
 		}
 		out = append(out, proxies.PublicView(p.ID, d, s, copies))
 	}
+	m.scoreExits(out)
 	return out, nil
+}
+
+// SetExitScorer wires in the IP quality engine. Call it before the first read.
+func (m *Manager) SetExitScorer(score func(ips []string) map[string]ipscore.Score) {
+	m.proxy.exitScores = score
+}
+
+// scoreExits puts each known exit's score on its view, from one read of the
+// lists. The score is worked out on read, never stored: the lists and the
+// setting change on their own, and a stored score would go stale with them.
+func (m *Manager) scoreExits(views []proxies.View) {
+	if m.proxy.exitScores == nil {
+		return
+	}
+	var ips []string
+	seen := map[string]bool{}
+	add := func(ip string) {
+		if ip != "" && !seen[ip] {
+			seen[ip] = true
+			ips = append(ips, ip)
+		}
+	}
+	for _, v := range views {
+		add(v.LastExitIP)
+		for _, c := range v.Copies {
+			add(c.ExitIP)
+		}
+	}
+	if len(ips) == 0 {
+		return
+	}
+	scores := m.proxy.exitScores(ips)
+	pick := func(ip string) *ipscore.Score {
+		if s, ok := scores[ip]; ok && ip != "" {
+			return &s
+		}
+		return nil
+	}
+	for i := range views {
+		views[i].LastExitScore = pick(views[i].LastExitIP)
+		for j := range views[i].Copies {
+			views[i].Copies[j].ExitScore = pick(views[i].Copies[j].ExitIP)
+		}
+	}
 }
 
 func (m *Manager) serviceName(slug string) string {

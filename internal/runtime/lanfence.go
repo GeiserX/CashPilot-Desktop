@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
@@ -223,6 +224,10 @@ type fence struct {
 	reconcileMu  sync.Mutex // whole reconciles, so one cannot overwrite a later one's status
 	stateMu      sync.Mutex // status
 	status       FenceStatus
+
+	// egressKnown is a copy of egress that a reader takes without waiting on a
+	// lookup in flight (KnownEgressIP).
+	egressKnown atomic.Value // string
 }
 
 // FenceSetting normalises a Settings value: auto, on or off. Anything else is auto.
@@ -885,6 +890,7 @@ func (f *fence) egressIP(ctx context.Context) string {
 	if err == nil && ip.Is4() {
 		f.egress = ip.String()
 		f.egressAt = now
+		f.egressKnown.Store(f.egress)
 	} else if ctx.Err() == nil {
 		f.egressAt = now
 	}
