@@ -18,6 +18,8 @@ export function AcceptSessionRisk(arg1:string,arg2:string):Promise<Record<string
 
 export function AddFleetDevice(arg1:Record<string, string>):Promise<main.FleetState>;
 
+export function AddProxyList(arg1:string,arg2:Record<string, string>):Promise<services.ProxyImportResult>;
+
 export function AllowServerCommandsThroughFirewall():Promise<main.ServerCommandsState>;
 
 export function ApplyImport(arg1:main.ImportApplyRequest):Promise<main.ImportResult>;
@@ -25,6 +27,8 @@ export function ApplyImport(arg1:main.ImportApplyRequest):Promise<main.ImportRes
 export function BackgroundHelperStatus():Promise<bgservice.Status>;
 
 export function CancelSetup():Promise<void>;
+
+export function CheckProxyList(arg1:string,arg2:Record<string, string>):Promise<services.ProxyImportResult>;
 
 export function CheckRuntime():Promise<runtime.Status>;
 

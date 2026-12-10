@@ -88,6 +88,77 @@ ask for a sticky session, usually inside the user name (for example
 `user-session-abc123`). If you leave rotation on, tick **Rotating exit IP**,
 because the exit IP shown is sampled once when the tunnel starts.
 
+### Add many at once
+
+**Paste a list** in the Proxies section takes the list your proxy seller gives
+you, or the `proxies.txt` of another tool, one proxy per line. You can also
+pick a text file; it is read into the box and never sent anywhere.
+
+| Shape | Example |
+|---|---|
+| URL | `socks5://user:password@gate.example.net:7000`, `http://203.0.113.20:8080` |
+| user and password first | `user:password@gate.example.net:7000` |
+| host and port only | `gate.example.net:7000` |
+| host, port, user, password | `gate.example.net:7000:user:password` |
+| user, password, host, port | `user:password:gate.example.net:7000` |
+| separated by commas or tabs | `gate.example.net,7000,user,password` |
+
+`socks5h://` and `socks://` are read as SOCKS5, since the tunnel always
+resolves names through the proxy. A line with no scheme takes the type you
+pick for the list. Lines that start with `#` are skipped. `https://` and
+`socks4://` proxies, and IPv6 addresses, are refused: the tunnel speaks
+SOCKS5 and HTTP CONNECT over IPv4. A Tailscale exit node is added one at a
+time with **Add proxy**. One paste holds at most 500 proxies and 100,000
+characters.
+
+A password may hold `:`, `@`, `/`, `'`, `"`, `$`, a comma or a space. In a
+URL, write the user and password percent-encoded, as URLs need. The other
+shapes have limits:
+
+- `host:port:user:password`: the password is the last field and keeps every
+  character, `:` too.
+- `user:password@host:port`: the user name ends at the first `:` and the
+  password runs to the last `@`, so the password may hold `:` and `@`. The
+  user name cannot hold `:`.
+- `user:password:host:port`: exactly four fields, so the password cannot
+  hold `:`.
+- Separated by commas or tabs: the line splits at its first three
+  separators, so the password keeps any after them, but spaces at its start
+  and end are dropped.
+
+The table shows only that a line has a password, never the password, so it
+cannot show where one was cut. For a password with spaces at either end, or
+with `:` in the `user:password:host:port` shape, use a URL with the password
+percent-encoded. In the four-field shapes the host must be an IPv4 address or
+a name with a dot; for a host like `localhost`, use `user:password@host:port`
+or a URL. A line that still fits two shapes, such as
+`user.name:1234:gate.example.net:8080` or
+`alice.example:1080:session@gate.example.net:7000`, is refused rather than
+guessed: write it as a URL.
+
+**Check the list** reads every line and adds nothing. The table shows the
+type, host and port of each line, whether it has a user and a password (never
+their values), and why a line is refused. A refused line shows only its
+number, its type and why: what was read as its host could be a user name or a
+password. A line with the same host, port,
+user and password as an earlier line, or as a proxy you already added, is
+marked as such and skipped. Another user or another password on the same
+server is another proxy: sellers put a sticky session or a country in either.
+**Add** then adds every ready line in one step, with the cap, stop
+percentage, reset day and **Rotating exit IP** you set for the list. If
+adding fails part way, none are added. A change to the list or its settings
+after the check clears the table, and **Add** sends the list and settings that
+were checked, so it only adds a list you checked, and adds it once.
+
+Each proxy is named after the **Name** you give, with a number, or after its
+host and port, cut so that the number always fits in 80 characters. A number
+a proxy you already have uses is skipped. A name never
+holds the user, since a seller's user name can carry your account or session
+id. Users and passwords are stored encrypted, as for a proxy added by hand.
+
+Nothing is tested or started by the import. Test each proxy from its card
+before you run copies through it.
+
 ## How it works
 
 Each copy is two containers:

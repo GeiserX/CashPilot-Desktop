@@ -18,6 +18,7 @@
 
 import type { PreflightReport, RuntimeStatus, Service } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
+import { hasReferralLink, registrableDomain } from "./details.js";
 import { ht, t } from "./i18n.js";
 import { runtimeState, setupDockerButton } from "./runtime_state.js";
 
@@ -88,7 +89,11 @@ export function minerFee(service: Service | undefined): string {
   const payout = service?.payout?.model === "internal"
     ? ht("preflight.payout.internal")
     : ht("preflight.payout.external");
-  const source = mining.devFeeSource?.startsWith("https://")
+  // A provider with a referral link gets that one link only: a fee source on its
+  // own site would be a second, plain way to its sign-up, so it is left out.
+  const ownSite = Boolean(service && hasReferralLink(service))
+    && [service?.referral?.signupUrl, service?.website].some((url) => registrableDomain(url) && registrableDomain(url) === registrableDomain(mining.devFeeSource));
+  const source = !ownSite && mining.devFeeSource?.startsWith("https://")
     ? `<div><button class="btn btn-ghost btn-sm" data-url="${escapeHtml(mining.devFeeSource)}">${ht("preflight.fee.source")}</button></div>`
     : "";
   return `

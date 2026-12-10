@@ -78,7 +78,13 @@ own device: every device name the catalog derives from this computer's name gets
   machines on other connections instead.
 - A service that keeps data in a host directory or publishes a host port runs once,
   because its copies would share the directory and fight over the port. So does a
-  service that runs here as a program rather than a container.
+  service that runs here as a program rather than a container. Traffmonetizer is the
+  exception for data: each copy gets its own named volume (`traffmonetizer-data`,
+  then `traffmonetizer-data-2`, ...), so each copy keeps its own device id across
+  updates. Removing a copy removes its volume. Removing the service keeps the copies'
+  volumes, as it keeps the first copy's, unless you delete its data too. Copies
+  deployed before this version get their volume on the next redeploy, and each
+  registers as a new device once.
 - The count is saved with the deployment and kept by every redeploy. Lowering it
   removes the highest copies first; removing the service removes all of them. If a
   provider later stops allowing several copies, the next redeploy runs what is

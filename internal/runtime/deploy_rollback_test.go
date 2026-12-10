@@ -676,7 +676,7 @@ func TestACopysLeftoverIsNeitherCountedNorKept(t *testing.T) {
 	if err != nil || !slices.Equal(copies, []int{2}) {
 		t.Fatalf("Copies = %v, %v; want [2]", copies, err)
 	}
-	if err := p.RemoveCopy(context.Background(), svc.Slug, 2, 5); err != nil {
+	if err := p.RemoveCopy(context.Background(), svc.Slug, 2, 5, nil); err != nil {
 		t.Fatalf("RemoveCopy: %v", err)
 	}
 	if got := managedNames(docker, svc.Slug); len(got) != 0 {

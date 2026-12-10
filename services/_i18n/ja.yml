@@ -2972,20 +2972,14 @@ proxyrack.rating.pros.4.text:
   text: "ProxyRack は、2014 年からプロキシネットワークを運営しているとしています。"
   source: "473ccf850af5"
 repocket.description:
-  text: "Repocket では、使っていないインターネット帯域を共有して不労所得を得られます。住宅用 IP が最も稼ぎ、VPS/データセンターの IP は低い料率で受け付けられます。Docker コンテナは、アカウントのメールアドレスと Repocket のダッシュボードの API キーで認証します。\n"
-  source: "5ce6c22f2c04"
+  text: "Repocket では、使っていないインターネット帯域を共有して不労所得を得られます。住宅用 IP が最も稼ぎ、VPS/データセンターの IP は低い料率で受け付けられます。Docker コンテナに必要なのは、Repocket のダッシュボードの API キーだけです。\n"
+  source: "7063606e435d"
 repocket.short_description:
   text: "帯域共有 - API キーで認証"
   source: "b9d78adb614b"
-repocket.docker.env.RP_EMAIL.label:
-  text: "メールアドレス"
-  source: "969ccbd3cf63"
 repocket.docker.env.RP_API_KEY.label:
   text: "API キー(UUIDv4、パスワードではありません)"
   source: "97ec806e0e5a"
-repocket.docker.env.RP_EMAIL.description:
-  text: "Repocket アカウントのメールアドレス"
-  source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
   text: "Repocket の API キーです — <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> にログインし、Bandwidth sharing ページの「Use this API key with Docker」に表示される API キーをコピーしてください(これはアカウントのパスワードではありません)。アカウントをお持ちでない場合は、<a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> から登録してください"
   source: "7e1eafc8a20f"
@@ -3853,6 +3847,12 @@ traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "デバイス管理のためにダッシュボードに表示される名前"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "データフォルダー"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "エージェントがデバイス ID を保存する場所で、データボリューム内にあります。変更せずにそのままにしてください。"
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "米国/EU の所在地のほうが多く稼ぎます。家庭用回線ごとに、それぞれの住宅用 IP が加わります。利用規約で VPN とプロキシは禁止されているため、それらで IP を増やすことはできません。"
   source: "e770f8ea148c"

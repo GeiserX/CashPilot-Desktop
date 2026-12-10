@@ -73,6 +73,27 @@ func (a *App) SaveProxy(id int64, values map[string]string) (proxies.View, error
 	return a.services.SaveProxy(a.opCtx(), id, values)
 }
 
+// CheckProxyList reads a pasted list of proxies (proxies.ParseImport) and adds
+// nothing: each line's type, host and port, whether it has a user and a password
+// (never their values), and why a line is refused or skipped. values carry
+// default_kind, name_prefix, cap_gb, cap_threshold_pct, reset_day and rotating.
+func (a *App) CheckProxyList(text string, values map[string]string) (services.ProxyImportResult, error) {
+	if err := a.ready(); err != nil {
+		return services.ProxyImportResult{}, err
+	}
+	return a.services.ImportProxies(text, values, false)
+}
+
+// AddProxyList reads the list again and adds every ready line in one step, or none.
+// It is a separate binding from the check, so a caller that leaves a flag out never
+// adds a list the owner did not confirm.
+func (a *App) AddProxyList(text string, values map[string]string) (services.ProxyImportResult, error) {
+	if err := a.ready(); err != nil {
+		return services.ProxyImportResult{}, err
+	}
+	return a.services.ImportProxies(text, values, true)
+}
+
 func (a *App) DeleteProxy(id int64) error {
 	if err := a.ready(); err != nil {
 		return err

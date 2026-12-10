@@ -64,6 +64,9 @@ type proxyState struct {
 	last   []runtime.ProxiedCopy
 	// unstopped are copies a capped proxy could not stop yet: proxy id -> slug -> why.
 	unstopped map[int64]map[string]string
+	// importMu serialises pasted lists (ImportProxies) from the read of the stored
+	// proxies to the insert, so two Adds of one list add it once.
+	importMu sync.Mutex
 }
 
 // ProxiedResult is what deploying a proxied copy reports.

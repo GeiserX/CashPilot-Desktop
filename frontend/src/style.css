@@ -757,6 +757,10 @@ input[type="checkbox"] { accent-color: var(--text-primary); }
 /* Custom services: the list above the catalog and its editor. */
 .custom-services { margin-bottom: 16px; }
 .custom-editor { margin: 12px 0; }
+/* Add many proxies: the list needs its rows, and a refused line's check is a sentence. */
+.proxy-list-text { display: grid; gap: 4px; margin: 12px 0; }
+.proxy-list-text textarea { width: 100%; font-family: var(--font-mono); resize: vertical; }
+.proxy-list-table .badge { white-space: normal; }
 .custom-env { display: grid; gap: 8px; margin: 8px 0; }
 .custom-env-row { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(160px, 2fr) auto auto; gap: 8px; align-items: center; }
 .custom-env-secret { display: inline-flex; gap: 4px; align-items: center; font-size: var(--fs-2); color: var(--text-secondary); }

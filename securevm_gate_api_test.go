@@ -31,7 +31,6 @@ func repocketSpec(t *testing.T, app *appUnderTest) map[string]any {
 	return map[string]any{
 		"image": imageRepository(svc.Docker.Image) + ":1.0.0",
 		"env": map[string]string{
-			"RP_EMAIL":   "someone@example.test",
 			"RP_API_KEY": key[:8] + "-" + key[8:12] + "-4" + key[13:16] + "-8" + key[17:20] + "-" + key[20:32],
 		},
 		"ports": map[string]any{}, "volumes": map[string]any{}, "instance": 1,

@@ -1755,6 +1755,12 @@ func (a *App) deployService(slug string, values map[string]string, opts services
 	}
 	deployment, walletResult, deployErr := a.services.DeployWallet(a.ctx, slug, creds, opts)
 	deployErr = gateText(deployErr)
+	// A scale-down whose copy went but whose own volume stayed is a deploy that
+	// worked: it saves and registers as one, then names the volume left on disk.
+	var volumesLeft error
+	if deployErr != nil && onlyVolumesLeft(deployErr) {
+		volumesLeft, deployErr = deployErr, nil
+	}
 	if deployErr != nil && deployment.Slug == "" {
 		a.emitError("deploy", deployErr)
 		return store.Deployment{}, nil, deployErr
@@ -1779,7 +1785,7 @@ func (a *App) deployService(slug string, values map[string]string, opts services
 		return deployment, nil, deployErr
 	}
 	if saveErr != nil {
-		return deployment, walletResult, saveErr
+		return deployment, walletResult, errors.Join(saveErr, volumesLeft)
 	}
 	if register {
 		a.registerDevice(slug, creds)
@@ -1791,7 +1797,29 @@ func (a *App) deployService(slug string, values map[string]string, opts services
 	if a.collectors != nil && a.collectors.Supports(slug) {
 		go a.collectOne(a.ctx, slug)
 	}
+	if volumesLeft != nil {
+		a.emitError("deploy", volumesLeft)
+		return deployment, walletResult, volumesLeft
+	}
 	return deployment, walletResult, nil
+}
+
+// onlyVolumesLeft reports whether err says nothing but that copies' own volumes
+// stayed on disk (*runtime.VolumesLeftError, alone or joined).
+func onlyVolumesLeft(err error) bool {
+	if _, ok := err.(*runtime.VolumesLeftError); ok {
+		return true
+	}
+	joined, ok := err.(interface{ Unwrap() []error })
+	if !ok || len(joined.Unwrap()) == 0 {
+		return false
+	}
+	for _, e := range joined.Unwrap() {
+		if !onlyVolumesLeft(e) {
+			return false
+		}
+	}
+	return true
 }
 
 // DeployServiceRouted deploys slug through proxy proxyID from its first start, so it
@@ -1891,6 +1919,12 @@ func (a *App) RemoveService(slug string, deleteData, allowCritical bool) error {
 	}
 	if err := a.services.Remove(a.ctx, slug, deleteData, allowCritical); err != nil {
 		a.emitError("remove", err)
+		// The service went, but a copy's volume stayed on disk: the screens still
+		// have to drop the service.
+		var left *runtime.VolumesLeftError
+		if errors.As(err, &left) {
+			a.emitEvent("deployment:changed", slug)
+		}
 		return err
 	}
 	// emitEvent, not EventsEmit: the raw call log.Fatalf's the whole process when the

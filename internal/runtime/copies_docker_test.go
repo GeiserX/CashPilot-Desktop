@@ -126,7 +126,7 @@ func TestDockerCopyActionsHitOnlyThatCopy(t *testing.T) {
 	if logs, err := p.LogsCopy(ctx, "cmd-example", 2, 0); err != nil || !strings.Contains(logs, "copy two says hello") {
 		t.Fatalf("LogsCopy(2) = %q, %v", logs, err)
 	}
-	if err := p.RemoveCopy(ctx, "cmd-example", 3, 5); err != nil {
+	if err := p.RemoveCopy(ctx, "cmd-example", 3, 5, nil); err != nil {
 		t.Fatalf("RemoveCopy: %v", err)
 	}
 	if _, ok := docker.Container(copyName("cmd-example", 3)); ok {
@@ -140,7 +140,7 @@ func TestDockerCopyActionsHitOnlyThatCopy(t *testing.T) {
 	for name, call := range map[string]func() error{
 		"StopCopy(9)":   func() error { return p.StopCopy(ctx, "cmd-example", 9, 5) },
 		"StartCopy(9)":  func() error { return p.StartCopy(ctx, "cmd-example", 9) },
-		"RemoveCopy(9)": func() error { return p.RemoveCopy(ctx, "cmd-example", 9, 5) },
+		"RemoveCopy(9)": func() error { return p.RemoveCopy(ctx, "cmd-example", 9, 5, nil) },
 		"LogsCopy(9)":   func() error { _, err := p.LogsCopy(ctx, "cmd-example", 9, 10); return err },
 		"StopCopy(1)":   func() error { return p.StopCopy(ctx, "cmd-example", 1, 5) },
 	} {
@@ -179,5 +179,89 @@ func TestDockerCopyCallsFailWithTheDaemonDown(t *testing.T) {
 	}
 	if err := p.StopCopy(ctx, "cmd-example", 2, 5); err == nil {
 		t.Error("StopCopy succeeded with the daemon down")
+	}
+}
+
+// A service whose volumes are not volume_per_copy runs once: copy 2 would mount
+// copy 1's volume and the two would share one identity. The manager refuses it
+// first; the runtime is the backstop, and nothing is created.
+func TestACopyOfAServiceWithSharedVolumesIsRefused(t *testing.T) {
+	docker := startHarnessDocker(t)
+	p := NewDockerProvider()
+	shared := commandService
+	shared.Slug = "shared-example"
+	shared.Docker.Volumes = []string{"shared-data:/data"}
+	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: "shared-example", Service: shared, Env: map[string]string{"TOKEN": "t"}, Instance: 2}, nil); err == nil {
+		t.Fatal("copy 2 of a service with a shared volume was deployed")
+	}
+	if names := docker.Names(); len(names) != 0 {
+		t.Fatalf("a refused copy left containers %v", names)
+	}
+	if vols := docker.Volumes(); len(vols) != 0 {
+		t.Fatalf("a refused copy made volumes %v", vols)
+	}
+}
+
+// perCopyService is shaped like Traffmonetizer: one named volume, volume_per_copy.
+var perCopyService = func() catalog.Service {
+	svc := commandService
+	svc.Slug = "percopy-example"
+	svc.Docker.Volumes = []string{"percopy-data:/var/lib/tm"}
+	svc.Docker.VolumePerCopy = true
+	return svc
+}()
+
+// Removing a copy removes only volumes that copy itself mounts: a name passed in
+// that belongs to copy 1 or another copy is left alone, so a scale-down can never
+// take the first copy's device id.
+func TestRemoveCopyTakesOnlyTheVolumesThatCopyMounts(t *testing.T) {
+	docker := startHarnessDocker(t)
+	p := NewDockerProvider()
+	ctx := context.Background()
+	for n := 1; n <= 3; n++ {
+		if _, err := p.Deploy(ctx, DeploySpec{Slug: perCopyService.Slug, Service: perCopyService, Env: map[string]string{"TOKEN": "t"}, Instance: n}, nil); err != nil {
+			t.Fatalf("Deploy copy %d: %v", n, err)
+		}
+	}
+	if got := docker.Volumes(); !slices.Equal(got, []string{"percopy-data", "percopy-data-2", "percopy-data-3"}) {
+		t.Fatalf("control: volumes %v, want one per copy", got)
+	}
+	if err := p.RemoveCopy(ctx, perCopyService.Slug, 3, 5, []string{"percopy-data", "percopy-data-2", "percopy-data-3"}); err != nil {
+		t.Fatalf("RemoveCopy: %v", err)
+	}
+	if got := docker.Volumes(); !slices.Equal(got, []string{"percopy-data", "percopy-data-2"}) {
+		t.Fatalf("after removing copy 3 the volumes are %v, want copy 1's and copy 2's", got)
+	}
+	// nil keeps every volume.
+	if err := p.RemoveCopy(ctx, perCopyService.Slug, 2, 5, nil); err != nil {
+		t.Fatalf("RemoveCopy(nil): %v", err)
+	}
+	if got := docker.Volumes(); !slices.Equal(got, []string{"percopy-data", "percopy-data-2"}) {
+		t.Fatalf("RemoveCopy with no volumes removed %v", got)
+	}
+}
+
+// A copy that a failed roll-back left only set aside takes its own volume with it
+// when it is removed, as the copy itself would, and still never copy 1's.
+func TestRemoveCopyLeftOnlySetAsideTakesItsOwnVolume(t *testing.T) {
+	docker := startHarnessDocker(t)
+	p := NewDockerProvider()
+	ctx := context.Background()
+	for n := 1; n <= 2; n++ {
+		if _, err := p.Deploy(ctx, DeploySpec{Slug: perCopyService.Slug, Service: perCopyService, Env: map[string]string{"TOKEN": "t"}, Instance: n}, nil); err != nil {
+			t.Fatalf("Deploy copy %d: %v", n, err)
+		}
+	}
+	name := copyName(perCopyService.Slug, 2)
+	docker.SetState(name, "exited")
+	docker.Rename(name, name+setAsideSuffix)
+	if err := p.RemoveCopy(ctx, perCopyService.Slug, 2, 5, []string{"percopy-data", "percopy-data-2"}); err != nil {
+		t.Fatalf("RemoveCopy: %v", err)
+	}
+	if got := docker.Volumes(); !slices.Equal(got, []string{"percopy-data"}) {
+		t.Fatalf("after removing the set-aside copy 2 the volumes are %v, want only copy 1's", got)
+	}
+	if _, ok := docker.Container(name + setAsideSuffix); ok {
+		t.Fatal("the set-aside copy is still there")
 	}
 }
