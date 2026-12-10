@@ -10,7 +10,7 @@
 //     them (only "set: true"), and the editor's boxes for them are always empty;
 //   - an exit IP nobody has seen yet renders as an em dash, never as an address.
 
-import type { ProxiesState, ProxyCopyView, ProxyView } from "../wails";
+import type { ProxiesState, ProxyCopyView, ProxyImportLine, ProxyImportResult, ProxyView } from "../wails";
 import { deployNotice, type DeployStatus } from "./deploy_consent.js";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, raw, t } from "./i18n.js";
@@ -198,6 +198,117 @@ export function proxyValuesFrom(fields: Record<string, string>): Record<string, 
   return out;
 }
 
+/** The most characters one pasted list may hold: internal/proxies.ImportMaxChars. */
+export const PROXY_LIST_MAX_CHARS = 100_000;
+
+/** The fields of the paste box the backend reads besides the text. */
+const PROXY_LIST_FIELDS = ["default_kind", "name_prefix", "cap_gb", "cap_threshold_pct", "reset_day", "rotating"];
+
+/**
+ * The values to send with a pasted list: the paste box's own fields, trimmed, and
+ * nothing else. The list itself is sent as typed, apart from this.
+ */
+export function proxyListValuesFrom(fields: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key of PROXY_LIST_FIELDS) {
+    if (key in fields) out[key] = String(fields[key] ?? "").trim();
+  }
+  return out;
+}
+
+/**
+ * Why a file picked for the paste box is not read, or "". A file that cannot fit the
+ * limit even at one byte a character is refused before it is loaded.
+ */
+export function proxyListFileRefusal(bytes: number): string {
+  return bytes > PROXY_LIST_MAX_CHARS * 4 ? t("go.proxies.import.tooLong", { n: PROXY_LIST_MAX_CHARS }) : "";
+}
+
+/** A line's check: why it is refused, which line or proxy it repeats, or ready. */
+function proxyListCheck(line: ProxyImportLine, proxies: ProxyView[]): string {
+  if (line.error) return `<span class="badge tone-fail">${escapeHtml(line.error)}</span>`;
+  if (line.duplicateOfLine) return `<span class="badge warn">${ht("proxies.import.dupLine", { line: line.duplicateOfLine })}</span>`;
+  if (line.duplicateOfProxy) {
+    const stored = proxies.find((p) => p.id === line.duplicateOfProxy);
+    return `<span class="badge warn">${ht("proxies.import.dupProxy", { name: stored ? stored.name : `#${line.duplicateOfProxy}` })}</span>`;
+  }
+  return `<span class="badge tone-ok">${ht("proxies.import.ready")}</span>`;
+}
+
+/**
+ * What Check the list found: one row per line with its type, host, port, whether it
+ * has a user and a password (never their values, which the backend never sends), and
+ * its check; then Add for the ready lines. proxies are the stored ones, to name the
+ * proxy a line repeats.
+ */
+export function renderProxyListPreview(result: ProxyImportResult, proxies: ProxyView[]): string {
+  const set = (on: boolean) => (on ? ht("proxies.import.set") : ht("proxies.import.none"));
+  const rows = (result.lines || []).map((x) => `
+        <tr data-proxy-list-line="${x.line}">
+          <td>${x.line}</td>
+          <td>${x.kind ? escapeHtml(kindLabel(x.kind)) : ""}</td>
+          <td><code>${escapeHtml(x.host)}</code></td>
+          <td>${x.port ? x.port : ""}</td>
+          <td>${set(x.hasUser)}</td>
+          <td>${set(x.hasPassword)}</td>
+          <td>${proxyListCheck(x, proxies)}</td>
+        </tr>`).join("");
+  const c = result.counts;
+  return `
+      <p class="muted compact-copy" data-proxy-list-summary>${ht("proxies.import.summary", { ok: c.ok, dup: c.duplicate, bad: c.error })}</p>
+      <div class="table-scroll"><table class="breakdown-table proxy-list-table">
+        <thead><tr><th scope="col">#</th><th scope="col">${ht("proxies.import.col.type")}</th><th scope="col">${ht("proxies.host")}</th><th scope="col">${ht("proxies.port")}</th><th scope="col">${ht("proxies.user")}</th><th scope="col">${ht("proxies.password")}</th><th scope="col">${ht("proxies.import.col.check")}</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+      <p class="muted compact-copy">${ht("proxies.import.secretsNote")} ${ht("proxies.import.termsNote")}</p>
+      <div class="actions left">
+        <button class="primary" data-proxy-list-add type="button"${c.ok ? "" : " disabled"}>${c.ok ? ht("proxies.import.add", { n: c.ok }) : ht("proxies.import.nothing")}</button>
+      </div>`;
+}
+
+/**
+ * The Add many proxies box. Its boxes are drawn empty: across a redraw the screen
+ * keeps the live form, as it keeps the proxy editor, so a pasted list is not lost.
+ * result is the last Check the list, or null.
+ */
+export function renderProxyList(result: ProxyImportResult | null, proxies: ProxyView[]): string {
+  const field = (name: string, label: string, attrs: string, help = "") => `
+          <label>
+            <span>${escapeHtml(label)}</span>
+            <input data-proxy-list-field="${name}" ${attrs} />
+            ${help ? `<small class="muted">${escapeHtml(help)}</small>` : ""}
+          </label>`;
+  return `
+    <div class="custom-editor panel proxy-list" data-proxy-list>
+      <form data-proxy-list-form onsubmit="return false" autocomplete="off">
+        <h3>${ht("proxies.import.title")}</h3>
+        <p class="muted compact-copy">${ht("proxies.import.lead")}</p>
+        <label class="proxy-list-text">
+          <span>${ht("proxies.import.text")}</span>
+          <textarea data-proxy-list-field="text" rows="8" spellcheck="false" autocomplete="off" placeholder="socks5://user:password@gate.example.net:7000&#10;203.0.113.20:8080:user:password"></textarea>
+          <small class="muted">${ht("proxies.import.help")}</small>
+        </label>
+        <div class="credential-grid">
+          <label><span>${ht("proxies.import.file")}</span><input type="file" data-proxy-list-file accept=".txt,.csv,text/plain" /></label>
+          <label><span>${ht("proxies.import.defaultKind")}</span><select data-proxy-list-field="default_kind"><option value="socks5">${escapeHtml(kindLabel("socks5"))}</option><option value="http">${escapeHtml(kindLabel("http"))}</option></select></label>
+          ${field("name_prefix", t("proxies.import.prefix"), 'type="text" maxlength="60" spellcheck="false" placeholder="isp"', t("proxies.import.prefixHint"))}
+        </div>
+        <p class="compact-copy"><strong>${ht("proxies.import.shared")}</strong></p>
+        <div class="credential-grid">
+          ${field("cap_gb", t("proxies.capGb"), 'type="text" placeholder="10"', t("proxies.capGbHelp"))}
+          ${field("cap_threshold_pct", t("proxies.stopAt"), 'type="text" value="90" placeholder="90"')}
+          ${field("reset_day", t("proxies.resetDay"), 'type="text" placeholder="1"', t("proxies.resetDayHelp"))}
+          <label><span>${ht("proxies.rotatingLabel")}</span><input type="checkbox" data-proxy-list-field="rotating" /></label>
+        </div>
+        <div class="actions left">
+          <button class="secondary" data-proxy-list-check type="button">${ht("proxies.import.check")}</button>
+          <button class="secondary" data-proxy-list-cancel type="button">${ht("proxies.cancel")}</button>
+        </div>
+      </form>
+      <div data-proxy-list-preview aria-live="polite">${result ? renderProxyListPreview(result, proxies) : ""}</div>
+    </div>`;
+}
+
 /**
  * Whether a Fleet redraw that started as `request` may still write the page. The
  * page reads the backend twice before it draws, so the owner may have opened another
@@ -220,9 +331,10 @@ export function keepsLiveProxyEditor(liveId: string | null | undefined, freshId:
 /**
  * The whole section. editing is the proxy open in the editor, "new", or null.
  * runtime is the shared Docker status: a copy runs in Docker on this computer, so
- * Run a copy and Start wait for it, with the way to Runtime beside them.
+ * Run a copy and Start wait for it, with the way to Runtime beside them. pasting is
+ * the open Add many proxies box with its last check, or null when it is closed.
  */
-export function renderProxiesSection(state: ProxiesState, editing: ProxyView | "new" | null, deployStatus?: DeployStatus, runtime?: Pick<RuntimeInput, "available" | "reason">): string {
+export function renderProxiesSection(state: ProxiesState, editing: ProxyView | "new" | null, deployStatus?: DeployStatus, runtime?: Pick<RuntimeInput, "available" | "reason">, pasting: { result: ProxyImportResult | null } | null = null): string {
   const proxies = state.proxies || [];
   const blocked = runtime ? dockerBlocked(runtime) : "";
   const blockedNote = runtime ? dockerBlockedNote(runtime) : "";
@@ -255,11 +367,15 @@ export function renderProxiesSection(state: ProxiesState, editing: ProxyView | "
     <section class="card proxies-panel">
       <div class="card-header">
         <span class="card-title">${ht("proxies.title")}</span>
-        ${editing ? "" : `<button class="secondary compact-btn" data-proxy-new>${ht("proxies.addProxy")}</button>`}
+        <div class="device-actions">
+          ${pasting ? "" : `<button class="secondary compact-btn" data-proxy-list-open>${ht("proxies.import.button")}</button>`}
+          ${editing ? "" : `<button class="secondary compact-btn" data-proxy-new>${ht("proxies.addProxy")}</button>`}
+        </div>
       </div>
       <p class="muted">${ht("proxies.intro")} <button class="text-link" data-url="${PROXIES_DOCS_URL}">${ht("proxies.howItWorks")}</button></p>
       ${state.tunnelImageError ? `<p class="tip">${escapeHtml(state.tunnelImageError)}</p>` : ""}
       ${editor}
+      ${pasting ? renderProxyList(pasting.result, proxies) : ""}
       ${runForm}
       ${proxies.length ? blockedNote : ""}
       <div class="deploy-panel" data-proxy-deploy-status aria-live="polite">${deployStatus ? deployNotice(deployStatus.kind, deployStatus.text) : ""}</div>
