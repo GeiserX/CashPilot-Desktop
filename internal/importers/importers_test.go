@@ -116,7 +116,7 @@ func TestMoney4bandJSONLandsOnCatalogFields(t *testing.T) {
 	rs := rows(preview(t, fixtures(t, "money4band/user-config.json"), "auto", nil))
 	eqEnv(t, "honeygain", rs["honeygain"].Env, map[string]string{"HONEYGAIN_EMAIL": "hg@example.com", "HONEYGAIN_PASSWORD": "fake-pass-honeygain"})
 	eqEnv(t, "earnapp", rs["earnapp"].Env, map[string]string{"EARNAPP_UUID": "sdk-node-0123456789abcdef0123456789abcdef"})
-	eqEnv(t, "repocket", rs["repocket"].Env, map[string]string{"RP_EMAIL": "rp@example.com", "RP_API_KEY": "11111111-2222-4333-8444-555555555555"})
+	eqEnv(t, "repocket", rs["repocket"].Env, map[string]string{"RP_API_KEY": "11111111-2222-4333-8444-555555555555"})
 	eqEnv(t, "proxylite", rs["proxylite"].Env, map[string]string{"USER_ID": "123456"})
 	if !strings.HasPrefix(rs["proxyrack"].Env["UUID"], "ABCDEF") {
 		t.Errorf("proxyrack UUID = %q", rs["proxyrack"].Env["UUID"])
@@ -307,7 +307,7 @@ func TestCashFactoryEnvMapsWithItsOwnKeyNames(t *testing.T) {
 		{"earnapp", "EARNAPP_UUID", "sdk-node-0123456789abcdef0123456789abcdef"},
 		{"honeygain", "HONEYGAIN_PASSWORD", "fake-pass-honeygain"},
 		{"earnfm", "EARNFM_TOKEN", "fake-token-earnfm"},
-		{"repocket", "RP_EMAIL", "rp@example.com"},
+		{"repocket", "RP_API_KEY", "11111111-2222-4333-8444-555555555555"},
 		{"traffmonetizer", "TRAFFMONETIZER_TOKEN", "fake-token-traffmonetizer"},
 	}
 	for _, c := range checks {
@@ -349,10 +349,11 @@ func TestInternetIncomePropertiesAndStateFilesMap(t *testing.T) {
 	if field(t, hg, "HONEYGAIN_PASSWORD").State != FieldRetype || hg.Env["HONEYGAIN_PASSWORD"] != "" {
 		t.Errorf("honeygain = %+v", hg)
 	}
-	// A required field the tool never had is asked for.
-	if rp := rs["repocket"]; field(t, rp, "RP_EMAIL").State != FieldMissing || rp.State != RowMissingFields {
+	// The Repocket image reads RP_API_KEY alone, so InternetIncome's key is all it needs.
+	if rp := rs["repocket"]; rp.State != RowReady {
 		t.Errorf("repocket = %+v", rp)
 	}
+	eqEnv(t, "repocket", rs["repocket"].Env, map[string]string{"RP_API_KEY": "11111111-2222-4333-8444-555555555555"})
 	// Extra earnapp lines are reported, never imported.
 	if !strings.Contains(strings.Join(p.Notices, "\n"), "1 more device") {
 		t.Errorf("notices = %v", p.Notices)
@@ -454,11 +455,21 @@ func TestBadEarnAppIDIsInvalidAndShown(t *testing.T) {
 	}
 }
 
+// A required field not in the files is asked for: without proxyrack.txt, ProxyRack
+// has its API key but no device UUID.
+func TestARequiredFieldNotInTheFilesIsAskedFor(t *testing.T) {
+	pr := rows(preview(t, fixtures(t, "internetincome/properties.conf"), "auto", nil))["proxyrack"]
+	if field(t, pr, "UUID").State != FieldMissing || pr.State != RowMissingFields {
+		t.Errorf("proxyrack = %+v", pr)
+	}
+}
+
 func TestTypedValueFillsAMissingFieldAndIsChecked(t *testing.T) {
 	files := fixtures(t, "internetincome/properties.conf")
-	good := rows(preview(t, files, "auto", map[string]map[string]string{"repocket": {"RP_EMAIL": "rp@example.com"}}))["repocket"]
-	if good.State != RowReady || good.Env["RP_EMAIL"] != "rp@example.com" {
-		t.Errorf("repocket = %+v", good)
+	uuid := "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789"
+	good := rows(preview(t, files, "auto", map[string]map[string]string{"proxyrack": {"UUID": uuid}}))["proxyrack"]
+	if good.State != RowReady || good.Env["UUID"] != uuid {
+		t.Errorf("proxyrack = %+v", good)
 	}
 	bad := rows(preview(t, files, "auto", map[string]map[string]string{"earnapp": {"EARNAPP_UUID": "nope"}}))["earnapp"]
 	if bad.State != RowInvalid {
