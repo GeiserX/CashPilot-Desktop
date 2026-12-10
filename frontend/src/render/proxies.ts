@@ -239,6 +239,8 @@ export interface ProxyPasting {
   result: ProxyImportResult | null;
   checked: ProxyListInput | null;
   adding: boolean;
+  /** Which Add runs now (proxyListAddStarted); kept through edits made while it runs. */
+  addRun?: number;
 }
 
 /** A box just opened: nothing checked, nothing running. */
@@ -256,11 +258,13 @@ export function sameProxyListInput(a: ProxyListInput, b: ProxyListInput): boolea
 /**
  * The box once a Check comes back. sent is what the check was sent and now what the
  * form holds as it returns: when the owner changed the list or a setting meanwhile,
- * the result describes a list that is no longer there, so it is dropped.
+ * the result describes a list that is no longer there, so it is dropped. The box is
+ * left as it is: the edit already dropped the check it had, and a newer Check of the
+ * list now in the form may have come back first.
  */
 export function proxyListCheckDone(pasting: ProxyPasting | null, sent: ProxyListInput, now: ProxyListInput, result: ProxyImportResult): ProxyPasting | null {
   if (!pasting) return null;
-  if (!sameProxyListInput(sent, now)) return { ...pasting, result: null, checked: null };
+  if (!sameProxyListInput(sent, now)) return pasting;
   return { ...pasting, result, checked: { text: sent.text, values: { ...sent.values } } };
 }
 
@@ -271,6 +275,24 @@ export function proxyListCheckDone(pasting: ProxyPasting | null, sent: ProxyList
 export function proxyListAddInput(pasting: ProxyPasting | null): ProxyListInput | null {
   if (!pasting || pasting.adding || !pasting.result || !pasting.checked) return null;
   return pasting.checked;
+}
+
+/** The box as Add number run starts: a second Add waits for this one to end. */
+export function proxyListAddStarted(pasting: ProxyPasting, run: number): ProxyPasting {
+  return { ...pasting, adding: true, addRun: run };
+}
+
+/**
+ * The box once Add number run ends. sent is what it added. Only a box this Add
+ * started from is changed: one the owner closed, or closed and opened again for
+ * another list, is left alone. An added list closes its box only if the box still
+ * holds that list; one edited meanwhile stays open with the new text. A failed Add
+ * leaves the checked list in place, ready to try again.
+ */
+export function proxyListAddDone(pasting: ProxyPasting | null, run: number, sent: ProxyListInput, added: boolean): ProxyPasting | null {
+  if (!pasting || pasting.addRun !== run) return pasting;
+  if (added && pasting.checked && sameProxyListInput(pasting.checked, sent)) return null;
+  return { ...pasting, adding: false, addRun: undefined };
 }
 
 /** The box once its list or a setting changed: the last check no longer holds. */

@@ -13,7 +13,7 @@ import { type FleetSnippet, renderFleetSnippets } from "../render/fleet_snippets
 import { escapeHtml } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { minerRows, minersToDraw, minerTick, renderMiners, tickGate, watchesMiners } from "../render/miners";
-import { fleetRedrawIsCurrent, keepsLiveProxyEditor, openProxyPasting, proxyListAddInput, proxyListCheckDone, proxyListEdited, type ProxyListInput, proxyListFileRefusal, proxyListValuesFrom, type ProxyPasting, proxyPastingForRedraw, proxyValuesFrom, renderProxiesSection } from "../render/proxies";
+import { fleetRedrawIsCurrent, keepsLiveProxyEditor, openProxyPasting, proxyListAddDone, proxyListAddInput, proxyListAddStarted, proxyListCheckDone, proxyListEdited, type ProxyListInput, proxyListFileRefusal, proxyListValuesFrom, type ProxyPasting, proxyPastingForRedraw, proxyValuesFrom, renderProxiesSection } from "../render/proxies";
 import { copyCommandQuestion, workerCopiesSection } from "../render/workercopies";
 import type { AppState, FleetState, MinerSnapshot, ProxiesState, ProxyView } from "../wails";
 
@@ -29,6 +29,11 @@ let proxiesState: ProxiesState | null = null;
 // or null when it is closed. The pasted text lives in the box's form, which a redraw
 // carries over, and in the check it was sent with.
 let proxyPasting: ProxyPasting | null = null;
+// Raised on every change to the paste box (an edit, a picked file, the box opened or
+// closed), so a file read that a later change overtook is dropped.
+let pasteRevision = 0;
+// Numbers each Add of a pasted list, so the one that ends changes only its own box.
+let pasteAddRuns = 0;
 
 function metricCard(label: string, value: string, caption: string) {
   return `
@@ -269,6 +274,7 @@ function wirePaste() {
   const form = document.querySelector<HTMLFormElement>("[data-proxy-list-form]");
   if (!form) return;
   const stale = () => {
+    pasteRevision += 1;
     proxyPasting = proxyListEdited(proxyPasting);
     const preview = document.querySelector<HTMLElement>("[data-proxy-list-preview]");
     if (preview) preview.innerHTML = "";
@@ -288,7 +294,11 @@ function wirePaste() {
     }
     const text = form.querySelector<HTMLTextAreaElement>('[data-proxy-list-field="text"]');
     if (!text) return;
-    text.value = await file.text();
+    const revision = pasteRevision;
+    const read = await file.text();
+    // An edit, another file or a closed box since the pick: the read is dropped.
+    if (revision !== pasteRevision || !text.isConnected) return;
+    text.value = read;
     // Setting the value fires no input event; the check before the read is stale too.
     stale();
   });
@@ -307,8 +317,8 @@ function wireProxies() {
   on("[data-proxy-edit]", (b) => { proxyEditing = proxyById(Number(b.dataset.proxyEdit)); });
   on("[data-proxy-cancel]", () => { proxyEditing = null; });
   wirePaste();
-  on("[data-proxy-list-open]", () => { proxyPasting = openProxyPasting(); });
-  on("[data-proxy-list-cancel]", () => { proxyPasting = null; });
+  on("[data-proxy-list-open]", () => { pasteRevision += 1; proxyPasting = openProxyPasting(); });
+  on("[data-proxy-list-cancel]", () => { pasteRevision += 1; proxyPasting = null; });
   // Check adds nothing; the redraw shows its table under the live form. A result for
   // a list the owner changed while it ran is dropped.
   on("[data-proxy-list-check]", async () => {
@@ -321,14 +331,22 @@ function wireProxies() {
   on("[data-proxy-list-add]", async () => {
     const input = proxyListAddInput(proxyPasting);
     if (!input || !proxyPasting) return;
-    proxyPasting = { ...proxyPasting, adding: true };
+    const run = ++pasteAddRuns;
+    proxyPasting = proxyListAddStarted(proxyPasting, run);
+    let added = false;
     try {
       const result = await AddProxyList(input.text, input.values);
-      proxyPasting = null;
+      added = true;
       showInfoToast({scope: "proxies", message: t("proxies.import.added", {n: result.counts.added})});
     } finally {
-      // A failed Add leaves the checked list in place, ready to try again.
-      if (proxyPasting) proxyPasting = { ...proxyPasting, adding: false };
+      // Closes the box only if it still holds the list just added; a failed Add
+      // leaves the checked list in place, ready to try again.
+      proxyPasting = proxyListAddDone(proxyPasting, run, input, added);
+      if (!added) {
+        // A redraw while Add ran drew its button disabled; that one is the one shown.
+        const shown = document.querySelector<HTMLButtonElement>("[data-proxy-list-add]");
+        if (shown) shown.disabled = proxyListAddInput(proxyPasting) === null || !proxyPasting?.result?.counts.ok;
+      }
     }
   });
   on("[data-proxy-save]", async () => {

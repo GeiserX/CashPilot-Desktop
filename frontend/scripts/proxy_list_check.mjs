@@ -27,7 +27,7 @@
 //   node scripts/proxy_list_check.mjs      # against ./.harness-build
 
 import { setLocale } from "../.harness-build/render/i18n.js";
-import { openProxyPasting, PROXY_LIST_MAX_CHARS, proxyListAddInput, proxyListCheckDone, proxyListEdited, proxyListFileRefusal, proxyListValuesFrom, proxyPastingForRedraw, renderProxiesSection, renderProxyList, renderProxyListPreview, sameProxyListInput } from "../.harness-build/render/proxies.js";
+import { openProxyPasting, PROXY_LIST_MAX_CHARS, proxyListAddDone, proxyListAddInput, proxyListAddStarted, proxyListCheckDone, proxyListEdited, proxyListFileRefusal, proxyListValuesFrom, proxyPastingForRedraw, renderProxiesSection, renderProxyList, renderProxyListPreview, sameProxyListInput } from "../.harness-build/render/proxies.js";
 import { readFileSync } from "node:fs";
 
 let failures = 0;
@@ -171,6 +171,24 @@ check("a file far over the limit is refused with the limit", proxyListFileRefusa
   const typed = proxyListEdited(landed);
   check("an edit drops the check", typed?.result === null && proxyListAddInput(typed) === null, JSON.stringify(typed));
   check("an edit keeps the box open", typed !== null && proxyListEdited(null) === null);
+
+  // A Check of the old list that comes back after a Check of the new one.
+  const newer = proxyListCheckDone(typed, edited, edited, result);
+  check("an old check that returns late leaves a newer one in place", proxyListCheckDone(newer, sent, edited, result) === newer && newer?.checked?.text === edited.text, JSON.stringify(newer));
+
+  // An Add changes only the box it started from.
+  const started = proxyListAddStarted(landed, 7);
+  check("an Add that starts runs once", started.adding && proxyListAddInput(started) === null);
+  check("an added list closes its box", proxyListAddDone(started, 7, sent, true) === null);
+  const failed = proxyListAddDone(started, 7, sent, false);
+  check("a failed Add keeps the checked list ready to try again", failed !== null && !failed.adding && failed.addRun === undefined && proxyListAddInput(failed) !== null, JSON.stringify(failed));
+  const editedWhileAdding = proxyListEdited(started);
+  check("an edit while Add runs keeps the Add running", editedWhileAdding?.adding === true && editedWhileAdding.addRun === 7);
+  const kept = proxyListAddDone(editedWhileAdding, 7, sent, true);
+  check("a list edited while it was added keeps its box open", kept !== null && !kept.adding && kept.result === null, JSON.stringify(kept));
+  const reopened = proxyListAddStarted(openProxyPasting(), 8);
+  check("an Add that ends leaves another box alone", proxyListAddDone(reopened, 7, sent, true) === reopened && proxyListAddDone(openProxyPasting(), 7, sent, false)?.adding === false);
+  check("an Add that ends after its box closed opens nothing", proxyListAddDone(null, 7, sent, true) === null);
 
   // 11. Leaving Fleet and coming back.
   const back = proxyPastingForRedraw(landed, false);
