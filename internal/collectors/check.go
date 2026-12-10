@@ -2,6 +2,7 @@ package collectors
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"net/http"
 	"slices"
@@ -75,6 +76,12 @@ type checkProbe struct {
 	requests  int
 	status    int
 	transport bool
+	// cutBody is set when the headers came but the body did not finish: a
+	// connection problem, not a reply the collector could not read.
+	cutBody bool
+	// bodies holds the last body read from each URL, for the shape check.
+	// It never leaves this file.
+	bodies map[string][]byte
 }
 
 type checkProbeKey struct{}
@@ -95,6 +102,87 @@ func (p *checkProbe) saw(resp *http.Response, err error) {
 	}
 	p.status = resp.StatusCode
 	p.transport = false
+	p.cutBody = false
+}
+
+// read records the body of a reply, or that reading it failed.
+func (p *checkProbe) read(url string, body []byte, err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err != nil {
+		p.cutBody = true
+		return
+	}
+	if p.bodies == nil {
+		p.bodies = map[string][]byte{}
+	}
+	p.bodies[url] = body
+}
+
+// checkShapes says, per service, whether the replies of a check carry the
+// balance a working login returns. The collectors read a missing field as
+// zero, which the dashboard keeps; a check must not call that a working
+// login. An explicit zero passes.
+var checkShapes = map[string]func(bodies map[string][]byte) bool{
+	"bitping": func(b map[string][]byte) bool {
+		return jsonNumberAt(b["https://nodes.bitping.com/api/v2/payouts/earnings"], "usdEarnings")
+	},
+	"grass": func(b map[string][]byte) bool {
+		return jsonNumberAt(b["https://api.getgrass.io/retrieveUser"], "result", "data", "totalPoints")
+	},
+	"honeygain": func(b map[string][]byte) bool {
+		return jsonNumberAt(b["https://dashboard.honeygain.com/api/v1/users/balances"], "data", "payout", "usd_cents")
+	},
+	// IdlePay's collector already refuses a reply without both amounts.
+	"idlepay": func(map[string][]byte) bool { return true },
+	"proxyrack": func(b map[string][]byte) bool {
+		v, ok := jsonAt(b["https://peer.proxyrack.com/api/balance"], "data", "balance")
+		_, isString := v.(string)
+		return ok && isString
+	},
+	"traffmonetizer": func(b map[string][]byte) bool {
+		return jsonNumberAt(b["https://data.traffmonetizer.io/api/app_user/get_balance"], "data", "balance")
+	},
+	"vast-ai": func(b map[string][]byte) bool {
+		body := b["https://console.vast.ai/api/v0/users/me/machine-earnings"]
+		for _, key := range []string{"per_machine", "machine_earnings"} {
+			if v, ok := jsonAt(body, key); ok {
+				if _, isList := v.([]any); isList {
+					return true
+				}
+			}
+		}
+		if v, ok := jsonAt(body, "summary"); ok {
+			if _, isObject := v.(map[string]any); isObject {
+				return true
+			}
+		}
+		return jsonNumberAt(body, "current", "total") || jsonNumberAt(body, "current", "balance") || jsonNumberAt(body, "total")
+	},
+}
+
+// jsonAt returns the value at path in a JSON object body.
+func jsonAt(body []byte, path ...string) (any, bool) {
+	var v any
+	if json.Unmarshal(body, &v) != nil {
+		return nil, false
+	}
+	for _, key := range path {
+		obj, ok := v.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		if v, ok = obj[key]; !ok {
+			return nil, false
+		}
+	}
+	return v, true
+}
+
+func jsonNumberAt(body []byte, path ...string) bool {
+	v, ok := jsonAt(body, path...)
+	_, isNumber := v.(float64)
+	return ok && isNumber
 }
 
 // CheckCredentials tests slug's login with creds once and saves nothing.
@@ -116,11 +204,16 @@ func (r *Registry) CheckCredentials(ctx context.Context, slug string, creds map[
 	_, err := collect(isolated, ctx, values)
 	probe.mu.Lock()
 	defer probe.mu.Unlock()
-	return CheckResult{Outcome: classifyCheck(err, probe.requests, probe.status, probe.transport)}
+	if shape := checkShapes[slug]; err == nil && (shape == nil || !shape(probe.bodies)) {
+		return CheckResult{Outcome: CheckUnexpected}
+	}
+	return CheckResult{Outcome: classifyCheck(err, probe.requests, probe.status, probe.transport || probe.cutBody)}
 }
 
 // classifyCheck maps the last answer to an outcome. requests is 0 when the
 // collector stopped before asking anything, which only a missing value does.
+// transport covers a reply whose body was cut off as well as one that never
+// came.
 func classifyCheck(err error, requests, status int, transport bool) string {
 	switch {
 	case err == nil:

@@ -5,7 +5,7 @@
 //
 //   node scripts/credential_check_check.mjs      # against ./.harness-build
 
-import { credentialCheckControl, credentialCheckTone, renderCredentialCheck } from "../.harness-build/render/credential_check.js";
+import { credentialCheckControl, credentialCheckTone, credentialEdits, renderCredentialCheck } from "../.harness-build/render/credential_check.js";
 import { renderWizardServiceSetup } from "../.harness-build/render/wizard.js";
 
 let failures = 0;
@@ -41,6 +41,21 @@ check("a refusal is never shown as success", credentialCheckTone({outcome: "reje
 check("a 2FA or captcha step is not a refusal", !/refused/.test(renderCredentialCheck({outcome: "unexpected"}, "Honeygain")));
 check("the cooldown names the seconds", renderCredentialCheck({outcome: "cooldown", retryAfter: 12}, "Honeygain").includes("12"));
 check("pending names the provider", renderCredentialCheck("pending", "Honeygain").includes("Honeygain"));
+
+// An answer for values the user has since edited is never shown.
+const edits = credentialEdits();
+const first = edits.start("honeygain");
+check("an answer with no edit since is current", first());
+edits.edited("honeygain");
+check("an edit during the check makes its answer stale", !first());
+const second = edits.start("honeygain");
+check("a new check after the edit is current", second());
+edits.edited("bitping");
+check("an edit in another card leaves this one current", second());
+const third = edits.start("honeygain");
+edits.edited("honeygain");
+const fourth = edits.start("honeygain");
+check("only the latest check after an edit is current", !third() && fourth());
 
 // The setup card: the button sits with the fields and never carries a value.
 const honeygain = {
