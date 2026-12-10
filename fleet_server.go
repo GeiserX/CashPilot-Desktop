@@ -221,6 +221,12 @@ func (a *App) handleFleetHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "app": "CashPilot Desktop"})
 }
 
+// legacyDesktopMarker goes in every refusal body. A Desktop released before the
+// rename recognises a Desktop hub's refusal only by the text "cashpilot desktop"
+// (internal/upstream/join.go explainStatus), and the visible messages now say
+// CashPilotClub Desktop.
+const legacyDesktopMarker = "CashPilot Desktop"
+
 func (a *App) handleWorkerHeartbeat(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
@@ -244,6 +250,9 @@ func (a *App) handleWorkerHeartbeat(w http.ResponseWriter, r *http.Request) {
 	// shape this product does not want.
 	if !a.cfg.Config().FleetServerEnabled {
 		writeJSON(w, http.StatusForbidden, map[string]string{
+			// Desktops released before the rename find "cashpilot desktop" in a
+			// refusal's body to explain it; "app" keeps that marker for them.
+			"app": legacyDesktopMarker,
 			"error": "This CashPilotClub Desktop does not accept workers. Desktop and mobile are " +
 				"spokes of a CashPilotClub server, which is the hub -- point this device at your " +
 				"CashPilotClub server instead. If you really want this Desktop to act as a hub, " +
@@ -285,6 +294,7 @@ func (a *App) handleWorkerHeartbeat(w http.ResponseWriter, r *http.Request) {
 	// topology, and a sentence is cheaper than them debugging it.
 	if rejectDesktopSpoke(body.SystemInfo) {
 		writeJSON(w, http.StatusForbidden, map[string]string{
+			"app": legacyDesktopMarker,
 			"error": "CashPilotClub Desktop cannot pair with another Desktop. " +
 				"Desktop and mobile are spokes of a CashPilotClub server, which is the hub; " +
 				"point this device at your CashPilotClub server instead.",
