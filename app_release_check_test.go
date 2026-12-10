@@ -204,3 +204,20 @@ func TestTheDayIsSharedThroughTheConfigFile(t *testing.T) {
 		t.Fatalf("a second process asked again: %d hits, want 1", got)
 	}
 }
+
+func TestASaveWithoutUpdateCheckKeepsTheOffAnotherProcessSaved(t *testing.T) {
+	app := newPayloadTestApp(t, nil)
+	other, err := config.NewManager()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := other.Update(func(cur *config.AppConfig) { cur.UpdateCheckOff = true }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.SaveSettings(map[string]string{"displayCurrency": "EUR"}); err != nil {
+		t.Fatal(err)
+	}
+	if !app.cfg.Config().UpdateCheckOff {
+		t.Fatal("a currency-only save turned the update check back on")
+	}
+}

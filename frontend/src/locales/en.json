@@ -719,7 +719,7 @@
   "go.app.settings.driftWarnings.label": "Needs-fixing warnings",
   "go.app.settings.driftWarnings.help": "On by default. Warns when a running container no longer matches what a redeploy would build from the current catalog (a capability, device, port, mount or setting added since). Set to false to turn the warnings off.",
   "go.app.settings.updateCheck.label": "Update check",
-  "go.app.settings.updateCheck.help": "On by default. Once a day, asks GitHub for the newest CashPilotClub Desktop release and shows a note when one is out. Sends nothing about you or this computer, and never installs anything. Set to false to stop the request.",
+  "go.app.settings.updateCheck.help": "On by default. Once a day, asks GitHub for the newest CashPilotClub Desktop release and shows a note when one is out. The request carries no details about you, but GitHub sees your IP address, as with any web request. It never installs anything. Set to false to stop the request.",
   "go.app.settings.isolation.label": "LAN isolation",
   "go.app.settings.tz.label": "System Timezone",
   "go.app.settings.tz.help": "Timezone passed to future managed workers and mobile sync events.",

@@ -718,7 +718,7 @@
   "go.app.settings.driftWarnings.label": "Avvisi Da correggere",
   "go.app.settings.driftWarnings.help": "Attivo per impostazione predefinita. Avvisa quando un container in esecuzione non corrisponde più a ciò che una ridistribuzione creerebbe dal catalogo attuale (una capability, un dispositivo, una porta, un mount o un'impostazione aggiunti da allora). Imposta su false per disattivare gli avvisi.",
   "go.app.settings.updateCheck.label": "Controllo aggiornamenti",
-  "go.app.settings.updateCheck.help": "Attivo per impostazione predefinita. Una volta al giorno chiede a GitHub l'ultima versione di CashPilotClub Desktop e mostra un avviso quando ne esce una. Non invia nulla su di te o su questo computer e non installa mai niente. Imposta false per interrompere la richiesta.",
+  "go.app.settings.updateCheck.help": "Attivo per impostazione predefinita. Una volta al giorno chiede a GitHub l'ultima versione di CashPilotClub Desktop e mostra un avviso quando ne esce una. La richiesta non contiene dati su di te, ma GitHub vede il tuo indirizzo IP, come per qualsiasi richiesta web. Non installa mai niente. Imposta false per interrompere la richiesta.",
   "go.app.settings.isolation.label": "Isolamento LAN",
   "go.app.settings.tz.label": "Fuso orario di sistema",
   "go.app.settings.tz.help": "Fuso orario passato ai futuri worker gestiti e agli eventi di sincronizzazione mobile.",
