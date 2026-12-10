@@ -49,12 +49,12 @@ function scalar(raw) {
 
 /**
  * The few fields this check needs from one service file: top-level scalars and the
- * scalars one level under referral:, cashout:, docker: and daily_reward:. Lists, folded
+ * scalars one level under referral:, cashout:, docker:, daily_reward: and mining:. Lists, folded
  * text and deeper keys are not read.
  */
 function readService(text) {
   const top = {};
-  const nested = { referral: {}, cashout: {}, docker: {}, daily_reward: {} };
+  const nested = { referral: {}, cashout: {}, docker: {}, daily_reward: {}, mining: {} };
   let block = "";
   for (const line of text.split("\n")) {
     if (/^\s*(#|$)/.test(line)) continue;
@@ -80,7 +80,7 @@ function yamlFiles(dir) {
 
 /** A catalog entry in the shape ListServices() returns, from one service file. */
 function toService(file) {
-  const { top, referral, cashout, docker, daily_reward: reward } = readService(readFileSync(file, "utf8"));
+  const { top, referral, cashout, docker, daily_reward: reward, mining } = readService(readFileSync(file, "utf8"));
   const account = referral.account === "false" ? false : null;
   return {
     name: top.name || "",
@@ -105,6 +105,10 @@ function toService(file) {
     dailyReward: reward.exists === "true"
       ? { exists: true, what: reward.what || "A reward", window: reward.window || "day", claim: reward.claim || "dashboard", url: reward.url || "", site: reward.site || registrableDomain(reward.url || "") }
       : undefined,
+    // The miner fee card on the setup card links mining.dev_fee_source.
+    mining: "mining" in top
+      ? { devFeePercent: mining.dev_fee_percent ? Number(mining.dev_fee_percent) : null, devFeeSource: (mining.dev_fee_source || "").startsWith("https://") ? mining.dev_fee_source : "", poolFeeNote: "" }
+      : null,
     manualOnly: !docker.image && !("native" in top),
     _file: file,
   };
