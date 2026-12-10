@@ -117,8 +117,8 @@ Section
 
     # The shortcuts carry the name people read. Installs before the rename
     # made them under INFO_PRODUCTNAME, so an upgrade removes those first.
-    Delete "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk"
-    Delete "$DESKTOP\${INFO_PRODUCTNAME}.lnk"
+    # RED CONTROL: Delete "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk"
+    # RED CONTROL: Delete "$DESKTOP\${INFO_PRODUCTNAME}.lnk"
     CreateShortcut "$SMPROGRAMS\${DISPLAY_NAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
     CreateShortcut "$DESKTOP\${DISPLAY_NAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
 
