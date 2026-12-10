@@ -9,6 +9,13 @@
 # LC_VERSION_MIN_MACOSX (version), and the bundle's LSMinimumSystemVersion must
 # both be <minimum macOS>. Go 1.26 needs macOS 12, so a lower minimum lets an
 # older Mac open the app and crash at once.
+#
+# The bundle must also carry its display name: LSHasLocalizedDisplayName true,
+# CFBundleName set to the product name, the base CFBundleDisplayName equal to
+# the bundle file name (macOS shows the localized name only then), and an
+# en.lproj/InfoPlist.strings with the product name (scripts/mac-localize-name.sh).
+# Last, macOS itself must report the product name as the name it shows.
+# Without these Finder and the Dock show the file name, cashpilot-desktop.
 set -euo pipefail
 
 app="${1:?app bundle}"
@@ -38,4 +45,26 @@ plist_min="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Co
 [ "$(norm "$plist_min")" = "$(norm "$want_min")" ] \
   || { echo "::error::$app says LSMinimumSystemVersion '$plist_min', want '$want_min'"; exit 1; }
 
-echo "ok: $want_arch, macOS $got_min or newer, LSMinimumSystemVersion $plist_min"
+want_name="CashPilotClub Desktop"
+pb() { /usr/libexec/PlistBuddy -c "Print :$1" "$2" 2>/dev/null || true; }
+[ "$(pb LSHasLocalizedDisplayName "$app/Contents/Info.plist")" = "true" ] \
+  || { echo "::error::$app does not set LSHasLocalizedDisplayName, so Finder shows the file name"; exit 1; }
+got="$(pb CFBundleName "$app/Contents/Info.plist")"
+[ "$got" = "$want_name" ] || { echo "::error::$app Info.plist CFBundleName is '$got', want '$want_name'"; exit 1; }
+file_name="$(basename "$app" .app)"
+got="$(pb CFBundleDisplayName "$app/Contents/Info.plist")"
+[ "$got" = "$file_name" ] || { echo "::error::$app Info.plist CFBundleDisplayName is '$got', want the file name '$file_name', or macOS ignores the localized name"; exit 1; }
+strings_file="$app/Contents/Resources/en.lproj/InfoPlist.strings"
+[ -f "$strings_file" ] || { echo "::error::$strings_file is missing; run scripts/mac-localize-name.sh"; exit 1; }
+for key in CFBundleName CFBundleDisplayName; do
+  got="$(pb "$key" "$strings_file")"
+  [ "$got" = "$want_name" ] || { echo "::error::$strings_file $key is '$got', want '$want_name'"; exit 1; }
+done
+
+# Ask macOS for the name Finder and the Dock show.
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
+abs="$(cd "$(dirname "$app")" && pwd)/$(basename "$app")"
+shown="$(osascript -l JavaScript -e "ObjC.import('AppKit'); \$.NSFileManager.defaultManager.displayNameAtPath('$abs').js")"
+[ "$shown" = "$want_name" ] || { echo "::error::macOS shows $app as '$shown', want '$want_name'"; exit 1; }
+
+echo "ok: $want_arch, macOS $got_min or newer, LSMinimumSystemVersion $plist_min, shown as $shown"
