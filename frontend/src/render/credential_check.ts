@@ -40,3 +40,19 @@ export function credentialCheckTone(result: CredentialCheckResult | "pending"): 
   if (result.outcome === "rejected" || result.outcome === "missing") return "warn";
   return "";
 }
+
+/**
+ * Counts edits per card, so an answer for values the user has since changed is
+ * dropped. start() returns a function that says whether the card is still as
+ * it was when the check began.
+ */
+export function credentialEdits() {
+  const generations = new Map<string, number>();
+  return {
+    edited(slug: string) { generations.set(slug, (generations.get(slug) || 0) + 1); },
+    start(slug: string): () => boolean {
+      const at = generations.get(slug) || 0;
+      return () => (generations.get(slug) || 0) === at;
+    },
+  };
+}

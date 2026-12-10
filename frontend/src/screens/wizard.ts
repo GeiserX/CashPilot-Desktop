@@ -8,7 +8,7 @@ import { loadAppState, render, showView } from "../app/hooks";
 import { capitalize, maybeResetScroll, pageFoot, pageHead, requestScrollReset, root, topbar, wireChrome, wireShellNav, withChrome } from "../app/shell";
 import { setActiveView, setState, state, type View } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
-import { credentialCheckTone, renderCredentialCheck } from "../render/credential_check";
+import { credentialCheckTone, credentialEdits, renderCredentialCheck } from "../render/credential_check";
 import { wireWalletCopy } from "../app/wallet_copy";
 import { kindLabel, wizardCategoryChoices, wizardCategoryCopy } from "../render/catalog";
 import { cancelledText, type DeployAnswer, deployErrorText, type DeployFeedback, type DeployStatus, renderDeployFeedback, runCheckedDeploy } from "../render/deploy_consent";
@@ -164,8 +164,9 @@ export function renderSetupWizard(current: AppState) {
   });
   document.querySelectorAll<HTMLButtonElement>("[data-credential-check]").forEach((button) => {
     button.addEventListener("click", () => void testWizardLogin(button));
-    // An edited field makes the last answer stale.
+    // An edited field makes the last answer stale, and the answer still on its way.
     button.closest("[data-form-slug]")?.addEventListener("input", () => {
+      wizardCredentialEdits.edited(button.dataset.credentialCheck || "");
       const line = button.parentElement?.querySelector<HTMLElement>("[data-credential-check-result]");
       if (line) { line.textContent = ""; line.className = "credential-check muted"; }
     });
@@ -489,6 +490,8 @@ function readWizardForm(slug: string) {
   return { values, savedSecrets, secretKeys, typedSecrets };
 }
 
+const wizardCredentialEdits = credentialEdits();
+
 // Test login: the form's values as they stand (a blank secret means the saved
 // one), sent the way a save sends them, and nothing kept. The fields stay filled,
 // since nothing has been saved yet.
@@ -510,9 +513,12 @@ async function testWizardLogin(button: HTMLButtonElement) {
     if (input.type === "password") secretKeys.push(key);
   }
   button.disabled = true;
+  const unchanged = wizardCredentialEdits.start(slug);
   show("pending");
   try {
-    show(await sendCredentialRequest(values, secretKeys, (request) => TestServiceCredentials(slug, request)));
+    const result = await sendCredentialRequest(values, secretKeys, (request) => TestServiceCredentials(slug, request));
+    // An answer for values edited since is not about what the form shows now.
+    if (unchanged()) show(result);
   } catch (error) {
     if (line) line.textContent = "";
     showErrorToast({scope: "credentials", error: String(error)});

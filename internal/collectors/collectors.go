@@ -1085,6 +1085,9 @@ func (r *Registry) doRaw(ctx context.Context, method, url string, body any, head
 	// huge (or unbounded) body cannot OOM the app — mirrors the fleet server's
 	// http.MaxBytesReader defense on inbound requests.
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if probe := probeFrom(ctx); probe != nil {
+		probe.read(url, raw, err)
+	}
 	if err != nil {
 		return nil, resp.StatusCode, resp.Header, err
 	}
