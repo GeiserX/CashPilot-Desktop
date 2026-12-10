@@ -622,6 +622,9 @@ func (m *Manager) DeployWallet(ctx context.Context, slug string, credentials map
 		}
 		copies = append(copies, copyInfo)
 	}
+	// A copy's own volume Docker kept when the copy went: the copy is gone, so
+	// this answer is the last thing that names it.
+	var volumesLeft []error
 	for i := len(running) - 1; i >= 0; i-- {
 		if n := running[i]; n > instances {
 			// A copy scaled away takes its own volume_per_copy volumes with it: they
@@ -629,18 +632,21 @@ func (m *Manager) DeployWallet(ctx context.Context, slug string, credentials map
 			var left *runtime.VolumesLeftError
 			if err := copier.RemoveCopy(ctx, slug, n, m.stopTimeout(slug), svc.Docker.OwnCopyVolumes(n)); errors.As(err, &left) {
 				// The copy is gone; only its volume stayed. Recorded, and the
-				// scale-down goes on, as the web worker's remove_instance does.
+				// scale-down goes on, as the web worker's remove_instance does,
+				// and the deploy answers with it at the end.
 				m.store.RecordEvent(slug, "remove_error", fmt.Sprintf("copy %d: %v", n, err))
+				volumesLeft = append(volumesLeft, err)
 			} else if err != nil {
 				m.store.RecordEvent(slug, "remove_error", fmt.Sprintf("copy %d: %v", n, err))
 				m.setCopies(slug, copies)
-				return deployment, nil, fmt.Errorf("%s: %w", i18n.T("go.services.copyNotRemoved", "copy", n, "name", svc.Name), err)
+				err = fmt.Errorf("%s: %w", i18n.T("go.services.copyNotRemoved", "copy", n, "name", svc.Name), err)
+				return deployment, nil, withVolumesLeft(err, volumesLeft)
 			}
 			m.store.RecordEvent(slug, "removed", fmt.Sprintf("copy %d", n))
 		}
 	}
 	m.setCopies(slug, copies)
-	return deployment, info.Wallet, nil
+	return deployment, info.Wallet, errors.Join(volumesLeft...)
 }
 
 func (m *Manager) Stop(ctx context.Context, slug string) error {
@@ -932,7 +938,7 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 			}
 			if err != nil {
 				m.store.RecordEvent(slug, "remove_error", fmt.Sprintf("copy %d: %v", n, err))
-				return err
+				return withVolumesLeft(err, volumesLeft)
 			}
 		}
 	}
@@ -947,20 +953,20 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 	if err := remover.Remove(ctx, slug, opts); err != nil {
 		if !cerrdefs.IsNotFound(err) {
 			m.store.RecordEvent(slug, "remove_error", err.Error())
-			return err
+			return withVolumesLeft(err, volumesLeft)
 		}
 		gone = true
 	}
 	m.setCopies(slug, nil)
 	if gen == "" {
 		if err := m.store.DeleteDeployment(slug); err != nil {
-			return err
+			return withVolumesLeft(err, volumesLeft)
 		}
 	} else if deleted, err := m.store.RemoveDeploymentGeneration(slug, gen); err != nil {
 		m.store.RecordEvent(slug, "remove_error", err.Error())
-		return err
+		return withVolumesLeft(err, volumesLeft)
 	} else if !deleted {
-		return fmt.Errorf("%s: %w", slug, ErrDeploymentSuperseded)
+		return withVolumesLeft(fmt.Errorf("%s: %w", slug, ErrDeploymentSuperseded), volumesLeft)
 	}
 	detail := "container removed, stored data kept"
 	switch {
@@ -980,6 +986,12 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 		return errors.Join(err, left)
 	}
 	return left
+}
+
+// withVolumesLeft joins err with the copy volumes a removal left on disk: those
+// copies are gone, so a retry can never name their volumes again.
+func withVolumesLeft(err error, volumesLeft []error) error {
+	return errors.Join(append([]error{err}, volumesLeft...)...)
 }
 
 // copyVolumesToDelete are the volumes removing the service takes with copy n: its

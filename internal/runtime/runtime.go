@@ -1602,7 +1602,16 @@ func buildEnv(svc catalog.Service, overrides map[string]string) map[string]strin
 	// The variables ui_port and udp_port_range publish from keep their default when
 	// left blank or whitespace, as the deploy validation assumes: a blank UDP_PORTS would publish
 	// nothing and hand the node an empty --udp.ports.
+	// A value the catalog constrains with a pattern also keeps its default when
+	// left blank: validateRequired lets a blank one through because "an empty
+	// value falls back to the default". Traffmonetizer's HOME is one: cleared, it
+	// would move the device id off its volume.
 	published := map[string]bool{}
+	for _, item := range svc.Docker.Env {
+		if item.Pattern != "" {
+			published[item.Key] = true
+		}
+	}
 	if ui := svc.Docker.UIPort; ui != nil {
 		published[ui.Env] = true
 	}

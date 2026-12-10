@@ -86,3 +86,25 @@ func TestTraffmonetizerGivesEachCopyItsOwnVolume(t *testing.T) {
 		t.Fatalf("traffmonetizer docker = %+v", tm.Docker)
 	}
 }
+
+// Copy N mounts "<name>-N", so no declared volume may be another's copy name,
+// and no name may appear twice, as app/catalog.py validate_volume_per_copy.
+func TestVolumePerCopyRefusesNamesThatCollideAcrossCopies(t *testing.T) {
+	cases := map[string]struct {
+		volumes []string
+		keep    bool
+	}{
+		"a copy's name":       {[]string{"tm-data:/a", "tm-data-2:/b"}, false},
+		"any copy, any order": {[]string{"tm-data-17:/b", "tm-data:/a"}, false},
+		"one name twice":      {[]string{"tm-data:/a", "tm-data:/b"}, false},
+		"two plain names":     {[]string{"tm-data:/a", "tm-cache:/b"}, true},
+		"not a copy number":   {[]string{"tm-data:/a", "tm-data-b:/b"}, true},
+		"alone":               {[]string{"tm-data-2:/a"}, true},
+	}
+	for name, c := range cases {
+		d := DockerConfig{Volumes: c.volumes, VolumePerCopy: true}
+		if d.PerCopyVolumes() != c.keep {
+			t.Errorf("%s: PerCopyVolumes = %v, want %v (%s)", name, !c.keep, c.keep, d.volumePerCopyProblem())
+		}
+	}
+}
