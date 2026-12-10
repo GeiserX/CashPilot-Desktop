@@ -43,9 +43,9 @@ const now = Date.parse("2026-11-25T12:00:00Z");
 
 // 1. Steps.
 const ids = (path) => firstRunSteps(path).map((s) => s.id).join(",");
-check("lead path steps", ids("lead") === "welcome,mode,runtime", ids("lead"));
-check("no choice yet: same as lead", ids("") === "welcome,mode,runtime", ids(""));
-check("follower path adds Join before Runtime", ids("follower") === "welcome,mode,join,runtime", ids("follower"));
+check("lead path steps", ids("lead") === "welcome,mode,providers,runtime", ids("lead"));
+check("no choice yet: same as lead", ids("") === "welcome,mode,providers,runtime", ids(""));
+check("follower path adds Join before Runtime, and no providers step", ids("follower") === "welcome,mode,join,runtime", ids("follower"));
 {
   const bar = renderGateSteps(firstRunSteps("follower"), "join");
   check("bar counts the steps", bar.includes('aria-label="Step 3 of 4"'), bar);
@@ -53,7 +53,7 @@ check("follower path adds Join before Runtime", ids("follower") === "welcome,mod
   check("one active step", (bar.match(/gate-step active/g) || []).length === 1 && bar.includes('class="gate-step active" data-step="join"'), bar);
   const later = [...firstRunSteps("lead"), { id: "desktop-apps", label: "Desktop apps" }];
   const withVm = renderGateSteps(later, "desktop-apps");
-  check("a later step needs no template change", withVm.includes('aria-label="Step 4 of 4"') && withVm.includes("Desktop apps"), withVm);
+  check("a later step needs no template change", withVm.includes('aria-label="Step 5 of 5"') && withVm.includes("Desktop apps"), withVm);
 }
 
 // 2. The choice.
