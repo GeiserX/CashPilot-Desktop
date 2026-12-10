@@ -713,7 +713,7 @@
   "go.app.settings.driftWarnings.label": "Cảnh báo cần khắc phục",
   "go.app.settings.driftWarnings.help": "Bật theo mặc định. Cảnh báo khi một container đang chạy không còn khớp với những gì một lần triển khai lại sẽ tạo từ danh mục hiện tại (một quyền, thiết bị, cổng, mount hoặc cài đặt được thêm từ đó). Đặt thành false để tắt cảnh báo.",
   "go.app.settings.updateCheck.label": "Kiểm tra cập nhật",
-  "go.app.settings.updateCheck.help": "Bật theo mặc định. Mỗi ngày một lần, hỏi GitHub về bản phát hành CashPilotClub Desktop mới nhất và hiện thông báo khi có bản mới. Không gửi gì về bạn hay máy tính này, và không bao giờ cài đặt gì. Đặt thành false để dừng yêu cầu.",
+  "go.app.settings.updateCheck.help": "Bật theo mặc định. Mỗi ngày một lần, hỏi GitHub về bản phát hành CashPilotClub Desktop mới nhất và hiện thông báo khi có bản mới. Yêu cầu không chứa thông tin nào về bạn, nhưng GitHub thấy địa chỉ IP của bạn, như với mọi yêu cầu web. Không bao giờ cài đặt gì. Đặt thành false để dừng yêu cầu.",
   "go.app.settings.isolation.label": "Cách ly LAN",
   "go.app.settings.tz.label": "Múi giờ hệ thống",
   "go.app.settings.tz.help": "Múi giờ được truyền cho các worker được quản lý và sự kiện đồng bộ di động sau này.",

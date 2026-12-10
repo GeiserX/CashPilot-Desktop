@@ -713,7 +713,7 @@
   "go.app.settings.driftWarnings.label": "Düzeltilmeli uyarıları",
   "go.app.settings.driftWarnings.help": "Varsayılan olarak açık. Çalışan bir konteyner, geçerli katalogdan yapılacak bir yeniden dağıtımın oluşturacağıyla artık eşleşmediğinde uyarır (o zamandan beri eklenen bir yetenek, cihaz, port, bağlama veya ayar). Uyarıları kapatmak için false yapın.",
   "go.app.settings.updateCheck.label": "Güncelleme denetimi",
-  "go.app.settings.updateCheck.help": "Varsayılan olarak açık. Günde bir kez GitHub'a en yeni CashPilotClub Desktop sürümünü sorar ve yeni bir sürüm çıktığında bir not gösterir. Sizin veya bu bilgisayar hakkında hiçbir şey göndermez ve hiçbir şey yüklemez. İsteği durdurmak için false yapın.",
+  "go.app.settings.updateCheck.help": "Varsayılan olarak açık. Günde bir kez GitHub'a en yeni CashPilotClub Desktop sürümünü sorar ve yeni bir sürüm çıktığında bir not gösterir. İstek sizinle ilgili hiçbir bilgi içermez, ancak her web isteğinde olduğu gibi GitHub IP adresinizi görür. Hiçbir şey yüklemez. İsteği durdurmak için false yapın.",
   "go.app.settings.isolation.label": "LAN yalıtımı",
   "go.app.settings.tz.label": "Sistem saat dilimi",
   "go.app.settings.tz.help": "Gelecekteki yönetilen worker'lara ve mobil eşitleme olaylarına aktarılan saat dilimi.",

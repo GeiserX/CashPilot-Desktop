@@ -5,7 +5,7 @@
 //
 //   node scripts/release_notice_check.mjs      # against ./.harness-build
 
-import { renderReleaseNotice } from "../.harness-build/render/release_notice.js";
+import { releaseNoticeChange, renderReleaseNotice } from "../.harness-build/render/release_notice.js";
 import { setLocale } from "../.harness-build/render/i18n.js";
 
 let failures = 0;
@@ -37,6 +37,17 @@ check("is never a modal", !/<dialog|modal|aria-modal/i.test(html), html);
 const hostile = renderReleaseNotice({version: '2.4.0"><script>x</script>', url: 'https://x/"><img src=x onerror=y>'});
 check("escapes the version", !hostile.includes("<script>"), hostile);
 check("escapes the url", !hostile.includes("<img"), hostile);
+
+
+// A redraw of only the top bar (updateRuntimeChrome) asks what to do with the note.
+const shown = {version: "2.4.0", url};
+check("nothing shown, nothing new: keep", releaseNoticeChange(null, null).action === "keep");
+check("a new release while nothing is shown: replace", releaseNoticeChange(null, shown).action === "replace");
+check("the html it puts in is the note", releaseNoticeChange(null, shown).html === html.trim(), JSON.stringify(releaseNoticeChange(null, shown)));
+check("the same release again: keep the element", releaseNoticeChange(shown, {version: "2.4.0", url}).action === "keep");
+check("a newer release: replace", releaseNoticeChange(shown, {version: "2.5.0", url: url.replace("2.4.0", "2.5.0")}).action === "replace");
+check("dismissed or turned off: remove", releaseNoticeChange(shown, null).action === "remove");
+check("an unusable notice: remove", releaseNoticeChange(shown, {version: "2.4.0", url: ""}).action === "remove");
 
 setLocale("es", {});
 check("a locale without the strings falls back to English", renderReleaseNotice({version: "2.4.0", url}).includes("CashPilotClub Desktop 2.4.0 is out"));

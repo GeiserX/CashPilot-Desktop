@@ -713,7 +713,7 @@
   "go.app.settings.driftWarnings.label": "“需要修复”警告",
   "go.app.settings.driftWarnings.help": "默认开启。当正在运行的容器与按当前目录重新部署所构建的内容不再一致时（此后新增了权限、设备、端口、挂载或设置）发出警告。设为 false 可关闭这些警告。",
   "go.app.settings.updateCheck.label": "更新检查",
-  "go.app.settings.updateCheck.help": "默认开启。每天一次向 GitHub 查询 CashPilotClub Desktop 的最新版本，有新版本时显示提示。不会发送任何关于你或这台电脑的信息，也绝不会安装任何东西。设为 false 可停止该请求。",
+  "go.app.settings.updateCheck.help": "默认开启。每天一次向 GitHub 查询 CashPilotClub Desktop 的最新版本，有新版本时显示提示。请求中不含任何关于你的信息，但和任何网页请求一样，GitHub 能看到你的 IP 地址。绝不会安装任何东西。设为 false 可停止该请求。",
   "go.app.settings.isolation.label": "局域网隔离",
   "go.app.settings.tz.label": "系统时区",
   "go.app.settings.tz.help": "传递给今后受管理的工作节点和移动端同步事件的时区。",
