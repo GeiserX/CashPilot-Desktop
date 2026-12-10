@@ -156,6 +156,10 @@ code { color: var(--text-primary); }
 .muted, .subtitle { color: var(--text-muted); }
 .text-warn { color: var(--warning) !important; }
 .text-fail { color: var(--error) !important; }
+.text-success { color: var(--success) !important; }
+/* Test login under the credential fields (render/credential_check.ts). */
+.credential-check-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 8px 0 4px; }
+.credential-check { margin: 0; font-size: var(--fs-2); }
 .compact-copy { margin: 2px 0 0; font-size: var(--fs-2); }
 .eyebrow { font-size: var(--fs-2); color: var(--text-muted); margin: 0 0 4px; }
 /* Smaller and muted, but next to the link it describes, never only in a footer. */

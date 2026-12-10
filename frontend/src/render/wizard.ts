@@ -17,6 +17,7 @@
 // backend's collector-field map, this machine's hostname and the earnings
 // breakdown the facts strip shows a balance from) and returns HTML.
 
+import { credentialCheckControl } from "./credential_check.js";
 import type { CollectorField, RouteState, ScalingLimit, Service, ServiceEarning, SessionConsent, WorkerTarget } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht } from "./i18n.js";
@@ -93,6 +94,7 @@ export function renderWizardServiceSetup(
   workerTargets?: WorkerTarget[] | null,
   whereDraft?: number | null,
   deployFeedback?: DeployFeedback,
+  credentialChecks?: string[] | null,
 ): string {
   // A custom service runs its saved definition: no credentials, no Image box.
   if (service.custom) return renderCustomServiceCard(service, scaling, instances, deployFeedback);
@@ -142,6 +144,7 @@ export function renderWizardServiceSetup(
           </label>
         `).join("") || `<p class="muted">${ht("wizard.noCredentials")}</p>`}
       </div>
+      ${fields.length ? credentialCheckControl(service.slug, service.name, credentialChecks) : ""}
       ${walletChoiceSection(service, Boolean(deployed))}
       ${instancesSection(service, scaling, instances)}
       ${whereChoiceSection(service, workerTargets, whereDraft)}

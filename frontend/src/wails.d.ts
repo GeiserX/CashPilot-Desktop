@@ -157,6 +157,8 @@ declare module "../wailsjs/go/main/App" {
   export function GetImageUpdates(): Promise<ImageUpdatesView>;
   export function SaveImageUpdates(mode: string, hour: number, apps: Record<string, string>): Promise<ImageUpdateSettings>;
   export function RunImageUpdates(): Promise<void>;
+  // Test login (app_credential_check.go): asks the provider once, saves nothing.
+  export function TestServiceCredentials(slug: string, values: Record<string, string>): Promise<CredentialCheckResult>;
 }
 
 export interface ImageUpdateSettings {
@@ -572,6 +574,14 @@ export interface AppState {
   // The Docker workers the deploy form's Where box offers; null when this computer
   // sends workers no commands (joined, or not accepting workers).
   workerTargets?: WorkerTarget[] | null;
+  // The services whose deploy form has a Test login button.
+  credentialChecks?: string[] | null;
+}
+
+// CredentialCheckResult mirrors the Go collectors.CheckResult (internal/collectors/check.go).
+export interface CredentialCheckResult {
+  outcome: string;
+  retryAfter?: number;
 }
 
 // WorkerTarget mirrors the Go WorkerTarget (lead_workers.go).

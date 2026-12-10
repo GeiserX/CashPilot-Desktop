@@ -13,6 +13,7 @@ import {importers} from '../models';
 import {proxies} from '../models';
 import {securevm} from '../models';
 import {setupresume} from '../models';
+import {collectors} from '../models';
 
 export function AcceptSessionRisk(arg1:string,arg2:string):Promise<Record<string, config.SessionConsent>>;
 
@@ -235,6 +236,8 @@ export function StopServiceCopy(arg1:string,arg2:number):Promise<void>;
 export function SwitchToLead():Promise<main.LeaveResult>;
 
 export function TestProxy(arg1:number):Promise<services.ProxyTestResult>;
+
+export function TestServiceCredentials(arg1:string,arg2:Record<string, string>):Promise<collectors.CheckResult>;
 
 export function UndoStateBackup(arg1:string):Promise<void>;
 
