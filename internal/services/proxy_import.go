@@ -9,8 +9,9 @@ import (
 
 // A pasted list of proxies (proxies.ParseImport), the web app's POST
 // /api/proxies/import (GeiserX/CashPilot#1210). The owner checks the list first and
-// adds nothing until they confirm; Add reads the same text again, so what is added
-// is what the parser reads now, never a list the window kept.
+// adds nothing until they confirm. Add is sent the text and settings that were
+// checked and reads them again, so what is added is what the parser reads now,
+// never a list of lines the window kept.
 
 // importShared are the settings one paste shares across its proxies; the rest come
 // from each line. Clean reads them under the same names as the Add a proxy form.
@@ -63,6 +64,11 @@ func (m *Manager) ImportProxies(text string, values map[string]string, apply boo
 	if _, err := proxies.Clean(proxies.ImportValues(proxies.ImportLine{Kind: "socks5", Host: "example.net", Port: 1}, "x", shared), nil); err != nil {
 		return ProxyImportResult{}, err
 	}
+	// One paste at a time, from the read of the stored proxies to the insert: two
+	// Adds that overlapped would each read the list before the other wrote it, and
+	// both would add every line.
+	m.proxy.importMu.Lock()
+	defer m.proxy.importMu.Unlock()
 	stored, err := m.store.ListProxies()
 	if err != nil {
 		return ProxyImportResult{}, err
@@ -93,7 +99,7 @@ func (m *Manager) ImportProxies(text string, values map[string]string, apply boo
 		d, err := proxies.Clean(proxies.ImportValues(*l, names[l.Number], shared), nil)
 		if err != nil {
 			// Clean's messages name a field, never its value.
-			l.Error = err.Error()
+			l.Refuse(err.Error())
 			continue
 		}
 		raw, err := json.Marshal(d)

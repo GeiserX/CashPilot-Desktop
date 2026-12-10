@@ -13,9 +13,9 @@ import { type FleetSnippet, renderFleetSnippets } from "../render/fleet_snippets
 import { escapeHtml } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { minerRows, minersToDraw, minerTick, renderMiners, tickGate, watchesMiners } from "../render/miners";
-import { fleetRedrawIsCurrent, keepsLiveProxyEditor, proxyListFileRefusal, proxyListValuesFrom, proxyValuesFrom, renderProxiesSection } from "../render/proxies";
+import { fleetRedrawIsCurrent, keepsLiveProxyEditor, openProxyPasting, proxyListAddInput, proxyListCheckDone, proxyListEdited, type ProxyListInput, proxyListFileRefusal, proxyListValuesFrom, type ProxyPasting, proxyPastingForRedraw, proxyValuesFrom, renderProxiesSection } from "../render/proxies";
 import { copyCommandQuestion, workerCopiesSection } from "../render/workercopies";
-import type { AppState, FleetState, MinerSnapshot, ProxiesState, ProxyImportResult, ProxyView } from "../wails";
+import type { AppState, FleetState, MinerSnapshot, ProxiesState, ProxyView } from "../wails";
 
 let proxyDeployStatus: DeployStatus | undefined;
 
@@ -25,9 +25,10 @@ let proxyEditing: ProxyView | "new" | null = null;
 
 let proxiesState: ProxiesState | null = null;
 
-// The open Add many proxies box and its last Check the list, or null when it is
-// closed. The pasted text lives only in the box's form, which a redraw carries over.
-let proxyPasting: { result: ProxyImportResult | null } | null = null;
+// The open Add many proxies box, its last Check the list and what that check was sent,
+// or null when it is closed. The pasted text lives in the box's form, which a redraw
+// carries over, and in the check it was sent with.
+let proxyPasting: ProxyPasting | null = null;
 
 function metricCard(label: string, value: string, caption: string) {
   return `
@@ -66,6 +67,7 @@ export async function renderFleet() {
   // The open proxy editor's typed values live only in the DOM; see keepsLiveProxyEditor.
   const liveEditor = document.querySelector<HTMLFormElement>("[data-proxy-editor]");
   const livePaste = document.querySelector<HTMLFormElement>("[data-proxy-list-form]");
+  proxyPasting = proxyPastingForRedraw(proxyPasting, livePaste !== null);
   const shownMiners = minersToDraw(fleetMinersLast, fleet);
   root.innerHTML = withChrome(`
     <div class="app-layout">
@@ -218,6 +220,7 @@ export function redrawFleetProxies(current: AppState) {
   if (!panel || !proxiesState) return;
   const liveEditor = panel.querySelector<HTMLFormElement>("[data-proxy-editor]");
   const livePaste = panel.querySelector<HTMLFormElement>("[data-proxy-list-form]");
+  proxyPasting = proxyPastingForRedraw(proxyPasting, livePaste !== null);
   const chosen = [...panel.querySelectorAll<HTMLSelectElement>("[data-proxy-run] select")].map((select) => select.value);
   const holder = document.createElement("div");
   holder.innerHTML = renderProxiesSection(proxiesState, proxyEditing, proxyDeployStatus, current.runtime, proxyPasting);
@@ -250,7 +253,7 @@ function keepLivePaste(live: HTMLFormElement | null, scope: ParentNode) {
 }
 
 // The paste box's text and settings, as the backend reads them.
-function pasteValues(): { text: string; values: Record<string, string> } {
+function pasteValues(): ProxyListInput {
   const form = document.querySelector<HTMLFormElement>("[data-proxy-list-form]");
   const fields: Record<string, string> = {};
   form?.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("[data-proxy-list-field]").forEach((el) => {
@@ -266,8 +269,7 @@ function wirePaste() {
   const form = document.querySelector<HTMLFormElement>("[data-proxy-list-form]");
   if (!form) return;
   const stale = () => {
-    if (!proxyPasting?.result) return;
-    proxyPasting.result = null;
+    proxyPasting = proxyListEdited(proxyPasting);
     const preview = document.querySelector<HTMLElement>("[data-proxy-list-preview]");
     if (preview) preview.innerHTML = "";
   };
@@ -285,7 +287,10 @@ function wirePaste() {
       return;
     }
     const text = form.querySelector<HTMLTextAreaElement>('[data-proxy-list-field="text"]');
-    if (text) text.value = await file.text();
+    if (!text) return;
+    text.value = await file.text();
+    // Setting the value fires no input event; the check before the read is stale too.
+    stale();
   });
 }
 
@@ -302,20 +307,29 @@ function wireProxies() {
   on("[data-proxy-edit]", (b) => { proxyEditing = proxyById(Number(b.dataset.proxyEdit)); });
   on("[data-proxy-cancel]", () => { proxyEditing = null; });
   wirePaste();
-  on("[data-proxy-list-open]", () => { proxyPasting = { result: null }; });
+  on("[data-proxy-list-open]", () => { proxyPasting = openProxyPasting(); });
   on("[data-proxy-list-cancel]", () => { proxyPasting = null; });
-  // Check adds nothing; the redraw shows its table under the live form.
+  // Check adds nothing; the redraw shows its table under the live form. A result for
+  // a list the owner changed while it ran is dropped.
   on("[data-proxy-list-check]", async () => {
-    const { text, values } = pasteValues();
-    const result = await CheckProxyList(text, values);
-    if (proxyPasting) proxyPasting.result = result;
+    const sent = pasteValues();
+    const result = await CheckProxyList(sent.text, sent.values);
+    proxyPasting = proxyListCheckDone(proxyPasting, sent, pasteValues(), result);
   });
-  // Add reads the same list again and adds every ready line, or none.
+  // Add sends the list and settings that were checked, never the form read again, and
+  // runs once: a second click while it runs adds nothing.
   on("[data-proxy-list-add]", async () => {
-    const { text, values } = pasteValues();
-    const result = await AddProxyList(text, values);
-    proxyPasting = null;
-    showInfoToast({scope: "proxies", message: t("proxies.import.added", {n: result.counts.added})});
+    const input = proxyListAddInput(proxyPasting);
+    if (!input || !proxyPasting) return;
+    proxyPasting = { ...proxyPasting, adding: true };
+    try {
+      const result = await AddProxyList(input.text, input.values);
+      proxyPasting = null;
+      showInfoToast({scope: "proxies", message: t("proxies.import.added", {n: result.counts.added})});
+    } finally {
+      // A failed Add leaves the checked list in place, ready to try again.
+      if (proxyPasting) proxyPasting = { ...proxyPasting, adding: false };
+    }
   });
   on("[data-proxy-save]", async () => {
     const form = document.querySelector<HTMLFormElement>("[data-proxy-editor]");

@@ -11,6 +11,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 )
@@ -352,5 +354,140 @@ func TestImportValuesGoThroughClean(t *testing.T) {
 		d.Username != importUser || d.Password != importPassword || d.CapGB == nil || *d.CapGB != 5 ||
 		d.ResetDay == nil || *d.ResetDay != 3 || !d.Rotating {
 		t.Fatalf("%+v", d)
+	}
+}
+
+// A refused line's view names its number, kind and why, and nothing it read: on a
+// line that did not parse, what was read as the host can be a user name or a
+// password.
+func TestImportARefusedLineShowsNoneOfItsText(t *testing.T) {
+	for _, text := range []string{
+		"socks5://alice:s3cret:gate.example.net:7000",
+		"alice@gate.example.net:8080",
+		"user pa55word:8080",
+		"sk_live_TOKEN123@gate.example.net:8080",
+		"user:pa55word",
+	} {
+		t.Run(text, func(t *testing.T) {
+			l := importOne(t, text, "socks5")
+			if l.Error == "" || l.OK() {
+				t.Fatalf("the line must be refused: %+v", l)
+			}
+			if l.Host != "" || l.Port != 0 || l.Username != "" || l.Password != "" {
+				t.Fatalf("a refused line keeps nothing it read: %+v", l)
+			}
+			view := l.View()
+			if view.Host != "" || view.Port != 0 || view.HasUser || view.HasPassword {
+				t.Fatalf("%+v", view)
+			}
+			why := view.Error
+			view.Error = "" // checked on its own: its own words may say "user"
+			raw, err := json.Marshal(view)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, part := range []string{"alice", "s3cret", "gate", "example.net", "pa55word", "TOKEN123", "sk_live", "7000", "8080"} {
+				if strings.Contains(why, part) {
+					t.Fatalf("the error quotes %q: %q", part, why)
+				}
+				if strings.Contains(string(raw), part) {
+					t.Fatalf("the view holds %q: %s", part, raw)
+				}
+			}
+			if strings.Contains(string(raw), "user ") || strings.Contains(string(raw), "sk_") {
+				t.Fatalf("the view holds the line: %s", raw)
+			}
+		})
+	}
+}
+
+// importNamesWithin is ImportNames, failed when it has not returned in a few seconds:
+// a name loop that never ends must fail the test, not hang it.
+func importNamesWithin(t *testing.T, lines []ImportLine, prefix string, taken []string) map[int]string {
+	t.Helper()
+	done := make(chan map[int]string, 1)
+	go func() { done <- ImportNames(lines, prefix, taken) }()
+	select {
+	case names := <-done:
+		return names
+	case <-time.After(5 * time.Second):
+		t.Fatal("ImportNames did not return")
+		return nil
+	}
+}
+
+func TestImportALongHostStillGetsANewNameForEachLine(t *testing.T) {
+	host := strings.Repeat("a", 70) + ".example.net" // 82 characters: host:port alone is past 80
+	base := host + ":8080"
+	lines, err := ParseImport(host+":8080:user-sid-a:pw\n"+host+":8080:user-sid-b:pw\n"+host+":8080:user-sid-c:pw", "socks5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range lines {
+		if !l.OK() {
+			t.Fatalf("%+v", l)
+		}
+	}
+	check := func(names map[int]string, wantSuffixes []string) {
+		t.Helper()
+		seen := map[string]bool{}
+		for i, suffix := range wantSuffixes {
+			name := names[i+1]
+			if seen[name] || utf8.RuneCountInString(name) > 80 || !strings.HasSuffix(name, suffix) || !strings.HasPrefix(base, strings.TrimSuffix(name, suffix)) {
+				t.Fatalf("line %d: %q (want a new name of at most 80 ending %q): %v", i+1, name, suffix, names)
+			}
+			seen[name] = true
+		}
+	}
+	// Two session users on one long host.
+	check(importNamesWithin(t, lines, "", nil), []string{"", " #2", " #3"})
+	// The cut name is already a stored proxy's.
+	check(importNamesWithin(t, lines, "", []string{base[:80]}), []string{" #2", " #3", " #4"})
+	// A base of 78 characters: " #2" and " #3" must not both cut to "base #".
+	host78 := strings.Repeat("b", 65) + ".example.net"
+	lines, err = ParseImport(host78+":1:u1:p\n"+host78+":1:u2:p\n"+host78+":1:u3:p", "socks5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := importNamesWithin(t, lines, "", nil)
+	if len(names) != 3 || names[2] == names[3] || !strings.HasSuffix(names[2], " #2") || !strings.HasSuffix(names[3], " #3") {
+		t.Fatalf("%v", names)
+	}
+	// A prefix of 60 characters with many taken numbers keeps its number too.
+	prefix := strings.Repeat("p", 70)
+	names = importNamesWithin(t, lines, prefix, []string{strings.Repeat("p", 60) + " 1"})
+	if names[1] != strings.Repeat("p", 60)+" 2" || names[3] != strings.Repeat("p", 60)+" 4" {
+		t.Fatalf("%v", names)
+	}
+}
+
+// A run of bytes that are not UTF-8 gives one U+FFFD per byte, as Python's unquote
+// does, so the same pasted password is the same on Desktop and on the web.
+func TestImportUnquoteReplacesEachBadByteAsPythonDoes(t *testing.T) {
+	for in, want := range map[string]string{
+		"p%FF%FE":      "p��",
+		"p%FF":         "p�",
+		"p%FF%FF":      "p��",
+		"%E2%82x":      "�x",  // a cut-off sequence is one error
+		"%ED%A0%80":    "���", // a surrogate is three
+		"%C0%AF":       "��",
+		"caf%C3%A9%F0": "café�",
+		"%E2%82%AC%80": "€�",
+		"%F4%90%80%80": "\ufffd\ufffd\ufffd\ufffd", // past U+10FFFF
+		"%F0%9F%98":    "\ufffd",                   // an emoji cut short
+		"100%":         "100%",
+		"%zz%41":       "%zzA",
+	} {
+		if got := unquote(in); got != want {
+			t.Errorf("unquote(%q) = %+q, want %+q", in, got, want)
+		}
+	}
+	// So two passwords Python reads apart are two exits here too.
+	lines, err := ParseImport("socks5://u:p%FF@gate.example.net:1\nsocks5://u:p%FF%FF@gate.example.net:1", "socks5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !lines[0].OK() || !lines[1].OK() {
+		t.Fatalf("%+v", lines)
 	}
 }

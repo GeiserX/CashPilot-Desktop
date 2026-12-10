@@ -12,7 +12,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/proxies"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
@@ -169,5 +171,77 @@ func TestImportProxiesUsesTheDefaultKind(t *testing.T) {
 	view, err := m.view(out.Added[0].ID)
 	if err != nil || view.Kind != "http" || view.Name != "203.0.113.30:3128" {
 		t.Fatalf("%+v %v", view, err)
+	}
+}
+
+// Two Adds of one list at once (a double click, two windows) add it once: each reads
+// the stored proxies only after the other has written them.
+func TestImportProxiesTwoAddsAtOnceAddTheListOnce(t *testing.T) {
+	m, _, st := newProxyManager(t)
+	var wg sync.WaitGroup
+	added := make([]int, 2)
+	errs := make([]error, 2)
+	for i := range added {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			out, err := m.ImportProxies(importTestList, map[string]string{}, true)
+			added[i], errs[i] = out.Counts.Added, err
+		}()
+	}
+	wg.Wait()
+	if errs[0] != nil || errs[1] != nil {
+		t.Fatal(errs)
+	}
+	stored, _ := st.ListProxies()
+	if added[0]+added[1] != 3 || len(stored) != 3 {
+		t.Fatalf("added %v, %d stored; want the list once (3)", added, len(stored))
+	}
+}
+
+// A host past 80 characters, pasted again with another session user, gets a new name
+// rather than looping on the cut one, and its refused neighbours show nothing they read.
+func TestImportProxiesALongHostGetsANewNameAndARefusedLineShowsNothing(t *testing.T) {
+	m, _, _ := newProxyManager(t)
+	host := strings.Repeat("a", 70) + ".example.net"
+	run := func(text string) ProxyImportResult {
+		t.Helper()
+		type answer struct {
+			out ProxyImportResult
+			err error
+		}
+		done := make(chan answer, 1)
+		go func() {
+			out, err := m.ImportProxies(text, map[string]string{}, true)
+			done <- answer{out, err}
+		}()
+		select {
+		case a := <-done:
+			if a.err != nil {
+				t.Fatal(a.err)
+			}
+			return a.out
+		case <-time.After(10 * time.Second):
+			t.Fatal("ImportProxies did not return")
+			return ProxyImportResult{}
+		}
+	}
+	first := run(host + ":8080:user-sid-a:pw")
+	second := run(host + ":8080:user-sid-b:pw\n" + host + ":8080:user-sid-c:pw\nalice@gate.example.net:8080")
+	if first.Counts.Added != 1 || second.Counts.Added != 2 || second.Counts.Error != 1 {
+		t.Fatalf("%+v / %+v", first.Counts, second.Counts)
+	}
+	names := map[string]bool{}
+	for _, a := range append(first.Added, second.Added...) {
+		view, err := m.view(a.ID)
+		if err != nil || names[view.Name] || len([]rune(view.Name)) > 80 {
+			t.Fatalf("%+v %v (names so far %v)", view, err, names)
+		}
+		names[view.Name] = true
+	}
+	refused := second.Lines[2]
+	raw, _ := json.Marshal(refused)
+	if refused.Host != "" || refused.Port != 0 || strings.Contains(string(raw), "alice") || strings.Contains(string(raw), "gate.example") {
+		t.Fatalf("a refused line shows what it read: %s", raw)
 	}
 }

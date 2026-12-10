@@ -224,6 +224,69 @@ export function proxyListFileRefusal(bytes: number): string {
   return bytes > PROXY_LIST_MAX_CHARS * 4 ? t("go.proxies.import.tooLong", { n: PROXY_LIST_MAX_CHARS }) : "";
 }
 
+/** A pasted list and its box's settings, as Check and Add send them. */
+export interface ProxyListInput {
+  text: string;
+  values: Record<string, string>;
+}
+
+/**
+ * The open Add many proxies box: its last Check the list, the exact list and settings
+ * that check was sent (Add sends these, never the form read again), and whether an
+ * Add runs now.
+ */
+export interface ProxyPasting {
+  result: ProxyImportResult | null;
+  checked: ProxyListInput | null;
+  adding: boolean;
+}
+
+/** A box just opened: nothing checked, nothing running. */
+export function openProxyPasting(): ProxyPasting {
+  return { result: null, checked: null, adding: false };
+}
+
+/** Whether two inputs are the same list with the same settings. */
+export function sameProxyListInput(a: ProxyListInput, b: ProxyListInput): boolean {
+  if (a.text !== b.text) return false;
+  const keys = [...new Set([...Object.keys(a.values), ...Object.keys(b.values)])];
+  return keys.every((k) => a.values[k] === b.values[k]);
+}
+
+/**
+ * The box once a Check comes back. sent is what the check was sent and now what the
+ * form holds as it returns: when the owner changed the list or a setting meanwhile,
+ * the result describes a list that is no longer there, so it is dropped.
+ */
+export function proxyListCheckDone(pasting: ProxyPasting | null, sent: ProxyListInput, now: ProxyListInput, result: ProxyImportResult): ProxyPasting | null {
+  if (!pasting) return null;
+  if (!sameProxyListInput(sent, now)) return { ...pasting, result: null, checked: null };
+  return { ...pasting, result, checked: { text: sent.text, values: { ...sent.values } } };
+}
+
+/**
+ * What Add sends: the list and settings the shown check was sent, or null when there
+ * is no check to add or an Add already runs (a double click adds once).
+ */
+export function proxyListAddInput(pasting: ProxyPasting | null): ProxyListInput | null {
+  if (!pasting || pasting.adding || !pasting.result || !pasting.checked) return null;
+  return pasting.checked;
+}
+
+/** The box once its list or a setting changed: the last check no longer holds. */
+export function proxyListEdited(pasting: ProxyPasting | null): ProxyPasting | null {
+  return pasting && { ...pasting, result: null, checked: null };
+}
+
+/**
+ * The box as a redraw finds it. With no live form to carry over (the owner left
+ * Fleet and came back), the fresh form is empty, so a check of the list it held is
+ * dropped: a preview is only ever drawn beside the list it describes.
+ */
+export function proxyPastingForRedraw(pasting: ProxyPasting | null, hasLiveForm: boolean): ProxyPasting | null {
+  return pasting && !hasLiveForm && !pasting.adding ? proxyListEdited(pasting) : pasting;
+}
+
 /** A line's check: why it is refused, which line or proxy it repeats, or ready. */
 function proxyListCheck(line: ProxyImportLine, proxies: ProxyView[]): string {
   if (line.error) return `<span class="badge tone-fail">${escapeHtml(line.error)}</span>`;
@@ -241,14 +304,14 @@ function proxyListCheck(line: ProxyImportLine, proxies: ProxyView[]): string {
  * its check; then Add for the ready lines. proxies are the stored ones, to name the
  * proxy a line repeats.
  */
-export function renderProxyListPreview(result: ProxyImportResult, proxies: ProxyView[]): string {
+export function renderProxyListPreview(result: ProxyImportResult, proxies: ProxyView[], adding = false): string {
   const set = (on: boolean) => (on ? ht("proxies.import.set") : ht("proxies.import.none"));
   const rows = (result.lines || []).map((x) => `
         <tr data-proxy-list-line="${x.line}">
           <td>${x.line}</td>
           <td>${x.kind ? escapeHtml(kindLabel(x.kind)) : ""}</td>
-          <td><code>${escapeHtml(x.host)}</code></td>
-          <td>${x.port ? x.port : ""}</td>
+          <td><code>${x.error ? "" : escapeHtml(x.host)}</code></td>
+          <td>${x.port && !x.error ? x.port : ""}</td>
           <td>${set(x.hasUser)}</td>
           <td>${set(x.hasPassword)}</td>
           <td>${proxyListCheck(x, proxies)}</td>
@@ -262,16 +325,16 @@ export function renderProxyListPreview(result: ProxyImportResult, proxies: Proxy
       </table></div>
       <p class="muted compact-copy">${ht("proxies.import.secretsNote")} ${ht("proxies.import.termsNote")}</p>
       <div class="actions left">
-        <button class="primary" data-proxy-list-add type="button"${c.ok ? "" : " disabled"}>${c.ok ? ht("proxies.import.add", { n: c.ok }) : ht("proxies.import.nothing")}</button>
+        <button class="primary" data-proxy-list-add type="button"${c.ok && !adding ? "" : " disabled"}>${c.ok ? ht("proxies.import.add", { n: c.ok }) : ht("proxies.import.nothing")}</button>
       </div>`;
 }
 
 /**
  * The Add many proxies box. Its boxes are drawn empty: across a redraw the screen
  * keeps the live form, as it keeps the proxy editor, so a pasted list is not lost.
- * result is the last Check the list, or null.
+ * result is the last Check the list, or null; adding is whether its Add runs now.
  */
-export function renderProxyList(result: ProxyImportResult | null, proxies: ProxyView[]): string {
+export function renderProxyList(result: ProxyImportResult | null, proxies: ProxyView[], adding = false): string {
   const field = (name: string, label: string, attrs: string, help = "") => `
           <label>
             <span>${escapeHtml(label)}</span>
@@ -305,7 +368,7 @@ export function renderProxyList(result: ProxyImportResult | null, proxies: Proxy
           <button class="secondary" data-proxy-list-cancel type="button">${ht("proxies.cancel")}</button>
         </div>
       </form>
-      <div data-proxy-list-preview aria-live="polite">${result ? renderProxyListPreview(result, proxies) : ""}</div>
+      <div data-proxy-list-preview aria-live="polite">${result ? renderProxyListPreview(result, proxies, adding) : ""}</div>
     </div>`;
 }
 
@@ -334,7 +397,7 @@ export function keepsLiveProxyEditor(liveId: string | null | undefined, freshId:
  * Run a copy and Start wait for it, with the way to Runtime beside them. pasting is
  * the open Add many proxies box with its last check, or null when it is closed.
  */
-export function renderProxiesSection(state: ProxiesState, editing: ProxyView | "new" | null, deployStatus?: DeployStatus, runtime?: Pick<RuntimeInput, "available" | "reason">, pasting: { result: ProxyImportResult | null } | null = null): string {
+export function renderProxiesSection(state: ProxiesState, editing: ProxyView | "new" | null, deployStatus?: DeployStatus, runtime?: Pick<RuntimeInput, "available" | "reason">, pasting: { result: ProxyImportResult | null; adding?: boolean } | null = null): string {
   const proxies = state.proxies || [];
   const blocked = runtime ? dockerBlocked(runtime) : "";
   const blockedNote = runtime ? dockerBlockedNote(runtime) : "";
@@ -375,7 +438,7 @@ export function renderProxiesSection(state: ProxiesState, editing: ProxyView | "
       <p class="muted">${ht("proxies.intro")} <button class="text-link" data-url="${PROXIES_DOCS_URL}">${ht("proxies.howItWorks")}</button></p>
       ${state.tunnelImageError ? `<p class="tip">${escapeHtml(state.tunnelImageError)}</p>` : ""}
       ${editor}
-      ${pasting ? renderProxyList(pasting.result, proxies) : ""}
+      ${pasting ? renderProxyList(pasting.result, proxies, pasting.adding ?? false) : ""}
       ${runForm}
       ${proxies.length ? blockedNote : ""}
       <div class="deploy-panel" data-proxy-deploy-status aria-live="polite">${deployStatus ? deployNotice(deployStatus.kind, deployStatus.text) : ""}</div>

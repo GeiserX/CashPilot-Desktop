@@ -96,6 +96,14 @@ type ImportLine struct {
 	DuplicateOfProxy int64
 }
 
+// Refuse marks the line refused for why and forgets what was read from it, so its
+// view names no host, port, user or password: on a line that did not parse, what
+// was read as the host can be a user name or a password.
+func (l *ImportLine) Refuse(why string) {
+	l.Error = why
+	l.Host, l.Port, l.Username, l.Password = "", 0, "", ""
+}
+
 // OK is whether the line is ready to add.
 func (l ImportLine) OK() bool {
 	return l.Error == "" && l.DuplicateOfLine == 0 && l.DuplicateOfProxy == 0
@@ -194,7 +202,8 @@ func partition(s, sep string) (string, bool, string) {
 
 // unquote decodes %XX escapes as Python's urllib.parse.unquote does: a "%" that
 // starts no valid escape is kept as written, "+" stays "+", and bytes that are not
-// UTF-8 become U+FFFD.
+// UTF-8 become U+FFFD, one for each byte that can start no sequence and one for each
+// cut-off sequence, as Python's "replace" error handler gives.
 func unquote(s string) string {
 	if !strings.Contains(s, "%") {
 		return s
@@ -223,7 +232,65 @@ func unquote(s string) string {
 		}
 		out = append(out, s[i])
 	}
-	return strings.ToValidUTF8(string(out), "\ufffd")
+	return replaceInvalidUTF8(out)
+}
+
+// replaceInvalidUTF8 is b decoded as Python's bytes.decode("utf-8", "replace") does.
+// strings.ToValidUTF8 would give one U+FFFD for a whole run of bad bytes, so "p%FF%FE"
+// would read as another password than the web app reads.
+func replaceInvalidUTF8(b []byte) string {
+	if utf8.Valid(b) {
+		return string(b)
+	}
+	var sb strings.Builder
+	sb.Grow(len(b) + 8)
+	for i := 0; i < len(b); {
+		r, size := utf8.DecodeRune(b[i:])
+		if r != utf8.RuneError || size > 1 {
+			sb.WriteRune(r)
+			i += size
+			continue
+		}
+		// The longest start of a valid sequence (its maximal subpart) is one error.
+		sb.WriteRune(utf8.RuneError)
+		i += utf8MaximalSubpart(b[i:])
+	}
+	return sb.String()
+}
+
+// utf8MaximalSubpart is how many bytes at the start of b, which hold no valid rune,
+// make one error: the lead byte and the continuation bytes that could still have
+// finished it, at least 1 (Unicode's "maximal subpart", which Python follows).
+func utf8MaximalSubpart(b []byte) int {
+	lead := b[0]
+	var need int
+	lo, hi := byte(0x80), byte(0xBF)
+	switch {
+	case lead >= 0xC2 && lead <= 0xDF:
+		need = 1
+	case lead == 0xE0:
+		need, lo = 2, 0xA0
+	case lead >= 0xE1 && lead <= 0xEC, lead == 0xEE, lead == 0xEF:
+		need = 2
+	case lead == 0xED:
+		need, hi = 2, 0x9F
+	case lead == 0xF0:
+		need, lo = 3, 0x90
+	case lead >= 0xF1 && lead <= 0xF3:
+		need = 3
+	case lead == 0xF4:
+		need, hi = 3, 0x8F
+	default:
+		return 1
+	}
+	n := 1
+	for ; n <= need && n < len(b); n++ {
+		c := b[n]
+		if n == 1 && (c < lo || c > hi) || n > 1 && (c < 0x80 || c > 0xBF) {
+			break
+		}
+	}
+	return n
 }
 
 func parseImportURL(number int, scheme, rest string) ImportLine {
@@ -427,6 +494,11 @@ func ParseImport(text, defaultKind string) ([]ImportLine, error) {
 		if line.Error == "" && line.Password != "" && line.Username == "" {
 			line.Error = i18n.T("go.proxies.import.passwordWithoutUser")
 		}
+		if line.Error != "" {
+			// A refused line shows only its number, its kind and why: what was read as
+			// its host can be a user name, a token or a password.
+			line.Refuse(line.Error)
+		}
 		if line.Error == "" {
 			if first, ok := seen[line.Key()]; ok {
 				line.DuplicateOfLine = first
@@ -487,9 +559,19 @@ func ImportNames(lines []ImportLine, prefix string, taken []string) map[int]stri
 	for _, n := range taken {
 		used[strings.ToLower(n)] = true
 	}
-	firstFree := func(build func(n int) string) string {
+	// The base is cut before the suffix goes on, so each n gives another name: cut
+	// after, a base of 80 characters or more would give the same name for every n and
+	// this loop would never end.
+	firstFree := func(base string, numberFirst bool) string {
 		for n := 1; ; n++ {
-			name := truncate(build(n), 80)
+			suffix := ""
+			switch {
+			case numberFirst:
+				suffix = " " + strconv.Itoa(n)
+			case n > 1:
+				suffix = " #" + strconv.Itoa(n)
+			}
+			name := truncate(base, 80-utf8.RuneCountInString(suffix)) + suffix
 			if !used[strings.ToLower(name)] {
 				used[strings.ToLower(name)] = true
 				return name
@@ -502,16 +584,10 @@ func ImportNames(lines []ImportLine, prefix string, taken []string) map[int]stri
 			continue
 		}
 		if prefix != "" {
-			out[l.Number] = firstFree(func(n int) string { return prefix + " " + strconv.Itoa(n) })
+			out[l.Number] = firstFree(prefix, true)
 			continue
 		}
-		base := l.Host + ":" + strconv.Itoa(l.Port)
-		out[l.Number] = firstFree(func(n int) string {
-			if n == 1 {
-				return base
-			}
-			return base + " #" + strconv.Itoa(n)
-		})
+		out[l.Number] = firstFree(l.Host+":"+strconv.Itoa(l.Port), false)
 	}
 	return out
 }

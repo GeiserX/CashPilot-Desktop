@@ -120,17 +120,21 @@ is refused rather than guessed: write it as a URL.
 
 **Check the list** reads every line and adds nothing. The table shows the
 type, host and port of each line, whether it has a user and a password (never
-their values), and why a line is refused. A line with the same host, port,
+their values), and why a line is refused. A refused line shows only its
+number, its type and why: what was read as its host could be a user name or a
+password. A line with the same host, port,
 user and password as an earlier line, or as a proxy you already added, is
 marked as such and skipped. Another user or another password on the same
 server is another proxy: sellers put a sticky session or a country in either.
 **Add** then adds every ready line in one step, with the cap, stop
 percentage, reset day and **Rotating exit IP** you set for the list. If
 adding fails part way, none are added. A change to the list or its settings
-after the check clears the table, so **Add** only adds a list you checked.
+after the check clears the table, and **Add** sends the list and settings that
+were checked, so it only adds a list you checked, and adds it once.
 
 Each proxy is named after the **Name** you give, with a number, or after its
-host and port. A number a proxy you already have uses is skipped. A name never
+host and port, cut so that the number always fits in 80 characters. A number
+a proxy you already have uses is skipped. A name never
 holds the user, since a seller's user name can carry your account or session
 id. Users and passwords are stored encrypted, as for a proxy added by hand.
 
