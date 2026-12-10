@@ -196,6 +196,7 @@ func TestRenderDryRunOnTheNextReleasesAssets(t *testing.T) {
 	}
 
 	cask := readRoot(caskPath)
+	checkCaskKeepsTheHelperOnUpgrade(t, "rendered cask", cask)
 	if m := caskVerRe.FindStringSubmatch(cask); m == nil || m[1] != renderVer {
 		t.Errorf("cask version %v; want %s", m, renderVer)
 	}
