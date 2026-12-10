@@ -218,7 +218,7 @@ func TestEveryPublishedAssetHasALabel(t *testing.T) {
 	if len(labels) == 0 {
 		t.Fatal(`found no "Label the release files" step with file|label lines in the publish job`)
 	}
-	want := append(publishedAssets(t, workflow), "SHA256SUMS")
+	want := append(publishedAssets(t, workflow), "SHA256SUMS", provenanceAsset)
 	for _, a := range want {
 		label, ok := labels[a]
 		if !ok {
@@ -247,6 +247,74 @@ func TestEveryPublishedAssetHasALabel(t *testing.T) {
 	}
 	if !strings.Contains(labels["CashPilot-Desktop-windows-amd64-setup.exe"], "installer") {
 		t.Errorf("the Windows installer's label does not say installer: %q", labels["CashPilot-Desktop-windows-amd64-setup.exe"])
+	}
+}
+
+// provenanceAsset is the signed build provenance the release publishes beside
+// its downloads. OpenSSF Scorecard's Signed-Releases check finds provenance on a
+// release by this suffix, .intoto.jsonl, among its assets.
+const provenanceAsset = "CashPilot-Desktop-provenance.intoto.jsonl"
+
+// TestTheReleasePublishesItsProvenance reads the publish job and checks that the
+// release would carry its provenance: the attestation's bundle is written to
+// provenanceAsset, cmd/provenancecheck and gh check that file before the release
+// is created, and the release uploads it. The attestation alone lives only in
+// GitHub's API, which Scorecard and offline users do not read.
+func TestTheReleasePublishesItsProvenance(t *testing.T) {
+	if !strings.HasSuffix(provenanceAsset, ".intoto.jsonl") {
+		t.Fatalf("%s does not end in .intoto.jsonl, the name Scorecard looks for", provenanceAsset)
+	}
+	var wf struct {
+		Jobs struct {
+			Publish struct {
+				Permissions map[string]string
+				Steps       []struct {
+					Name, ID, Uses, Run string
+					Env                 map[string]string
+					With                map[string]string
+				}
+			}
+		}
+	}
+	if err := yaml.Unmarshal([]byte(read(t, workflowPath)), &wf); err != nil {
+		t.Fatal(err)
+	}
+	for perm, want := range map[string]string{"contents": "write", "id-token": "write", "attestations": "write"} {
+		if got := wf.Jobs.Publish.Permissions[perm]; got != want {
+			t.Errorf("the publish job has %s: %q; it needs %q to sign and publish the provenance", perm, got, want)
+		}
+	}
+	path := "artifacts/" + provenanceAsset
+	attest, written, release := -1, -1, -1
+	attestID := ""
+	for i, s := range wf.Jobs.Publish.Steps {
+		switch {
+		case strings.HasPrefix(s.Uses, "actions/attest-build-provenance@"):
+			attest, attestID = i, s.ID
+		case attest >= 0 && attestID != "" &&
+			strings.Contains(s.Env["BUNDLE"], "steps."+attestID+".outputs.bundle-path") &&
+			strings.Contains(s.Run, `> "$prov"`) && strings.Contains(s.Run, "prov="+path) &&
+			strings.Contains(s.Run, "go run ./cmd/provenancecheck -sums artifacts/SHA256SUMS \"$prov\"") &&
+			strings.Contains(s.Run, `gh attestation verify "$f" --bundle "$prov"`):
+			written = i
+		case strings.HasPrefix(s.Uses, "softprops/action-gh-release@"):
+			release = i
+			if !slices.Contains(strings.Fields(s.With["files"]), path) {
+				t.Errorf("the release step does not upload %s; its files are:\n%s", path, s.With["files"])
+			}
+		}
+	}
+	switch {
+	case attest < 0:
+		t.Fatal("the publish job has no actions/attest-build-provenance step")
+	case attestID == "":
+		t.Fatal("the attestation step has no id, so no later step can read its bundle-path")
+	case written < 0:
+		t.Fatalf("no step after the attestation writes its bundle-path to %s and checks it with cmd/provenancecheck and gh attestation verify", path)
+	case release < 0:
+		t.Fatal("the publish job has no softprops/action-gh-release step")
+	case written > release:
+		t.Errorf("the provenance is written and checked after the release is created (step %d > %d)", written, release)
 	}
 }
 

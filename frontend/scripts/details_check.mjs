@@ -20,6 +20,10 @@
 import {
   UNKNOWN,
   composeExportControl,
+  dailyRewardBlock,
+  dailyRewardUrl,
+  dailyRewardWindow,
+  registrableDomain,
   composeSelectionExport,
   credentialHint,
   deviceLinkText,
@@ -32,6 +36,7 @@ import {
   signupButton,
 } from "../.harness-build/render/details.js";
 import { catalogRow } from "../.harness-build/render/catalog.js";
+import { setLocale } from "../.harness-build/render/i18n.js";
 import { readFileSync } from "node:fs";
 
 let failures = 0;
@@ -498,6 +503,87 @@ check("each cash-out can be removed", rows.includes('data-remove-payout="7"') &&
 check("one with no rate says it is left out of the total", rows.includes("no rate for that day"), rows);
 check("a priced one does not", !rows.split("data-remove-payout=\"7\"")[0].split("2026-01-15")[1].includes("no rate"), rows);
 check("the method is escaped", !rows.includes("<b>x</b>") && rows.includes("&lt;b&gt;x&lt;/b&gt;"), rows);
+
+// THE daily reward (services/_schema.yml daily_reward:). Desktop shows it and
+// never claims it: the block says so, and the claim button opens only an https page
+// on the provider's own domain, because fake claim sites exist.
+const lucky = {
+  ...honeygain,
+  cashout: {...honeygain.cashout, dashboardUrl: "https://dashboard.honeygain.com/payout/request"},
+  dailyReward: {
+    exists: true,
+    what: "Lucky Pot: a random credit prize once a day, on a day you shared at least 1 MB.",
+    how: "Open the Honeygain dashboard and press Open Lucky Pot.",
+    window: "day",
+    claim: "dashboard",
+    url: "https://dashboard.honeygain.com/",
+    site: "honeygain.com",
+    checked: "2026-12-09",
+  },
+};
+const luckyBlock = dailyRewardBlock(lucky);
+check("a daily reward shows its title and what it is", luckyBlock.includes("Daily reward") && luckyBlock.includes("Lucky Pot: a random credit prize"), luckyBlock);
+check("a day window says once a day", luckyBlock.includes("Once a day, from 00:00 UTC"), luckyBlock);
+check("it says where and how to claim", luckyBlock.includes("<dt>Where</dt><dd>On the provider&#039;s website</dd>"), luckyBlock);
+check("it shows the how text", luckyBlock.includes("Open the Honeygain dashboard and press Open Lucky Pot."), luckyBlock);
+// Beside a referral link the card offers no other link to the provider
+// (scripts/referral_links_check.mjs), so the claim button shows only without one.
+check("beside a referral link there is no claim button", !luckyBlock.includes("data-url=") && !luckyBlock.includes("Open claim page"), luckyBlock);
+const luckyPlain = dailyRewardBlock({...lucky, referral: {signupUrl: "", code: ""}});
+check("without a referral link the claim button opens the claim page externally", luckyPlain.includes('data-url="https://dashboard.honeygain.com/"') && luckyPlain.includes("Open claim page"), luckyPlain);
+check("it says CashPilotClub never claims it", luckyBlock.includes("CashPilotClub never claims it for you"), luckyBlock);
+check("the service card carries the block", serviceFacts(lucky).includes('data-daily-reward="honeygain"'), serviceFacts(lucky));
+check("the terms verdict is not shown", !luckyBlock.toLowerCase().includes("auto"), luckyBlock);
+
+const month = dailyRewardWindow({...lucky, dailyReward: {...lucky.dailyReward, window: "month"}});
+check("a month window says once a month", month === "Once a month, from the 1st at 00:00 UTC", month);
+const every8 = dailyRewardWindow({...lucky, dailyReward: {...lucky.dailyReward, window: "rolling", hours: 8}});
+check("a rolling window counts its hours", every8 === "Every 8 hours after your last claim", every8);
+const every1 = dailyRewardWindow({...lucky, dailyReward: {...lucky.dailyReward, window: "rolling", hours: 1}});
+check("one hour reads as every hour", every1 === "Every hour after your last claim", every1);
+check("a rolling window with no hours says nothing", dailyRewardWindow({...lucky, dailyReward: {...lucky.dailyReward, window: "rolling"}}) === "");
+check("an unknown window says nothing", dailyRewardWindow({...lucky, dailyReward: {...lucky.dailyReward, window: "weekly"}}) === "");
+
+const app = dailyRewardBlock({...lucky, dailyReward: {...lucky.dailyReward, claim: "app", url: undefined, how: undefined}});
+check("an app reward says in the app and has no claim button", app.includes("<dt>Where</dt><dd>In the provider&#039;s app</dd>"), app);
+check("no url, no button", !app.includes("data-url="), app);
+check("no how, no how row", !app.includes("How to claim"), app);
+const ext = dailyRewardBlock({...lucky, dailyReward: {...lucky.dailyReward, claim: "extension"}});
+check("an extension reward says in the browser extension", ext.includes("<dt>Where</dt><dd>In the provider&#039;s browser extension</dd>"), ext);
+
+for (const [why, url] of [
+  ["another domain", "https://honeygain-claim.com/"],
+  ["plain http", "http://dashboard.honeygain.com/"],
+  ["a co.uk lookalike", "https://honeygain.co.uk/"],
+  ["a javascript link", "javascript:alert(1)"],
+]) {
+  const block = dailyRewardBlock({...lucky, dailyReward: {...lucky.dailyReward, url}});
+  check(`a claim link on ${why} is never offered`, dailyRewardUrl({...lucky, dailyReward: {...lucky.dailyReward, url}}) === "" && !block.includes("data-url="), block);
+  check(`the reward still shows without the link on ${why}`, block.includes("Lucky Pot"), block);
+}
+check("registrableDomain keeps two labels", registrableDomain("https://Dashboard.Honeygain.com./x") === "honeygain.com");
+check("registrableDomain refuses a registry suffix", registrableDomain("https://acme.co.uk/") === "");
+check("registrableDomain refuses an IP address", registrableDomain("https://1.2.3.4/") === "" && registrableDomain("https://[2001:db8::1]/") === "" && registrableDomain("https://0x7f.1/") === "");
+// Two IP addresses that share their last numbers are not one provider.
+const byIp = {...lucky, website: "https://1.2.3.4/", cashout: {}, referral: {}, dailyReward: {...lucky.dailyReward, url: "https://5.6.3.4/", site: "3.4"}};
+check("a claim link on another IP address is never offered", dailyRewardUrl(byIp) === "");
+// Go names the provider's own tenant of a shared host (public-suffix list);
+// another tenant of the same host is not the provider.
+const tenant = {...lucky, website: "https://tenant.github.io/", cashout: {}, referral: {}, dailyReward: {...lucky.dailyReward, url: "https://tenant.github.io/claim", site: "tenant.github.io"}};
+check("a claim link on the provider's own tenant is offered", dailyRewardUrl(tenant) === "https://tenant.github.io/claim");
+check("a claim link on another tenant is never offered", dailyRewardUrl({...tenant, dailyReward: {...tenant.dailyReward, url: "https://other.github.io/claim"}}) === "");
+check("a site the provider's links are not under offers nothing", dailyRewardUrl({...tenant, website: "https://other.github.io/"}) === "");
+check("no site from Go, no button", dailyRewardUrl({...lucky, dailyReward: {...lucky.dailyReward, site: undefined}}) === "");
+
+check("exists false shows nothing", dailyRewardBlock({...lucky, dailyReward: {exists: false, checked: "2026-12-09"}}) === "");
+check("no block shows nothing", dailyRewardBlock({...lucky, dailyReward: null}) === "" && !serviceFacts(honeygain).includes("data-daily-reward"));
+const markup = dailyRewardBlock({...lucky, dailyReward: {...lucky.dailyReward, what: "Pot <img src=x onerror=alert(1)>", how: "<script>x</script>Press it"}});
+check("catalog text can never inject markup", !markup.includes("<img") && !markup.includes("<script"), markup);
+
+setLocale("es", {"details.dailyReward": "Recompensa diaria", "details.dailyRewardRolling": "{hours, plural, one {Cada hora desde tu último cobro} other {Cada # horas desde tu último cobro}}"});
+check("the block is translated", dailyRewardBlock(lucky).includes("Recompensa diaria"));
+check("the rolling window is translated with its count", dailyRewardWindow({...lucky, dailyReward: {...lucky.dailyReward, window: "rolling", hours: 8}}) === "Cada 8 horas desde tu último cobro");
+setLocale("en");
 
 console.log(`${checks - failures}/${checks} checks passed`);
 if (failures > 0) process.exit(1);

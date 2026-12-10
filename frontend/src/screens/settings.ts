@@ -20,7 +20,7 @@ import { renderRestoreCard, renderRestorePreview, restoreResultText } from "../r
 import { renderRuntimeSettings, runtimeProviderNote } from "../render/runtime_state";
 import { runSave, saveNoteSlot } from "../render/savenote";
 import { renderSessionConsentCard } from "../render/session";
-import { renderEnvSetting, settingField, type SettingField, settingsSaveValues, unsavedDrafts } from "../render/settings";
+import { renderEnvSetting, renderSupportLine, settingField, type SettingField, settingsSaveValues, unsavedDrafts } from "../render/settings";
 import type { AppState, BackgroundStatus, LeaveResult, ModeState, SettingsState, UnfinishedRestore } from "../wails";
 
 // The Settings card "How this computer runs": its screen, its state, and what the
@@ -143,6 +143,8 @@ export async function renderSettings(current: AppState) {
           ${renderRestoreCard(unfinished)}
 
           ${renderBackgroundCard(background, backgroundError)}
+
+          ${renderSupportLine()}
         </main>
         ${pageFoot()}
       </div>

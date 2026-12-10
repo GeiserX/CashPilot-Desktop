@@ -54,6 +54,20 @@
 #            account is needed. tests/test_catalog_account.py checks the setup
 #            card text for statements that there is no account.
 
+# terms: the provider's own terms, as a person read them. Required on every entry
+#   added after the intake rules (scripts/check_catalog_intake.py); the entries
+#   listed in scripts/catalog_intake_baseline.txt predate them.
+#     url: "https://provider.example/terms"   the provider's own page, https
+#     checked: "2026-12-09"                   quoted date it was read
+#     vm: allowed | refused | ambiguous       the VM verdict:
+#         refused    the terms ban virtual machines or virtualisation. CashPilot
+#                    never places the provider in a Secure VM.
+#         ambiguous  the wording could mean either. Kept in the catalogue and
+#                    listed for a person to decide.
+#         allowed    no such ban was found. A residential-IP rule, or "no servers,
+#                    VPNs or proxies", is NOT a VM ban.
+#     vm_quote: "..."   the clause word for word; required for refused and ambiguous
+
 # docker:
 #   image: Docker Hub image
 #   official: true (optional, default true) set to false when the image is
@@ -122,6 +136,12 @@
 #         address_pattern: ''    regex with one group: the wallet address there
 #   ports: ["port:port"]
 #   volumes: ["host:container"]
+#   volume_per_copy: false (optional) each copy of the service gets its own named
+#     volumes: copy N mounts "<name>-N" (app/catalog.py copy_volume_name), so
+#     copies can run on one worker and each keeps its own state. Named volumes
+#     only, each as name:/absolute/target with at most :ro or :rw, no name
+#     another's "-N" copy name, and never with critical_volumes. Without it,
+#     any volume caps the service at one copy per worker.
 #   critical_volumes:          (optional) mounts holding state that CANNOT be recovered
 #     - target: "/container/path"   must match the container-side path in `volumes`
 #       holds: "what is lost, in one or two sentences shown to the operator"

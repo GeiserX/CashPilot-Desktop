@@ -45,8 +45,8 @@ for (const code of LOCALES) {
 check("starts in English", currentLocale() === "en" && t("tray.quit") === en["tray.quit"]);
 
 // A missing or empty translation shows English; an unknown locale is English.
-setLocale("es", { "tray.quit": "Salir de CashPilot Desktop", "tray.show": "" });
-check("a translated key shows the translation", t("tray.quit") === "Salir de CashPilot Desktop");
+setLocale("es", { "tray.quit": "Salir de CashPilotClub Desktop", "tray.show": "" });
+check("a translated key shows the translation", t("tray.quit") === "Salir de CashPilotClub Desktop");
 check("an empty translation shows English", t("tray.show") === en["tray.show"]);
 check("a key the locale lacks shows English", t("language.title") === en["language.title"]);
 setLocale("es-MX", {});

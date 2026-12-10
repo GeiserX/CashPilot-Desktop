@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -80,5 +81,31 @@ func TestARemovalWhoseMarkCannotBeSavedSaysSo(t *testing.T) {
 	var n int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM runtime_events WHERE slug = 'example' AND event = 'remove_mark_error'`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("remove_mark_error events: %d, %v", n, err)
+	}
+}
+
+// A removal that left a copy's volume on disk and could not save its mark reports
+// both, so the user still learns which volume stayed.
+func TestARemovalWhoseMarkFailsStillNamesTheVolumesLeft(t *testing.T) {
+	dir, st := newTestStoreInDir(t)
+	fake := newCopyFake()
+	m := NewManager(fake, newScalingCatalog(t), st)
+	ctx := context.Background()
+	if _, err := m.DeployWith(ctx, "scalable", nil, DeployOptions{Instances: intPtr(2)}); err != nil {
+		t.Fatalf("DeployWith error: %v", err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(dir, "cashpilot-desktop.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`DROP TABLE removed_services`); err != nil {
+		t.Fatal(err)
+	}
+	fake.copyErr = &runtime.VolumesLeftError{Volumes: []string{"scalable-data-2"}, Errs: []error{errors.New("in use")}}
+	err = m.Remove(ctx, "scalable", true, false)
+	var left *runtime.VolumesLeftError
+	if !errors.As(err, &left) || left.Volumes[0] != "scalable-data-2" {
+		t.Fatalf("Remove = %v, want it to name the volume left on disk", err)
 	}
 }

@@ -121,7 +121,6 @@ func labHex(t *testing.T, n int) string {
 func labCreds(t *testing.T) map[string]string {
 	k := labHex(t, 16)
 	return map[string]string{
-		"RP_EMAIL":          "lab@example.com",
 		"RP_API_KEY":        k[:8] + "-" + k[8:12] + "-4" + k[13:16] + "-8" + k[17:20] + "-" + k[20:32],
 		"REPOCKET_EMAIL":    "lab@example.com",
 		"REPOCKET_PASSWORD": labHex(t, 12),

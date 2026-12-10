@@ -6,7 +6,7 @@
 // Its container row says it runs, so this row is the only place it shows. These
 // checks hold that the row names the service and the copy, says since when and
 // what to check, opens that copy's logs, and that no stall means no row. A proxied
-// copy is named as one, and the note says when a CashPilot server raises them.
+// copy is named as one, and the note says when a CashPilotClub server raises them.
 //
 //   node scripts/stall_render_check.mjs      # against ./.harness-build
 
@@ -27,7 +27,7 @@ function check(name, condition, detail = "") {
 // 24 Nov 2026, 14:00 on this computer's clock, whatever its time zone.
 const since = new Date(2026, 10, 24, 14, 0).getTime() / 1000;
 const message =
-  "Honeygain copy 2 (cashpilot-honeygain-2) has sent under 0.1 MB an hour for 14 hours, while its other copies on this computer sent 30.0 MB an hour. It runs but gets almost no work. Look at its logs, and restart it if this lasts. CashPilot does not restart it by itself.";
+  "Honeygain copy 2 (cashpilot-honeygain-2) has sent under 0.1 MB an hour for 14 hours, while its other copies on this computer sent 30.0 MB an hour. It runs but gets almost no work. Look at its logs, and restart it if this lasts. CashPilotClub does not restart it by itself.";
 const stall = { slug: "honeygain", service: "Honeygain", container: "cashpilot-honeygain-2", copy: 2, since, hours: 14, message };
 
 const items = stallItems([stall]);
@@ -63,7 +63,7 @@ check("a proxied copy is named as one", proxied?.where === "proxied copy", proxi
 check("a proxied copy has no Logs button", proxied?.actions === "", proxied?.actions);
 check("a proxied copy says what is wrong", !!proxied?.why.includes("Honeygain proxied copy"), proxied?.why);
 
-// While a CashPilot server raises the alerts of this computer's copies, the
+// While a CashPilotClub server raises the alerts of this computer's copies, the
 // dashboard says so, so an empty list does not read as "no copy is idle".
 const note = renderStallServerNote("https://cashpilot.example");
 check("the note names the server", note.includes("https://cashpilot.example") && note.includes("Almost no traffic"), note);

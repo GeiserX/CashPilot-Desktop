@@ -1,0 +1,1 @@
+- Add one line at the foot of Settings that links GitHub Sponsors and Buy Me a Coffee, for people who like CashPilotClub and want to support it.

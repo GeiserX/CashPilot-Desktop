@@ -79,11 +79,11 @@ func TestAssessRealCatalogEntries(t *testing.T) {
 			says:    "forbids running its software in containers",
 		},
 		{
-			name:    "a service needing a home connection says CashPilot cannot check it",
+			name:    "a service needing a home connection says CashPilotClub cannot check it",
 			slug:    "earnapp",
 			arch:    "x86_64",
 			verdict: EarnsNothing,
-			says:    "CashPilot cannot check what kind of connection you have",
+			says:    "CashPilotClub cannot check what kind of connection you have",
 		},
 		{
 			name:    "a service needing a graphics card warns it will sit idle without one",
@@ -126,7 +126,7 @@ func TestAssessRealCatalogEntries(t *testing.T) {
 			slug:    "traffmonetizer",
 			arch:    "arm64",
 			verdict: EarnsNothing,
-			says:    "separate image, and CashPilot deploys the x86-64 one",
+			says:    "separate image, and CashPilotClub deploys the x86-64 one",
 		},
 		{
 			name:    "Traffmonetizer requires a home connection on x86-64",

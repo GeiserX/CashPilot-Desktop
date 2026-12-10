@@ -75,7 +75,7 @@ check("RULE 1: native only is a warning, not an outage", fresh?.level === "warn"
 check("RULE 1: it says Docker is not set up, and what still runs", /Docker is not set up yet/.test(fresh?.why) && /only MystNodes can run here/.test(fresh?.why), fresh?.why);
 check("native-only Dashboard explains when Docker is stopped", /engine is not running/.test(dashboard(states.notRunning).items[0]?.why || ""), dashboard(states.notRunning).items[0]?.why);
 check("native-only Dashboard explains when WSL is missing", /needs WSL/.test(dashboard(states.wsl).items[0]?.why || ""), dashboard(states.wsl).items[0]?.why);
-const unreachable = { ...states.unknown, reason: "unreachable", message: "CashPilot cannot reach the Docker engine that DOCKER_HOST names." };
+const unreachable = { ...states.unknown, reason: "unreachable", message: "CashPilotClub cannot reach the Docker engine that DOCKER_HOST names." };
 const unreachableSettings = renderRuntimeSettings(unreachable);
 check("an unreachable endpoint leaves install status Unknown", unreachableSettings.includes("Docker: Unknown") && unreachableSettings.includes("DOCKER_HOST") && !unreachableSettings.includes("Docker is installed but not running"), unreachableSettings);
 const nothing = dashboard(states.nothing).items[0];
@@ -107,7 +107,7 @@ for (const [name, runtime] of Object.entries(states)) {
   }
 }
 check("RULE 2: the card names what runs without Docker", renderRuntimeSettings(states.notInstalled).includes("only MystNodes can run here"));
-const provider = { key: "CASHPILOT_RUNTIME_PROVIDER", label: "Runtime provider (chosen)", value: "existing-docker", source: "Read-only", secret: false, readOnly: true, help: "The kind of runtime CashPilot is set to use." };
+const provider = { key: "CASHPILOT_RUNTIME_PROVIDER", label: "Runtime provider (chosen)", value: "existing-docker", source: "Read-only", secret: false, readOnly: true, help: "The kind of runtime CashPilotClub is set to use." };
 const row = renderEnvSetting(provider, runtimeProviderNote(states.notInstalled));
 check("RULE 2: the provider row says the state next to existing-docker", row.includes("existing-docker") && row.includes("Docker is not installed"), row);
 check("RULE 2: the provider row with Docker ready says ready", renderEnvSetting(provider, runtimeProviderNote(states.ready)).includes("Docker now:</strong> Ready"));

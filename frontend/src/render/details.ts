@@ -167,6 +167,16 @@ export function signupButton(service: Service, label = t("details.createAccount"
   return `<button class="primary" data-url="${escapeHtml(url)}">${escapeHtml(text)}</button>`;
 }
 
+/**
+ * True when the provider has a referral link: a code and the signup URL that carries
+ * it. Such a provider gets that one link and no other link to its site anywhere the
+ * link is offered, because a plain link beside it lets a new user sign up without
+ * the code.
+ */
+export function hasReferralLink(service: Pick<Service, "referral">): boolean {
+  return Boolean((service.referral?.code || "").trim() && (service.referral?.signupUrl || "").trim());
+}
+
 /** False only when the catalog says the provider has no account to sign up for. */
 export function hasAccount(service: Pick<Service, "referral">): boolean {
   return service.referral?.account !== false;
@@ -185,7 +195,7 @@ export function hasAccount(service: Pick<Service, "referral">): boolean {
  * a user who signs up from here still credits the referral.
  */
 export function referralNote(service: Service): string {
-  if (!service.referral?.code || !(service.referral.signupUrl || "").trim()) return "";
+  if (!hasReferralLink(service)) return "";
   // The new user's bonus first, when the catalog records one: it is the reason to use the link.
   const referee = (service.referral.bonus?.referee || "").trim();
   const bonus = referee ? `${ht("details.bonus", { bonus: referee })} ` : "";
@@ -203,7 +213,7 @@ export function referralNote(service: Service): string {
  */
 export function codeEntryCopy(service: Pick<Service, "name" | "referral">, label: string): string {
   const entry = (service.referral?.codeEntry || "").trim();
-  if (!entry || !service.referral?.code || !(service.referral.signupUrl || "").trim()) return "";
+  if (!entry || !hasReferralLink(service)) return "";
   const name = escapeHtml(t("details.copyCodeLabel", { name: service.name, code: entry }));
   return `<button type="button" class="secondary compact-btn" data-copy-text="${escapeHtml(entry)}" aria-label="${name}" title="${name}">${label}</button>`;
 }
@@ -229,10 +239,122 @@ export function deviceLinkText(service: Service | undefined, values: Record<stri
   return [t("details.linkDevice"), retrying || link.steps.trim(), id, url].filter(Boolean).join("\n");
 }
 
+/** The lower-case host of an https link, or "" when it is not https, has no host, or is an IP address. */
+function httpsHost(raw: string | undefined | null): string {
+  const link = String(raw || "");
+  if (!link.startsWith("https://")) return "";
+  let host: string;
+  try {
+    host = new URL(link).hostname.toLowerCase().replace(/\.+$/, "");
+  } catch {
+    return "";
+  }
+  // The URL parser writes every IPv4 form as dotted digits and IPv6 in brackets.
+  if (!host || host.startsWith("[") || /^[0-9.]+$/.test(host)) return "";
+  return host;
+}
+
+/**
+ * The last two labels of an https link's host, or "" when it is not https, has no
+ * such host, is an IP address, or sits under a registry suffix such as co.uk,
+ * whose last two labels every other site there shares. Go's
+ * internal/catalog.RegistrableDomain also reads the public-suffix list; the
+ * claim button checks Go's answer through dailyReward.site.
+ */
+export function registrableDomain(raw: string | undefined | null): string {
+  const labels = httpsHost(raw).split(".").filter(Boolean);
+  if (labels.length < 2) return "";
+  const [second, last] = labels.slice(-2);
+  if (last.length === 2 && REGISTRY_SECOND_LEVELS.has(second)) return "";
+  return `${second}.${last}`;
+}
+
+const REGISTRY_SECOND_LEVELS = new Set(["ac", "co", "com", "edu", "gob", "go", "gov", "ne", "net", "nom", "or", "org"]);
+
+/**
+ * The claim page of a daily reward, or "" when there is none to offer: only https
+ * on the provider's own domain (its website, dashboard or signup link), because
+ * fake claim sites exist. Go drops a block that breaks this rule and names the
+ * shared domain in dailyReward.site, by the public-suffix list, so another
+ * tenant of github.io is not the provider. This is the same rule again at the
+ * button: the claim host and one of the provider's links must both sit under site.
+ */
+export function dailyRewardUrl(service: Service): string {
+  const url = (service.dailyReward?.url || "").trim();
+  const site = (service.dailyReward?.site || "").toLowerCase();
+  const domain = registrableDomain(url);
+  if (!domain || !site || !(site === domain || site.endsWith(`.${domain}`))) return "";
+  const under = (link: string | undefined | null) => {
+    const host = httpsHost(link);
+    return host !== "" && (host === site || host.endsWith(`.${site}`));
+  };
+  if (!under(url)) return "";
+  const own = [service.website, service.cashout?.dashboardUrl, service.referral?.signupUrl].some(under);
+  return own ? url : "";
+}
+
+/** How often the reward comes back, in words. "" for a window this build does not know. */
+export function dailyRewardWindow(service: Service): string {
+  const reward = service.dailyReward;
+  switch (reward?.window) {
+    case "day":
+      return t("details.dailyRewardDay");
+    case "month":
+      return t("details.dailyRewardMonth");
+    case "rolling":
+      return Number.isInteger(reward.hours) && (reward.hours ?? 0) > 0 ? t("details.dailyRewardRolling", { hours: reward.hours ?? 0 }) : "";
+    default:
+      return "";
+  }
+}
+
+/** Where the user claims it. */
+function dailyRewardWhere(claim: string | undefined): string {
+  switch (claim) {
+    case "dashboard":
+      return t("details.dailyRewardOnDashboard");
+    case "app":
+      return t("details.dailyRewardInApp");
+    case "extension":
+      return t("details.dailyRewardInExtension");
+    default:
+      return "";
+  }
+}
+
+/**
+ * A recurring reward the user must act to collect (services/_schema.yml
+ * daily_reward:): what it is, how often, where and how to claim it, and the claim
+ * page. "" when the provider has none or nobody checked. Desktop has no claim
+ * adapters: it never claims for the user, and says so.
+ */
+export function dailyRewardBlock(service: Service): string {
+  const reward = service.dailyReward;
+  const what = stripHtml(reward?.what || "").trim();
+  if (!reward?.exists || !what) return "";
+  const facts: Fact[] = [];
+  const often = dailyRewardWindow(service);
+  if (often) facts.push({ label: t("details.dailyRewardOften"), value: often });
+  const where = dailyRewardWhere(reward.claim);
+  if (where) facts.push({ label: t("details.dailyRewardWhere"), value: where });
+  const how = stripHtml(reward.how || "").trim();
+  if (how) facts.push({ label: t("details.dailyRewardHow"), value: how });
+  // A provider with a referral link offers only that link, so no claim page beside it.
+  const url = hasReferralLink(service) ? "" : dailyRewardUrl(service);
+  return `
+    <div class="detail-block daily-reward" data-daily-reward="${escapeHtml(service.slug)}">
+      ${factList(t("details.dailyReward"), facts, what)}
+      ${url ? `<div class="actions left"><button class="secondary" data-url="${escapeHtml(url)}">${ht("details.dailyRewardOpen")}</button></div>` : ""}
+      <small class="muted">${ht("details.dailyRewardSelf")}</small>
+    </div>
+  `;
+}
+
 /** One block of label/value rows. */
-function factList(title: string, facts: Fact[]): string {
+function factList(title: string, facts: Fact[], lead = ""): string {
   return `
     <strong class="detail-title">${escapeHtml(title)}</strong>
+    ${lead ? `<p class="detail-lead">${escapeHtml(lead)}</p>` : ""}
     <dl class="detail-facts">
       ${facts
         .map((fact) => `<div class="detail-fact"><dt>${escapeHtml(fact.label)}</dt><dd>${escapeHtml(fact.value)}</dd></div>`)
@@ -250,6 +372,7 @@ export function serviceFacts(service: Service, balance?: Balance | null): string
   return `
     <div class="service-details">
       <div class="detail-block" data-payout-facts>${renderPayoutFacts(service, balance)}</div>
+      ${dailyRewardBlock(service)}
       <div class="detail-block">${factList(t("details.withYourMachine"), disclosureFacts(service))}</div>
       <div class="detail-block payout-ledger" data-payouts-slug="${escapeHtml(service.slug)}">${payoutLedger(service, undefined)}</div>
     </div>

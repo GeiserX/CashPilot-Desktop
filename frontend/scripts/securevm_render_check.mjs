@@ -336,14 +336,14 @@ check("RULE 6: macOS kept items stay plain text", !clean.includes("data-copy-tex
 check("RULE 6: macOS and Windows keep the screen button", renderSecureVM(base(), { now }).includes('data-securevm-action="screen"') && winUp.includes('data-securevm-action="screen"'));
 check("RULE 6: macOS shows no command block", !green.includes("data-securevm-admin-command") && !absent.includes("data-securevm-admin-command"));
 
-// Linux, before the first install: the offer to remove CashPilot's own
+// Linux, before the first install: the offer to remove CashPilotClub's own
 // copies, and the lines the sweep of host copies left.
 const lxCopies = renderSecureVM(linux({ installed: false, network: "absent", fence: "unproven", removeHostCopies: true, lastError: "These earners run on this computer: cashpilot-repocket." }), { now });
-check("RULE 6: Linux offers to remove CashPilot's own host copies", lxCopies.includes('data-securevm-action="remove-host-copies"') && lxCopies.includes(t("securevm.linux.removeHostCopies")), lxCopies);
+check("RULE 6: Linux offers to remove CashPilotClub's own host copies", lxCopies.includes('data-securevm-action="remove-host-copies"') && lxCopies.includes(t("securevm.linux.removeHostCopies")), lxCopies);
 check("RULE 6: no offer without host copies", !renderSecureVM(linux({ installed: false, network: "absent", fence: "unproven" }), { now }).includes("remove-host-copies"));
 check("RULE 6: no offer while an action runs", !renderSecureVM(linux({ installed: false, removeHostCopies: true, busy: "install" }), { now }).includes("remove-host-copies"));
 check("RULE 6: macOS never offers it", !renderSecureVM(base({ installed: false, removeHostCopies: true }), { now }).includes("remove-host-copies"));
-const lxSwept = renderSecureVM(linux({ changes: ["When the Secure VM was installed, CashPilot removed <b>x</b> from this computer."] }), { now });
+const lxSwept = renderSecureVM(linux({ changes: ["When the Secure VM was installed, CashPilotClub removed <b>x</b> from this computer."] }), { now });
 check("RULE 6: Linux shows what the sweep did, escaped", lxSwept.includes("data-securevm-sweep") && lxSwept.includes("removed &lt;b&gt;x&lt;/b&gt; from"), lxSwept);
 check("RULE 6: macOS keeps its changes off the page", !renderSecureVM(base({ changes: ["a change"] }), { now }).includes("data-securevm-sweep"));
 
@@ -375,7 +375,7 @@ check("RULE 6: a deploy that may still finish offers Try again",
   !lxRow(lxRows, "repocket").includes("data-securevm-try-again"), lxRows);
 check("RULE 6: Try again is off while an action runs",
   /data-securevm-try-again data-slug="iproyal" disabled/.test(renderSecureVM(linux({ busy: "place", apps: [app({ slug: "iproyal", placement: "vm", record: "deploying" })] }), { now })));
-const lxGate = "The Secure VM's setup did not finish, so CashPilot runs this earner nowhere.";
+const lxGate = "The Secure VM's setup did not finish, so CashPilotClub runs this earner nowhere.";
 const lxClosed = renderSecureVM(linux({ installed: false, unfinished: true, network: "unknown", fence: "unknown",
   apps: [app({ slug: "repocket", canVm: false, locked: lxGate }), app({ slug: "iproyal", canVm: false, locked: lxGate })] }), { now });
 check("RULE 6: each row says the gate is closed and offers no VM",

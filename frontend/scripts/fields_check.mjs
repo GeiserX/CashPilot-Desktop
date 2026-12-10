@@ -7,8 +7,8 @@
 //   docker.env       what the CONTAINER authenticates with
 //   collectorFields  what the EARNINGS COLLECTOR authenticates with
 //
-// Repocket is the case that proves they differ: the container takes RP_EMAIL plus
-// an API key from the dashboard, while the collector signs in to Firebase with the
+// Repocket is the case that proves they differ: the container takes only an API
+// key from the dashboard, while the collector signs in to Firebase with the
 // account password. When the web catalog renamed the container's keys, the frontend
 // kept its own collector table, nobody added an entry, and the form silently stopped
 // asking for the account password — so "Collect Earnings" could only ever answer
@@ -42,7 +42,6 @@ const [storage] = serviceFormFields(service("storj", [
 check("Storj's default storage allocation has no asterisk", fieldMark(storage) === "", JSON.stringify(fieldMark(storage)));
 
 const repocket = service("repocket", [
-  envVar("RP_EMAIL", { label: "Email" }),
   envVar("RP_API_KEY", { label: "API Key", secret: true }),
 ]);
 
@@ -66,13 +65,13 @@ check(
 
 check(
   "the container's own contract is still asked for",
-  repocketKeys.includes("RP_EMAIL") && repocketKeys.includes("RP_API_KEY"),
+  repocketKeys.includes("RP_API_KEY"),
   `rendered keys: ${JSON.stringify(repocketKeys)}`,
 );
 
 check(
   "docker.env comes first, so the deploy fields lead the card",
-  repocketKeys.slice(0, 2).join(",") === "RP_EMAIL,RP_API_KEY",
+  repocketKeys.join(",") === "RP_API_KEY,REPOCKET_EMAIL,REPOCKET_PASSWORD",
   `rendered keys: ${JSON.stringify(repocketKeys)}`,
 );
 
@@ -111,7 +110,7 @@ check(
 // ---------------------------------------------------------------------------
 check(
   "a missing collectorFields map still renders the docker.env fields",
-  serviceFormFields(repocket, null).map((f) => f.key).join(",") === "RP_EMAIL,RP_API_KEY",
+  serviceFormFields(repocket, null).map((f) => f.key).join(",") === "RP_API_KEY",
 );
 
 check(

@@ -47,7 +47,9 @@ func (f *failedStartProvider) StartCopy(_ context.Context, slug string, n int) e
 func (f *failedStartProvider) LogsCopy(context.Context, string, int, int) (string, error) {
 	return "", nil
 }
-func (f *failedStartProvider) RemoveCopy(context.Context, string, int, int) error { return nil }
+func (f *failedStartProvider) RemoveCopy(context.Context, string, int, int, []string) error {
+	return nil
+}
 
 const goferError = "failed to create task for container: OCI runtime create failed: creating gofer filestore files: file exists"
 

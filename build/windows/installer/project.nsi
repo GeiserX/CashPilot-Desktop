@@ -1,7 +1,7 @@
 Unicode true
 
 ####
-## The CashPilot Desktop installer and uninstaller for Windows.
+## The CashPilotClub Desktop installer and uninstaller for Windows.
 ##
 ## `wails build -nsis` compiles this file. It writes wails_tools.nsh next to it
 ## from wails.json first, and the defines below win over that file's defaults.
@@ -21,6 +21,11 @@ Unicode true
 ####
 !define INFO_COMPANYNAME "GeiserX"
 !define INFO_PRODUCTNAME "CashPilot Desktop"
+## The name people read: the installer title, the version info and the Apps &
+## Features entry. INFO_PRODUCTNAME stays "CashPilot Desktop" on purpose: it names
+## the install folder and the shortcuts, and changing it would leave the old
+## folder and shortcuts behind on an upgrade.
+!define DISPLAY_NAME "CashPilotClub Desktop"
 !define PRODUCT_EXECUTABLE "CashPilot Desktop.exe"
 !define UNINST_KEY_NAME "CashPilotDesktop"
 !define REQUEST_EXECUTION_LEVEL "user"
@@ -38,11 +43,11 @@ VIProductVersion "${INFO_PRODUCTVERSION}.0"
 VIFileVersion    "${INFO_PRODUCTVERSION}.0"
 
 VIAddVersionKey "CompanyName"     "${INFO_COMPANYNAME}"
-VIAddVersionKey "FileDescription" "${INFO_PRODUCTNAME} Installer"
+VIAddVersionKey "FileDescription" "${DISPLAY_NAME} Installer"
 VIAddVersionKey "ProductVersion"  "${INFO_PRODUCTVERSION}"
 VIAddVersionKey "FileVersion"     "${INFO_PRODUCTVERSION}"
 VIAddVersionKey "LegalCopyright"  "${INFO_COPYRIGHT}"
-VIAddVersionKey "ProductName"     "${INFO_PRODUCTNAME}"
+VIAddVersionKey "ProductName"     "${DISPLAY_NAME}"
 
 ManifestDPIAware true
 
@@ -68,12 +73,12 @@ UninstPage custom un.OptionsPage un.OptionsPageLeave
 # the Windows display language, and English when it has no match.
 !include "${__FILEDIR__}\i18n.nsh"
 
-Name "${INFO_PRODUCTNAME}"
+Name "${DISPLAY_NAME}"
 OutFile "..\..\bin\CashPilot-Desktop-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\${INFO_PRODUCTNAME}"
 ShowInstDetails show
 ShowUninstDetails show
-BrandingText "${INFO_PRODUCTNAME} ${INFO_PRODUCTVERSION}"
+BrandingText "${DISPLAY_NAME} ${INFO_PRODUCTVERSION}"
 
 !define UNINST_ROOT HKCU
 
@@ -116,7 +121,7 @@ Section
     WriteUninstaller "$INSTDIR\uninstall.exe"
 
     SetRegView 64
-    WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "DisplayName" "${INFO_PRODUCTNAME}"
+    WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "DisplayName" "${DISPLAY_NAME}"
     WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "DisplayVersion" "${INFO_PRODUCTVERSION}"
     WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "Publisher" "${INFO_COMPANYNAME}"
     WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\${PRODUCT_EXECUTABLE}"

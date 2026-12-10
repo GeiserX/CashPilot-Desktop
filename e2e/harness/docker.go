@@ -149,8 +149,10 @@ type Docker struct {
 	// failRemove names containers whose removal fails. failAfterCreate holds, by
 	// name, the error the next create under that name answers after it made the
 	// container anyway, as a call that timed out on the client's side.
-	failRemove      map[string]bool
-	failAfterCreate map[string]string
+	failRemove map[string]bool
+	// failVolumeRemove names named volumes whose delete the daemon refuses.
+	failVolumeRemove map[string]bool
+	failAfterCreate  map[string]string
 	// failInspectFrom holds, by the exact name or id a request asks for, the count
 	// of inspects under it from which on each one fails; inspects counts them.
 	failInspectFrom, inspects map[string]int
@@ -1280,6 +1282,18 @@ func (d *Docker) FailCreate(name, message string) { d.setRefusal(&d.refuseCreate
 // FailRemove makes removing this container fail with a server error.
 func (d *Docker) FailRemove(name string) { d.setFail(&d.failRemove, name) }
 
+// DropVolume deletes a named volume behind the app's back, as docker volume rm
+// by hand would, even while a container mounts it.
+func (d *Docker) DropVolume(name string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	delete(d.volumes, name)
+}
+
+// FailVolumeRemove makes the daemon refuse to delete the named volume, as Docker
+// does for a volume still in use.
+func (d *Docker) FailVolumeRemove(name string) { d.setFail(&d.failVolumeRemove, name) }
+
 // FailAfterCreate makes the next create under this name make the container and
 // still answer an error with message, as a create whose reply never arrived.
 func (d *Docker) FailAfterCreate(name, message string) {
@@ -1450,6 +1464,10 @@ func (d *Docker) removeVolume(w http.ResponseWriter, name string) {
 	defer d.mu.Unlock()
 	if !d.volumes[name] {
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "no such volume: " + name})
+		return
+	}
+	if d.failVolumeRemove[name] {
+		writeJSON(w, http.StatusConflict, map[string]string{"message": "remove " + name + ": volume is in use"})
 		return
 	}
 	delete(d.volumes, name)

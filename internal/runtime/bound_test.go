@@ -65,7 +65,7 @@ func TestBoundStaysOnItsEngine(t *testing.T) {
 	if copies, err := on.Copies(ctx, "repocket"); err != nil || !slices.Equal(copies, []int{2}) {
 		t.Fatalf("Copies = %v, %v", copies, err)
 	}
-	if err := on.RemoveCopy(ctx, "repocket", 2, 1); err != nil {
+	if err := on.RemoveCopy(ctx, "repocket", 2, 1, nil); err != nil {
 		t.Fatal(err)
 	}
 	if removed, err := on.RemoveAllProxied(ctx, "repocket"); err != nil || !slices.Equal(removed, []string{"cashpilot-repocket-p1"}) {

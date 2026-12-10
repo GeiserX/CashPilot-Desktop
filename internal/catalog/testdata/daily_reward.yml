@@ -1,0 +1,27 @@
+# A service with a daily_reward block, shaped like the web catalog's honeygain
+# entry (services/_schema.yml daily_reward). The strict-decode and loader tests
+# read it, so they cover the block whether or not the vendored catalog has one.
+name: Demo Reward
+slug: demo-reward
+category: bandwidth
+status: active
+website: https://www.demo-reward.com
+referral:
+  signup_url: https://join.demo-reward.com/r/CODE
+  code: CODE
+cashout:
+  dashboard_url: https://dashboard.demo-reward.com/
+daily_reward:
+  exists: true
+  what: "Lucky Pot: a random credit prize once a day, on a day you shared at least 1 MB."
+  how: "Open the Demo Reward dashboard and press Open Lucky Pot."
+  window: day
+  claim: dashboard
+  url: https://dashboard.demo-reward.com/
+  source: https://support.demo-reward.com/lucky-pot
+  checked: "2026-12-09"
+  auto_claim:
+    verdict: forbidden
+    source: https://www.demo-reward.com/terms-of-use/
+    clause: "access your account using any method not established in this Agreement"
+    checked: "2026-12-09"

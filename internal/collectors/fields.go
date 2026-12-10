@@ -11,7 +11,7 @@ import (
 //
 // A service's wizard form is built from the catalog's docker.env plus these fields.
 // The container's environment contract and the collector's login are frequently NOT
-// the same thing: Repocket's container authenticates with RP_EMAIL/RP_API_KEY while
+// the same thing: Repocket's container authenticates with RP_API_KEY alone while
 // its collector signs in to Firebase with the account email and password, and a
 // cookie-driven collector (EarnApp, Salad, PacketStream) needs a browser cookie the
 // container never sees.
@@ -78,8 +78,8 @@ func collectorFields() map[string][]Field {
 		"packetstream": {
 			{Key: "PACKETSTREAM_AUTH_TOKEN", Label: i18n.T("go.collectors.field.authCookie", "name", "PacketStream"), Description: i18n.T("go.collectors.field.authCookieFrom", "site", "app.packetstream.io"), Secret: true, Required: true},
 		},
-		// The container reads RP_EMAIL and RP_API_KEY (the key shown on the Repocket
-		// bandwidth-earnings page). The collector signs in to Firebase with the ACCOUNT
+		// The container reads RP_API_KEY alone (the key shown on the Repocket
+		// bandwidth-sharing page). The collector signs in to Firebase with the ACCOUNT
 		// password instead, which the API key cannot replace, so it has to be asked for.
 		"repocket": {
 			{Key: "REPOCKET_EMAIL", Label: i18n.T("go.collectors.field.accountEmail", "name", "Repocket"), Description: i18n.T("go.collectors.field.repocketEmail.description", "site", "app.repocket.com"), Required: true},

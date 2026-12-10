@@ -37,7 +37,7 @@ func (stubProvider) List(context.Context) ([]runtime.ContainerInfo, error) { ret
 //
 // The wizard renders docker.env plus whatever collectorFields the app state carries
 // for that slug. Repocket is the case that shows why the two are not the same list:
-// its container takes RP_EMAIL and an API key from the dashboard, while the collector
+// its container takes an API key from the dashboard, while the collector
 // signs in to Firebase with the ACCOUNT password. When the frontend kept this table
 // itself, the web catalog's env rename left the form with nothing to collect the
 // password with, and Repocket earnings could only ever fail.

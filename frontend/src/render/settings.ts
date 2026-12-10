@@ -4,7 +4,7 @@
 
 import type { EnvSetting } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
-import { ht } from "./i18n.js";
+import { ht, raw } from "./i18n.js";
 
 /** The SaveSettings key a setting's input posts under. */
 export function envInputName(key: string) {
@@ -123,4 +123,19 @@ export function unsavedDrafts(before: SettingField[], after: SettingField[]): Ma
     if (drawn.has(f.name) && drawn.get(f.name) === f.initial) out.set(f.name, f.value);
   }
   return out;
+}
+
+/** The two places people who like the app can support it. Opened in the system browser. */
+export const SUPPORT_LINKS = {
+  sponsors: "https://github.com/sponsors/GeiserX",
+  coffee: "https://www.buymeacoffee.com/geiser",
+} as const;
+
+/** One plain line at the foot of Settings: where to support the project. No card, no badge. */
+export function renderSupportLine() {
+  const link = (url: string, label: string) => `<button class="footer-link" data-url="${escapeHtml(url)}">${escapeHtml(label)}</button>`;
+  return `<p class="muted compact-copy settings-support">${ht("main.settings.support", {
+    sponsors: raw(link(SUPPORT_LINKS.sponsors, "GitHub Sponsors")),
+    coffee: raw(link(SUPPORT_LINKS.coffee, "Buy Me a Coffee")),
+  })}</p>`;
 }

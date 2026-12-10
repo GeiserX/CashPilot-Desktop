@@ -45,7 +45,7 @@ const idle = { slug: "demo", state: "idle", reasons: ["Nobody is buying right no
 const notChecked = {
   slug: "bitping",
   state: "not-checked",
-  reasons: ["CashPilot cannot yet tell from this service's own messages whether it is earning."],
+  reasons: ["CashPilotClub cannot yet tell from this service's own messages whether it is earning."],
 };
 
 // ---------------------------------------------------------------------------

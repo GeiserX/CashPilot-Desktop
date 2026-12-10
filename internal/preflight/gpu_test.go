@@ -16,7 +16,7 @@ func TestAGPUEntrySaysCashPilotPassesTheCardIn(t *testing.T) {
 	for _, f := range Assess(Input{Service: svc, DaemonArch: "x86_64"}).Findings {
 		text += f.Message + " | "
 	}
-	if !strings.Contains(text, "which CashPilot passes into the container") || strings.Contains(text, "sit idle") {
+	if !strings.Contains(text, "which CashPilotClub passes into the container") || strings.Contains(text, "sit idle") {
 		t.Fatalf("findings = %s", text)
 	}
 }

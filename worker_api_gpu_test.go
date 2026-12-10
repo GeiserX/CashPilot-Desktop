@@ -170,11 +170,11 @@ func TestHeartbeatReportsTheGPUGrantsInTheWebShape(t *testing.T) {
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		t.Fatal(err)
 	}
-	// The test entry and the three vendored GPU miners, each in the web shape.
+	// The test entry and the four vendored GPU miners, each in the web shape.
 	nvidiaOne := map[string]any{"vendor": "nvidia", "count": float64(1), "rocm": false}
 	grants := payload.SystemInfo.GPUGrants
 	gpuSlugs := []string{
-		"gpu-miner", "kryptex-ergo", "kryptex-pearl", "kryptex-quai", "kryptex-quantus",
+		"gpu-miner", "kryptex-ergo", "kryptex-etc", "kryptex-pearl", "kryptex-quai", "kryptex-quantus",
 		"kryptex-ravencoin", "kryptex-xelis", "srbminer-multi",
 	}
 	if len(grants) != len(gpuSlugs) {
