@@ -71,6 +71,18 @@ function Uninstall-App([string[]] $flags) {
     while (((Test-Path $uninstKey) -or (Test-Path $installDir)) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
 }
 
+# An install from before the rename left shortcuts named CashPilot Desktop. Make
+# them first, so the check that they are gone after the install can fail.
+function Seed-OldShortcuts {
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($link in @($oldStartMenuLink, $oldDesktopLink)) {
+        $s = $shell.CreateShortcut($link)
+        $s.TargetPath = $exe
+        $s.Save()
+    }
+    Check ((Test-Path $oldStartMenuLink) -and (Test-Path $oldDesktopLink)) 'the two shortcuts with the old name exist before the install'
+}
+
 function Check-Installed {
     Check (Test-Path $exe) "the app is in $installDir"
     Check (Test-Path $uninstaller) 'uninstall.exe is next to it'
@@ -132,6 +144,7 @@ Check ((Test-Container 'cp-desktop-test') -and (Test-Container 'cp-worker-test')
 try {
     Write-Host '--- round 1: install, then the default uninstall (keep earners and data)'
     Check (-not (Test-Path $uninstKey)) 'nothing is installed before the test'
+    Seed-OldShortcuts
     Install-App
     Check-Installed
 
