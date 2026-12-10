@@ -341,8 +341,8 @@ func writeDownloads(b *strings.Builder, r Release) {
 		if mac != "" && macIntel != "" {
 			b.WriteString("Not sure which Mac you have? Open the Apple menu > **About This Mac**. **Chip** means Apple silicon. **Processor** with an Intel name means Intel.\n\n")
 		}
-		b.WriteString("1. Open the zip file, then drag `cashpilot-desktop.app` to Applications.\n")
-		b.WriteString("2. Open cashpilot-desktop. The first time, macOS asks: \"cashpilot-desktop\" is an app downloaded from the Internet. Are you sure you want to open it? Click **Open**.\n")
+		b.WriteString("1. Open the zip file, then drag **CashPilotClub Desktop** to Applications.\n")
+		b.WriteString("2. Open CashPilotClub Desktop. The first time, macOS asks: \"CashPilotClub Desktop\" is an app downloaded from the Internet. Are you sure you want to open it? Click **Open**.\n")
 		b.WriteString("\nThe app is signed and notarized by Apple. macOS still asks once for every app downloaded from the Internet.\n")
 	}
 	if linux != "" {
