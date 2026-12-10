@@ -64,7 +64,8 @@ done
 # Ask macOS for the name Finder and the Dock show.
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
 abs="$(cd "$(dirname "$app")" && pwd)/$(basename "$app")"
-shown="$(osascript -l JavaScript -e "ObjC.import('AppKit'); \$.NSFileManager.defaultManager.displayNameAtPath('$abs').js")"
+# The path is an argument, not script text, so a quote in it cannot break the script.
+shown="$(osascript -l JavaScript -e 'function run(argv) { ObjC.import("AppKit"); return $.NSFileManager.defaultManager.displayNameAtPath(argv[0]).js }' "$abs")"
 [ "$shown" = "$want_name" ] || { echo "::error::macOS shows $app as '$shown', want '$want_name'"; exit 1; }
 
 echo "ok: $want_arch, macOS $got_min or newer, LSMinimumSystemVersion $plist_min, shown as $shown"
