@@ -2972,20 +2972,14 @@ proxyrack.rating.pros.4.text:
   text: "ProxyRack dit exploiter des réseaux de proxy depuis 2014."
   source: "473ccf850af5"
 repocket.description:
-  text: "Repocket vous permet de gagner des revenus passifs en partageant la bande passante Internet que vous n'utilisez pas. Les IP résidentielles gagnent le plus ; les IP de VPS/centre de données sont acceptées à des tarifs plus bas. Le conteneur Docker s'authentifie avec l'e-mail de votre compte et une clé d'API issue du tableau de bord Repocket.\n"
-  source: "5ce6c22f2c04"
+  text: "Repocket vous permet de gagner des revenus passifs en partageant la bande passante Internet que vous n'utilisez pas. Les IP résidentielles gagnent le plus ; les IP de VPS/centre de données sont acceptées à des tarifs plus bas. Le conteneur Docker n'a besoin que de la clé d'API issue du tableau de bord Repocket.\n"
+  source: "7063606e435d"
 repocket.short_description:
   text: "Partage de bande passante avec authentification par clé d'API"
   source: "b9d78adb614b"
-repocket.docker.env.RP_EMAIL.label:
-  text: "E-mail"
-  source: "969ccbd3cf63"
 repocket.docker.env.RP_API_KEY.label:
   text: "Clé d'API (UUIDv4, pas votre mot de passe)"
   source: "97ec806e0e5a"
-repocket.docker.env.RP_EMAIL.description:
-  text: "L'e-mail de votre compte Repocket"
-  source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
   text: "Votre clé d'API Repocket — connectez-vous sur <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> et copiez la clé d'API affichée sur la page Bandwidth sharing, sous « Use this API key with Docker » (ce n'est PAS le mot de passe de votre compte). Pas encore de compte ? Inscrivez-vous via <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   source: "7e1eafc8a20f"
@@ -3853,6 +3847,12 @@ traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Nom affiché dans le tableau de bord pour gérer l'appareil"
   source: "89a674907060"
+traffmonetizer.docker.env.HOME.label:
+  text: "Dossier de données"
+  source: "3e55f576865b"
+traffmonetizer.docker.env.HOME.description:
+  text: "L'emplacement où l'agent conserve son identifiant d'appareil, dans le volume de données. Laissez-le tel quel."
+  source: "8d8cf85c528d"
 traffmonetizer.earnings.notes:
   text: "Les emplacements aux États-Unis et dans l'UE gagnent plus. Chaque connexion domestique apporte sa propre IP résidentielle. Les conditions interdisent les VPN et les proxys : ils ne permettent donc pas d'ajouter des IP."
   source: "e770f8ea148c"

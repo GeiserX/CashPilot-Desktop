@@ -526,7 +526,11 @@ check("a daily reward shows its title and what it is", luckyBlock.includes("Dail
 check("a day window says once a day", luckyBlock.includes("Once a day, from 00:00 UTC"), luckyBlock);
 check("it says where and how to claim", luckyBlock.includes("<dt>Where</dt><dd>On the provider&#039;s website</dd>"), luckyBlock);
 check("it shows the how text", luckyBlock.includes("Open the Honeygain dashboard and press Open Lucky Pot."), luckyBlock);
-check("the claim button opens the claim page externally", luckyBlock.includes('data-url="https://dashboard.honeygain.com/"') && luckyBlock.includes("Open claim page"), luckyBlock);
+// Beside a referral link the card offers no other link to the provider
+// (scripts/referral_links_check.mjs), so the claim button shows only without one.
+check("beside a referral link there is no claim button", !luckyBlock.includes("data-url=") && !luckyBlock.includes("Open claim page"), luckyBlock);
+const luckyPlain = dailyRewardBlock({...lucky, referral: {signupUrl: "", code: ""}});
+check("without a referral link the claim button opens the claim page externally", luckyPlain.includes('data-url="https://dashboard.honeygain.com/"') && luckyPlain.includes("Open claim page"), luckyPlain);
 check("it says CashPilotClub never claims it", luckyBlock.includes("CashPilotClub never claims it for you"), luckyBlock);
 check("the service card carries the block", serviceFacts(lucky).includes('data-daily-reward="honeygain"'), serviceFacts(lucky));
 check("the terms verdict is not shown", !luckyBlock.toLowerCase().includes("auto"), luckyBlock);

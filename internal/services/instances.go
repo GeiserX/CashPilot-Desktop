@@ -25,8 +25,9 @@ type ScalingLimit struct {
 // ScalingLimit decides the Instances box for svc. One copy where the provider allows
 // one device per IP (a second copy behind the same address earns nothing), where the
 // service has host volumes or published ports (copies would share the directories
-// and fight over the ports), where it reads a USB receiver (serial_devices), where a typed device id (DeviceLink) names the device,
-// since every copy would carry the same one, and where it runs as a native program
+// and fight over the ports; a volume_per_copy entry gives each copy its own volume,
+// so its volumes do not count), where it reads a USB receiver (serial_devices), where
+// a typed device id (DeviceLink) names the device, since every copy would carry the same one, and where it runs as a native program
 // here, which this app starts once. Otherwise MaxInstances. The reasons are the web app's wording.
 func (m *Manager) ScalingLimit(svc catalog.Service) ScalingLimit {
 	name := svc.Name
@@ -43,7 +44,9 @@ func (m *Manager) ScalingLimit(svc catalog.Service) ScalingLimit {
 		// One receiver: two copies would split its byte stream between them.
 		return ScalingLimit{1, name + " reads this computer's USB receiver, whose data two copies would split between them."}
 	}
-	if len(svc.Docker.Volumes) > 0 {
+	// docker.volume_per_copy gives each copy its own named volume, so the copies
+	// share nothing (catalog.CopyVolumeName).
+	if len(svc.Docker.Volumes) > 0 && !svc.Docker.PerCopyVolumes() {
 		return ScalingLimit{1, name + " keeps data in a host directory, which two copies would share."}
 	}
 	if svc.Docker.PublishesPorts() {

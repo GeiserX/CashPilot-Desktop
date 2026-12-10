@@ -52,7 +52,7 @@ writes (`<APP>_<FLAG>`, for example `REPOCKET_APIKEY`).
 | `iproyalpawns` | IPRoyal Pawns | email, password |
 | `packetstream` | PacketStream | CID |
 | `traffmonetizer` | Traffmonetizer | token |
-| `repocket` | Repocket | email, API key |
+| `repocket` | Repocket | API key |
 | `earnfm` | Earn.fm | API key |
 | `proxyrack` | ProxyRack | API key, device UUID |
 | `proxylite` | ProxyLite | user id |
@@ -104,9 +104,9 @@ first, then import again.
 CashPilotClub keeps one set of values per service, read by both the container and
 the earnings tracking. For Honeygain, IPRoyal Pawns and Bitping the container
 login is also the account login, so tracking works as soon as you save. Other
-services need an earnings login the container never uses (a Repocket account
-password, an EarnApp browser cookie); add it in the deploy form, or from
-**Settings > Earnings Collection**.
+services need an earnings login the container never uses (the Repocket account
+email and password, which the import does not bring over; an EarnApp browser
+cookie); add it in the deploy form, or from **Settings > Earnings Collection**.
 
 ## Mysterium
 

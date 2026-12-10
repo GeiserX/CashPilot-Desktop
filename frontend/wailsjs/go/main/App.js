@@ -10,6 +10,10 @@ export function AddFleetDevice(arg1) {
   return window['go']['main']['App']['AddFleetDevice'](arg1);
 }
 
+export function AddProxyList(arg1, arg2) {
+  return window['go']['main']['App']['AddProxyList'](arg1, arg2);
+}
+
 export function AllowServerCommandsThroughFirewall() {
   return window['go']['main']['App']['AllowServerCommandsThroughFirewall']();
 }
@@ -24,6 +28,10 @@ export function BackgroundHelperStatus() {
 
 export function CancelSetup() {
   return window['go']['main']['App']['CancelSetup']();
+}
+
+export function CheckProxyList(arg1, arg2) {
+  return window['go']['main']['App']['CheckProxyList'](arg1, arg2);
 }
 
 export function CheckRuntime() {

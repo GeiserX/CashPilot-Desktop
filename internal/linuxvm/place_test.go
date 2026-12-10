@@ -240,6 +240,9 @@ func TestPlaceUsesClientIDDeviceNameAmd64(t *testing.T) {
 	l.stored = map[string]string{}
 	for _, f := range tm.Docker.Env {
 		l.stored[f.Key] = "v" + strconv.Itoa(len(f.Key))
+		if f.Pattern != "" && f.Default != "" {
+			l.stored[f.Key] = f.Default // HOME must stay /var/lib/tm
+		}
 	}
 	if err := l.place("traffmonetizer", securevm.VM); err != nil {
 		t.Fatal(err)

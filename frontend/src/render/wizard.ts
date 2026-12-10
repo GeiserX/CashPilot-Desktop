@@ -21,7 +21,7 @@ import type { CollectorField, RouteState, ScalingLimit, Service, ServiceEarning,
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht } from "./i18n.js";
 import { fieldMark, serviceFormFields } from "./fields.js";
-import { composeExportControl, credentialHint, referralNote, serviceFacts, signupButton } from "./details.js";
+import { composeExportControl, credentialHint, hasReferralLink, referralNote, serviceFacts, signupButton } from "./details.js";
 import { ratingBlock } from "./rating.js";
 import { imageChoiceSection } from "./image.js";
 import { instancesSection } from "./instances.js";
@@ -96,7 +96,12 @@ export function renderWizardServiceSetup(
 ): string {
   // A custom service runs its saved definition: no credentials, no Image box.
   if (service.custom) return renderCustomServiceCard(service, scaling, instances, deployFeedback);
-  const dashboardUrl = service.cashout?.dashboardUrl || service.website;
+  // Beside a referral link, no other link to the provider: a dashboard or website
+  // button there lets a new user sign up without the code. Without one, the dashboard
+  // shows unless it is the page Create account already opens.
+  const signupUrl = (service.referral?.signupUrl || "").trim() || (service.website || "").trim();
+  const dashboard = (service.cashout?.dashboardUrl || service.website || "").trim();
+  const dashboardUrl = hasReferralLink(service) || dashboard === signupUrl ? "" : dashboard;
   const fields = serviceFormFields(service, collectorFields);
   const earning = breakdown?.find((item) => item.platform === service.slug);
   const balance = earning && !earning.error ? {amount: earning.balance, currency: earning.currency} : null;

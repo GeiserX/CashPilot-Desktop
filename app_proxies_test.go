@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -74,5 +75,30 @@ func TestProxiesStateNeverCarriesSecretsAndSaysWhatCannotRun(t *testing.T) {
 	}
 	if err := app.DeleteProxy(view.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The paste bindings: Check adds nothing, Add adds the ready lines, and neither sends
+// a user or a password back to the window.
+func TestProxyListBindingsCheckThenAdd(t *testing.T) {
+	app := newAppUnderTest(t)
+	list := "gate.example.net:7000:u-SECRET:p-SECRET\nhttps://gate.example.net:443"
+	checked, err := app.CheckProxyList(list, map[string]string{"name_prefix": "isp"})
+	if err != nil || checked.Counts.OK != 1 || checked.Counts.Error != 1 || len(checked.Added) != 0 {
+		t.Fatalf("%+v %v", checked, err)
+	}
+	if state, _ := app.GetProxiesState(); len(state.Proxies) != 0 {
+		t.Fatalf("a check adds nothing: %+v", state.Proxies)
+	}
+	added, err := app.AddProxyList(list, map[string]string{"name_prefix": "isp"})
+	if err != nil || added.Counts.Added != 1 {
+		t.Fatalf("%+v %v", added, err)
+	}
+	state, err := app.GetProxiesState()
+	if err != nil || len(state.Proxies) != 1 || state.Proxies[0].Name != "isp 1" || !state.Proxies[0].Secrets["password"] {
+		t.Fatalf("%+v %v", state.Proxies, err)
+	}
+	if raw, _ := json.Marshal([]any{checked, added, state}); strings.Contains(string(raw), "SECRET") {
+		t.Fatalf("a secret reached the window: %s", raw)
 	}
 }

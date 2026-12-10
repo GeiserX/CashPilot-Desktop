@@ -1,0 +1,1 @@
+- Add a seller's whole proxy list in one paste: **Paste a list** in Fleet, Proxies reads URLs, user:password@host:port, host:port:user:password and comma or tab separated lines, shows what each line holds (never its user or password) and why a line is refused, then adds every ready line in one step, as the web app does.

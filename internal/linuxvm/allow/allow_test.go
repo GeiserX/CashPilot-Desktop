@@ -49,6 +49,13 @@ func memBytes(s string) (int64, error) {
 	return n * mult, nil
 }
 
+// deviceIDVolumes are the volume_per_copy volumes reviewed as holding only a
+// device id, by slug. Traffmonetizer keeps cli_device_ids.json there and nothing
+// else (https://hub.docker.com/r/traffmonetizer/cli_v2).
+var deviceIDVolumes = map[string][]string{
+	"traffmonetizer": {"traffmonetizer-data:/var/lib/tm"},
+}
+
 // stateless lists why each slug may not run in the VM: it keeps data, needs
 // a device, a GPU or a lot of memory, or is not an active catalog earner.
 func stateless(get func(string) (catalog.Service, bool), slugs []string) []error {
@@ -75,7 +82,12 @@ func stateless(get func(string) (catalog.Service, bool), slugs []string) []error
 		if svc.ManualOnly {
 			bad(slug, "manual only")
 		}
-		if len(dc.Volumes) > 0 {
+		// A volume_per_copy volume that holds only the copy's device id is let
+		// through, and only one reviewed here: an Undo and Install of the VM loses
+		// it, and the provider registers the device again once, as it did before
+		// the volume existed. Any other volume, or another slug that gains the
+		// flag, fails until someone checks what its volume holds.
+		if len(dc.Volumes) > 0 && !(dc.PerCopyVolumes() && slices.Equal(dc.Volumes, deviceIDVolumes[slug])) {
 			bad(slug, "volume %s", strings.Join(dc.Volumes, ", "))
 		}
 		if len(dc.CriticalVolumes) > 0 {
@@ -150,12 +162,18 @@ func TestStatelessCatchesEachField(t *testing.T) {
 	// catalog has no allowlisted earner that breaks most of them, so each
 	// case changes a copy of repocket.
 	gpu := catalog.GPU{}
+	// A volume_per_copy volume the allowlist has not reviewed still fails.
+	perCopy := func(volume string) func(*catalog.Service) {
+		return func(s *catalog.Service) { s.Docker.Volumes, s.Docker.VolumePerCopy = []string{volume}, true }
+	}
 	cases := map[string]func(*catalog.Service){
 		"status beta":          func(s *catalog.Service) { s.Status = "beta" },
 		"retired":              func(s *catalog.Service) { s.Status = "dead" },
 		"custom":               func(s *catalog.Service) { s.Custom = true },
 		"manual only":          func(s *catalog.Service) { s.ManualOnly = true },
 		"volume":               func(s *catalog.Service) { s.Docker.Volumes = []string{"data:/data"} },
+		"volume repocket-data": perCopy("repocket-data:/data"),
+		"volume /srv/tm":       perCopy("/srv/tm:/data"),
 		"critical volumes":     func(s *catalog.Service) { s.Docker.CriticalVolumes = []catalog.CriticalVolume{{}} },
 		"devices":              func(s *catalog.Service) { s.Docker.Devices = []string{"/dev/net/tun"} },
 		"serial devices":       func(s *catalog.Service) { s.Docker.SerialDevices = true },

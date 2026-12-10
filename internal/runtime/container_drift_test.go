@@ -27,7 +27,7 @@ func bitping(capAdd ...string) catalog.Service {
 				{Key: "BITPING_EMAIL", Required: true},
 				{Key: "BITPING_PASSWORD", Required: true, Secret: true},
 			},
-			Volumes: []string{"bitping-data:/root/.bitping"},
+			Volumes: []string{"bitping-data:/root/.bitpingd"},
 			CapAdd:  capAdd,
 		},
 	}
@@ -153,7 +153,7 @@ func TestCapabilitiesAreJudgedOnlyOnAHardenedContainer(t *testing.T) {
 
 func TestDockerReportingCapPrefixedNamesIsTheSameCapability(t *testing.T) {
 	shape := shapeOf(container.InspectResponse{HostConfig: &container.HostConfig{CapAdd: []string{"CAP_NET_RAW"}, CapDrop: []string{"ALL"}}})
-	shape.Mounts = []string{"/root/.bitping"}
+	shape.Mounts = []string{"/root/.bitpingd"}
 	shape.EnvKeys = []string{"BITPING_EMAIL", "BITPING_PASSWORD"}
 	if found := ShapeDrift(bitping("NET_RAW"), shape, ""); len(found) != 0 {
 		t.Fatalf("CAP_NET_RAW read as different from NET_RAW: %q", found)

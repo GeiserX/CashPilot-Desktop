@@ -1,0 +1,3 @@
+- Honeygain's payout methods are PayPal and gift cards. Crypto is no longer one of them.
+- Repocket asks only for the API key. Its current container does not read the account email, so an import from InternetIncome, money4band or CashFactory now brings Repocket over ready. The earnings collector still uses your account email and password.
+- Bitping keeps its node session across container updates: its data volume is now mounted at `/root/.bitpingd`, where the node writes it. A Bitping you already run shows as changed until you redeploy it. Its current session sits in the container, not the volume, so the first redeploy does not keep it: the node logs in again once with your saved email and password, with a new node key. Later updates keep the session.

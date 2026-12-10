@@ -167,6 +167,16 @@ export function signupButton(service: Service, label = t("details.createAccount"
   return `<button class="primary" data-url="${escapeHtml(url)}">${escapeHtml(text)}</button>`;
 }
 
+/**
+ * True when the provider has a referral link: a code and the signup URL that carries
+ * it. Such a provider gets that one link and no other link to its site anywhere the
+ * link is offered, because a plain link beside it lets a new user sign up without
+ * the code.
+ */
+export function hasReferralLink(service: Pick<Service, "referral">): boolean {
+  return Boolean((service.referral?.code || "").trim() && (service.referral?.signupUrl || "").trim());
+}
+
 /** False only when the catalog says the provider has no account to sign up for. */
 export function hasAccount(service: Pick<Service, "referral">): boolean {
   return service.referral?.account !== false;
@@ -185,7 +195,7 @@ export function hasAccount(service: Pick<Service, "referral">): boolean {
  * a user who signs up from here still credits the referral.
  */
 export function referralNote(service: Service): string {
-  if (!service.referral?.code || !(service.referral.signupUrl || "").trim()) return "";
+  if (!hasReferralLink(service)) return "";
   // The new user's bonus first, when the catalog records one: it is the reason to use the link.
   const referee = (service.referral.bonus?.referee || "").trim();
   const bonus = referee ? `${ht("details.bonus", { bonus: referee })} ` : "";
@@ -203,7 +213,7 @@ export function referralNote(service: Service): string {
  */
 export function codeEntryCopy(service: Pick<Service, "name" | "referral">, label: string): string {
   const entry = (service.referral?.codeEntry || "").trim();
-  if (!entry || !service.referral?.code || !(service.referral.signupUrl || "").trim()) return "";
+  if (!entry || !hasReferralLink(service)) return "";
   const name = escapeHtml(t("details.copyCodeLabel", { name: service.name, code: entry }));
   return `<button type="button" class="secondary compact-btn" data-copy-text="${escapeHtml(entry)}" aria-label="${name}" title="${name}">${label}</button>`;
 }
@@ -329,7 +339,8 @@ export function dailyRewardBlock(service: Service): string {
   if (where) facts.push({ label: t("details.dailyRewardWhere"), value: where });
   const how = stripHtml(reward.how || "").trim();
   if (how) facts.push({ label: t("details.dailyRewardHow"), value: how });
-  const url = dailyRewardUrl(service);
+  // A provider with a referral link offers only that link, so no claim page beside it.
+  const url = hasReferralLink(service) ? "" : dailyRewardUrl(service);
   return `
     <div class="detail-block daily-reward" data-daily-reward="${escapeHtml(service.slug)}">
       ${factList(t("details.dailyReward"), facts, what)}
