@@ -8,6 +8,8 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -130,6 +132,9 @@ func TestCheckSlugsAreSafe(t *testing.T) {
 		if _, ok := collectorDispatch[slug]; !ok {
 			t.Errorf("%s has a check but no collector", slug)
 		}
+		if checkShapes[slug] == nil {
+			t.Errorf("%s has a check but no reply shape", slug)
+		}
 	}
 	for _, slug := range []string{"iproyal", "repocket", "earnfm", "earnapp", "mysterium", "packetstream", "salad", "bytelixir", "storj"} {
 		if credentialChecks[slug] {
@@ -159,4 +164,121 @@ func TestCheckNeverEchoesTheCredentials(t *testing.T) {
 			}
 		}
 	}
+}
+
+// checkReplies answers a check of slug with the steps before the balance read
+// and with balance as the body of that read.
+func checkReplies(slug, balance string) map[string]stubResponse {
+	switch slug {
+	case "bitping":
+		return map[string]stubResponse{
+			"POST https://nodes.bitping.com/auth/login":             {body: `{"token":"t"}`},
+			"GET https://nodes.bitping.com/api/v2/payouts/earnings": {body: balance},
+		}
+	case "grass":
+		return map[string]stubResponse{
+			"GET https://api.getgrass.io/retrieveUser":  {body: balance},
+			"GET https://api.getgrass.io/activeDevices": {body: `{"result":{"data":[]}}`},
+		}
+	case "honeygain":
+		return map[string]stubResponse{
+			"POST https://dashboard.honeygain.com/api/v1/users/tokens":  {body: `{"data":{"access_token":"t"}}`},
+			"GET https://dashboard.honeygain.com/api/v1/users/balances": {body: balance},
+		}
+	case "proxyrack":
+		return map[string]stubResponse{"POST https://peer.proxyrack.com/api/balance": {body: balance}}
+	case "traffmonetizer":
+		return map[string]stubResponse{"GET https://data.traffmonetizer.io/api/app_user/get_balance": {body: balance}}
+	case "vast-ai":
+		return map[string]stubResponse{"GET https://console.vast.ai/api/v0/users/me/machine-earnings": {body: balance}}
+	}
+	return nil
+}
+
+func TestCheckNeedsTheBalanceInTheReply(t *testing.T) {
+	zero := map[string]string{
+		"bitping":        `{"usdEarnings":0}`,
+		"grass":          `{"result":{"data":{"totalPoints":0}}}`,
+		"honeygain":      `{"data":{"payout":{"usd_cents":0}}}`,
+		"idlepay":        `{"balance":{"available":0,"estimated":0}}`,
+		"proxyrack":      `{"data":{"balance":"$0.00"}}`,
+		"traffmonetizer": `{"data":{"balance":0}}`,
+		"vast-ai":        `{"current":{"balance":0,"total":0,"credit":0},"per_machine":[],"per_day":[]}`,
+	}
+	missing := map[string][]string{
+		"bitping":        {`{}`, `{"earnings":1}`},
+		"grass":          {`{}`, `{"result":{"data":{}}}`},
+		"honeygain":      {`{}`, `{"data":{"payout":{}}}`},
+		"idlepay":        {`{}`, `{"balance":{"available":0}}`},
+		"proxyrack":      {`{}`, `{"data":{}}`},
+		"traffmonetizer": {`{}`, `{"data":{}}`},
+		"vast-ai":        {`{}`, `{"per_day":[]}`},
+	}
+	for _, slug := range CheckSlugs() {
+		bodies := append([]string{zero[slug]}, missing[slug]...)
+		for i, body := range bodies {
+			want := CheckUnexpected
+			if i == 0 {
+				want = CheckOK
+			}
+			var r *Registry
+			if slug == "idlepay" {
+				var requests []*http.Request
+				r = checkRegistry(idlePayDashboard(t, body, http.StatusOK, true, &requests))
+			} else {
+				r = checkRegistry(&stubTransport{routes: checkReplies(slug, body)})
+			}
+			if got := r.CheckCredentials(context.Background(), slug, fullForm); got.Outcome != want {
+				t.Errorf("%s with %s: outcome %q, want %q", slug, body, got.Outcome, want)
+			}
+		}
+	}
+}
+
+func TestCollectStillBooksAZeroForAReplyWithoutTheBalance(t *testing.T) {
+	// The dashboard path keeps its old reading; only the check is strict.
+	r := checkRegistry(&stubTransport{routes: checkReplies("traffmonetizer", `{}`)})
+	res, err := r.collectTraffmonetizer(context.Background(), fullForm)
+	if err != nil || res.Balance != 0 {
+		t.Fatalf("collect = %+v, %v; want a zero balance", res, err)
+	}
+}
+
+func TestCheckCallsABrokenBodyAConnectionProblem(t *testing.T) {
+	cut := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"data":{"bal`))
+		w.(http.Flusher).Flush()
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			conn.Close()
+		}
+	}))
+	defer cut.Close()
+	garbled := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`<html>not json</html>`))
+	}))
+	defer garbled.Close()
+	for _, c := range []struct {
+		name string
+		srv  *httptest.Server
+		want string
+	}{{"cut mid-body", cut, CheckUnreachable}, {"complete non-JSON", garbled, CheckUnexpected}} {
+		r := checkRegistry(redirectTo(c.srv))
+		if got := r.CheckCredentials(context.Background(), "traffmonetizer", fullForm); got.Outcome != c.want {
+			t.Errorf("%s: outcome %q, want %q", c.name, got.Outcome, c.want)
+		}
+	}
+}
+
+// redirectTo sends every request to srv, whatever host it names.
+func redirectTo(srv *httptest.Server) http.RoundTripper {
+	target, _ := url.Parse(srv.URL)
+	return roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		req = req.Clone(req.Context())
+		req.URL.Scheme, req.URL.Host = target.Scheme, target.Host
+		return srv.Client().Transport.RoundTrip(req)
+	})
 }
