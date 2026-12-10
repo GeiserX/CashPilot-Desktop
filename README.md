@@ -104,11 +104,11 @@ If you are building or growing a CashPilotClub setup, these tools and discounts 
 
 - **What is signed:** only release builds that GitHub Actions makes from a tagged commit of this repository, with [desktop-release.yml](.github/workflows/desktop-release.yml). No build made anywhere else is signed. Each release asset also has a SHA-256 checksum and a signed build provenance attestation.
 - **macOS:** the app is signed with the Developer ID certificate of Sergio Fernández Rubio's Apple developer team and notarized by Apple.
-- **Windows:** the builds are not signed yet, so Windows SmartScreen shows a warning on the first run. The project has applied to SignPath Foundation for a free code signing certificate.
+- **Windows:** the builds are not signed yet, so Windows SmartScreen shows a warning on the first run. The project plans to apply to SignPath Foundation for a free code signing certificate.
 - **Team:** Sergio Fernández Rubio ([GeiserX](https://github.com/GeiserX)) is the author, the reviewer and the approver. Only he can push a release tag, and each signed release starts with that tag. Outside contributions reach a release only through a pull request that he reviews.
 - **Privacy:** CashPilotClub Desktop sends no telemetry or analytics. It connects only where your setup asks it to: the earning services you deploy and their accounts, the container registries of their images, and the CashPilotClub server or workers you pair it with. The earning apps it runs are third-party software with their own privacy policies.
 
-Once the SignPath Foundation application is approved, Windows releases will carry this notice: Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+If SignPath Foundation accepts the project, Windows releases will carry this notice: Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
 ## License
 
