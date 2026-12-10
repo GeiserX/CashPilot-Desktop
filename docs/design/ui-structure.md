@@ -80,7 +80,7 @@ New features wait for nothing. A change to a screen that has not moved yet goes 
 
 These came up in the review of the UI. Each one has its own bead, because none of them is a structural change.
 
-- **Credential entry.** The deploy form saves credentials and hopes. No binding tests a login before deploying.
+- **Credential entry.** Done for the services whose login is cheap and safe to test: the setup card's **Test login** button (`TestServiceCredentials`, `internal/collectors/check.go`) asks the provider once, saves nothing and answers in a sentence. The others still save and hope; `check.go` says why each one is left out.
 - **Window state.** The window opens at its default size each time: 1200 x 800, or smaller on a small screen (`window_fit.go`). Wails v2 does not remember size and position, so the app would have to.
 - **Dark only.** `main.go` pins the dark appearance on macOS and the CSS sets `color-scheme: dark`. This is a choice, not a gap. Following the OS would be Go and CSS work, and a framework would not help.
 - **Money.** A platform with no reading renders as an em dash, never `0.00`, and the render checks enforce it. The move keeps those checks as they are.

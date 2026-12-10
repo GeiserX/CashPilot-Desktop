@@ -166,6 +166,10 @@ type App struct {
 	pairingMu          sync.Mutex
 	window             bool
 	stopPairingUpgrade func()
+
+	// credentialChecks is the per-service cooldown of Test login
+	// (app_credential_check.go).
+	credentialChecks credentialChecks
 }
 
 // fenceController is the slice of the Docker provider that keeps earners off the LAN.
@@ -509,6 +513,9 @@ type AppState struct {
 	// frontend's own copy of it went stale the moment a web-catalog rename moved a
 	// service's env keys away from what its collector reads.
 	CollectorFields map[string][]collectors.Field `json:"collectorFields"`
+	// CredentialChecks lists the services whose deploy form has a Test login
+	// button (internal/collectors/check.go).
+	CredentialChecks []string `json:"credentialChecks"`
 	// Scaling is, per slug, how many copies of the service this machine may run and
 	// why not more: the deploy form's Instances box.
 	Scaling map[string]services.ScalingLimit `json:"scaling"`
@@ -786,6 +793,7 @@ func (a *App) GetAppState() (AppState, error) {
 		ServerCommands:   a.serverCommandsView(),
 		Hostname:         runtime.DeviceHostname(),
 		CollectorFields:  collectors.AllFields(),
+		CredentialChecks: collectors.CheckSlugs(),
 		Scaling:          a.services.ScalingLimits(visible),
 		Copies:           a.services.Copies(),
 		AddedDevices:     a.addedDeviceIDs(),

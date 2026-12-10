@@ -1104,7 +1104,14 @@ func (r *Registry) doRaw(ctx context.Context, method, url string, body any, head
 // bodies of retried responses are drained and closed here so connections are reused.
 func (r *Registry) doWithRetry(ctx context.Context, method, url string, payload []byte, headers map[string]string, cookies []*http.Cookie) (*http.Response, error) {
 	var lastErr error
-	for attempt := 1; attempt <= maxAttempts; attempt++ {
+	// A login test (check.go) makes one attempt: retrying a login is how a
+	// provider flags an account. It also records what came back.
+	probe := probeFrom(ctx)
+	attempts := maxAttempts
+	if probe != nil {
+		attempts = 1
+	}
+	for attempt := 1; attempt <= attempts; attempt++ {
 		req, err := buildRequest(ctx, method, url, payload, headers, cookies)
 		if err != nil {
 			return nil, err // a bad method/URL is not transient — fail fast
@@ -1112,6 +1119,9 @@ func (r *Registry) doWithRetry(ctx context.Context, method, url string, payload 
 
 		wait := backoffFor(attempt)
 		resp, err := r.http.Do(req)
+		if probe != nil {
+			probe.saw(resp, err)
+		}
 		switch {
 		case err != nil:
 			// Transport-level failure (includes ctx cancel, surfaced as a *url.Error).
@@ -1132,7 +1142,7 @@ func (r *Registry) doWithRetry(ctx context.Context, method, url string, payload 
 			return resp, nil
 		}
 
-		if attempt == maxAttempts {
+		if attempt == attempts {
 			break
 		}
 		if wait > maxRetryWait {
