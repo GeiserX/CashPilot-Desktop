@@ -1061,6 +1061,13 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
 .activity-raw { margin-top: 12px; }
 
 /* ----- How this computer runs (render/mode.ts) ----- */
+.onboarding-providers { display: flex; flex-direction: column; gap: 8px; margin: 16px 0 8px; }
+.onboarding-provider-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-secondary); }
+.onboarding-provider-info { min-width: 0; }
+.onboarding-provider-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.onboarding-provider-name { font-weight: 600; }
+.onboarding-provider-bonus, .onboarding-provider-row .referral-code { margin: 4px 0 0; font-size: 0.85rem; color: var(--text-secondary); }
+.onboarding-provider-actions { display: flex; gap: 6px; flex-shrink: 0; }
 .mode-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin: 16px 0 12px; }
 .mode-card {
   display: grid; gap: 6px; align-content: start; padding: 14px 16px;

@@ -7,8 +7,10 @@
 import { gatePage, type WindowPlatform } from "./chrome.js"; // .js so the emitted ESM resolves in Node
 import { ht } from "./i18n.js";
 import { firstRunSteps, renderGateSteps, renderJoinForm, renderModeChoice, renderWelcome, type Mode } from "./mode.js";
+import { renderProvidersStep } from "./providers.js";
+import type { Service } from "../wails";
 
-export type FirstRunScreen = "welcome" | "mode" | "join";
+export type FirstRunScreen = "welcome" | "mode" | "join" | "providers";
 
 export interface FirstRunView {
   /** The brand bar at the top (main.ts's gateBar: a logo and the name, no control). */
@@ -16,6 +18,8 @@ export interface FirstRunView {
   /** The path chosen so far, which decides the steps the bar shows. */
   path: Mode;
   platform: WindowPlatform;
+  /** The catalog, for the sign-up step's list of providers. */
+  services?: Service[] | null;
 }
 
 /** One first-run screen, as main.ts draws it. */
@@ -31,6 +35,12 @@ export function firstRunScreen(screen: FirstRunScreen, view: FirstRunView): stri
     return gatePage(view.bar, `
     ${steps}
     ${renderModeChoice()}
+  `, { wide: true, platform: view.platform });
+  }
+  if (screen === "providers") {
+    return gatePage(view.bar, `
+    ${steps}
+    ${renderProvidersStep(view.services)}
   `, { wide: true, platform: view.platform });
   }
   return gatePage(view.bar, `

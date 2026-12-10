@@ -82,6 +82,11 @@ const screensOn = (platform) => ({
   welcome: firstRunScreen("welcome", { bar, path: "", platform }),
   mode: firstRunScreen("mode", { bar, path: "", platform }),
   join: firstRunScreen("join", { bar, path: "follower", platform }),
+  providers: firstRunScreen("providers", { bar, path: "lead", platform, services: [{
+    slug: "honeygain", name: "Honeygain", category: "bandwidth", status: "active", website: "https://www.honeygain.com",
+    referral: { signupUrl: "https://dashboard.honeygain.com/ref/SERGIB4014", code: "SERGIB4014" },
+    requirements: { containerProhibited: false },
+  }] }),
 });
 
 for (const platform of PLATFORMS) {
@@ -98,6 +103,10 @@ for (const platform of PLATFORMS) {
   {
     const stops = tabStops(screens.join);
     check(`RULE 1 (${platform}): the join step's first Tab stop is the paste field`, stops[0]?.tag === "textarea" && stops[0]?.attrs.name === "block", stops[0] ? describe(stops[0]) : "no Tab stop");
+  }
+  {
+    const stops = tabStops(screens.providers);
+    check(`RULE 1 (${platform}): the providers step's first Tab stop is the first Sign up button`, stops[0]?.attrs["data-url"] === "https://dashboard.honeygain.com/ref/SERGIB4014", stops[0] ? describe(stops[0]) : "no Tab stop");
   }
   for (const [name, html] of Object.entries({ ...screens, "an app page": withChrome(`<main><button id="x">Refresh</button><a href="#y">Docs</a></main>`, platform) })) {
     const stops = tabStops(html);
