@@ -1,0 +1,1 @@
+- The text you agree to before you run an app like Wipter in your own session now says CashPilotClub. Only the name changed, but the app asks you to agree once more for each of these apps, because your earlier agreement was to the old text.
