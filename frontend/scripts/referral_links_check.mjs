@@ -103,7 +103,7 @@ function toService(file) {
     requirements: { residentialIp: true },
     cashout: { method: "redirect", dashboardUrl: cashout.dashboard_url || "", minAmount: 0, currency: "USD", notes: "" },
     dailyReward: reward.exists === "true"
-      ? { exists: true, what: reward.what || "A reward", window: reward.window || "day", claim: reward.claim || "dashboard", url: reward.url || "", site: reward.site || "" }
+      ? { exists: true, what: reward.what || "A reward", window: reward.window || "day", claim: reward.claim || "dashboard", url: reward.url || "", site: reward.site || registrableDomain(reward.url || "") }
       : undefined,
     manualOnly: !docker.image && !("native" in top),
     _file: file,
