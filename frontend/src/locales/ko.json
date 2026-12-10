@@ -718,7 +718,7 @@
   "go.app.settings.driftWarnings.label": "수정 필요 경고",
   "go.app.settings.driftWarnings.help": "기본값은 켜짐입니다. 실행 중인 컨테이너가 현재 카탈로그로 재배포했을 때 만들어질 구성과 더 이상 일치하지 않으면(이후 추가된 권한, 장치, 포트, 마운트 또는 설정) 경고합니다. 경고를 끄려면 false로 설정하십시오.",
   "go.app.settings.updateCheck.label": "업데이트 확인",
-  "go.app.settings.updateCheck.help": "기본값은 켜짐입니다. 하루에 한 번 GitHub에 CashPilotClub Desktop의 최신 릴리스를 묻고, 새 릴리스가 나오면 알림을 표시합니다. 사용자나 이 컴퓨터에 대한 정보는 보내지 않으며 아무것도 설치하지 않습니다. 요청을 멈추려면 false로 설정하세요.",
+  "go.app.settings.updateCheck.help": "기본값은 켜짐입니다. 하루에 한 번 GitHub에 CashPilotClub Desktop의 최신 릴리스를 묻고, 새 릴리스가 나오면 알림을 표시합니다. 요청에는 사용자에 대한 정보가 들어 있지 않지만, 다른 웹 요청과 마찬가지로 GitHub는 사용자의 IP 주소를 봅니다. 아무것도 설치하지 않습니다. 요청을 멈추려면 false로 설정하세요.",
   "go.app.settings.isolation.label": "LAN 격리",
   "go.app.settings.tz.label": "시스템 시간대",
   "go.app.settings.tz.help": "앞으로 관리되는 워커와 모바일 동기화 이벤트에 전달되는 시간대입니다.",

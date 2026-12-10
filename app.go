@@ -1493,7 +1493,9 @@ func (a *App) SaveSettings(values map[string]string) (SettingsState, error) {
 			cur.FleetServerEnabled = cfg.FleetServerEnabled && !joined
 		}
 		cur.DriftWarningsOff = cfg.DriftWarningsOff
-		cur.UpdateCheckOff = cfg.UpdateCheckOff
+		if _, set := values["updateCheck"]; set {
+			cur.UpdateCheckOff = cfg.UpdateCheckOff
+		}
 		cur.Isolation = cfg.Isolation
 		if cfg.Isolation == "off" {
 			cur.IsolationOn = false

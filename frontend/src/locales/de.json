@@ -718,7 +718,7 @@
   "go.app.settings.driftWarnings.label": "Warnungen „Korrektur nötig“",
   "go.app.settings.driftWarnings.help": "Standardmäßig an. Warnt, wenn ein laufender Container nicht mehr dem entspricht, was eine neue Bereitstellung aus dem aktuellen Katalog bauen würde (eine Capability, ein Gerät, ein Port, ein Mount oder eine Einstellung, die seitdem hinzugekommen ist). Setze auf false, um die Warnungen auszuschalten.",
   "go.app.settings.updateCheck.label": "Update-Prüfung",
-  "go.app.settings.updateCheck.help": "Standardmäßig an. Fragt einmal am Tag GitHub nach der neuesten Version von CashPilotClub Desktop und zeigt einen Hinweis, wenn eine erschienen ist. Sendet nichts über dich oder diesen Computer und installiert nie etwas. Setze auf false, um die Anfrage zu beenden.",
+  "go.app.settings.updateCheck.help": "Standardmäßig an. Fragt einmal am Tag GitHub nach der neuesten Version von CashPilotClub Desktop und zeigt einen Hinweis, wenn eine erschienen ist. Die Anfrage enthält keine Angaben über dich, aber GitHub sieht deine IP-Adresse, wie bei jeder Webanfrage. Es wird nie etwas installiert. Setze auf false, um die Anfrage zu beenden.",
   "go.app.settings.isolation.label": "LAN-Isolierung",
   "go.app.settings.tz.label": "Systemzeitzone",
   "go.app.settings.tz.help": "Zeitzone, die künftigen verwalteten Workern und mobilen Sync-Ereignissen übergeben wird.",

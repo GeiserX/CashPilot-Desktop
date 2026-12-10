@@ -15,3 +15,16 @@ export function renderReleaseNotice(notice: ReleaseNotice | null | undefined): s
     </div>
   `;
 }
+
+// What a redraw of only the top bar does with the note, given the one on the page
+// (its version and link, or null) and the one in the state. "keep" leaves the
+// element and its wiring alone; "remove" takes it out; "replace" puts html in its
+// place, or under the top bar when none is shown.
+export type ReleaseNoticeChange = {action: "keep"} | {action: "remove"} | {action: "replace", html: string};
+
+export function releaseNoticeChange(shown: ReleaseNotice | null, notice: ReleaseNotice | null | undefined): ReleaseNoticeChange {
+  const html = renderReleaseNotice(notice).trim();
+  if (!html) return shown ? {action: "remove"} : {action: "keep"};
+  if (shown && notice && shown.version === notice.version && shown.url === notice.url) return {action: "keep"};
+  return {action: "replace", html};
+}
