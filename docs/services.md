@@ -2,7 +2,7 @@
 
 > Some catalog links are affiliate/referral links -- see [Disclosure](#disclosure).
 
-CashPilotClub bundles a catalog of 63 passive-income services, 39 active and 24 in beta, across multiple categories (the catalog also carries 12 retired entries, which the app hides and refuses to deploy). A representative selection is shown below.
+CashPilotClub bundles a catalog of 66 passive-income services, 39 active and 27 in beta, across multiple categories (the catalog also carries 12 retired entries, which the app hides and refuses to deploy). A representative selection is shown below.
 
 ## Before you start: how bandwidth-sharing works
 
@@ -20,6 +20,7 @@ Services CashPilotClub can deploy and manage automatically via Docker containers
 
 | Service | Residential IP | VPS IP | Devices / Acct | Devices / IP | Payout |
 |---------|:-:|:-:|:-:|:-:|--------|
+| [AntGain](https://link.antgain.app/L3R06636) | ✅ | ✅ | Undocumented | Undocumented | Crypto, from $5 \*\*\*\*\* |
 | [Anyone Protocol](https://anyone.io) | ✅ | ✅ | Unlimited | Undocumented | Crypto (ANYONE) |
 | [Bitping](https://app.bitping.com) | ✅ | ✅ | Unlimited | Undocumented | Crypto (SOL) |
 | [Earn.fm](https://earn.fm/ref/GEISYB91) | ✅ | ✅ | Unlimited | 1 | Crypto |
@@ -54,7 +55,7 @@ Services CashPilotClub can deploy and manage automatically via Docker containers
 >
 > \*\*\*\* Some hosting providers, including Hetzner Cloud, prohibit mining, so check your provider's terms before you deploy unMineable or Kryptex CPU miners on a VPS. Every unMineable worker CashPilotClub deploys carries CashPilotClub's referral code (#cashpilot-club), which lowers your platform fee from 1% to 0.75% and pays CashPilotClub's maintainer 0.25% of your mining rewards. The electricity can cost more than the coins earned.
 >
-> \*\*\*\*\* IdlePay is not verified yet: we have found no independent proof that it pays out. It is a beta entry. Payouts are in USDT only, and IdlePay reviews each one by hand.
+> \*\*\*\*\* IdlePay is not verified yet: we have found no independent proof that it pays out. It is a beta entry. Payouts are in USDT only, and IdlePay reviews each one by hand. AntGain is not verified yet either: no company is named and we found no independent payout proof. It pays in crypto from $5.
 
 ## Browser Extension / Desktop Only
 
@@ -78,6 +79,7 @@ These services have no Docker image. CashPilotClub lists them in the catalog wit
 | [Teneo Protocol](https://hub.teneo.pro/signup?ref=PSA3BHPJ) | ✅ | ❌ | Unlimited | 1 | Seasonal USDC draws | Active |
 | [Theta Edge Node](https://thetatoken.org) | ✅ | ✅ | Unlimited | 1 | Crypto (TFUEL) | Active |
 | [Titan Network](https://edge.titannet.info/signup?inviteCode=2GKKJ495) | ✅ | ❌ | Undocumented | Undocumented | Points and USDC (extension) | Active |
+| [Trees App](https://api.trees.app/invite/?invite_code=Q73XKFB3) | ✅ | ❌ | Undocumented | 1 | PayPal, Cash App, Venmo, gift cards (via Tremendous) | Beta |
 | [Uprock](https://link.uprock.com/i/33e8492e) | ✅ | ❌ | Unlimited | 1 | Crypto | Active |
 | [Wipter](https://wipter.com/register?via=FB1373FBDA) | ✅ | ❌ | Unlimited | Undocumented | Crypto (USDT) | Active |
 
@@ -95,6 +97,7 @@ GPU-intensive computing services. Requires compatible hardware.
 | [io.net](https://io.net) | ✅ | ✅ | N/A | Crypto (IO) | Active |
 | [Kryptex Pool (Conflux)](https://pool.kryptex.com/?ref=2444cca8) | — | ✅ | N/A | BTC balance in your Kryptex account | Beta |
 | [Kryptex Pool (Ergo)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Beta |
+| [Kryptex Pool (Ethereum Classic)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Beta |
 | [Kryptex Pool (Nexa)](https://pool.kryptex.com/?ref=2444cca8) | — | ✅ | N/A | BTC balance in your Kryptex account | Beta |
 | [Kryptex Pool (Pearl)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Beta |
 | [Kryptex Pool (Quai)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | QUAI paid to your own wallet | Beta |
