@@ -229,10 +229,104 @@ export function deviceLinkText(service: Service | undefined, values: Record<stri
   return [t("details.linkDevice"), retrying || link.steps.trim(), id, url].filter(Boolean).join("\n");
 }
 
+/**
+ * The last two labels of an https link's host, or "" when it is not https, has no
+ * such host, or sits under a registry suffix such as co.uk, whose last two labels
+ * every other site there shares. internal/catalog.RegistrableDomain is the same.
+ */
+export function registrableDomain(raw: string | undefined | null): string {
+  const link = String(raw || "");
+  if (!link.startsWith("https://")) return "";
+  let host: string;
+  try {
+    host = new URL(link).hostname.toLowerCase().replace(/\.+$/, "");
+  } catch {
+    return "";
+  }
+  const labels = host.split(".").filter(Boolean);
+  if (labels.length < 2) return "";
+  const [second, last] = labels.slice(-2);
+  if (last.length === 2 && REGISTRY_SECOND_LEVELS.has(second)) return "";
+  return `${second}.${last}`;
+}
+
+const REGISTRY_SECOND_LEVELS = new Set(["ac", "co", "com", "edu", "gob", "go", "gov", "ne", "net", "nom", "or", "org"]);
+
+/**
+ * The claim page of a daily reward, or "" when there is none to offer: only https
+ * on the provider's own domain (its website, dashboard or signup link), because
+ * fake claim sites exist. Go drops a block that breaks this rule; this is the same
+ * rule again at the button.
+ */
+export function dailyRewardUrl(service: Service): string {
+  const url = (service.dailyReward?.url || "").trim();
+  const domain = registrableDomain(url);
+  if (!domain) return "";
+  const own = [service.website, service.cashout?.dashboardUrl, service.referral?.signupUrl].some((link) => registrableDomain(link) === domain);
+  return own ? url : "";
+}
+
+/** How often the reward comes back, in words. "" for a window this build does not know. */
+export function dailyRewardWindow(service: Service): string {
+  const reward = service.dailyReward;
+  switch (reward?.window) {
+    case "day":
+      return t("details.dailyRewardDay");
+    case "month":
+      return t("details.dailyRewardMonth");
+    case "rolling":
+      return Number.isInteger(reward.hours) && (reward.hours ?? 0) > 0 ? t("details.dailyRewardRolling", { hours: reward.hours ?? 0 }) : "";
+    default:
+      return "";
+  }
+}
+
+/** Where the user claims it. */
+function dailyRewardWhere(claim: string | undefined): string {
+  switch (claim) {
+    case "dashboard":
+      return t("details.dailyRewardOnDashboard");
+    case "app":
+      return t("details.dailyRewardInApp");
+    case "extension":
+      return t("details.dailyRewardInExtension");
+    default:
+      return "";
+  }
+}
+
+/**
+ * A recurring reward the user must act to collect (services/_schema.yml
+ * daily_reward:): what it is, how often, where and how to claim it, and the claim
+ * page. "" when the provider has none or nobody checked. Desktop has no claim
+ * adapters: it never claims for the user, and says so.
+ */
+export function dailyRewardBlock(service: Service): string {
+  const reward = service.dailyReward;
+  const what = stripHtml(reward?.what || "").trim();
+  if (!reward?.exists || !what) return "";
+  const facts: Fact[] = [];
+  const often = dailyRewardWindow(service);
+  if (often) facts.push({ label: t("details.dailyRewardOften"), value: often });
+  const where = dailyRewardWhere(reward.claim);
+  if (where) facts.push({ label: t("details.dailyRewardWhere"), value: where });
+  const how = stripHtml(reward.how || "").trim();
+  if (how) facts.push({ label: t("details.dailyRewardHow"), value: how });
+  const url = dailyRewardUrl(service);
+  return `
+    <div class="detail-block daily-reward" data-daily-reward="${escapeHtml(service.slug)}">
+      ${factList(t("details.dailyReward"), facts, what)}
+      ${url ? `<div class="actions left"><button class="secondary" data-url="${escapeHtml(url)}">${ht("details.dailyRewardOpen")}</button></div>` : ""}
+      <small class="muted">${ht("details.dailyRewardSelf")}</small>
+    </div>
+  `;
+}
+
 /** One block of label/value rows. */
-function factList(title: string, facts: Fact[]): string {
+function factList(title: string, facts: Fact[], lead = ""): string {
   return `
     <strong class="detail-title">${escapeHtml(title)}</strong>
+    ${lead ? `<p class="detail-lead">${escapeHtml(lead)}</p>` : ""}
     <dl class="detail-facts">
       ${facts
         .map((fact) => `<div class="detail-fact"><dt>${escapeHtml(fact.label)}</dt><dd>${escapeHtml(fact.value)}</dd></div>`)
@@ -250,6 +344,7 @@ export function serviceFacts(service: Service, balance?: Balance | null): string
   return `
     <div class="service-details">
       <div class="detail-block" data-payout-facts>${renderPayoutFacts(service, balance)}</div>
+      ${dailyRewardBlock(service)}
       <div class="detail-block">${factList(t("details.withYourMachine"), disclosureFacts(service))}</div>
       <div class="detail-block payout-ledger" data-payouts-slug="${escapeHtml(service.slug)}">${payoutLedger(service, undefined)}</div>
     </div>

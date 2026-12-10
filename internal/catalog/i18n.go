@@ -131,6 +131,12 @@ func localize(svc Service, texts map[string]localText) Service {
 			continue
 		}
 		field := strings.TrimPrefix(key, prefix)
+		// The auto-claim clause is a verbatim quote of the provider's terms; a
+		// translation would put words in the provider's mouth. The web never
+		// writes one, and none is applied if one turns up.
+		if strings.HasPrefix(field, "daily_reward.auto_claim.") {
+			continue
+		}
 		if rest, ok := strings.CutPrefix(field, "rating."); ok {
 			if rating == nil {
 				rating = map[string]localText{}

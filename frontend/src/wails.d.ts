@@ -1337,6 +1337,11 @@ export interface Service {
   mining?: { devFeePercent: number | null; devFeeSource: string; poolFeeNote: string } | null;
   // Set for providers that pay a device only once its id is added to the account.
   deviceLink: { idEnv: string; url: string; steps: string } | null;
+  // A recurring reward the user must act to collect (services/_schema.yml
+  // daily_reward:), checked in Go. Absent or null when nobody checked or the block
+  // was refused; exists false when the provider has none. The terms verdict for
+  // auto-claim never comes here: Desktop never claims.
+  dailyReward?: DailyReward | null;
   resurrectionChecked: string;
   // The provider's grade, computed in Go from services/_ratings.yml. Null for a
   // service the user added, which nobody has reviewed.
@@ -1344,6 +1349,21 @@ export interface Service {
   manualOnly: boolean;
   // A service the user added from an image reference, not a reviewed catalog entry.
   custom?: boolean;
+}
+
+// internal/catalog/dailyreward.go DailyReward, without its auto_claim verdict.
+export interface DailyReward {
+  exists: boolean;
+  what?: string;
+  how?: string;
+  // day and month start at 00:00 UTC; rolling comes back `hours` after the last claim.
+  window?: "day" | "month" | "rolling";
+  hours?: number;
+  claim?: "dashboard" | "app" | "extension";
+  // https on the provider's own domain; absent when claimed in an app or extension.
+  url?: string;
+  source?: string;
+  checked: string;
 }
 
 export interface RatingItem {
