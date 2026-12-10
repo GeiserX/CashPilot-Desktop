@@ -80,7 +80,7 @@ function Check-Installed {
     Check (Test-Path $uninstKey) 'the Apps & Features entry exists, for this user'
     if (Test-Path $uninstKey) {
         $entry = Get-ItemProperty $uninstKey
-        Check ($entry.DisplayName -eq 'CashPilot Desktop') "the entry is named CashPilot Desktop (got $($entry.DisplayName))"
+        Check ($entry.DisplayName -eq 'CashPilotClub Desktop') "the entry is named CashPilotClub Desktop (got $($entry.DisplayName))"
         Check ($entry.UninstallString -eq "`"$uninstaller`"") "the entry runs uninstall.exe (got $($entry.UninstallString))"
         Check ($entry.QuietUninstallString -eq "`"$uninstaller`" /S") 'the entry has a silent uninstall command'
         Check ($entry.DisplayVersion -match '^\d+\.\d+\.\d+$') "the entry has a version (got $($entry.DisplayVersion))"
