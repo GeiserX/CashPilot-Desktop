@@ -1266,10 +1266,40 @@ func (d DockerConfig) volumePerCopyProblem() string {
 			return fmt.Sprintf("docker.volume_per_copy needs each volume as name:/absolute/target, got %q", mapping)
 		}
 	}
+	// Copy N mounts "<name>-N": a second volume named like that would be another
+	// copy's, and one name twice would be one volume at two targets, as
+	// app/catalog.py validate_volume_per_copy refuses.
+	for _, mapping := range d.Volumes {
+		source, _ := namedVolumeSource(mapping)
+		var taken []string
+		for _, other := range d.Volumes {
+			name, _ := namedVolumeSource(other)
+			if name == source || isCopyName(source, name) {
+				taken = append(taken, name)
+			}
+		}
+		if len(taken) > 1 {
+			return "docker.volume_per_copy volumes collide across copies: " + strings.Join(taken, ", ")
+		}
+	}
 	if len(d.CriticalVolumes) > 0 {
 		return "docker.volume_per_copy cannot be combined with docker.critical_volumes"
 	}
 	return ""
+}
+
+// isCopyName reports whether name is "<source>-N" for some copy number N.
+func isCopyName(source, name string) bool {
+	suffix, ok := strings.CutPrefix(name, source+"-")
+	if !ok || suffix == "" {
+		return false
+	}
+	for _, r := range suffix {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // PerCopyVolumes reports whether each copy of the service mounts its own named

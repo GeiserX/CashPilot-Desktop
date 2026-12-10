@@ -1,9 +1,12 @@
 package main
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 )
 
 // Traffmonetizer keeps its device id in $HOME/.config/traffmonetizer, and the
@@ -144,12 +147,26 @@ func TestARemovalReportsACopyVolumeLeftOnDisk(t *testing.T) {
 	}
 }
 
-// A scale-down whose copy volume Docker refuses still removes the copy and goes on.
+// A scale-down whose copy volume Docker refuses still removes the copy and goes
+// on, then names the volume that stayed: the copy is gone, so nothing else will.
+// The deploy itself worked, so the answer never asks for a retry.
 func TestAScaleDownGoesOnWhenACopyVolumeStays(t *testing.T) {
 	app := newAppUnderTest(t)
 	deployTraffmonetizer(t, app, 3)
 	app.Docker.FailVolumeRemove(tmVolume + "-3")
-	deployTraffmonetizer(t, app, 1)
+	one := 1
+	_, err := app.DeployService("traffmonetizer", map[string]string{"TRAFFMONETIZER_TOKEN": "not-a-real-token"}, nil, &one)
+	var left *runtime.VolumesLeftError
+	if !errors.As(err, &left) || !strings.Contains(err.Error(), tmVolume+"-3") {
+		t.Fatalf("DeployService(1) = %v, want an error naming %s-3", err, tmVolume)
+	}
+	var partial savedPartialDeployError
+	if errors.As(err, &partial) {
+		t.Fatalf("a deploy that worked asks for a retry: %v", err)
+	}
+	if dep, ok, _ := app.store.GetDeployment("traffmonetizer"); !ok || dep.Instances != 1 {
+		t.Fatalf("deployment after the scale-down = %+v (found %v), want 1 instance", dep, ok)
+	}
 	if names := app.Docker.Names(); !slices.Equal(names, []string{"cashpilot-traffmonetizer"}) {
 		t.Fatalf("containers after the scale-down: %v", names)
 	}
