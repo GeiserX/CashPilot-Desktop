@@ -244,9 +244,9 @@ func (a *App) handleWorkerHeartbeat(w http.ResponseWriter, r *http.Request) {
 	// shape this product does not want.
 	if !a.cfg.Config().FleetServerEnabled {
 		writeJSON(w, http.StatusForbidden, map[string]string{
-			"error": "This CashPilot Desktop does not accept workers. Desktop and mobile are " +
-				"spokes of a CashPilot server, which is the hub -- point this device at your " +
-				"CashPilot server instead. If you really want this Desktop to act as a hub, " +
+			"error": "This CashPilotClub Desktop does not accept workers. Desktop and mobile are " +
+				"spokes of a CashPilotClub server, which is the hub -- point this device at your " +
+				"CashPilotClub server instead. If you really want this Desktop to act as a hub, " +
 				"enable it in Settings.",
 		})
 		return
@@ -285,9 +285,9 @@ func (a *App) handleWorkerHeartbeat(w http.ResponseWriter, r *http.Request) {
 	// topology, and a sentence is cheaper than them debugging it.
 	if rejectDesktopSpoke(body.SystemInfo) {
 		writeJSON(w, http.StatusForbidden, map[string]string{
-			"error": "CashPilot Desktop cannot pair with another Desktop. " +
-				"Desktop and mobile are spokes of a CashPilot server, which is the hub; " +
-				"point this device at your CashPilot server instead.",
+			"error": "CashPilotClub Desktop cannot pair with another Desktop. " +
+				"Desktop and mobile are spokes of a CashPilotClub server, which is the hub; " +
+				"point this device at your CashPilotClub server instead.",
 		})
 		return
 	}

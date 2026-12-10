@@ -324,7 +324,7 @@ func writeDownloads(b *strings.Builder, r Release) {
 		b.WriteString("3. Open the file. The first time, Windows may say \"Windows protected your PC\". Click **More info**, then **Run anyway**.\n")
 		switch {
 		case installer != "":
-			b.WriteString("4. Follow the installer. CashPilot Desktop is then in the Start menu, and you can remove it in Settings > Apps > Installed apps, where it is listed as CashPilotClub Desktop.\n")
+			b.WriteString("4. Follow the installer. CashPilotClub Desktop is then in the Start menu, and you can remove it in Settings > Apps > Installed apps.\n")
 		default:
 			b.WriteString("4. The app opens. The file is the app, so keep it in a folder you will find again.\n")
 		}

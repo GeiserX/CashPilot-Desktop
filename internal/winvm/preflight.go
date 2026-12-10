@@ -505,7 +505,7 @@ func CheckVMHost(in VMHostInput) VMHostReport {
 	return r
 }
 
-const foreignNATRemedy = "Windows supports only one NAT network. CashPilot will not change or remove it. If you no longer need it, remove it yourself. Otherwise, keep it and skip Secure VM."
+const foreignNATRemedy = "Windows supports only one NAT network. CashPilotClub will not change or remove it. If you no longer need it, remove it yourself. Otherwise, keep it and skip Secure VM."
 
 func checkHostNAT(nats []LiveNAT, recorded LiveNAT) VMHostCheck {
 	for _, nat := range nats {
