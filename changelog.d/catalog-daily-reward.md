@@ -1,0 +1,1 @@
+- A provider's service view now shows its daily reward when it has one: what it is, how often it comes back, where and how to claim it, and a button that opens the claim page on the provider's own site. You claim it yourself; CashPilotClub never claims it for you. The catalog sync that brings the rewards from CashPilot needs this change first.

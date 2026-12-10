@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -44,10 +45,7 @@ func TestEveryVendoredKeyIsReadByTheLoader(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		decoder := yaml.NewDecoder(bytes.NewReader(raw))
-		decoder.KnownFields(true)
-		var svc Service
-		if err := decoder.Decode(&svc); err != nil {
+		if err := strictDecode(raw); err != nil {
 			rel, _ := filepath.Rel(root, path)
 			t.Errorf("%s carries something the loader does not read, so it is silently dropped at load: %v\n"+
 				"add the field to catalog.Service (or, if Desktop deliberately ignores it, say so in catalog-overlay/README.md)",
@@ -63,6 +61,43 @@ func TestEveryVendoredKeyIsReadByTheLoader(t *testing.T) {
 	// A zero-file walk would pass this test while checking nothing.
 	if checked < 20 {
 		t.Fatalf("strict-decoded only %d catalog files; the catalog did not load", checked)
+	}
+}
+
+// strictDecode decodes one service file as TestEveryVendoredKeyIsReadByTheLoader
+// does. A block the loader reads by hand (daily_reward) is outside KnownFields,
+// so its own closed key set is checked here instead: a key the web adds there is
+// a block the loader drops, and this test must say so on the sync.
+func strictDecode(raw []byte) error {
+	decoder := yaml.NewDecoder(bytes.NewReader(raw))
+	decoder.KnownFields(true)
+	var svc Service
+	if err := decoder.Decode(&svc); err != nil {
+		return err
+	}
+	if problem := dailyRewardProblem(svc); problem != "" {
+		return errors.New(problem)
+	}
+	return nil
+}
+
+// The strict check covers a daily_reward block before the vendored catalog has
+// one, from a fixture shaped like the web's honeygain entry, and it refuses a
+// key the block does not take.
+func TestStrictDecodeReadsADailyReward(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "daily_reward.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := strictDecode(raw); err != nil {
+		t.Fatalf("the daily_reward fixture fails the strict decode: %v", err)
+	}
+	extra := bytes.Replace(raw, []byte("  window: day\n"), []byte("  window: day\n  streak: 7\n"), 1)
+	if bytes.Equal(extra, raw) {
+		t.Fatal("the fixture has no `window: day` line to add a key after")
+	}
+	if err := strictDecode(extra); err == nil || !strings.Contains(err.Error(), "does not take streak") {
+		t.Fatalf("an unknown daily_reward key passed the strict decode: %v", err)
 	}
 }
 

@@ -1003,6 +1003,8 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
 .detail-block { padding: 0; }
 .detail-title { display: block; margin-bottom: 4px; padding-bottom: 4px; border-bottom: 1px solid var(--border-color); color: var(--text-secondary); font-size: var(--fs-2); font-weight: 600; }
 .detail-facts { display: grid; gap: 4px; margin: 0; }
+.detail-lead { margin: 0 0 6px; font-size: var(--fs-2); color: var(--text-primary); }
+.daily-reward .actions { margin-top: 6px; }
 .detail-fact { display: grid; grid-template-columns: minmax(120px, 40%) 1fr; gap: 8px; font-size: var(--fs-2); }
 .detail-fact dt { color: var(--text-muted); }
 .detail-fact dd { margin: 0; color: var(--text-primary); }

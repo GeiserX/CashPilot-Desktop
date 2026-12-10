@@ -47,7 +47,7 @@ func IsCustomSlug(slug string) bool {
 // SetCustom replaces the user's custom services. Each must carry the custom- prefix
 // and Custom set; anything else is dropped, so a custom definition can never shadow
 // or stand in for a catalog entry.
-// A mining: block is held to the same rules as a catalog entry's.
+// A mining: or daily_reward: block is held to the same rules as a catalog entry's.
 func (c *Catalog) SetCustom(services []Service) {
 	kept := make([]Service, 0, len(services))
 	for _, svc := range services {
@@ -58,6 +58,7 @@ func (c *Catalog) SetCustom(services []Service) {
 			continue
 		}
 		svc.Mining = normalizeMining(svc.Slug, svc.Mining)
+		normalizeDailyReward(&svc)
 		kept = append(kept, svc)
 	}
 	sort.SliceStable(kept, func(i, j int) bool { return kept[i].Name < kept[j].Name })
@@ -129,6 +130,13 @@ type Service struct {
 	// `obligations:`). internal/obligations evaluates them into the dashboard's Money
 	// waiting panel; the raw rules never reach the frontend, only the reminders due.
 	Obligations []Obligation `json:"-" yaml:"obligations"`
+	// DailyReward is the web catalog's recurring reward the user must act to collect
+	// (services/_schema.yml `daily_reward:`), checked at load (dailyreward.go). Unlike
+	// Obligations it reaches the frontend, because the service view shows it as it is:
+	// what the reward is, how often, how to claim it and the claim page. The terms
+	// verdict for auto-claim stays here, since Desktop never claims. Nil means nobody
+	// checked, or the block was dropped as invalid.
+	DailyReward *DailyReward `json:"dailyReward,omitempty" yaml:"daily_reward"`
 	// Guest marks a desktop-only app that may run inside the Secure VM
 	// (docs/design/secure-windows-vm.md). It is Desktop-only, appended from
 	// catalog-overlay/. Nil means the app is never offered in the VM. A service with
@@ -786,6 +794,7 @@ func normalize(svc *Service) {
 		svc.SupportURL = ""
 	}
 	svc.Mining = normalizeMining(svc.Slug, svc.Mining)
+	normalizeDailyReward(svc)
 	svc.Docker.HealthSignals = normalizeSignals(svc.Slug, svc.Docker.HealthSignals)
 	if svc.Docker.HealthProbe != nil {
 		svc.Docker.HealthProbe = jsonSafe(svc.Docker.HealthProbe).(map[string]any)
