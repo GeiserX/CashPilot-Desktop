@@ -240,3 +240,28 @@ func TestRemoveCopyTakesOnlyTheVolumesThatCopyMounts(t *testing.T) {
 		t.Fatalf("RemoveCopy with no volumes removed %v", got)
 	}
 }
+
+// A copy that a failed roll-back left only set aside takes its own volume with it
+// when it is removed, as the copy itself would, and still never copy 1's.
+func TestRemoveCopyLeftOnlySetAsideTakesItsOwnVolume(t *testing.T) {
+	docker := startHarnessDocker(t)
+	p := NewDockerProvider()
+	ctx := context.Background()
+	for n := 1; n <= 2; n++ {
+		if _, err := p.Deploy(ctx, DeploySpec{Slug: perCopyService.Slug, Service: perCopyService, Env: map[string]string{"TOKEN": "t"}, Instance: n}, nil); err != nil {
+			t.Fatalf("Deploy copy %d: %v", n, err)
+		}
+	}
+	name := copyName(perCopyService.Slug, 2)
+	docker.SetState(name, "exited")
+	docker.Rename(name, name+setAsideSuffix)
+	if err := p.RemoveCopy(ctx, perCopyService.Slug, 2, 5, []string{"percopy-data", "percopy-data-2"}); err != nil {
+		t.Fatalf("RemoveCopy: %v", err)
+	}
+	if got := docker.Volumes(); !slices.Equal(got, []string{"percopy-data"}) {
+		t.Fatalf("after removing the set-aside copy 2 the volumes are %v, want only copy 1's", got)
+	}
+	if _, ok := docker.Container(name + setAsideSuffix); ok {
+		t.Fatal("the set-aside copy is still there")
+	}
+}

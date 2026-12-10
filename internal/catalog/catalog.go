@@ -1257,9 +1257,12 @@ func (d DockerConfig) volumePerCopyProblem() string {
 	for _, mapping := range d.Volumes {
 		// A literal volume name and an absolute target, as the web catalog requires:
 		// copy N's volume is named from it, so nothing may be filled in later.
+		// The only mode allowed is ro or rw, so a Windows path such as
+		// C:/data:/var/lib/tm never parses as a volume named "C".
 		source, target, _ := strings.Cut(mapping, ":")
-		target, _, _ = strings.Cut(target, ":")
-		if !perCopyVolumeName.MatchString(source) || !strings.HasPrefix(target, "/") {
+		target, mode, hasMode := strings.Cut(target, ":")
+		badMode := hasMode && mode != "ro" && mode != "rw"
+		if !perCopyVolumeName.MatchString(source) || !strings.HasPrefix(target, "/") || badMode || strings.Contains(mapping, `\`) {
 			return fmt.Sprintf("docker.volume_per_copy needs each volume as name:/absolute/target, got %q", mapping)
 		}
 	}

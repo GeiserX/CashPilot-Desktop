@@ -976,7 +976,8 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 		return left
 	}
 	if err := m.markRemoved(slug); err != nil {
-		return err
+		// Still name the volumes that stayed on disk.
+		return errors.Join(err, left)
 	}
 	return left
 }
