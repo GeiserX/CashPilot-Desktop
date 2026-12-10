@@ -1409,6 +1409,8 @@ export interface DockerConfig {
   env: EnvVar[];
   ports: string[] | null;
   volumes: string[] | null;
+  /** Copy N mounts its own "<volume>-N"; copy 1 the catalog's volumes. */
+  volumePerCopy?: boolean;
   criticalVolumes: { target: string; holds: string }[] | null;
   command: string;
   networkMode: string;

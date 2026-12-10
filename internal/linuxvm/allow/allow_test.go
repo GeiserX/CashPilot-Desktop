@@ -75,7 +75,10 @@ func stateless(get func(string) (catalog.Service, bool), slugs []string) []error
 		if svc.ManualOnly {
 			bad(slug, "manual only")
 		}
-		if len(dc.Volumes) > 0 {
+		// A volume_per_copy volume holds only the copy's device id (Traffmonetizer).
+		// An Undo and Install of the VM loses it, and the provider registers the
+		// device again once: nothing of value is lost, as before the volume existed.
+		if len(dc.Volumes) > 0 && !dc.PerCopyVolumes() {
 			bad(slug, "volume %s", strings.Join(dc.Volumes, ", "))
 		}
 		if len(dc.CriticalVolumes) > 0 {

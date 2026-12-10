@@ -15,8 +15,9 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/engineid"
 )
 
-// Slugs are the earners that may run in the VM. Each keeps no data, needs no
-// device or GPU and asks for 256 MiB or less. TestAllowlistIsStateless checks
+// Slugs are the earners that may run in the VM. Each keeps no data (a
+// volume_per_copy volume that holds only a device id aside), needs no device or
+// GPU and asks for 256 MiB or less. TestAllowlistIsStateless checks
 // that against the catalog.
 var Slugs = []string{
 	"earnfm",

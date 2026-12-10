@@ -624,7 +624,14 @@ func (m *Manager) DeployWallet(ctx context.Context, slug string, credentials map
 	}
 	for i := len(running) - 1; i >= 0; i-- {
 		if n := running[i]; n > instances {
-			if err := copier.RemoveCopy(ctx, slug, n, m.stopTimeout(slug)); err != nil {
+			// A copy scaled away takes its own volume_per_copy volumes with it: they
+			// hold only that copy's device id. Copy 1's are never among them.
+			var left *runtime.VolumesLeftError
+			if err := copier.RemoveCopy(ctx, slug, n, m.stopTimeout(slug), svc.Docker.OwnCopyVolumes(n)); errors.As(err, &left) {
+				// The copy is gone; only its volume stayed. Recorded, and the
+				// scale-down goes on, as the web worker's remove_instance does.
+				m.store.RecordEvent(slug, "remove_error", fmt.Sprintf("copy %d: %v", n, err))
+			} else if err != nil {
 				m.store.RecordEvent(slug, "remove_error", fmt.Sprintf("copy %d: %v", n, err))
 				m.setCopies(slug, copies)
 				return deployment, nil, fmt.Errorf("%s: %w", i18n.T("go.services.copyNotRemoved", "copy", n, "name", svc.Name), err)
@@ -808,7 +815,7 @@ var ErrNotOnEngine = fmt.Errorf("the service has no container of its own on a Do
 type engineRemover interface {
 	Remove(ctx context.Context, slug string, opts runtime.RemoveOptions) error
 	Copies(ctx context.Context, slug string) ([]int, error)
-	RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int) error
+	RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int, volumes []string) error
 	RemoveAllProxied(ctx context.Context, slug string) ([]string, error)
 }
 
@@ -816,6 +823,9 @@ type engineRemover interface {
 // removal goes on one session on the engine on names (RemoveOnEngine).
 func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCritical bool, gen string, on *allow.EngineRef) error {
 	defer m.lockDeploy(slug)()
+	// volumesLeft are copies' own volumes Docker refused to delete: the removal
+	// finishes, then reports them, so the owner knows what stayed on disk.
+	var volumesLeft []error
 	containerID := ""
 	if gen != "" {
 		dep, ok, err := m.store.GetDeployment(slug)
@@ -901,8 +911,9 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 	// Copies 2..N first, then the service itself. A copy that fails to go leaves the
 	// first copy and the deployment row in place, so the service stays on the
 	// dashboard and Remove can be retried; the other order would leave running
-	// copies with no row to show them under. Copies have no volumes, so the
-	// critical-data refusal below can never be what stops the first copy after them.
+	// copies with no row to show them under. A copy's only volumes are its own
+	// volume_per_copy ones, which can never be critical, so the critical-data
+	// refusal below can never be what stops the first copy after them.
 	if copier != nil {
 		copies, err := copier.Copies(ctx, slug)
 		if err != nil {
@@ -910,7 +921,16 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 			return err
 		}
 		for _, n := range copies {
-			if err := copier.RemoveCopy(ctx, slug, n, opts.StopTimeout); err != nil {
+			var left *runtime.VolumesLeftError
+			err := copier.RemoveCopy(ctx, slug, n, opts.StopTimeout, m.copyVolumesToDelete(slug, n, deleteData))
+			if errors.As(err, &left) {
+				// The copy is gone and the removal goes on, but the owner asked for
+				// the data to go, so the volume left on disk is reported at the end.
+				m.store.RecordEvent(slug, "remove_error", fmt.Sprintf("copy %d: %v", n, err))
+				volumesLeft = append(volumesLeft, err)
+				continue
+			}
+			if err != nil {
 				m.store.RecordEvent(slug, "remove_error", fmt.Sprintf("copy %d: %v", n, err))
 				return err
 			}
@@ -950,17 +970,35 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 		detail = "container and stored data removed"
 	}
 	m.store.RecordEvent(slug, "removed", detail)
+	left := errors.Join(volumesLeft...)
 	if gen != "" {
 		// RemoveDeploymentGeneration wrote the mark with the delete.
+		return left
+	}
+	if err := m.markRemoved(slug); err != nil {
+		return err
+	}
+	return left
+}
+
+// copyVolumesToDelete are the volumes removing the service takes with copy n: its
+// own volume_per_copy volumes when the owner deletes the data, and none otherwise,
+// so they stay as copy 1's do and a later deploy picks them up again.
+func (m *Manager) copyVolumesToDelete(slug string, n int, deleteData bool) []string {
+	if !deleteData {
 		return nil
 	}
-	return m.markRemoved(slug)
+	svc, ok := m.catalog.Get(slug)
+	if !ok {
+		return nil
+	}
+	return svc.Docker.OwnCopyVolumes(n)
 }
 
 // copyLister is the part of runtime.CopyProvider a removal uses.
 type copyLister interface {
 	Copies(ctx context.Context, slug string) ([]int, error)
-	RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int) error
+	RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int, volumes []string) error
 }
 
 // onEngine opens the session of a removal on the engine ref names, and binds

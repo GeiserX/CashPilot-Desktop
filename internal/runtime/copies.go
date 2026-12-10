@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	cerrdefs "github.com/containerd/errdefs"
+	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/client"
 )
 
@@ -33,9 +36,11 @@ type CopyProvider interface {
 	StopCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int) error
 	StartCopy(ctx context.Context, slug string, n int) error
 	LogsCopy(ctx context.Context, slug string, n, lines int) (string, error)
-	// RemoveCopy removes copy n and nothing else. Copies only exist for services
-	// with no volumes, so there is no data to keep or delete.
-	RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int) error
+	// RemoveCopy removes copy n and, of the volumes, only those named in volumes that
+	// copy n itself mounts: a volume_per_copy entry's own <name>-n
+	// (catalog.OwnCopyVolumes). Copies of other entries have no volumes, and nil
+	// keeps every volume.
+	RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int, volumes []string) error
 }
 
 // copyName is the container name of copy n of slug: the first copy's name for n <= 1.
@@ -216,17 +221,17 @@ func (p *DockerProvider) CopyLogsMatching(ctx context.Context, slug string, n in
 	return logsMatching(ctx, name, since, match, lines)
 }
 
-func (p *DockerProvider) RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int) error {
+func (p *DockerProvider) RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int, volumes []string) error {
 	cli, err := dockerClient()
 	if err != nil {
 		return err
 	}
 	defer cli.Close()
-	return p.removeCopyWith(ctx, cli, slug, n, stopTimeoutSeconds)
+	return p.removeCopyWith(ctx, cli, slug, n, stopTimeoutSeconds, volumes)
 }
 
 // removeCopyWith is RemoveCopy on cli.
-func (p *DockerProvider) removeCopyWith(ctx context.Context, cli *client.Client, slug string, n, stopTimeoutSeconds int) error {
+func (p *DockerProvider) removeCopyWith(ctx context.Context, cli *client.Client, slug string, n, stopTimeoutSeconds int, volumes []string) error {
 	// Not while a deploy of the same copy runs, as Remove.
 	defer p.lockReplacing(copyName(slug, n))()
 	name, err := managedCopy(ctx, cli, slug, n)
@@ -241,6 +246,7 @@ func (p *DockerProvider) removeCopyWith(ctx context.Context, cli *client.Client,
 	if err != nil {
 		return err
 	}
+	own := ownCopyVolumes(ctx, cli, name, volumes)
 	// Stopped first with its grace period, as every other removal here is.
 	timeout := stopTimeoutForContainer(ctx, cli, name, stopTimeoutSeconds)
 	_, _ = cli.ContainerStop(ctx, name, client.ContainerStopOptions{Timeout: &timeout})
@@ -248,6 +254,63 @@ func (p *DockerProvider) removeCopyWith(ctx context.Context, cli *client.Client,
 	if err := removeSetAside(ctx, cli, name, false); err != nil {
 		return err
 	}
-	_, err = cli.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true})
-	return err
+	if _, err := cli.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true}); err != nil {
+		return err
+	}
+	// The copy is gone. A volume Docker refuses to delete stays on disk and is
+	// reported as a *VolumesLeftError, which the caller tells apart from a copy
+	// that did not go: a retry would find no copy to take it with. A volume that
+	// is already gone is no failure.
+	var left *VolumesLeftError
+	for _, volume := range own {
+		if _, err := cli.VolumeRemove(ctx, volume, client.VolumeRemoveOptions{}); err != nil && !cerrdefs.IsNotFound(err) {
+			log.Printf("runtime: could not remove volume %s of %s: %v", volume, name, err)
+			if left == nil {
+				left = &VolumesLeftError{}
+			}
+			left.Volumes = append(left.Volumes, volume)
+			left.Errs = append(left.Errs, err)
+		}
+	}
+	if left != nil {
+		return left
+	}
+	return nil
+}
+
+// VolumesLeftError is a copy that was removed while one or more of its own volumes
+// stayed on disk because Docker refused to delete them.
+type VolumesLeftError struct {
+	Volumes []string
+	Errs    []error
+}
+
+func (e *VolumesLeftError) Error() string {
+	parts := make([]string, len(e.Volumes))
+	for i, volume := range e.Volumes {
+		parts[i] = fmt.Sprintf("%s: %v", i18n.T("go.runtime.deploy.volumeDeleteFailed", "volume", volume), e.Errs[i])
+	}
+	return strings.Join(parts, "; ")
+}
+
+func (e *VolumesLeftError) Unwrap() []error { return e.Errs }
+
+// ownCopyVolumes is the part of volumes the container name really mounts as named
+// volumes. Only those go with it: a name the caller passed that the copy does not
+// mount (copy 1's volume, another copy's) is never removed.
+func ownCopyVolumes(ctx context.Context, cli inspectClient, name string, volumes []string) []string {
+	if len(volumes) == 0 {
+		return nil
+	}
+	inspect, err := cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
+	if err != nil {
+		return nil
+	}
+	var own []string
+	for _, m := range inspect.Container.Mounts {
+		if m.Type == mount.TypeVolume && m.Name != "" && slices.Contains(volumes, m.Name) {
+			own = append(own, m.Name)
+		}
+	}
+	return own
 }
