@@ -16,6 +16,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	cerrdefs "github.com/containerd/errdefs"
+	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/client"
 )
@@ -84,19 +85,26 @@ func copyEnv(svc catalog.Service, env map[string]string, n int) (map[string]stri
 // is that copy: managed by CashPilot, of this service, with this copy number. A
 // container that only happens to have the name is refused like a missing one.
 func managedCopy(ctx context.Context, cli inspectClient, slug string, n int) (string, error) {
+	name, _, err := managedCopyMounts(ctx, cli, slug, n)
+	return name, err
+}
+
+// managedCopyMounts is managedCopy that also returns the copy's mounts from the same
+// inspect, so a removal reads which volumes are its own without asking again.
+func managedCopyMounts(ctx context.Context, cli inspectClient, slug string, n int) (string, []container.MountPoint, error) {
 	if n <= 1 {
-		return "", errors.New(i18n.T("go.runtime.copies.firstIsService", "slug", slug))
+		return "", nil, errors.New(i18n.T("go.runtime.copies.firstIsService", "slug", slug))
 	}
 	name := copyName(slug, n)
 	inspect, err := cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	cfg := inspect.Container.Config
 	if cfg == nil || !IsDesktopContainer(cfg.Labels) || cfg.Labels[LabelService] != slug || instanceOf(cfg.Labels) != n || IsProxied(cfg.Labels) {
-		return "", errors.New(i18n.T("go.runtime.copies.notCopy", "name", name, "n", n, "slug", slug))
+		return "", nil, errors.New(i18n.T("go.runtime.copies.notCopy", "name", name, "n", n, "slug", slug))
 	}
-	return name, nil
+	return name, inspect.Container.Mounts, nil
 }
 
 func (p *DockerProvider) Copies(ctx context.Context, slug string) ([]int, error) {
@@ -234,19 +242,24 @@ func (p *DockerProvider) RemoveCopy(ctx context.Context, slug string, n, stopTim
 func (p *DockerProvider) removeCopyWith(ctx context.Context, cli *client.Client, slug string, n, stopTimeoutSeconds int, volumes []string) error {
 	// Not while a deploy of the same copy runs, as Remove.
 	defer p.lockReplacing(copyName(slug, n))()
-	name, err := managedCopy(ctx, cli, slug, n)
+	name, mounts, err := managedCopyMounts(ctx, cli, slug, n)
 	if cerrdefs.IsNotFound(err) {
 		// A roll-back that could not rename the copy back leaves only it, set aside.
-		if _, ok, aerr := onlySetAside(ctx, cli, copyName(slug, n), slug, n); aerr != nil {
+		// Its own volumes go with it, as they go with the copy.
+		if left, ok, aerr := onlySetAside(ctx, cli, copyName(slug, n), slug, n); aerr != nil {
 			return aerr
 		} else if ok {
-			return removeSetAside(ctx, cli, copyName(slug, n), false)
+			own := ownCopyVolumes(left.Mounts, volumes)
+			if err := removeSetAside(ctx, cli, copyName(slug, n), false); err != nil {
+				return err
+			}
+			return removeCopyVolumes(ctx, cli, copyName(slug, n), own)
 		}
 	}
 	if err != nil {
 		return err
 	}
-	own := ownCopyVolumes(ctx, cli, name, volumes)
+	own := ownCopyVolumes(mounts, volumes)
 	// Stopped first with its grace period, as every other removal here is.
 	timeout := stopTimeoutForContainer(ctx, cli, name, stopTimeoutSeconds)
 	_, _ = cli.ContainerStop(ctx, name, client.ContainerStopOptions{Timeout: &timeout})
@@ -257,10 +270,15 @@ func (p *DockerProvider) removeCopyWith(ctx context.Context, cli *client.Client,
 	if _, err := cli.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true}); err != nil {
 		return err
 	}
-	// The copy is gone. A volume Docker refuses to delete stays on disk and is
-	// reported as a *VolumesLeftError, which the caller tells apart from a copy
-	// that did not go: a retry would find no copy to take it with. A volume that
-	// is already gone is no failure.
+	return removeCopyVolumes(ctx, cli, name, own)
+}
+
+// removeCopyVolumes deletes the volumes of copy name, which is already gone. A
+// volume Docker refuses to delete stays on disk and is reported as a
+// *VolumesLeftError, which the caller tells apart from a copy that did not go: a
+// retry would find no copy to take it with. A volume that is already gone is no
+// failure.
+func removeCopyVolumes(ctx context.Context, cli *client.Client, name string, own []string) error {
 	var left *VolumesLeftError
 	for _, volume := range own {
 		if _, err := cli.VolumeRemove(ctx, volume, client.VolumeRemoveOptions{}); err != nil && !cerrdefs.IsNotFound(err) {
@@ -295,19 +313,15 @@ func (e *VolumesLeftError) Error() string {
 
 func (e *VolumesLeftError) Unwrap() []error { return e.Errs }
 
-// ownCopyVolumes is the part of volumes the container name really mounts as named
-// volumes. Only those go with it: a name the caller passed that the copy does not
-// mount (copy 1's volume, another copy's) is never removed.
-func ownCopyVolumes(ctx context.Context, cli inspectClient, name string, volumes []string) []string {
+// ownCopyVolumes is the part of volumes the copy really mounts as named volumes,
+// read from its inspect. Only those go with it: a name the caller passed that the
+// copy does not mount (copy 1's volume, another copy's) is never removed.
+func ownCopyVolumes(mounts []container.MountPoint, volumes []string) []string {
 	if len(volumes) == 0 {
 		return nil
 	}
-	inspect, err := cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
-	if err != nil {
-		return nil
-	}
 	var own []string
-	for _, m := range inspect.Container.Mounts {
+	for _, m := range mounts {
 		if m.Type == mount.TypeVolume && m.Name != "" && slices.Contains(volumes, m.Name) {
 			own = append(own, m.Name)
 		}
