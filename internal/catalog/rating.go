@@ -154,7 +154,7 @@ func ParseRatingRules(raw []byte) (*RatingRules, error) {
 	return &rules, nil
 }
 
-// RatingItem is one cited con or pro.
+// RatingItem is one con or pro with its check date and optional source.
 type RatingItem struct {
 	Text      string `json:"text"`
 	Criterion string `json:"criterion"`
@@ -324,9 +324,11 @@ func validateRating(block any, svc Service, rules *RatingRules) []string {
 			if kind, isStr := item["kind"].(string); !isStr || rules.Kinds[kind] == "" {
 				errs = append(errs, fmt.Sprintf("%s.kind %v is not a published kind", where, item["kind"]))
 			}
-			source, isStr := item["source"].(string)
-			if !isStr || !strings.HasPrefix(source, "https://") || strings.Contains(strings.TrimSpace(source), " ") {
-				errs = append(errs, where+".source must be an https:// link")
+			if rawSource, hasSource := item["source"]; hasSource {
+				source, isStr := rawSource.(string)
+				if !isStr || !strings.HasPrefix(source, "https://") || strings.Contains(strings.TrimSpace(source), " ") {
+					errs = append(errs, where+".source must be an https:// link")
+				}
 			}
 			if isoDate(item["checked_on"]) == "" {
 				errs = append(errs, where+".checked_on must be an ISO date (YYYY-MM-DD)")

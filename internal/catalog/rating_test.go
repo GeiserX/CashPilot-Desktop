@@ -104,6 +104,34 @@ func TestEveryGoodVerdictIsAB(t *testing.T) {
 	}
 }
 
+func TestRatingWithOptionalSources(t *testing.T) {
+	verdicts := all("good")
+	verdicts["terms_fit"] = "fair"
+	yaml := valid(verdicts)
+	sourceless := strings.ReplaceAll(yaml, `, source: "https://example.com/terms"`, "")
+	rules := mustRules(t)
+	want := GradeService(svcWith(t, yaml), rules)
+	got := GradeService(svcWith(t, sourceless), rules)
+	if !got.Rated || got.Grade != want.Grade || got.Score != want.Score {
+		t.Fatalf("sourceless rating = %+v, want grade %s with score %d", got, want.Grade, want.Score)
+	}
+	if len(got.Cons) != 1 || len(got.Pros) != 3 {
+		t.Fatalf("sourceless rating lost evidence: %+v", got)
+	}
+	for _, entry := range append(got.Cons, got.Pros...) {
+		if entry.Source != "" || entry.Text == "" || entry.CheckedOn != "2026-11-04" {
+			t.Fatalf("sourceless evidence = %+v", entry)
+		}
+	}
+
+	for _, source := range []string{`""`, `null`, `"http://example.com/terms"`} {
+		invalid := strings.Replace(yaml, `"https://example.com/terms"`, source, 1)
+		if got := GradeService(svcWith(t, invalid), rules); got.Rated {
+			t.Errorf("rating with explicit source %s was accepted", source)
+		}
+	}
+}
+
 func TestBandsFollowThePercentage(t *testing.T) {
 	rules := mustRules(t)
 	cases := []struct {
