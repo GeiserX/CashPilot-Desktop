@@ -99,7 +99,11 @@ check("a host is escaped", odd.includes("&lt;img src=x&gt;") && !odd.includes("<
 const box = renderProxyList(null, []);
 check("the box has its title and lead", box.includes("Add many proxies") && box.includes("adds nothing until you confirm"), box);
 check("the list box is empty", /<textarea data-proxy-list-field="text"[^>]*><\/textarea>/.test(box), box);
-check("its placeholder uses invented addresses", box.includes("gate.example.net") && box.includes("203.0.113.20"), box);
+// Each example line's host, read the way the import reads it: a URL's host
+// name, and the first field of host:port:user:password.
+const examples = (/<textarea data-proxy-list-field="text"[^>]*\splaceholder="([^"]*)"/.exec(box)?.[1] || "").split("&#10;");
+const exampleHosts = [URL.canParse(examples[0]) ? new URL(examples[0]).hostname : "", (examples[1] || "").split(":")[0]];
+check("its placeholder uses invented addresses", examples.length === 2 && exampleHosts[0] === "gate.example.net" && exampleHosts[1] === "203.0.113.20", exampleHosts);
 const kinds = [...box.matchAll(/<select data-proxy-list-field="default_kind">([\s\S]*?)<\/select>/g)][0]?.[1] || "";
 check("the type offers SOCKS5 and HTTP only", /value="socks5"/.test(kinds) && /value="http"/.test(kinds) && !kinds.includes("tailscale"), kinds);
 check("the stop percentage starts at 90", /data-proxy-list-field="cap_threshold_pct" [^>]*value="90"/.test(box), box);
