@@ -124,8 +124,8 @@ func TestApplyImportStoresEncrypted(t *testing.T) {
 func TestApplyImportRefusesARowThatIsNotReadyAndSavesNothing(t *testing.T) {
 	app, _ := importApp(t)
 	files := []importers.File{importFixture(t, "internetincome/properties.conf"), importFixture(t, "internetincome/earnapp.txt")}
-	// earnapp is ready; repocket lacks its email, honeygain needs a retyped password.
-	for _, slugs := range [][]string{{"earnapp", "repocket"}, {"earnapp", "honeygain"}, {"earnapp", "not-in-the-files"}} {
+	// earnapp is ready; proxyrack lacks its UUID (no proxyrack.txt), honeygain needs a retyped password.
+	for _, slugs := range [][]string{{"earnapp", "proxyrack"}, {"earnapp", "honeygain"}, {"earnapp", "not-in-the-files"}} {
 		if _, err := app.ApplyImport(ImportApplyRequest{Source: "auto", Files: files, Slugs: slugs}); err == nil {
 			t.Errorf("%v: saved", slugs)
 		}
@@ -133,14 +133,15 @@ func TestApplyImportRefusesARowThatIsNotReadyAndSavesNothing(t *testing.T) {
 			t.Fatalf("%v: a refused save stored earnapp: %v", slugs, stored)
 		}
 	}
-	// The typed email makes repocket ready, and the save goes through.
-	res, err := app.ApplyImport(ImportApplyRequest{Source: "auto", Files: files, Slugs: []string{"earnapp", "repocket"},
-		Extra: map[string]map[string]string{"repocket": {"RP_EMAIL": "rp@example.com"}}})
+	// The typed UUID makes proxyrack ready, and the save goes through.
+	uuid := "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789"
+	res, err := app.ApplyImport(ImportApplyRequest{Source: "auto", Files: files, Slugs: []string{"earnapp", "proxyrack"},
+		Extra: map[string]map[string]string{"proxyrack": {"UUID": uuid}}})
 	if err != nil || len(res.Saved) != 2 {
-		t.Fatalf("with the email typed: %v %v", res, err)
+		t.Fatalf("with the UUID typed: %v %v", res, err)
 	}
-	if stored, _ := app.store.GetCredentials("repocket"); stored["RP_EMAIL"] != "rp@example.com" || stored["RP_API_KEY"] == "" {
-		t.Errorf("repocket = %v", stored)
+	if stored, _ := app.store.GetCredentials("proxyrack"); stored["UUID"] != uuid || stored["API_KEY"] != "fake-key-proxyrack" {
+		t.Errorf("proxyrack = %v", stored)
 	}
 }
 
