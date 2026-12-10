@@ -326,6 +326,8 @@ function renderOnboarding(current: AppState) {
           <div id="install-guides" class="guide-grid"></div>
   `, {wide: true});
   wireChrome();
+  // Arriving from the sign-up step, the page opens at its top.
+  maybeResetScroll();
   document.querySelector("#continue-btn")?.addEventListener("click", finishOnboarding);
   document.querySelector("#refresh-runtime")?.addEventListener("click", async () => {
     if (firstRunChecking) return;
@@ -350,6 +352,8 @@ function renderOnboarding(current: AppState) {
 }
 
 async function finishOnboarding() {
+  // The dashboard opens at its top, however far the runtime step was scrolled.
+  requestScrollReset();
   await CompleteOnboarding();
   await loadAppState();
   render();
