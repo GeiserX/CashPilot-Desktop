@@ -21,7 +21,7 @@ import { ht, t } from "./i18n.js";
  * scripts/session_disclosure_render_check.mjs holds a hash of the text per version
  * and fails when the text changes and this version does not.
  */
-export const SESSION_DISCLOSURE_VERSION = "2026-11-24";
+export const SESSION_DISCLOSURE_VERSION = "2026-12-10";
 
 /**
  * The version stored with a consent to the text shown. The Secure VM variant adds a
