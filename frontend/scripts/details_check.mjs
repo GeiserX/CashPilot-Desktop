@@ -517,6 +517,7 @@ const lucky = {
     window: "day",
     claim: "dashboard",
     url: "https://dashboard.honeygain.com/",
+    site: "honeygain.com",
     checked: "2026-12-09",
   },
 };
@@ -558,6 +559,17 @@ for (const [why, url] of [
 }
 check("registrableDomain keeps two labels", registrableDomain("https://Dashboard.Honeygain.com./x") === "honeygain.com");
 check("registrableDomain refuses a registry suffix", registrableDomain("https://acme.co.uk/") === "");
+check("registrableDomain refuses an IP address", registrableDomain("https://1.2.3.4/") === "" && registrableDomain("https://[2001:db8::1]/") === "" && registrableDomain("https://0x7f.1/") === "");
+// Two IP addresses that share their last numbers are not one provider.
+const byIp = {...lucky, website: "https://1.2.3.4/", cashout: {}, referral: {}, dailyReward: {...lucky.dailyReward, url: "https://5.6.3.4/", site: "3.4"}};
+check("a claim link on another IP address is never offered", dailyRewardUrl(byIp) === "");
+// Go names the provider's own tenant of a shared host (public-suffix list);
+// another tenant of the same host is not the provider.
+const tenant = {...lucky, website: "https://tenant.github.io/", cashout: {}, referral: {}, dailyReward: {...lucky.dailyReward, url: "https://tenant.github.io/claim", site: "tenant.github.io"}};
+check("a claim link on the provider's own tenant is offered", dailyRewardUrl(tenant) === "https://tenant.github.io/claim");
+check("a claim link on another tenant is never offered", dailyRewardUrl({...tenant, dailyReward: {...tenant.dailyReward, url: "https://other.github.io/claim"}}) === "");
+check("a site the provider's links are not under offers nothing", dailyRewardUrl({...tenant, website: "https://other.github.io/"}) === "");
+check("no site from Go, no button", dailyRewardUrl({...lucky, dailyReward: {...lucky.dailyReward, site: undefined}}) === "");
 
 check("exists false shows nothing", dailyRewardBlock({...lucky, dailyReward: {exists: false, checked: "2026-12-09"}}) === "");
 check("no block shows nothing", dailyRewardBlock({...lucky, dailyReward: null}) === "" && !serviceFacts(honeygain).includes("data-daily-reward"));

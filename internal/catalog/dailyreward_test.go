@@ -67,7 +67,8 @@ func TestDailyRewardDecodes(t *testing.T) {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.DailyReward["window"] != "day" || out.DailyReward["url"] != "https://dashboard.demo-reward.com/" {
+	if out.DailyReward["window"] != "day" || out.DailyReward["url"] != "https://dashboard.demo-reward.com/" ||
+		out.DailyReward["site"] != "demo-reward.com" {
 		t.Errorf("dailyReward in JSON = %v", out.DailyReward)
 	}
 	for _, key := range []string{"autoClaim", "auto_claim", "problem"} {
@@ -188,11 +189,38 @@ func TestRegistrableDomainRefusesARegistrySuffix(t *testing.T) {
 		"http://acme.io":                       "",
 		"https://localhost/":                   "",
 		"https://[acme.io":                     "",
+		"https://1.2.3.4/":                     "",
+		"https://5.6.3.4/":                     "",
+		"https://[2001:db8::1]/":               "",
+		"https://0x7f.1/":                      "",
+		"https://tenant.github.io/":            "tenant.github.io",
+		"https://a.tenant.github.io/":          "tenant.github.io",
+		"https://github.io/":                   "",
 	} {
 		if got := RegistrableDomain(raw); got != want {
 			t.Errorf("RegistrableDomain(%q) = %q, want %q", raw, got, want)
 		}
 	}
+	// Another tenant of a shared host, and another IP address that shares its
+	// last two numbers, are not the provider.
+	for _, c := range []struct{ site, claim string }{
+		{"https://tenant.github.io", "https://other.github.io/claim"},
+		{"https://1.2.3.4", "https://5.6.3.4/claim"},
+	} {
+		src := strings.Replace(dailyRewardFixture(t), "website: https://www.demo-reward.com", "website: "+c.site, 1)
+		src = strings.Replace(src, "  signup_url: https://join.demo-reward.com/r/CODE\n", "  signup_url: "+c.site+"/r/CODE\n", 1)
+		src = strings.Replace(src, "  dashboard_url: https://dashboard.demo-reward.com/\n", "  dashboard_url: "+c.site+"/\n", 1)
+		src = strings.Replace(src, "  url: https://dashboard.demo-reward.com/\n", "  url: "+c.claim+"\n", 1)
+		if d := loadOne(t, src, nil).DailyReward; d != nil {
+			t.Errorf("a claim link at %s was kept for %s: %+v", c.claim, c.site, *d)
+		}
+	}
+	tenant := strings.ReplaceAll(dailyRewardFixture(t), "demo-reward.com", "demo-reward.github.io")
+	tenant = strings.Replace(tenant, "https://dashboard.demo-reward.github.io/\n  source", "https://claim.demo-reward.github.io/\n  source", 1)
+	if d := loadOne(t, tenant, nil).DailyReward; d == nil || d.Site != "demo-reward.github.io" {
+		t.Errorf("the provider's own tenant was not kept with its site: %+v", d)
+	}
+
 	// A co.uk provider's claim link is refused rather than matched against
 	// every other co.uk site.
 	src := strings.ReplaceAll(dailyRewardFixture(t), "demo-reward.com", "demo-reward.co.uk")

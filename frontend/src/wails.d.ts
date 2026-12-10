@@ -1362,6 +1362,9 @@ export interface DailyReward {
   claim?: "dashboard" | "app" | "extension";
   // https on the provider's own domain; absent when claimed in an app or extension.
   url?: string;
+  // The registrable domain url shares with the provider's own links (Go reads
+  // the public-suffix list). The claim button is offered only under it.
+  site?: string;
   source?: string;
   checked: string;
 }
