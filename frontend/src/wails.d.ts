@@ -128,6 +128,11 @@ declare module "../wailsjs/go/main/App" {
   export function GetProxiesState(): Promise<ProxiesState>;
   export function SaveProxy(id: number, values: Record<string, string>): Promise<ProxyView>;
   export function DeleteProxy(id: number): Promise<void>;
+  // A pasted list of proxies (internal/proxies/import.go). Check adds nothing; Add
+  // reads the same text again and adds every ready line, or none. values carry
+  // default_kind, name_prefix, cap_gb, cap_threshold_pct, reset_day and rotating.
+  export function CheckProxyList(text: string, values: Record<string, string>): Promise<ProxyImportResult>;
+  export function AddProxyList(text: string, values: Record<string, string>): Promise<ProxyImportResult>;
   export function TestProxy(id: number): Promise<ProxyTestResult>;
   export function DeployProxiedCopy(slug: string, id: number, acknowledged: string[]): Promise<ProxiedResult>;
   export function StopProxiedCopy(slug: string, id: number): Promise<void>;
@@ -247,6 +252,29 @@ export interface ProxiesState {
   candidates: ProxyCandidate[];
   tunnelImage: string;
   tunnelImageError: string;
+}
+
+// One pasted line as the preview shows it. A user or a password never comes back,
+// only whether each is there.
+export interface ProxyImportLine {
+  line: number;
+  ok: boolean;
+  kind: string;
+  host: string;
+  port: number;
+  hasUser: boolean;
+  hasPassword: boolean;
+  // Why the line is refused, "" when it is not.
+  error: string;
+  // The earlier line, or the stored proxy, with the same exit; 0 for none.
+  duplicateOfLine: number;
+  duplicateOfProxy: number;
+}
+
+export interface ProxyImportResult {
+  lines: ProxyImportLine[];
+  added: { line: number; id: number }[];
+  counts: { ok: number; duplicate: number; error: number; added: number };
 }
 
 export interface ProxiedResult {

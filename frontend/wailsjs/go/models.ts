@@ -3516,6 +3516,36 @@ export namespace proxies {
 	        this.reduced = source["reduced"];
 	    }
 	}
+	export class ImportView {
+	    line: number;
+	    ok: boolean;
+	    kind: string;
+	    host: string;
+	    port: number;
+	    hasUser: boolean;
+	    hasPassword: boolean;
+	    error: string;
+	    duplicateOfLine: number;
+	    duplicateOfProxy: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ImportView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.line = source["line"];
+	        this.ok = source["ok"];
+	        this.kind = source["kind"];
+	        this.host = source["host"];
+	        this.port = source["port"];
+	        this.hasUser = source["hasUser"];
+	        this.hasPassword = source["hasPassword"];
+	        this.error = source["error"];
+	        this.duplicateOfLine = source["duplicateOfLine"];
+	        this.duplicateOfProxy = source["duplicateOfProxy"];
+	    }
+	}
 	export class TestResult {
 	    ok: boolean;
 	    at: string;
@@ -4300,6 +4330,72 @@ export namespace services {
 	        this.country = source["country"];
 	        this.warning = source["warning"];
 	    }
+	}
+	export class ProxyImportAdded {
+	    line: number;
+	    id: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProxyImportAdded(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.line = source["line"];
+	        this.id = source["id"];
+	    }
+	}
+	export class ProxyImportCounts {
+	    ok: number;
+	    duplicate: number;
+	    error: number;
+	    added: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProxyImportCounts(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
+	        this.duplicate = source["duplicate"];
+	        this.error = source["error"];
+	        this.added = source["added"];
+	    }
+	}
+	export class ProxyImportResult {
+	    lines: proxies.ImportView[];
+	    added: ProxyImportAdded[];
+	    counts: ProxyImportCounts;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProxyImportResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.lines = this.convertValues(source["lines"], proxies.ImportView);
+	        this.added = this.convertValues(source["added"], ProxyImportAdded);
+	        this.counts = this.convertValues(source["counts"], ProxyImportCounts);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class ProxyTestResult {
 	    exitIp: string;

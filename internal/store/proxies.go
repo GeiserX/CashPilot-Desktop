@@ -73,6 +73,60 @@ func (s *Store) InsertProxy(definition []byte) (int64, error) {
 	return res.LastInsertId()
 }
 
+// NewProxy is one proxy for InsertProxies: its definition (encrypted on the way in)
+// and its first state ("{}" when empty).
+type NewProxy struct {
+	Definition []byte
+	State      []byte
+}
+
+// InsertProxies stores several proxies in one transaction and returns their ids in
+// order. A pasted list (proxies.ParseImport) is added whole or not at all, so a
+// failure part way never leaves half a list to find and remove.
+func (s *Store) InsertProxies(items []NewProxy) ([]int64, error) {
+	type row struct{ value, state string }
+	rows := make([]row, 0, len(items))
+	for _, item := range items {
+		encrypted, err := s.encrypt(item.Definition)
+		if err != nil {
+			return nil, err
+		}
+		state := string(item.State)
+		if state == "" {
+			state = "{}"
+		}
+		rows = append(rows, row{encrypted, state})
+	}
+	var ids []int64
+	err := retryBusy(func() error {
+		ids = ids[:0]
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		for _, r := range rows {
+			res, err := tx.Exec(`
+				INSERT INTO proxies(value, state, created_at, updated_at)
+				VALUES(?, ?, datetime('now'), datetime('now'))
+			`, r.value, r.state)
+			if err != nil {
+				return err
+			}
+			id, err := res.LastInsertId()
+			if err != nil {
+				return err
+			}
+			ids = append(ids, id)
+		}
+		return tx.Commit()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return ids, nil
+}
+
 // UpdateProxyDefinition replaces a proxy's definition.
 func (s *Store) UpdateProxyDefinition(id int64, definition []byte) error {
 	encrypted, err := s.encrypt(definition)
