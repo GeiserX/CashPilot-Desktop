@@ -22,9 +22,9 @@ Unicode true
 !define INFO_COMPANYNAME "GeiserX"
 !define INFO_PRODUCTNAME "CashPilot Desktop"
 ## The name people read: the installer title, the version info and the Apps &
-## Features entry. INFO_PRODUCTNAME stays "CashPilot Desktop" on purpose: it names
-## the install folder and the shortcuts, and changing it would leave the old
-## folder and shortcuts behind on an upgrade.
+## Features entry and the shortcuts. INFO_PRODUCTNAME stays "CashPilot Desktop" on
+## purpose: it names the install folder, and changing it would leave the old
+## folder behind on an upgrade.
 !define DISPLAY_NAME "CashPilotClub Desktop"
 !define PRODUCT_EXECUTABLE "CashPilot Desktop.exe"
 !define UNINST_KEY_NAME "CashPilotDesktop"
@@ -115,8 +115,12 @@ Section
     SetOutPath $INSTDIR
     !insertmacro wails.files
 
-    CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
-    CreateShortcut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
+    # The shortcuts carry the name people read. Installs before the rename
+    # made them under INFO_PRODUCTNAME, so an upgrade removes those first.
+    Delete "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk"
+    Delete "$DESKTOP\${INFO_PRODUCTNAME}.lnk"
+    CreateShortcut "$SMPROGRAMS\${DISPLAY_NAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
+    CreateShortcut "$DESKTOP\${DISPLAY_NAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
 
     WriteUninstaller "$INSTDIR\uninstall.exe"
 
@@ -250,6 +254,8 @@ Section "uninstall"
     # Not /r: the folder can be one the user picked, with other files in it.
     RMDir "$INSTDIR"
 
+    Delete "$SMPROGRAMS\${DISPLAY_NAME}.lnk"
+    Delete "$DESKTOP\${DISPLAY_NAME}.lnk"
     Delete "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk"
     Delete "$DESKTOP\${INFO_PRODUCTNAME}.lnk"
 

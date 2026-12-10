@@ -188,8 +188,9 @@ func notCashPilot() Failure {
 func explainStatus(e *StatusError, name string) Failure {
 	body := strings.ToLower(e.Body)
 	switch {
-	case strings.Contains(body, "cashpilot desktop"):
+	case strings.Contains(body, "cashpilot desktop") || strings.Contains(body, "cashpilotclub desktop"):
 		// Desktop's own hub refuses another Desktop, and refuses everyone while off.
+		// Hubs before the rename say CashPilot Desktop, newer ones CashPilotClub Desktop.
 		return Failure{"desktop", i18n.T("go.upstream.fail.desktop")}
 	case e.Code == http.StatusUnauthorized && (strings.Contains(body, "per-worker key") || strings.Contains(body, "enrollment was never completed")):
 		return Failure{"already-joined", i18n.T("go.upstream.fail.alreadyJoined", "name", name)}

@@ -1,0 +1,1 @@
+- The Start menu and desktop shortcuts are now called CashPilotClub Desktop. An upgrade removes the old CashPilot Desktop shortcuts. The install folder stays the same.

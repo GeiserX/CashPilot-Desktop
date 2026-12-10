@@ -40,8 +40,11 @@ $Installer = (Resolve-Path $Installer).Path
 $installDir = Join-Path $env:LOCALAPPDATA 'Programs\CashPilot Desktop'
 $exe = Join-Path $installDir 'CashPilot Desktop.exe'
 $uninstaller = Join-Path $installDir 'uninstall.exe'
-$startMenuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'CashPilot Desktop.lnk'
-$desktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'CashPilot Desktop.lnk'
+$startMenuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'CashPilotClub Desktop.lnk'
+$desktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'CashPilotClub Desktop.lnk'
+# Installs before the rename named the shortcuts CashPilot Desktop.
+$oldStartMenuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'CashPilot Desktop.lnk'
+$oldDesktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'CashPilot Desktop.lnk'
 $uninstKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CashPilotDesktop'
 $machineKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CashPilotDesktop'
 $dataDir = Join-Path $env:APPDATA 'CashPilot Desktop'
@@ -73,6 +76,8 @@ function Check-Installed {
     Check (Test-Path $uninstaller) 'uninstall.exe is next to it'
     Check (Test-Path $startMenuLink) 'the Start menu shortcut exists'
     Check (Test-Path $desktopLink) 'the desktop shortcut exists'
+    Check (-not (Test-Path $oldStartMenuLink)) 'no Start menu shortcut with the old name'
+    Check (-not (Test-Path $oldDesktopLink)) 'no desktop shortcut with the old name'
     if (Test-Path $startMenuLink) {
         $target = (New-Object -ComObject WScript.Shell).CreateShortcut($startMenuLink).TargetPath
         Check ($target -ieq $exe) "the Start menu shortcut opens the installed app (got $target)"
