@@ -31,7 +31,7 @@ Services CashPilotClub can deploy and manage automatically via Docker containers
 | [Kryptex Pool (Tari RandomX)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ \*\*\*\* | Undocumented | Undocumented | BTC from your Kryptex balance |
 | [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE) | ✅ | ✅ | Unlimited | Unlimited | Crypto (MYST) |
 | [PacketStream](https://packetstream.io/?psr=7xgZ) | ✅ | ❌ | Unlimited | 1 | PayPal |
-| [ProxyBase](https://peer.proxybase.org/dashboard/signup?referral=nXzS3c6iTO) | ✅ | ✅ | Unlimited | 1 | Crypto |
+| [ProxyBase](https://peer.proxybase.org/dashboard/signup?referral=nXzS3c6iTO) | ✅ | ✅ | Unlimited | 1 | Crypto \*\*\*\*\* |
 | [ProxyBase Markets](https://proxybase.xyz/console?ref=cashpilot) | ✅ | ✅ | Unlimited | Undocumented | Crypto (USDC) |
 | [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ) | ✅ | ✅ | Unlimited | Undocumented | Crypto, PayPal |
 | [ProxyRack](https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn) | ✅ | ✅ | 500 | Undocumented | PayPal, Gift cards, Bank |
@@ -55,7 +55,7 @@ Services CashPilotClub can deploy and manage automatically via Docker containers
 >
 > \*\*\*\* Some hosting providers, including Hetzner Cloud, prohibit mining, so check your provider's terms before you deploy unMineable or Kryptex CPU miners on a VPS. Every unMineable worker CashPilotClub deploys carries CashPilotClub's referral code (#cashpilot-club), which lowers your platform fee from 1% to 0.75% and pays CashPilotClub's maintainer 0.25% of your mining rewards. The electricity can cost more than the coins earned.
 >
-> \*\*\*\*\* IdlePay is not verified yet: we have found no independent proof that it pays out. It is a beta entry. Payouts are in USDT only, and IdlePay reviews each one by hand. AntGain is not verified yet either: no company is named and we found no independent payout proof. It pays in crypto from $5.
+> \*\*\*\*\* IdlePay is not verified yet: we have found no independent proof that it pays out. It is a beta entry. Payouts are in USDT only, and IdlePay reviews each one by hand. AntGain is not verified yet either: no company is named and we found no independent payout proof. It pays in crypto from $5. ProxyBase is not verified yet either: we have found no independent proof that it pays out.
 
 ## Browser Extension / Desktop Only
 
