@@ -672,7 +672,7 @@ func (a *App) handleWorkerDeployChecked(w http.ResponseWriter, r *http.Request) 
 	// Only a caller that names no container is an older Desktop: one that sends
 	// "none" itself can ask again with the container there now.
 	if replace && !named {
-		code, message = "replace_existing", "Update CashPilot-Desktop to confirm the exact container before replacing it."
+		code, message = "replace_existing", "Update CashPilotClub Desktop to confirm the exact container before replacing it."
 	}
 	detail(w, http.StatusConflict, map[string]string{"error": code, "message": message, "current_container": changed.Actual})
 }
