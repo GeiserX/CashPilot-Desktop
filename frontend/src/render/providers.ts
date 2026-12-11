@@ -3,9 +3,8 @@
 // (GeiserX/CashPilot app/routers/auth.py onboarding_signup_providers and
 // app/templates/onboarding.html).
 //
-// The order is measured fit and safety (the rating grade, the score, fewer
-// unknowns, then the name), the same as the web app's first run. The catalog
-// page keeps its own order.
+// The order is the catalog's own order, the one the catalog page lists: the Go
+// catalog sorts it once (internal/catalog catalogLess) and this step keeps it.
 //
 // Every row has one link. Its Sign up button opens the catalog's signup_url
 // character for character, so a referral link keeps its code (the same rule as
@@ -22,8 +21,6 @@ import { escapeHtml } from "./format.js";
 import { gradeBadge } from "./rating.js";
 import { ht } from "./i18n.js";
 
-const GRADE_ORDER = ["A", "B", "C", "D", "F"];
-
 export interface SignupProvider {
   service: Service;
   /** The link the Sign up button opens: the catalog's signup_url, else the website. */
@@ -36,27 +33,8 @@ export interface SignupProvider {
   grade: string;
 }
 
-type SortKey = [boolean, number, number, number, string];
-
-function sortKey(p: SignupProvider): SortKey {
-  const r = p.service.ratingResult;
-  const gradeIdx = p.rated && GRADE_ORDER.includes(p.grade) ? GRADE_ORDER.indexOf(p.grade) : GRADE_ORDER.length;
-  return [!p.rated, gradeIdx, -(r?.score || 0), r?.unknownCount || 0, (p.service.name || p.service.slug || "").toLowerCase()];
-}
-
-function compareKeys(a: SortKey, b: SortKey): number {
-  for (let i = 0; i < a.length; i++) {
-    const x = a[i];
-    const y = b[i];
-    if (x === y) continue;
-    // Python orders False before True and compares strings by code point; so does this.
-    return x < y ? -1 : 1;
-  }
-  return 0;
-}
-
 /**
- * The providers the sign-up step lists, in order. Active or beta, allowed in a
+ * The providers the sign-up step lists, in catalog order. Active or beta, allowed in a
  * container, with an account to create and a link to open. A service the user
  * added from an image is not a provider anyone reviewed, so it is left out.
  */
@@ -82,9 +60,7 @@ export function signupProviders(services: Service[] | null | undefined): SignupP
       grade: rated ? r?.grade || "" : "",
     });
   }
-  const keyed = out.map((p) => ({ p, key: sortKey(p) }));
-  keyed.sort((a, b) => compareKeys(a.key, b.key));
-  return keyed.map((k) => k.p);
+  return out;
 }
 
 function providerRow(p: SignupProvider): string {

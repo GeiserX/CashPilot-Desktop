@@ -265,7 +265,7 @@
   "onboarding.context": "Kontekst Dockera: {context}",
   "firstrun.joinTitle": "Dołącz do mojego CashPilotClub",
   "firstrun.providers.title": "Zarejestruj się u dostawców",
-  "firstrun.providers.lede": "Utwórz konta u dostawców, których planujesz uruchomić przed wdrożeniem. Uporządkowani według zmierzonego dopasowania i bezpieczeństwa.",
+  "firstrun.providers.lede": "Utwórz konta u dostawców, których planujesz uruchomić przed wdrożeniem.",
   "firstrun.providers.disclosure": "Linki rejestracji mogą zawierać kod polecający wspierający CashPilotClub bez żadnych kosztów dla Ciebie.",
   "firstrun.providers.skip": "Pomiń na razie",
   "chrome.close": "Zamknij",

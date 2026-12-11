@@ -9,7 +9,7 @@
 // other: never a second link to its website beside it. A provider without one
 // gets its website, once. The line under the list says links may carry a code.
 //
-// The order is measured fit and safety, the same as the web app's first run.
+// The order is the catalog's own order, the one the catalog page lists.
 //
 //   node scripts/providers_check.mjs      # against ./.harness-build
 
@@ -111,22 +111,31 @@ const row = (html, slug) => {
 }
 
 // ---------------------------------------------------------------------------
-// The order: fit and safety, the web app's onboarding_signup_providers sort.
+// The order: the catalog's own order, as the catalog page lists it. The Go
+// catalog sorts it once (catalogLess: priority first, then kind, then name);
+// the step keeps it and never sorts again, by grade or anything else.
 // ---------------------------------------------------------------------------
 {
   const list = [
     svc("dgrade", { priority: 1, ratingResult: rating("D", 90) }),
-    svc("unrated", { priority: 1, ratingResult: { rated: false, grade: "", score: 99, unknownCount: 0 } }),
+    svc("unrated", { priority: 2, ratingResult: { rated: false, grade: "", score: 99, unknownCount: 0 } }),
+    svc("retired", { status: "retired", ratingResult: rating("A", 99) }),
     svc("bhigh", { ratingResult: rating("B", 80) }),
-    svc("agrade", { priority: 99, ratingResult: rating("A", 10) }),
+    svc("agrade", { ratingResult: rating("A", 10) }),
     svc("blow", { ratingResult: rating("B", 40) }),
     svc("bunk", { ratingResult: rating("B", 80, 3) }),
     svc("bzz", { name: "zz", ratingResult: rating("B", 80) }),
     svc("baa", { name: "Aa", ratingResult: rating("B", 80) }),
   ];
+  const active = (services) => services.filter((s) => s.status === "active").map((s) => s.slug).join(",");
+  const listed = active(list);
   const order = signupProviders(list).map((p) => p.service.slug).join(",");
-  check("ordered by grade, then score, then fewer unknowns, then name; unrated last",
-    order === "agrade,baa,bhigh,bzz,bunk,blow,dgrade,unrated", order);
+  check("the order is the catalog order, never re-sorted by grade or name", order === listed, `${order}\n      want ${listed}`);
+  const reversed = [...list].reverse();
+  const back = signupProviders(reversed).map((p) => p.service.slug).join(",");
+  check("a different catalog order gives that order", back === active(reversed), back);
+  const rows = [...renderProvidersStep(list).matchAll(/data-slug="([^"]+)"/g)].map((m) => m[1]).join(",");
+  check("the rows on screen follow the catalog order", rows === listed, rows);
 }
 
 // ---------------------------------------------------------------------------

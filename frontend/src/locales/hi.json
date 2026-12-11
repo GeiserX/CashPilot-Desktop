@@ -265,7 +265,7 @@
   "onboarding.context": "Docker context: {context}",
   "firstrun.joinTitle": "मेरे CashPilotClub से जुड़ें",
   "firstrun.providers.title": "प्रदाताओं के लिए साइन अप करें",
-  "firstrun.providers.lede": "डिप्लॉय करने से पहले उन प्रदाताओं के साथ खाते बनाएं जिन्हें आप चलाना चाहते हैं। मापी गई उपयुक्तता और सुरक्षा के क्रम में।",
+  "firstrun.providers.lede": "डिप्लॉय करने से पहले उन प्रदाताओं के साथ खाते बनाएं जिन्हें आप चलाना चाहते हैं।",
   "firstrun.providers.disclosure": "साइन अप लिंक में एक रेफरल कोड हो सकता है जो बिना किसी अतिरिक्त लागत के CashPilotClub का समर्थन करता है।",
   "firstrun.providers.skip": "अभी छोड़ें",
   "chrome.close": "बंद करें",

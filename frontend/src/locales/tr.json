@@ -265,7 +265,7 @@
   "onboarding.context": "Docker bağlamı: {context}",
   "firstrun.joinTitle": "CashPilotClub'uma katıl",
   "firstrun.providers.title": "Sağlayıcılara kaydolun",
-  "firstrun.providers.lede": "Dağıtımdan önce çalıştırmayı planladığınız sağlayıcılarda hesap oluşturun. Ölçülen uygunluk ve güvenliğe göre sıralanır.",
+  "firstrun.providers.lede": "Dağıtımdan önce çalıştırmayı planladığınız sağlayıcılarda hesap oluşturun.",
   "firstrun.providers.disclosure": "Kaydol bağlantıları size ek maliyet olmadan CashPilotClub'ı destekleyen bir referans kodu içerebilir.",
   "firstrun.providers.skip": "Şimdilik atla",
   "chrome.close": "Kapat",
