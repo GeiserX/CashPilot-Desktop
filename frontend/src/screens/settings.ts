@@ -14,7 +14,7 @@ import { renderFenceStatusLine } from "../render/fence_status";
 import { escapeHtml } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { draftOf, drawsOver, ImageUpdateEdits, renderImageUpdatesCard } from "../render/imageupdates";
-import { renderIPChecksCard } from "../render/ipquality";
+import { ipChecksSaves, renderIPChecksCard } from "../render/ipquality";
 import { renderLanguageCard } from "../render/language";
 import { type ModeCardView, renderModeCard } from "../render/mode";
 import { renderRestoreCard, renderRestorePreview, restoreResultText } from "../render/restore";
@@ -35,6 +35,8 @@ let modeLeft: LeaveResult | null = null;
 // Moves on with every Settings draw, so an answer that arrives after the user left
 // Settings, or after a newer draw began, is dropped instead of drawn over the page.
 let settingsRequest = 0;
+// A mode saved while a Settings draw waits on its reads wins over what it read.
+const ipChecksSaved = ipChecksSaves();
 
 function drawnSettingFields() {
   return Array.from(document.querySelectorAll<HTMLInputElement>("[data-setting]")).map(settingField);
@@ -50,6 +52,7 @@ function restoreSettingDrafts(before: SettingField[]) {
 
 export async function renderSettings(current: AppState) {
   const request = ++settingsRequest;
+  const ipChecksBegan = ipChecksSaved.began();
   let settings: SettingsState;
   try {
     settings = await GetSettingsState();
@@ -90,6 +93,7 @@ export async function renderSettings(current: AppState) {
   // keeps what the user typed and did not save yet.
   const drafts = drawnSettingFields();
   const imageDraft = imageUpdateDraft();
+  const ipChecks = ipChecksSaved.toDraw(ipChecksBegan, settings.ipChecks);
   // The consents are read from the live state, not from `current`: a Withdraw
   // during the awaits above already changed them, and drawing the older map would
   // bring the withdrawn row back.
@@ -129,7 +133,7 @@ export async function renderSettings(current: AppState) {
 
           <div id="image-updates-slot"></div>
 
-          <div id="ip-checks-slot">${settings.ipChecks ? renderIPChecksCard(settings.ipChecks) : ""}</div>
+          <div id="ip-checks-slot">${ipChecks ? renderIPChecksCard(ipChecks) : ""}</div>
 
           <section class="card">
             <div class="card-header">
@@ -452,6 +456,7 @@ async function saveIPChecks(mode: string) {
       return;
     }
   }
+  if (saved?.ipChecks) ipChecksSaved.saved(saved.ipChecks);
   const slot = document.querySelector<HTMLElement>("#ip-checks-slot");
   if (!slot || activeView !== "settings" || !saved?.ipChecks) return;
   slot.innerHTML = renderIPChecksCard(saved.ipChecks);

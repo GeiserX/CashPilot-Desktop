@@ -95,6 +95,12 @@ export function renderThisLine(s?: IPScore | null): string {
   return `<p class="muted compact-copy ipq-line" data-this-line>${ht("ipq.thisLine", { ip: raw(`<span class="mono">${escapeHtml(s.ip)}</span>`) })} ${ipBadge(s)}</p>`;
 }
 
+/** This computer's card holds the line in a holder that is there even while the
+ * line is empty, so each Fleet poll can draw it in or refresh it (fleet.ts). */
+export function thisLineHolder(s?: IPScore | null): string {
+  return `<div data-this-line-holder>${renderThisLine(s)}</div>`;
+}
+
 /** Settings > IP checks: the two-way choice, one help line each, and the lists on disk. */
 export function renderIPChecksCard(view: IPChecksView): string {
   const mode = view.mode === "off" ? "off" : "local";
@@ -116,4 +122,25 @@ export function renderIPChecksCard(view: IPChecksView): string {
       </div>
       <p class="muted compact-copy" data-ip-checks-status>${ht("ipq.settings.status", { present: String(present), total: String(lists.length + 1) })}</p>
     </section>`;
+}
+
+/** The IP checks card a Settings draw shows. A draw reads the settings, waits on
+ * other reads, then draws; a mode saved in that wait is newer than what it read.
+ * began() is taken when the draw starts, saved() when a save of the mode ends,
+ * and toDraw() gives the saved view when one ended since that draw began. */
+export function ipChecksSaves() {
+  let revision = 0;
+  let latest: IPChecksView | null = null;
+  return {
+    began(): number {
+      return revision;
+    },
+    saved(view: IPChecksView) {
+      revision++;
+      latest = view;
+    },
+    toDraw(began: number, read: IPChecksView | null | undefined): IPChecksView | null | undefined {
+      return began !== revision && latest ? latest : read;
+    },
+  };
 }
