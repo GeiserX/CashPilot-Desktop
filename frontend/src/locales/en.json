@@ -265,7 +265,7 @@
   "onboarding.context": "Docker context: {context}",
   "firstrun.joinTitle": "Join my CashPilotClub",
   "firstrun.providers.title": "Sign up for providers",
-  "firstrun.providers.lede": "Create accounts with the providers you plan to run before deploying. Ordered by measured fit and safety.",
+  "firstrun.providers.lede": "Create accounts with the providers you plan to run before deploying.",
   "firstrun.providers.disclosure": "Sign up links may include a referral code that supports CashPilotClub at no cost to you.",
   "firstrun.providers.skip": "Skip for now",
   "chrome.close": "Close",

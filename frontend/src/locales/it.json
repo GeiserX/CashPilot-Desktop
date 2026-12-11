@@ -265,7 +265,7 @@
   "onboarding.context": "Contesto Docker: {context}",
   "firstrun.joinTitle": "Unisciti al mio CashPilotClub",
   "firstrun.providers.title": "Registrati ai fornitori",
-  "firstrun.providers.lede": "Crea account presso i fornitori che intendi eseguire prima del deploy. Ordinati per idoneità e sicurezza misurate.",
+  "firstrun.providers.lede": "Crea account presso i fornitori che intendi eseguire prima del deploy.",
   "firstrun.providers.disclosure": "I link di registrazione possono includere un codice referral che sostiene CashPilotClub senza costi per te.",
   "firstrun.providers.skip": "Salta per ora",
   "chrome.close": "Chiudi",

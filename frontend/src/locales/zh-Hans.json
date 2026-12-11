@@ -265,7 +265,7 @@
   "onboarding.context": "Docker 上下文：{context}",
   "firstrun.joinTitle": "加入我的 CashPilotClub",
   "firstrun.providers.title": "注册提供商账号",
-  "firstrun.providers.lede": "在部署前先为您计划运行的提供商创建账号。按实测适配度与安全性排序。",
+  "firstrun.providers.lede": "在部署前先为您计划运行的提供商创建账号。",
   "firstrun.providers.disclosure": "注册链接可能包含推荐码，可在不增加您任何费用的前提下支持 CashPilotClub。",
   "firstrun.providers.skip": "暂时跳过",
   "chrome.close": "关闭",

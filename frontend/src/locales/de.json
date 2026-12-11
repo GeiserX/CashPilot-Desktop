@@ -265,7 +265,7 @@
   "onboarding.context": "Docker-Kontext: {context}",
   "firstrun.joinTitle": "Mit meinem CashPilotClub verbinden",
   "firstrun.providers.title": "Bei Anbietern registrieren",
-  "firstrun.providers.lede": "Erstelle Konten bei den Anbietern, die du vor dem Bereitstellen nutzen möchtest. Sortiert nach gemessener Eignung und Sicherheit.",
+  "firstrun.providers.lede": "Erstelle Konten bei den Anbietern, die du vor dem Bereitstellen nutzen möchtest.",
   "firstrun.providers.disclosure": "Registrierungslinks können einen Empfehlungscode enthalten, der CashPilotClub ohne Kosten für dich unterstützt.",
   "firstrun.providers.skip": "Vorerst überspringen",
   "chrome.close": "Schließen",

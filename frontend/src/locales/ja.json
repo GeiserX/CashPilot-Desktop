@@ -265,7 +265,7 @@
   "onboarding.context": "Docker コンテキスト: {context}",
   "firstrun.joinTitle": "自分の CashPilotClub に参加",
   "firstrun.providers.title": "プロバイダーに登録",
-  "firstrun.providers.lede": "デプロイ前に利用予定のプロバイダーのアカウントを作成します。実測された適合性と安全性順に並んでいます。",
+  "firstrun.providers.lede": "デプロイ前に利用予定のプロバイダーのアカウントを作成します。",
   "firstrun.providers.disclosure": "登録リンクには追加費用なしでCashPilotClubを支援する紹介コードが含まれる場合があります。",
   "firstrun.providers.skip": "今はスキップ",
   "chrome.close": "閉じる",

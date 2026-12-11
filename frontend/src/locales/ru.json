@@ -265,7 +265,7 @@
   "onboarding.context": "Контекст Docker: {context}",
   "firstrun.joinTitle": "Подключиться к моему CashPilotClub",
   "firstrun.providers.title": "Регистрация у провайдеров",
-  "firstrun.providers.lede": "Создайте аккаунты у провайдеров, которых планируете запускать, до развёртывания. Упорядочены по измеренной надёжности и безопасности.",
+  "firstrun.providers.lede": "Создайте аккаунты у провайдеров, которых планируете запускать, до развёртывания.",
   "firstrun.providers.disclosure": "Ссылки регистрации могут содержать реферальный код, поддерживающий CashPilotClub без затрат для вас.",
   "firstrun.providers.skip": "Пропустить пока",
   "chrome.close": "Закрыть",

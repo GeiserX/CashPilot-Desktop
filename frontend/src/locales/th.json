@@ -265,7 +265,7 @@
   "onboarding.context": "Docker context: {context}",
   "firstrun.joinTitle": "เข้าร่วม CashPilotClub ของฉัน",
   "firstrun.providers.title": "สมัครใช้งานผู้ให้บริการ",
-  "firstrun.providers.lede": "สร้างบัญชีกับผู้ให้บริการที่คุณวางแผนจะรันก่อนปรับใช้ เรียงตามความเหมาะสมและความปลอดภัยที่วัดได้",
+  "firstrun.providers.lede": "สร้างบัญชีกับผู้ให้บริการที่คุณวางแผนจะรันก่อนปรับใช้",
   "firstrun.providers.disclosure": "ลิงก์สมัครอาจมีรหัสแนะนำที่ช่วยสนับสนุน CashPilotClub โดยไม่มีค่าใช้จ่ายเพิ่มเติมสำหรับคุณ",
   "firstrun.providers.skip": "ข้ามไปก่อน",
   "chrome.close": "ปิด",
