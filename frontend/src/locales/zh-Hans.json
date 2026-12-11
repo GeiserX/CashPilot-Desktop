@@ -461,7 +461,6 @@
   "catalog.col.service": "服务",
   "catalog.col.kind": "类型",
   "catalog.col.runsOn": "运行平台",
-  "catalog.col.estimate": "每月估算",
   "catalog.col.grade": "评级",
   "catalog.group.here": "已在此部署",
   "catalog.group.rest": "未运行",

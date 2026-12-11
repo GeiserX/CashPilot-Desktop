@@ -461,7 +461,6 @@
   "catalog.col.service": "Serbisyo",
   "catalog.col.kind": "Uri",
   "catalog.col.runsOn": "Tumatakbo sa",
-  "catalog.col.estimate": "Tantiya kada buwan",
   "catalog.col.grade": "Grado",
   "catalog.group.here": "Naka-deploy dito",
   "catalog.group.rest": "Hindi tumatakbo",

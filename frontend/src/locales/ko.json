@@ -461,7 +461,6 @@
   "catalog.col.service": "서비스",
   "catalog.col.kind": "종류",
   "catalog.col.runsOn": "실행 환경",
-  "catalog.col.estimate": "월 예상",
   "catalog.col.grade": "등급",
   "catalog.group.here": "여기에 배포됨",
   "catalog.group.rest": "실행 중이 아님",

@@ -461,7 +461,6 @@
   "catalog.col.service": "Dienst",
   "catalog.col.kind": "Art",
   "catalog.col.runsOn": "Läuft auf",
-  "catalog.col.estimate": "Geschätzt pro Monat",
   "catalog.col.grade": "Note",
   "catalog.group.here": "Hier bereitgestellt",
   "catalog.group.rest": "Läuft nicht",

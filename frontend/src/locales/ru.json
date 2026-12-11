@@ -461,7 +461,6 @@
   "catalog.col.service": "Сервис",
   "catalog.col.kind": "Тип",
   "catalog.col.runsOn": "Работает на",
-  "catalog.col.estimate": "Оценка в месяц",
   "catalog.col.grade": "Рейтинг",
   "catalog.group.here": "Развёрнуто здесь",
   "catalog.group.rest": "Не запущено",
