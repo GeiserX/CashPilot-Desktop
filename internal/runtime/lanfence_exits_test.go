@@ -274,3 +274,34 @@ func TestKnownEgressIPNeverAsks(t *testing.T) {
 		t.Fatalf("after the lookup: %q, %d lookups", got, lookups)
 	}
 }
+
+// The last found address expires: once nothing has looked it up for
+// knownEgressMaxAge, the machine may be on another line, so it reads as unknown.
+// Reading it still never asks.
+func TestKnownEgressIPExpires(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	old := fenceNow
+	fenceNow = func() time.Time { return now }
+	t.Cleanup(func() { fenceNow = old })
+	lookups := 0
+	p := &DockerProvider{}
+	p.fence.lookupEgress = func(context.Context) string {
+		lookups++
+		return "203.0.113.7"
+	}
+	if got := p.EgressIP(context.Background()); got != "203.0.113.7" {
+		t.Fatalf("lookup returned %q", got)
+	}
+	now = now.Add(knownEgressMaxAge)
+	if got := p.KnownEgressIP(); got != "203.0.113.7" {
+		t.Fatalf("at the limit: %q", got)
+	}
+	now = now.Add(time.Second)
+	if got := p.KnownEgressIP(); got != "" || lookups != 1 {
+		t.Fatalf("past the limit: %q, %d lookups", got, lookups)
+	}
+	// A new lookup makes it current again.
+	if got := p.EgressIP(context.Background()); got != "203.0.113.7" || p.KnownEgressIP() != "203.0.113.7" || lookups != 2 {
+		t.Fatalf("after a new lookup: %q, %d lookups", p.KnownEgressIP(), lookups)
+	}
+}

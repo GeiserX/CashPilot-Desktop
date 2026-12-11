@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/proxies"
 	"github.com/moby/moby/api/types/container"
@@ -201,9 +202,25 @@ func (p *DockerProvider) EgressIP(ctx context.Context) string {
 	return p.fence.egressIP(ctx)
 }
 
-// KnownEgressIP is the address the last egress lookup found, "" before one has.
-// It never asks the echo service and never waits for a lookup in flight.
+// knownEgress is the address a lookup found and when it found it.
+type knownEgress struct {
+	ip string
+	at time.Time
+}
+
+// knownEgressMaxAge is how old the last found address may be and still be read
+// as this machine's. While anything still asks (the fence's reconcile, the
+// heartbeat), a lookup succeeds at least once an hour (egressTTL); an older
+// address has no producer left and may belong to a line the machine left.
+const knownEgressMaxAge = 2 * egressTTL
+
+// KnownEgressIP is the address the last egress lookup found, "" before one has
+// or when that lookup is older than knownEgressMaxAge. It never asks the echo
+// service and never waits for a lookup in flight.
 func (p *DockerProvider) KnownEgressIP() string {
-	ip, _ := p.fence.egressKnown.Load().(string)
-	return ip
+	known, _ := p.fence.egressKnown.Load().(knownEgress)
+	if known.ip == "" || fenceNow().Sub(known.at) > knownEgressMaxAge {
+		return ""
+	}
+	return known.ip
 }

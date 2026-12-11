@@ -4,12 +4,12 @@ Providers pay by the address they see. A home line earns. A datacentre, VPN or T
 
 It rates:
 
-- **this computer's line**: its public address, shown on the Fleet page on this computer's card. The address comes from the lookup that LAN isolation, the heartbeat to a joined server and the replies to workers that report to this computer already make (api.ipify.org, at most once an hour). IP checks make no lookup of their own, so the line appears once that lookup has run. With LAN isolation off, no server joined and no worker reporting here, that lookup never runs: the line is not shown, and the check before a deploy still says it cannot check the connection.
+- **this computer's line**: its public address, shown on the Fleet page on this computer's card. The address comes from the lookup that LAN isolation, the heartbeat to a joined server and the replies to workers that report to this computer already make (api.ipify.org, at most once an hour). IP checks make no lookup of their own, so the line appears once that lookup has run, and goes again when no lookup has found the address for two hours: the computer may be on another line by then. With LAN isolation off, no server joined and no worker reporting here, that lookup never runs: the line is not shown, and the check before a deploy still says it cannot check the connection.
 - **each proxy's exit**, on its card on the Fleet page, and **each proxied copy's exit**, on its row. This is the address the tunnel sees from inside, which is the address the provider sees. For a rotating proxy it is the exit of its last test.
 
 A private, CGNAT, loopback or tailnet address is not an exit and gets no rating.
 
-The rating is made on this computer, from lists it downloads in bulk. **No exit address is ever sent anywhere.** Desktop has no online lookup service and needs no API key.
+The rating is made on this computer, from lists it downloads in bulk. **IP checks never send an exit address to a lookup service.** Desktop has no online lookup service and needs no API key. A joined server still gets the exit addresses this computer reports to it, as it did before IP checks.
 
 ## The badge
 
