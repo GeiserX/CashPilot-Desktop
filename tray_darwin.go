@@ -30,10 +30,10 @@ static void installCashPilotTrayIcon(void *bytes, int length, const char *showTi
 		cashpilotStatusItem.button.image = image;
 		cashpilotStatusItem.button.title = @"☀";
 		cashpilotStatusItem.button.imagePosition = NSImageLeft;
-		cashpilotStatusItem.button.toolTip = @"CashPilot Desktop";
+		cashpilotStatusItem.button.toolTip = @"CashPilotClub Desktop";
 
-		NSMenu *menu = [[NSMenu alloc] initWithTitle:@"CashPilot Desktop"];
-		NSMenuItem *title = [[NSMenuItem alloc] initWithTitle:@"CashPilot Desktop" action:nil keyEquivalent:@""];
+		NSMenu *menu = [[NSMenu alloc] initWithTitle:@"CashPilotClub Desktop"];
+		NSMenuItem *title = [[NSMenuItem alloc] initWithTitle:@"CashPilotClub Desktop" action:nil keyEquivalent:@""];
 		[title setEnabled:NO];
 		[menu addItem:title];
 		[menu addItem:[NSMenuItem separatorItem]];

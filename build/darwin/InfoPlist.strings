@@ -1,0 +1,6 @@
+/* The name Finder, the Dock, Launchpad and Spotlight show for the app. The
+   bundle file stays cashpilot-desktop.app, because the Homebrew cask, the
+   background helper and the packaging checks use that path.
+   scripts/mac-localize-name.sh copies this file into the bundle. */
+"CFBundleDisplayName" = "CashPilotClub Desktop";
+"CFBundleName" = "CashPilotClub Desktop";

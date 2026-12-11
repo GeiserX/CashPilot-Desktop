@@ -40,8 +40,11 @@ $Installer = (Resolve-Path $Installer).Path
 $installDir = Join-Path $env:LOCALAPPDATA 'Programs\CashPilot Desktop'
 $exe = Join-Path $installDir 'CashPilot Desktop.exe'
 $uninstaller = Join-Path $installDir 'uninstall.exe'
-$startMenuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'CashPilot Desktop.lnk'
-$desktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'CashPilot Desktop.lnk'
+$startMenuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'CashPilotClub Desktop.lnk'
+$desktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'CashPilotClub Desktop.lnk'
+# Installs before the rename named the shortcuts CashPilot Desktop.
+$oldStartMenuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'CashPilot Desktop.lnk'
+$oldDesktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'CashPilot Desktop.lnk'
 $uninstKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CashPilotDesktop'
 $machineKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CashPilotDesktop'
 $dataDir = Join-Path $env:APPDATA 'CashPilot Desktop'
@@ -68,11 +71,25 @@ function Uninstall-App([string[]] $flags) {
     while (((Test-Path $uninstKey) -or (Test-Path $installDir)) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
 }
 
+# An install from before the rename left shortcuts named CashPilot Desktop. Make
+# them first, so the check that they are gone after the install can fail.
+function Seed-OldShortcuts {
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($link in @($oldStartMenuLink, $oldDesktopLink)) {
+        $s = $shell.CreateShortcut($link)
+        $s.TargetPath = $exe
+        $s.Save()
+    }
+    Check ((Test-Path $oldStartMenuLink) -and (Test-Path $oldDesktopLink)) 'the two shortcuts with the old name exist before the install'
+}
+
 function Check-Installed {
     Check (Test-Path $exe) "the app is in $installDir"
     Check (Test-Path $uninstaller) 'uninstall.exe is next to it'
     Check (Test-Path $startMenuLink) 'the Start menu shortcut exists'
     Check (Test-Path $desktopLink) 'the desktop shortcut exists'
+    Check (-not (Test-Path $oldStartMenuLink)) 'no Start menu shortcut with the old name'
+    Check (-not (Test-Path $oldDesktopLink)) 'no desktop shortcut with the old name'
     if (Test-Path $startMenuLink) {
         $target = (New-Object -ComObject WScript.Shell).CreateShortcut($startMenuLink).TargetPath
         Check ($target -ieq $exe) "the Start menu shortcut opens the installed app (got $target)"
@@ -127,6 +144,7 @@ Check ((Test-Container 'cp-desktop-test') -and (Test-Container 'cp-worker-test')
 try {
     Write-Host '--- round 1: install, then the default uninstall (keep earners and data)'
     Check (-not (Test-Path $uninstKey)) 'nothing is installed before the test'
+    Seed-OldShortcuts
     Install-App
     Check-Installed
 
@@ -164,6 +182,7 @@ try {
     Check (Test-Container 'cp-unrelated-test') 'the unrelated container stays'
 
     Write-Host '--- round 2: install again, then uninstall with /REMOVEEARNERS /DELETEDATA'
+    Seed-OldShortcuts
     Install-App
     Check-Installed
 

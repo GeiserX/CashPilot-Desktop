@@ -284,7 +284,7 @@ var ErrUnauthorized = errors.New("upstream: the server refused this machine's ke
 
 // ErrNotPaired is returned when no upstream server is configured. It is a
 // normal state, not a failure: standalone is the default.
-var ErrNotPaired = errors.New("upstream: not paired with a CashPilot server")
+var ErrNotPaired = errors.New("upstream: not paired with a CashPilotClub server")
 
 // AuthToken picks the credential for the next heartbeat.
 //
@@ -429,4 +429,4 @@ func (e *StatusError) Unwrap() error {
 
 // ErrNotCashPilot is wrapped by Send when the server answered 200 with a body
 // that is not a heartbeat reply: the address is some other web service.
-var ErrNotCashPilot = errors.New("upstream: the reply is not from a CashPilot server")
+var ErrNotCashPilot = errors.New("upstream: the reply is not from a CashPilotClub server")

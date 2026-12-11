@@ -117,7 +117,7 @@ func GPUProblems(svc Service) []string {
 	var problems []string
 	for _, item := range dc.Env {
 		if strings.HasPrefix(strings.ToUpper(item.Key), GPUEnvPrefix) {
-			problems = append(problems, fmt.Sprintf("docker.env key %s: CashPilot sets the %s variables itself", item.Key, GPUEnvPrefix))
+			problems = append(problems, fmt.Sprintf("docker.env key %s: CashPilotClub sets the %s variables itself", item.Key, GPUEnvPrefix))
 		}
 	}
 	for _, raw := range dc.Devices {

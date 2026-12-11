@@ -609,7 +609,7 @@ func (p *prover) counters(ctx context.Context) map[string]uint64 {
 //	  function: the guest reaches the internet and public DNS
 func (d *Daemon) Prove(ctx context.Context) (pf securevm.Proof) {
 	pf = securevm.Proof{At: d.now()}
-	st := Status{Version: StatusVersion, WrittenAt: d.now(), VM: VMName, Network: NetDisconnected, Fence: FenceUnproven, Proving: true, Reason: "CashPilot is checking the fence"}
+	st := Status{Version: StatusVersion, WrittenAt: d.now(), VM: VMName, Network: NetDisconnected, Fence: FenceUnproven, Proving: true, Reason: "CashPilotClub is checking the fence"}
 	d.writeStatus(&st)
 	p := &prover{d: d, port: randomPort()}
 	// The old verdict goes first: a proof that fails half way must not leave

@@ -1155,7 +1155,7 @@ func locateServicesDir() (string, error) {
 			return candidate, nil
 		}
 	}
-	return "", errors.New("CashPilot services catalog not found")
+	return "", errors.New("CashPilotClub services catalog not found")
 }
 
 func loadFromFS(fsys fs.FS, root string) ([]Service, error) {

@@ -25,7 +25,7 @@ const DefaultLabel = "cloud.cashpilot.desktop.helper"
 
 // helperDescription is the human-readable description written into the systemd unit and
 // the Windows scheduled task.
-const helperDescription = "CashPilot Desktop background helper (native earner supervisor)"
+const helperDescription = "CashPilotClub Desktop background helper (native earner supervisor)"
 
 // Status is a snapshot of the login agent's registration state.
 type Status struct {

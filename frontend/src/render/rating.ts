@@ -5,8 +5,8 @@
 // criteria in services/_ratings.yml; nothing here decides a letter. A is the top
 // grade, and a provider without valid evidence says "not rated", never a neutral grade.
 //
-// Every con and pro carries its source and the date it was checked, opened through
-// data-url like every other external link in the app.
+// Every con and pro shows the date it was checked. Source links use data-url
+// when a source is available.
 //
 // Pure: takes catalog data, returns HTML.
 
@@ -30,7 +30,7 @@ export function gradeBadge(r: RatingResult | null | undefined): string {
 }
 
 function cited(item: RatingItem): string {
-  const source = item.source.startsWith("https://")
+  const source = item.source?.startsWith("https://")
     ? `<button class="text-link" data-url="${escapeHtml(item.source)}">${ht("rating.source")}</button>, `
     : "";
   return `<li>${escapeHtml(item.text)} <span class="rating-src">${source}${ht("rating.checked", { day: item.checkedOn })}</span></li>`;

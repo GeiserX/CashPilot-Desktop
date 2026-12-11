@@ -82,6 +82,7 @@ func TestExplainMapsEachHeartbeatFailure(t *testing.T) {
 		{"already known to the server", 401, "application/json", `{"detail":"Invalid or missing per-worker key"}`, "already-joined"},
 		{"enrolment never completed", 401, "application/json", `{"detail":"Enrollment was never completed for this worker"}`, "already-joined"},
 		{"another Desktop", 403, "application/json", `{"error":"CashPilot Desktop cannot pair with another Desktop."}`, "desktop"},
+		{"another Desktop after the rename", 403, "application/json", `{"error":"CashPilotClub Desktop cannot pair with another Desktop."}`, "desktop"},
 		{"forbidden", 403, "application/json", `{"detail":"Forbidden"}`, "key-refused"},
 		{"too old: no heartbeat route", 404, "application/json", `{"detail":"Not Found"}`, "too-old"},
 		{"too old: payload refused", 422, "application/json", `{"detail":[{"loc":["body","apps"]}]}`, "too-old"},

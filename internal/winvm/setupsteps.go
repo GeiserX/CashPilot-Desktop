@@ -162,7 +162,7 @@ func SetupScript(op string, webDownload bool) (string, error) {
 	case OpHypervisorLaunch:
 		return prelude() + fmt.Sprintf(hypervisorScript, CodeToolMissing, psCode(CodeLaunchAuto), toolLimit(op)), nil
 	}
-	return "", fmt.Errorf("%q is not a change CashPilot makes with admin rights", op)
+	return "", fmt.Errorf("%q is not a change CashPilotClub makes with admin rights", op)
 }
 
 // wslScript runs System32's wsl.exe with args. The install first reads the WSL
@@ -273,17 +273,17 @@ exit 3010
 // the terms in Docker Desktop. winget's own questions are answered by the user
 // in the window. A PC with no winget exits CodeWingetGone, and the app opens
 // the download page instead.
-var DockerInstallScript = fmt.Sprintf(`$Host.UI.RawUI.WindowTitle = 'CashPilot: install Docker Desktop'
+var DockerInstallScript = fmt.Sprintf(`$Host.UI.RawUI.WindowTitle = 'CashPilotClub: install Docker Desktop'
 $winget = Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $winget) { exit %s }
-Write-Host 'CashPilot asked winget to install Docker Desktop.'
+Write-Host 'CashPilotClub asked winget to install Docker Desktop.'
 Write-Host 'Answer winget in this window. The Docker Desktop installer then asks Windows for permission and opens its own window.'
-Write-Host 'You accept Docker''s terms yourself, in Docker Desktop. CashPilot never accepts them for you.'
+Write-Host 'You accept Docker''s terms yourself, in Docker Desktop. CashPilotClub never accepts them for you.'
 Write-Host ''
 & $winget.Source install --id Docker.DockerDesktop --exact --source winget --override install
 $code = $LASTEXITCODE
 Write-Host ''
-Read-Host 'Press Enter to close this window and go back to CashPilot'
+Read-Host 'Press Enter to close this window and go back to CashPilotClub'
 exit $code
 `, psCode(CodeWingetGone))
 

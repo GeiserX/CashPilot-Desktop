@@ -71,7 +71,7 @@ func main() {
 	// files: it removes the background helper, the RunOnce value and, when asked,
 	// the earning containers and the user's data (uninstall.go). No window.
 	uninstall := fs.Bool(uninstallFlag, false, "remove what the app set up on this computer, for the uninstaller; no window")
-	removeEarners := fs.Bool(removeEarnersFlag, false, "with --uninstall-cleanup: also stop and remove the earners CashPilot Desktop deployed")
+	removeEarners := fs.Bool(removeEarnersFlag, false, "with --uninstall-cleanup: also stop and remove the earners CashPilotClub Desktop deployed")
 	deleteData := fs.Bool(deleteDataFlag, false, "with --uninstall-cleanup: also delete the settings, database, logs and saved keys")
 	parseErr := fs.Parse(os.Args[1:])
 
@@ -105,7 +105,7 @@ func main() {
 	app.resumeSetup.Store(*resume)
 
 	err := wails.Run(&options.App{
-		Title:            "CashPilot Desktop",
+		Title:            "CashPilotClub Desktop",
 		Width:            windowWidth,
 		Height:           windowHeight,
 		MinWidth:         windowMinWidth,
@@ -129,14 +129,14 @@ func main() {
 		Mac: &mac.Options{
 			Appearance: mac.NSAppearanceNameDarkAqua,
 			About: &mac.AboutInfo{
-				Title:   "CashPilot Desktop",
+				Title:   "CashPilotClub Desktop",
 				Message: "Local-first passive income and DePIN service manager",
 				Icon:    appIcon,
 			},
 		},
 		Linux: &linux.Options{
 			Icon:        appIcon,
-			ProgramName: "CashPilot Desktop",
+			ProgramName: "CashPilotClub Desktop",
 		},
 		Bind: []interface{}{
 			app,

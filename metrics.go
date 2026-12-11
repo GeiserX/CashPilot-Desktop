@@ -57,7 +57,7 @@ func (a *App) renderMetrics() string {
 	mw := &metricsWriter{}
 
 	// -- Liveness / build --
-	mw.family("cashpilot_up", "Whether the CashPilot Desktop metrics endpoint is serving (always 1).")
+	mw.family("cashpilot_up", "Whether the CashPilotClub Desktop metrics endpoint is serving (always 1).")
 	mw.sample("cashpilot_up", 1)
 
 	// -- Collection cadence --

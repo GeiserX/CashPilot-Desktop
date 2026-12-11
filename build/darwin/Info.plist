@@ -5,6 +5,13 @@
         <string>APPL</string>
         <key>CFBundleName</key>
         <string>{{.Info.ProductName}}</string>
+        <!-- The base display name must equal the bundle file name, cashpilot-desktop.
+             macOS shows the localized name from InfoPlist.strings only then;
+             otherwise it takes the bundle as renamed and shows the file name. -->
+        <key>CFBundleDisplayName</key>
+        <string>{{.Name}}</string>
+        <key>LSHasLocalizedDisplayName</key>
+        <true/>
         <key>CFBundleExecutable</key>
         <string>{{.OutputFilename}}</string>
         <key>CFBundleIdentifier</key>
