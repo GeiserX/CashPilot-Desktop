@@ -6,11 +6,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"path/filepath"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/activity"
+	"github.com/GeiserX/CashPilot-Desktop/internal/filelock"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
@@ -371,7 +373,13 @@ func (a *App) raiseSpike(container, kind, message string, now time.Time) {
 // activityBusyNotice is shown when a delete could not empty the database log.
 func activityBusyNotice() string { return i18n.T("go.app.activity.busy") }
 
-// refreshActivityNetworks downloads the network table. One at a time.
+// ipgeoLockName is the lock file beside the network table. The window and the
+// background helper both refresh the table (Activity and IP checks), and its
+// temp files have fixed names, so only one process may build it at a time.
+const ipgeoLockName = "ipgeo.lock"
+
+// refreshActivityNetworks downloads the network table. One at a time, in this
+// process and across the window and the helper.
 func (a *App) refreshActivityNetworks(ctx context.Context) error {
 	if a.activity.geo == nil {
 		return errors.New(i18n.T("go.app.activity.notReady"))
@@ -380,6 +388,11 @@ func (a *App) refreshActivityNetworks(ctx context.Context) error {
 		return activity.ErrDownloadBusy
 	}
 	defer a.activity.geoBusy.Unlock()
+	unlock, ok := filelock.Acquire(ctx, filepath.Join(a.activity.geo.Dir, ipgeoLockName), 0)
+	if !ok {
+		return activity.ErrDownloadBusy
+	}
+	defer unlock()
 	_, err := a.activity.geo.Download(ctx)
 	return err
 }

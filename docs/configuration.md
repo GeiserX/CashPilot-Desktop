@@ -34,6 +34,7 @@ Set `CASHPILOT_EARNER_SECRETS=file` to keep earner credentials out of Docker's c
 | `metricsEnabled` | `false` | Opt-in Prometheus `/metrics` endpoint on the fleet API, without authentication |
 | `isolation` | empty (`auto`) | LAN isolation for container earners: `auto`, `on` or `off`. See [LAN isolation](#lan-isolation) |
 | `imageUpdates` | `auto` at 04:00 on a new install | App image updates: `off`, `notify` or `auto`, the hour, and a choice per app. See [App image updates](#app-image-updates) |
+| `ipChecks` | empty (`local`) | IP checks: `local` rates each exit from lists downloaded in bulk, `off` downloads nothing and rates nothing. Settings > IP checks. See [IP checks](ip-quality.md) |
 
 ## App image updates
 

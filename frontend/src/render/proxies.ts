@@ -8,12 +8,14 @@
 // Two rules this file exists to keep:
 //   - a proxy's user, password or auth key is never printed. The backend never sends
 //     them (only "set: true"), and the editor's boxes for them are always empty;
-//   - an exit IP nobody has seen yet renders as an em dash, never as an address.
+//   - an exit IP nobody has seen yet renders as an em dash, never as an address,
+//     and gets no IP checks badge.
 
-import type { ProxiesState, ProxyCopyView, ProxyImportLine, ProxyImportResult, ProxyView } from "../wails";
+import type { IPScore, ProxiesState, ProxyCopyView, ProxyImportLine, ProxyImportResult, ProxyView } from "../wails";
 import { deployNotice, type DeployStatus } from "./deploy_consent.js";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, raw, t } from "./i18n.js";
+import { ipBadge } from "./ipquality.js";
 import { ackText } from "./route.js";
 import { dockerBlocked, dockerBlockedNote, type RuntimeInput } from "./runtime_state.js";
 
@@ -51,9 +53,10 @@ function target(p: ProxyView): string {
   return `${escapeHtml(p.host)}:${escapeHtml(String(p.port))}`;
 }
 
-function exitText(ip: string, country: string): string {
+function exitText(ip: string, country: string, score?: IPScore | null): string {
   if (!ip) return "&mdash;";
-  return `${escapeHtml(ip)}${country ? ` (${escapeHtml(country)})` : ""}`;
+  const badge = ipBadge(score);
+  return `${escapeHtml(ip)}${country ? ` (${escapeHtml(country)})` : ""}${badge ? ` ${badge}` : ""}`;
 }
 
 /** The cap line: off, or used of cap, where it stops, and when it resets. */
@@ -79,7 +82,7 @@ function copyRow(proxyId: number, c: ProxyCopyView, capped: boolean, blocked: st
     : "";
   return `
     <li class="proxy-copy" data-proxy-copy="${escapeHtml(c.slug)}">
-      <span><strong>${escapeHtml(c.name || c.slug)}</strong> &middot; ${escapeHtml(status)} &middot; ${ht("proxies.copyExit", { ip: raw(exitText(c.exitIp, c.exitCountry)) })}${badge}</span>
+      <span><strong>${escapeHtml(c.name || c.slug)}</strong> &middot; ${escapeHtml(status)} &middot; ${ht("proxies.copyExit", { ip: raw(exitText(c.exitIp, c.exitCountry, c.exitScore)) })}${badge}</span>
       <span class="device-actions">
         ${running
           ? `<button class="secondary compact-btn" data-proxy-copy-stop="${proxyId}" data-slug="${escapeHtml(c.slug)}">${ht("proxies.stop")}</button>`
@@ -112,7 +115,7 @@ export function renderProxyCard(p: ProxyView, blocked = ""): string {
         <div>
           <strong>${escapeHtml(p.name)}</strong>
           <p class="muted compact-copy">${escapeHtml(kindLabel(p.kind))} &middot; ${target(p)}${p.rotating ? ` &middot; ${ht("proxies.rotating")}` : ""}</p>
-          <p class="muted compact-copy">${ht("proxies.exit", { ip: raw(exitText(p.lastExitIp, p.lastCountry)) })} &middot; ${escapeHtml(capText(p))}</p>
+          <p class="muted compact-copy">${ht("proxies.exit", { ip: raw(exitText(p.lastExitIp, p.lastCountry, p.lastExitScore)) })} &middot; ${escapeHtml(capText(p))}</p>
         </div>
         <div class="device-actions">
           <button class="secondary compact-btn" data-proxy-test="${p.id}">${ht("proxies.test")}</button>

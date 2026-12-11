@@ -107,10 +107,32 @@ func (g *IPGeo) NeedsRefresh() bool {
 	return err != nil || time.Since(st.ModTime()) > IPGeoMaxAge
 }
 
+// ASRow is the row of one address in the table: its AS number, the network's
+// name and the country the network is registered in.
+type ASRow struct {
+	ASN  int64
+	Name string
+	CC   string
+}
+
 // Lookup is the network and country of each address the table knows. A missing
 // or unreadable table gives an empty map: unknown, never a wrong answer.
 func (g *IPGeo) Lookup(ips []string) map[string]Geo {
 	found := map[string]Geo{}
+	for ip, n := range g.ASRows(ips) {
+		label := strings.TrimSpace(fmt.Sprintf("AS%d %s", n.ASN, n.Name))
+		if len(label) > 80 {
+			label = label[:80]
+		}
+		found[ip] = Geo{ASN: label, CC: n.CC}
+	}
+	return found
+}
+
+// ASRows is the table's row for each address it knows, read locally. A missing
+// or unreadable table gives an empty map, as Lookup does.
+func (g *IPGeo) ASRows(ips []string) map[string]ASRow {
+	found := map[string]ASRow{}
 	if len(ips) == 0 {
 		return found
 	}
@@ -137,14 +159,10 @@ func (g *IPGeo) Lookup(ips []string) map[string]Geo {
 			continue
 		}
 		if err != nil {
-			return map[string]Geo{}
+			return map[string]ASRow{}
 		}
 		if k <= end {
-			label := strings.TrimSpace(fmt.Sprintf("AS%d %s", asn, name))
-			if len(label) > 80 {
-				label = label[:80]
-			}
-			found[ip] = Geo{ASN: label, CC: cc}
+			found[ip] = ASRow{ASN: asn, Name: name, CC: cc}
 		}
 	}
 	return found

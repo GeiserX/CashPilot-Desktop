@@ -70,6 +70,7 @@ CashPilotClub bundles a catalog of 66 services, 39 active and 27 in beta in six 
 - [Custom services](docs/custom-services.md): run an image the catalog does not list, and what it may do
 - [Secure VM on Windows](docs/secure-vm.md): what it needs, install, verify and remove, SmartScreen and Smart App Control
 - [Proxied copies](docs/proxies.md): run extra copies through a proxy, what cannot, the traffic cap, Tailscale exit nodes
+- [IP checks](docs/ip-quality.md): how good each exit address is for earning, from lists checked on this computer, and what is downloaded
 - Moving from another tool: [money4band](docs/migrate/money4band.md), [CashFactory](docs/migrate/cashfactory.md), [InternetIncome](docs/migrate/internetincome.md)
 - [How it works](docs/how-it-works.md): the full design, grounded in the code
 - [FAQ](docs/faq.md): earnings, safety, Docker, crashes, several machines

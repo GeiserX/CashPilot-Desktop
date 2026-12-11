@@ -215,6 +215,29 @@ export interface ProxyCopyView {
   tripped?: boolean;
   // The ticks it was added with that lower its isolation, for the badge.
   reduced?: string[] | null;
+  // The local lists' verdict on exitIp (internal/ipquality); null when unknown.
+  exitScore?: IPScore | null;
+}
+
+// internal/ipscore Score: one egress address's IP checks score, the server's
+// ip_score object in camelCase. A null flag is "not checked".
+export interface IPScore {
+  ip: string;
+  verdict: "good" | "fair" | "poor" | "unknown" | string;
+  score: number | null;
+  ipType: "residential" | "hosting" | "unknown" | string;
+  flags: { hosting: boolean | null; vpn: boolean | null; proxy: boolean | null; tor: boolean | null; abuse: boolean | null };
+  asn: { number: number; name: string; country: string } | null;
+  reasons: string[];
+  mode: "off" | "local" | string;
+  state: "local_only" | "off" | "not_public" | string;
+}
+
+// Settings > IP checks (app_ipquality.go IPChecksView).
+export interface IPChecksView {
+  mode: "off" | "local" | string;
+  lists: { id: string; source: string; present: boolean; rows: number | null; ageSeconds: number | null }[];
+  networks: { present: boolean; ageSeconds: number | null; rows: number | null };
 }
 
 export interface ProxyView {
@@ -234,6 +257,8 @@ export interface ProxyView {
   lastCheckedAt: string;
   lastTest: { ok: boolean; at: string; error: string } | null;
   copies: ProxyCopyView[];
+  // The local lists' verdict on lastExitIp (internal/ipquality); null when unknown.
+  lastExitScore?: IPScore | null;
 }
 
 export interface ProxyCandidate {
@@ -1049,6 +1074,7 @@ export interface SettingsState {
   environment: EnvSetting[];
   collectors: CollectorSetting[];
   config: AppConfig;
+  ipChecks?: IPChecksView;
 }
 
 // BackgroundStatus mirrors the Go bgservice.Status returned by
@@ -1108,6 +1134,9 @@ export interface FleetState {
   // Per device id ("0" is this computer), the LAN miners it reads. Absent for a
   // device that reads none.
   miners?: Record<string, MinerSnapshot> | null;
+  // This computer's public address with its IP checks score; null until the
+  // fence's egress lookup has found the address.
+  thisLine?: IPScore | null;
 }
 
 // internal/miners Snapshot and Device, in the heartbeat's own snake_case. A null

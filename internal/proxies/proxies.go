@@ -17,6 +17,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/ipscore"
 )
 
 // Kinds are the proxy types a tunnel can carry.
@@ -320,6 +321,9 @@ type CopyView struct {
 	// Reduced are its ticks that lower its isolation (ReducedIsolation), for the
 	// "reduced isolation" badge.
 	Reduced []string `json:"reduced"`
+	// ExitScore is the local lists' verdict on ExitIP (internal/ipquality),
+	// worked out when the view is read; nil when the exit is not known.
+	ExitScore *ipscore.Score `json:"exitScore"`
 }
 
 // View is what the UI receives for a proxy. Secrets appear only as "set".
@@ -339,6 +343,9 @@ type View struct {
 	LastCheckedAt string          `json:"lastCheckedAt"`
 	LastTest      *TestResult     `json:"lastTest"`
 	Copies        []CopyView      `json:"copies"`
+	// LastExitScore is the local lists' verdict on LastExitIP, worked out when
+	// the view is read (internal/ipquality); nil when the exit is not known.
+	LastExitScore *ipscore.Score `json:"lastExitScore"`
 }
 
 // PublicView is a proxy without its secrets.

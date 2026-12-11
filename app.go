@@ -29,6 +29,8 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/health"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/imageupdates"
+	"github.com/GeiserX/CashPilot-Desktop/internal/ipquality"
+	"github.com/GeiserX/CashPilot-Desktop/internal/ipscore"
 	"github.com/GeiserX/CashPilot-Desktop/internal/miners"
 	"github.com/GeiserX/CashPilot-Desktop/internal/obligations"
 	"github.com/GeiserX/CashPilot-Desktop/internal/preflight"
@@ -155,6 +157,8 @@ type App struct {
 	deviceLinkStop func()
 	// activity is the Activity sampler (activity_sampler.go): off until the owner switches it on.
 	activity activityState
+	// ipq is the IP checks engine and its hourly list refresh (app_ipquality.go).
+	ipq ipqState
 	// workerAPI is the API a joined CashPilot server commands this computer through
 	// (worker_api.go).
 	workerAPI workerAPIState
@@ -353,6 +357,9 @@ func (a *App) startCore(ctx context.Context) error {
 	a.startDeviceLinkRetry(ctx)
 	// What each earner talks to, when the owner switched Activity on.
 	a.startActivitySampler(ctx)
+	// How good each egress is for earning, from lists downloaded in bulk; after the
+	// Activity sampler, which makes the network table it shares.
+	a.startIPQuality(ctx)
 	// New builds of the apps' images, once a day (app_image_updates.go).
 	a.startImageUpdates(ctx)
 	// Resolve an interrupted Windows rule change before opening the worker API.
@@ -441,6 +448,7 @@ func (a *App) Shutdown(_ context.Context) {
 	a.stopProxyTicker()
 	a.stopDeviceLinkRetry()
 	a.stopActivitySampler()
+	a.stopIPQuality()
 	a.stopUpstream()
 	a.stopWorkerAPI()
 	if a.fleetAPI != nil {
@@ -685,6 +693,8 @@ type SettingsState struct {
 	Environment []EnvSetting       `json:"environment"`
 	Collectors  []CollectorSetting `json:"collectors"`
 	Config      config.AppConfig   `json:"config"`
+	// IPChecks is the IP checks card: the mode and each list (app_ipquality.go).
+	IPChecks IPChecksView `json:"ipChecks"`
 }
 
 type FleetState struct {
@@ -707,6 +717,9 @@ type FleetState struct {
 	// others are what each worker's last heartbeat sent. A device that reads none
 	// is absent.
 	Miners map[string]*miners.Snapshot `json:"miners"`
+	// ThisLine is this computer's public address with its IP checks score, nil
+	// until the fence's egress lookup has found the address (app_ipquality.go).
+	ThisLine *ipscore.Score `json:"thisLine"`
 }
 
 // Fleet device lifecycle tunables, matching production CashPilot. A worker/mobile that
@@ -1348,7 +1361,7 @@ func (a *App) GetSettingsState() (SettingsState, error) {
 			Collector:  svc.Collector.Type,
 		})
 	}
-	return SettingsState{Environment: env, Collectors: collectors, Config: cfg}, nil
+	return SettingsState{Environment: env, Collectors: collectors, Config: cfg, IPChecks: a.ipChecksView()}, nil
 }
 
 func (a *App) SaveSettings(values map[string]string) (SettingsState, error) {
@@ -1360,6 +1373,7 @@ func (a *App) SaveSettings(values map[string]string) (SettingsState, error) {
 	previousFleetPort := cfg.FleetPort
 	previousFleetBind := cfg.FleetBindAddress
 	previousIsolation := cfg.Isolation
+	previousIPChecks := ipquality.Mode(cfg.IPChecks)
 	if value := strings.TrimSpace(values["displayCurrency"]); value != "" {
 		upper := strings.ToUpper(value)
 		if !isSupportedCurrency(upper) {
@@ -1401,6 +1415,13 @@ func (a *App) SaveSettings(values map[string]string) (SettingsState, error) {
 		if cfg.Isolation == "off" {
 			cfg.IsolationOn = false
 		}
+	}
+	if value, present := values["ipChecks"]; present {
+		mode, err := ipquality.CleanMode(value)
+		if err != nil {
+			return SettingsState{}, errors.New(i18n.T("go.app.settings.error.ipChecks", "value", strconv.Quote(value)))
+		}
+		cfg.IPChecks = mode
 	}
 	if value, present := values["miners"]; present {
 		// Presence-keyed: an empty list is meaningful, it stops the reading.
@@ -1467,6 +1488,9 @@ func (a *App) SaveSettings(values map[string]string) (SettingsState, error) {
 		if _, set := values["miners"]; set {
 			cur.Miners = cfg.Miners
 		}
+		if _, set := values["ipChecks"]; set {
+			cur.IPChecks = cfg.IPChecks
+		}
 	})
 	if err != nil {
 		return SettingsState{}, err
@@ -1492,6 +1516,14 @@ func (a *App) SaveSettings(values map[string]string) (SettingsState, error) {
 	// pass, so turning it off drops the filtering now and the dashboard says so.
 	if cfg.Isolation != previousIsolation && a.fence != nil && a.ctx != nil {
 		go a.fence.ReconcileFence(a.ctx)
+	}
+	// IP checks are off: stop a check that is downloading now.
+	if a.ipqMode() == ipquality.ModeOff {
+		a.ipqCancelRun()
+	}
+	// IP checks turned back on: fetch what is due now, not at the next hourly look.
+	if previousIPChecks == ipquality.ModeOff && ipquality.Mode(cfg.IPChecks) != ipquality.ModeOff && a.ctx != nil {
+		ipqKick(a)
 	}
 	// Every save shows the list the config now holds, even one that saved the same
 	// text as before: a save that overlapped another can find Fleet on the other's.
@@ -1560,6 +1592,7 @@ func (a *App) GetFleetState() (FleetState, error) {
 		APIListening:  a.fleetAPI != nil,
 		WorkerSnippet: fmt.Sprintf("CASHPILOT_UI_URL=%s\nCASHPILOT_API_KEY=%s\nCASHPILOT_WORKER_NAME=%s-worker\nCASHPILOT_WORKER_URL=http://<worker-lan-ip>:8081", uiURL, a.fleetKey, cfg.HostnamePrefix),
 		MobileSnippet: fmt.Sprintf("CASHPILOT_UI_URL=%s\nCASHPILOT_API_KEY=%s\nDevice type: mobile", uiURL, a.fleetKey),
+		ThisLine:      a.thisLine(),
 	}), nil
 }
 
@@ -1670,6 +1703,7 @@ func (a *App) PreflightService(slug string) (preflight.Report, error) {
 		Service:    svc,
 		Fleet:      fleet,
 		DaemonArch: preflight.DaemonArch(a.ctx),
+		Line:       a.thisLine(),
 	}), nil
 }
 
