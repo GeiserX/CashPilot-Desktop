@@ -141,7 +141,7 @@ docker:
     --user $(id -u):$(id -g)
     --mount type=bind,source="<IDENTITY_DIR>",destination=/app/identity
     --mount type=bind,source="<STORAGE_DIR>",destination=/app/config
-    --name storagenode storjlabs/storagenode:latest
+    --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb
   notes: >
     Image is storjlabs/storagenode (not storj/storagenode).
     A one-time setup step (SETUP=true) must be run before deploying the main container.
@@ -157,9 +157,6 @@ requirements:
   note_column: devices_per_ip
   min_bandwidth: "5 Mbps upload"
   gpu: false
-  # Storj: "The minimum storage shared requirement is 500 GB, meaning you need a
-  # disk of at least 550 GB to allow for the 10% overhead."
-  # https://storj.dev/node/concepts (checked 2026-12-09). This is the disk size.
   min_storage: "550GB"
 
 payment:
@@ -310,3 +307,8 @@ rating:
     kind: terms
     source: https://forum.storj.io/t/2026-september-payment-is-finished/32920
     checked_on: "2026-12-03"
+
+# No recurring reward to claim (services/_schema.yml daily_reward).
+daily_reward:
+  exists: false
+  checked: "2026-12-09"
