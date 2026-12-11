@@ -182,6 +182,7 @@ try {
     Check (Test-Container 'cp-unrelated-test') 'the unrelated container stays'
 
     Write-Host '--- round 2: install again, then uninstall with /REMOVEEARNERS /DELETEDATA'
+    Seed-OldShortcuts
     Install-App
     Check-Installed
 
