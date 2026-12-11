@@ -61,7 +61,7 @@ const row = (html, slug) => {
   check("THE RULE: the first link of a referral row is signup_url, character for character", urls[0] === odd, urls.join(" | "));
   check("the Sign up button never opens the bare website", !row(html, "honeygain").match(/btn-secondary[^>]*data-url="https:\/\/www\.honeygain\.com"/), row(html, "honeygain"));
   check("a provider with a referral link gets exactly one link, the referral one", urls.length === 1 && urls[0] === odd, urls.join(" | "));
-  check("no link to the provider's website beside the referral link", !urls.includes("https://www.honeygain.com"), urls.join(" | "));
+  check("no link to the provider's website beside the referral link", urls.every((url) => url !== "https://www.honeygain.com"), urls.join(" | "));
   check("the disclosure is under a list with a referral link", html.includes("referral code that supports CashPilotClub at no cost to you"), html);
   check("the disclosure promises no second link", html.includes("at no cost to you.</p>"), html);
 }
