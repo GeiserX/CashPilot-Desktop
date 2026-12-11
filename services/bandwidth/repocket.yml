@@ -7,7 +7,8 @@ website: https://repocket.com
 description: >
   Repocket lets you earn passive income by sharing your unused internet bandwidth.
   Residential IPs earn the most; VPS/datacenter IPs are accepted at lower rates.
-  The Docker container needs only the API key from the Repocket dashboard.
+  The Docker container authenticates with your account email and an API key
+  from the Repocket dashboard.
 short_description: Bandwidth sharing with API key authentication
 
 referral:
@@ -24,17 +25,18 @@ docker:
   resources:
     mem_limit: "128m"
     oom_score_adj: 300
-  # The 1.2.0 client (this digest) reads RP_API_KEY alone: "The container
-  # reads a single credential, `RP_API_KEY`, from the environment."
-  # https://hub.docker.com/r/repocket/repocket (checked 2026-12-09). The binary
-  # has no RP_EMAIL string. The 1.1.x client of issue #82 also wanted RP_EMAIL.
   env:
+    - key: RP_EMAIL
+      label: "Email"
+      required: true
+      secret: false
+      description: "Your Repocket account email"
     - key: RP_API_KEY
       label: "API Key (UUIDv4, not your password)"
       required: true
       secret: true
       pattern: '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}'
-      description: "Your Repocket API key — log in at <a href=\"https://app.repocket.com/dashboard/share-internet\">Bandwidth sharing</a> and copy the API key shown under Use this API key with Docker (this is NOT your account password). Need an account? Sign up with <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+      description: "Your Repocket API key — sign in to Repocket, open Bandwidth sharing, and copy the API key shown under Use this API key with Docker (this is NOT your account password). Need an account? Sign up with <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   ports: []
   volumes: []
   command: ""
@@ -82,7 +84,7 @@ platforms: [docker, windows, macos, linux, android]
 collector:
   type: api
   notes: "Earnings collector authenticates separately via Firebase (account email/password) to read the balance — distinct from the container's RP_API_KEY. Per-device earnings visible."
-  credential_hint: "Use your Repocket account email and password (same as <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Need an account? Sign up with <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
+  credential_hint: "Use your Repocket account email and password."
 
 payout:
   model: internal
@@ -219,3 +221,8 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
     checked_on: "2026-12-03"
+
+# No recurring reward to claim (services/_schema.yml daily_reward).
+daily_reward:
+  exists: false
+  checked: "2026-12-09"
