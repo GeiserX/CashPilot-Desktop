@@ -223,7 +223,7 @@ func TestCheckedDeployTellsAnOlderDesktopToUpdate(t *testing.T) {
 		t.Fatalf("replace_existing alone: %d %s; want 409", w.Code, w.Body.String())
 	}
 	d := refusalDetail(t, w)
-	if d["error"] != "replace_existing" || d["current_container"] != current || !strings.Contains(d["message"].(string), "Update CashPilot-Desktop") {
+	if d["error"] != "replace_existing" || d["current_container"] != current || !strings.Contains(d["message"].(string), "Update CashPilotClub Desktop") {
 		t.Fatalf("refusal = %v", d)
 	}
 	if earnerID(app) != current {
