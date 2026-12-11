@@ -1517,6 +1517,10 @@ func (a *App) SaveSettings(values map[string]string) (SettingsState, error) {
 	if cfg.Isolation != previousIsolation && a.fence != nil && a.ctx != nil {
 		go a.fence.ReconcileFence(a.ctx)
 	}
+	// IP checks are off: stop a check that is downloading now.
+	if a.ipqMode() == ipquality.ModeOff {
+		a.ipqCancelRun()
+	}
 	// IP checks turned back on: fetch what is due now, not at the next hourly look.
 	if previousIPChecks == ipquality.ModeOff && ipquality.Mode(cfg.IPChecks) != ipquality.ModeOff && a.ctx != nil {
 		ipqKick(a)

@@ -47,6 +47,10 @@ type ipqState struct {
 	engine *ipquality.Engine
 	stop   func()
 	kick   chan struct{}
+	// runMu guards cancelRun, the cancel of the check in progress, so turning
+	// IP checks off stops its downloads (ipqCancelRun).
+	runMu     sync.Mutex
+	cancelRun context.CancelFunc
 }
 
 // IPChecksView is the Settings card: the mode, each list and the network table.
@@ -130,6 +134,21 @@ func (a *App) ipqCheck(ctx context.Context) {
 		return
 	}
 	defer ipqRun.Unlock()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	a.ipq.runMu.Lock()
+	a.ipq.cancelRun = cancel
+	a.ipq.runMu.Unlock()
+	defer func() {
+		a.ipq.runMu.Lock()
+		a.ipq.cancelRun = nil
+		a.ipq.runMu.Unlock()
+	}()
+	// Read the mode again now that a save to off can cancel this run: a save
+	// between the first read and here finds no run to cancel.
+	if a.ipqMode() == ipquality.ModeOff {
+		return
+	}
 	unlock, ok := filelock.Acquire(ctx, filepath.Join(a.cfg.DataDir(), "ipquality.lock"), 0)
 	if !ok {
 		return
@@ -146,10 +165,24 @@ func (a *App) ipqCheck(ctx context.Context) {
 	}
 	// The network table, whether or not Activity is on. Its own lock file keeps
 	// it to one process at a time, against the Activity triggers too.
+	if ctx.Err() != nil || a.ipqMode() == ipquality.ModeOff {
+		return
+	}
 	if a.activity.geo != nil && a.activity.geo.NeedsRefresh() {
 		if err := a.refreshActivityNetworks(ctx); err != nil && !errors.Is(err, activity.ErrDownloadBusy) {
 			log.Printf("IP checks: network table not refreshed: %v", err)
 		}
+	}
+}
+
+// ipqCancelRun stops the check in progress, if any: IP checks were turned off.
+// The lists left undownloaded keep their old copies. The Activity page's own
+// downloads of the network table are not this run's and go on.
+func (a *App) ipqCancelRun() {
+	a.ipq.runMu.Lock()
+	defer a.ipq.runMu.Unlock()
+	if a.ipq.cancelRun != nil {
+		a.ipq.cancelRun()
 	}
 }
 

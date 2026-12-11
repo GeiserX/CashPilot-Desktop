@@ -210,3 +210,47 @@ func TestAKickedCheckEndsBeforeTheStopReturns(t *testing.T) {
 	// A kick after the stop starts nothing and does not block.
 	ipqKick(app)
 }
+
+// Turning IP checks off during a check stops its downloads: the list in
+// flight ends and no other list, nor the network table, starts after the save.
+func TestTurningChecksOffStopsTheRunningCheck(t *testing.T) {
+	old := ipqFirstCheck
+	ipqFirstCheck = time.Hour
+	t.Cleanup(func() { ipqFirstCheck = old })
+	app := newRemovalTestApp(t, &deployCountingProvider{})
+	app.startIPQuality(context.Background())
+	t.Cleanup(app.stopIPQuality)
+	tr := &blockingTransport{t: t, started: make(chan struct{}, 1)}
+	app.ipq.engine.Transport = tr
+
+	ipqKick(app)
+	select {
+	case <-tr.started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the kick started no check")
+	}
+	if _, err := app.SaveSettings(map[string]string{"ipChecks": "off"}); err != nil {
+		t.Fatal(err)
+	}
+	// The check ends on its own, without the stop at shutdown.
+	ended := make(chan struct{})
+	go func() {
+		ipqRun.Lock()
+		ipqRun.Unlock()
+		close(ended)
+	}()
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the check kept running after IP checks were turned off")
+	}
+	tr.mu.Lock()
+	open := tr.open
+	tr.stopped = true
+	tr.mu.Unlock()
+	if open != 0 {
+		t.Fatalf("%d downloads still running after IP checks were turned off", open)
+	}
+	// Off checks download nothing.
+	app.ipqCheck(context.Background())
+}
