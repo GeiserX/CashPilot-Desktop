@@ -554,8 +554,9 @@ func TestTheHostingNoteIsParsedAndNotShown(t *testing.T) {
 
 // With a score for this computer's line, the home-line finding says what the
 // local lists found instead of "cannot check". The connection leaves the
-// unchecked list only when the lists settled it (poor or good): a fair line is
-// still on the user, so it stays listed. Without a score, the old precondition
+// unchecked list only when the lists settled it (poor or good, of a known
+// type): a fair line, or a poor one of unknown type, is still on the user, so
+// it stays listed. Without a score, the old precondition
 // stands.
 func TestTheHomeLineFindingFollowsThisComputersLine(t *testing.T) {
 	honeygain := service(t, "honeygain")
@@ -571,10 +572,11 @@ func TestTheHomeLineFindingFollowsThisComputersLine(t *testing.T) {
 		{"no line", nil, CheckYourself, "cannot check what kind of connection", false, true},
 		{"checks off", &ipscore.Score{IP: "203.0.113.7", Verdict: ipscore.Unknown, State: ipscore.Off, Mode: "off"}, CheckYourself, "cannot check what kind of connection", false, true},
 		{"nothing in the lists", &ipscore.Score{IP: "203.0.113.7", Verdict: ipscore.Unknown, State: ipscore.LocalOnly, Reasons: []string{"no_data"}}, CheckYourself, "cannot check what kind of connection", false, true},
-		{"poor line", &ipscore.Score{IP: "198.51.100.4", Verdict: ipscore.Poor, Score: n(27), State: ipscore.LocalOnly, Reasons: []string{"hosting_list"}}, Reduced, "198.51.100.4", true, false},
+		{"poor line", &ipscore.Score{IP: "198.51.100.4", Verdict: ipscore.Poor, Score: n(27), IPType: ipscore.Hosting, State: ipscore.LocalOnly, Reasons: []string{"hosting_list"}}, Reduced, "198.51.100.4", true, false},
+		{"poor line of unknown type", &ipscore.Score{IP: "203.0.113.98", Verdict: ipscore.Poor, Score: n(31), IPType: ipscore.TypeUnknown, State: ipscore.LocalOnly, Reasons: []string{"ipsum_listed"}}, Reduced, "203.0.113.98", true, true},
 		{"fair line", &ipscore.Score{IP: "203.0.113.7", Verdict: ipscore.Fair, Score: n(63), State: ipscore.LocalOnly, Reasons: []string{"residential_asn"}}, CheckYourself, "203.0.113.7", true, true},
 		{"fair name guess", &ipscore.Score{IP: "203.0.113.9", Verdict: ipscore.Fair, Score: n(59), State: ipscore.LocalOnly, Reasons: []string{"hosting_guess"}}, CheckYourself, "203.0.113.9", true, true},
-		{"good line", &ipscore.Score{IP: "203.0.113.8", Verdict: ipscore.Good, Score: n(100), State: ipscore.LocalOnly, Reasons: []string{"worker_says_residential"}}, CheckYourself, "203.0.113.8", true, false},
+		{"good line", &ipscore.Score{IP: "203.0.113.8", Verdict: ipscore.Good, Score: n(100), IPType: ipscore.Residential, State: ipscore.LocalOnly, Reasons: []string{"worker_says_residential"}}, CheckYourself, "203.0.113.8", true, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

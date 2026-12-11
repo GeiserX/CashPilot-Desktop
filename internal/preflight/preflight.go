@@ -262,11 +262,16 @@ func Assess(in Input) Report {
 }
 
 // lineSettlesConnection is true when IP checks settled what kind of line this
-// is: a poor verdict (a list hit) or a good one (a confirmed home line). A fair
-// line, a home ASN or a hosting-like name with no list hit, is still the
-// user's to check, so the connection stays in the unchecked list.
+// is: a poor verdict (a list hit) or a good one (a confirmed home line), with a
+// known network type. A fair line, a home ASN or a hosting-like name with no
+// list hit, is still the user's to check, so the connection stays in the
+// unchecked list. So does a poor line of unknown type (an abuse-list or VPN hit
+// with no network row): it still warns, but the kind of line is not known.
 func lineSettlesConnection(line *ipscore.Score) bool {
-	return line.Scored() && (line.Verdict == ipscore.Poor || line.Verdict == ipscore.Good)
+	if !line.Scored() || line.IPType == "" || line.IPType == ipscore.TypeUnknown {
+		return false
+	}
+	return line.Verdict == ipscore.Poor || line.Verdict == ipscore.Good
 }
 
 // residentialFinding is the home-line requirement, said with what IP checks found
