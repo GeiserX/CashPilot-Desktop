@@ -265,7 +265,7 @@
   "onboarding.context": "Konteks Docker: {context}",
   "firstrun.joinTitle": "Gabung ke CashPilotClub saya",
   "firstrun.providers.title": "Daftar ke penyedia",
-  "firstrun.providers.lede": "Buat akun di penyedia yang ingin Anda jalankan sebelum menerapkan. Diurutkan berdasarkan kesesuaian dan keamanan terukur.",
+  "firstrun.providers.lede": "Buat akun di penyedia yang ingin Anda jalankan sebelum menerapkan.",
   "firstrun.providers.disclosure": "Tautan Daftar dapat menyertakan kode rujukan yang mendukung CashPilotClub tanpa biaya bagi Anda.",
   "firstrun.providers.skip": "Lewati dulu",
   "chrome.close": "Tutup",

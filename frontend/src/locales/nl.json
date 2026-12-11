@@ -265,7 +265,7 @@
   "onboarding.context": "Docker-context: {context}",
   "firstrun.joinTitle": "Aansluiten bij mijn CashPilotClub",
   "firstrun.providers.title": "Meld je aan bij aanbieders",
-  "firstrun.providers.lede": "Maak accounts aan bij de aanbieders die je wilt draaien voordat je uitrolt. Gerangschikt op gemeten geschiktheid en veiligheid.",
+  "firstrun.providers.lede": "Maak accounts aan bij de aanbieders die je wilt draaien voordat je uitrolt.",
   "firstrun.providers.disclosure": "Aanmeldlinks kunnen een verwijzingscode bevatten die CashPilotClub steunt zonder kosten voor jou.",
   "firstrun.providers.skip": "Nu overslaan",
   "chrome.close": "Sluiten",

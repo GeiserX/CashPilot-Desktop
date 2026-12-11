@@ -265,7 +265,7 @@
   "onboarding.context": "Docker context: {context}",
   "firstrun.joinTitle": "Sumali sa CashPilotClub ko",
   "firstrun.providers.title": "Mag-sign up sa mga provider",
-  "firstrun.providers.lede": "Gumawa ng mga account sa mga provider na balak mong patakbuhin bago mag-deploy. Nakaayos ayon sa nasukat na akma at kaligtasan.",
+  "firstrun.providers.lede": "Gumawa ng mga account sa mga provider na balak mong patakbuhin bago mag-deploy.",
   "firstrun.providers.disclosure": "Maaaring may kasamang referral code ang mga link sa Mag-sign Up na sumusuporta sa CashPilotClub nang walang dagdag na gastos sa iyo.",
   "firstrun.providers.skip": "Laktawan muna",
   "chrome.close": "Isara",

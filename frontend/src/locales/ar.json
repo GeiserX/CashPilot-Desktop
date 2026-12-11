@@ -265,7 +265,7 @@
   "onboarding.context": "سياق Docker: {context}",
   "firstrun.joinTitle": "الانضمام إلى CashPilotClub الخاص بي",
   "firstrun.providers.title": "التسجيل لدى المزوّدين",
-  "firstrun.providers.lede": "أنشئ حسابات لدى المزوّدين الذين تنوي تشغيلهم قبل النشر. مرتّبون حسب الملاءمة والأمان المُقاسين.",
+  "firstrun.providers.lede": "أنشئ حسابات لدى المزوّدين الذين تنوي تشغيلهم قبل النشر.",
   "firstrun.providers.disclosure": "قد تتضمن روابط التسجيل رمز إحالة يدعم CashPilotClub دون أي تكلفة عليك.",
   "firstrun.providers.skip": "تخطّي الآن",
   "chrome.close": "إغلاق",
