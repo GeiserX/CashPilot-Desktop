@@ -1,0 +1,1 @@
+- The README and the services page now mark ProxyBase as not verified yet, like IdlePay and AntGain, and no longer call Trees App unproven. Both now match the catalogue, where only services with no payout of our own and no independent payout report are marked unverified.
