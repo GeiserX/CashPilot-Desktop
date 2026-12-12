@@ -159,10 +159,11 @@ type SystemInfo struct {
 // heartbeat until the worker proves receipt by authenticating with it. Once
 // confirmed the field is absent, and the shared enrolment key is refused.
 type Response struct {
-	Status    string          `json:"status"`
-	WorkerID  int64           `json:"worker_id"`
-	WorkerKey string          `json:"worker_key"`
-	Earnings  json.RawMessage `json:"earnings,omitempty"`
+	EarningsAccountIDs bool            `json:"earnings_account_ids,omitempty"`
+	Status             string          `json:"status"`
+	WorkerID           int64           `json:"worker_id"`
+	WorkerKey          string          `json:"worker_key"`
+	Earnings           json.RawMessage `json:"earnings,omitempty"`
 	// FleetExits is the public IPv4 of every box of the fleet, read by ParseFleetExits.
 	FleetExits json.RawMessage `json:"fleet_exits,omitempty"`
 	// Features names what the server can do, read by TakesCommands. A server from

@@ -230,7 +230,7 @@ func (a *App) reminderFacts() (map[string]obligations.Facts, error) {
 		}
 	}
 
-	// One reading per day per platform, oldest first, from successful reads only.
+	// One reading per day per account, oldest first, from successful reads only.
 	byPlatform := map[string][]store.DailyBalance{}
 	for _, b := range balances {
 		byPlatform[b.Platform] = append(byPlatform[b.Platform], b)
@@ -261,7 +261,7 @@ func (a *App) reminderFacts() (map[string]obligations.Facts, error) {
 			f.BalanceUSD = a.toUSD(balance, currency)
 			f.Minimum = a.minimumIn(svc.Cashout, currency)
 			for _, d := range days {
-				if !strings.EqualFold(d.Currency, currency) {
+				if d.AccountID != latest.AccountID || d.PoolAddressHash != latest.PoolAddressHash || !strings.EqualFold(d.Currency, currency) {
 					continue
 				}
 				if day, ok := obligations.ParseDay(d.Day); ok {

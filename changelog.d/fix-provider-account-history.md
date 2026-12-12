@@ -1,0 +1,1 @@
+- Keep daily balances and income exports separate when switching provider accounts. The dashboard shows local account IDs so the owner can review and link matching accounts in CashPilotClub. Older servers receive only unassigned history.

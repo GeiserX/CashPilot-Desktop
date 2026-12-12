@@ -12,7 +12,7 @@ import { backupExportForm, renderStateBackups } from "../render/backups";
 import { renderEarningsBars } from "../render/chart";
 import { deployNotice, type DeployStatus, runDeployWithStatus } from "../render/deploy_consent";
 import { renderFenceStatusLine } from "../render/fence_status";
-import { renderFleetSection } from "../render/fleet";
+import { renderAccountIDs, renderFleetSection } from "../render/fleet";
 import { escapeHtml, formatBalance } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { renderIncomeExport } from "../render/income_export";
@@ -198,6 +198,7 @@ export function renderDashboard(current: AppState) {
 
         ${points.length ? renderPointsSection(points) : ""}
 
+        ${renderAccountIDs(summary?.accounts)}
         ${current.fleet ? renderFleetSection(current.fleet) : ""}
 
         <div id="service-output" class="output dashboard-output"></div>

@@ -2131,7 +2131,28 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class AccountBalance {
+	    platform: string;
+	    accountId: string;
+	    day: string;
+	    balance: number;
+	    currency: string;
+
+	    static createFrom(source: any = {}) {
+	        return new AccountBalance(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.platform = source["platform"];
+	        this.accountId = source["accountId"];
+	        this.day = source["day"];
+	        this.balance = source["balance"];
+	        this.currency = source["currency"];
+	    }
+	}
 	export class EarningsSummary {
+	    accounts?: AccountBalance[];
 	    displayCurrency: string;
 	    total: number;
 	    totalKnown: boolean;
@@ -2155,6 +2176,7 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.accounts = this.convertValues(source["accounts"], AccountBalance);
 	        this.displayCurrency = source["displayCurrency"];
 	        this.total = source["total"];
 	        this.totalKnown = source["totalKnown"];
