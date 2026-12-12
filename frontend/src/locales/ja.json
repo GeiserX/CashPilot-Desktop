@@ -461,7 +461,6 @@
   "catalog.col.service": "サービス",
   "catalog.col.kind": "種類",
   "catalog.col.runsOn": "対応環境",
-  "catalog.col.estimate": "月あたりの目安",
   "catalog.col.grade": "評価",
   "catalog.group.here": "ここにデプロイ済み",
   "catalog.group.rest": "未実行",

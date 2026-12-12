@@ -22,7 +22,7 @@
 import { attentionItems, renderAttention } from "../.harness-build/render/attention.js";
 import { chartWindow, niceMax, renderEarningsBars } from "../.harness-build/render/chart.js";
 import { renderServicesTable, SERVICE_COLUMNS } from "../.harness-build/render/services.js";
-import { catalogFilterTabs, catalogRow, estimateText, renderCatalogTable, wizardCategoryChoices, wizardCategoryCopy } from "../.harness-build/render/catalog.js";
+import { catalogFilterTabs, catalogRow, renderCatalogTable, wizardCategoryChoices, wizardCategoryCopy } from "../.harness-build/render/catalog.js";
 
 let failures = 0;
 let checks = 0;
@@ -166,7 +166,7 @@ check("RULE 4: the sign-up row carries its own referral link", alphaRow.includes
 check("services running here are listed first", cat.indexOf("beta desc") < cat.indexOf("alpha desc") && cat.indexOf("Deployed here") < cat.indexOf("Not running"), "");
 check("a deployed service is managed, not deployed again", /data-service="beta">Manage</.test(cat), cat);
 check("a manual-only service is visited, never deployed", /data-url="https:\/\/gamma.example\/ref\/CODE">Visit</.test(cat) && !cat.includes('data-service="gamma"'), cat);
-check("the estimate reads like the web one", estimateText(svc("x")) === "$0-5 / device" && estimateText(svc("y", { earnings: { monthlyLow: 0, monthlyHigh: 0, currency: "USD", per: "" } })) === "—");
+check("the catalog shows no earnings estimate, which goes stale", !cat.includes("$0-5") && !cat.includes("/ device") && cat.includes('colspan="5"') && !cat.includes('colspan="6"'), cat);
 const stoppedHere = renderCatalogTable([svc("delta")], [dep("delta", "exited")], []);
 check("a deployed but stopped service is not marked running", !stoppedHere.includes("status-dot running") && stoppedHere.includes("status-dot stopped"), stoppedHere);
 check("text from the catalog is escaped", !catalogRow(svc("<b>x</b>"), undefined, false).includes("<b>x</b>"));

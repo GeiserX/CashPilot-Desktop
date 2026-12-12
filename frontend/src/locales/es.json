@@ -461,7 +461,6 @@
   "catalog.col.service": "Servicio",
   "catalog.col.kind": "Tipo",
   "catalog.col.runsOn": "Funciona en",
-  "catalog.col.estimate": "Est. al mes",
   "catalog.col.grade": "Calificación",
   "catalog.group.here": "Desplegados aquí",
   "catalog.group.rest": "Sin ejecutar",
