@@ -20,7 +20,7 @@ export interface FirstRunStep {
 /**
  * The first-run steps, as data, so a later step (the Secure VM's "desktop apps"
  * step after the runtime) is one more entry, not another template. The join step
- * shows only on the "Join my CashPilot" path.
+ * shows only on the "Join my CashPilot" path, the providers step on the others.
  */
 export function firstRunSteps(path: Mode): FirstRunStep[] {
   const steps: FirstRunStep[] = [
@@ -28,6 +28,9 @@ export function firstRunSteps(path: Mode): FirstRunStep[] {
     { id: "mode", label: t("mode.step.mode") },
   ];
   if (path === "follower") steps.push({ id: "join", label: t("mode.step.join") });
+  // A follower's accounts belong to the CashPilot it joins, so only the other
+  // paths list providers to sign up with.
+  else steps.push({ id: "providers", label: t("mode.step.providers") });
   steps.push({ id: "runtime", label: t("mode.step.runtime") });
   return steps;
 }

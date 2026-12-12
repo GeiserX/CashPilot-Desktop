@@ -2,13 +2,14 @@
 // and foot, and the wiring they all share (navigation, links, copy buttons, the
 // currency picker, the window buttons).
 import { BrowserOpenURL, Quit, WindowMinimise, WindowToggleMaximise } from "../../wailsjs/runtime/runtime";
-import { SaveSettings } from "../../wailsjs/go/main/App";
+import { DismissReleaseNotice, SaveSettings } from "../../wailsjs/go/main/App";
 import { gatePage as chromeGatePage, withChrome as chromeWithChrome, windowPlatform, type WindowPlatform } from "../render/chrome";
 import { wireCopyText } from "../render/copy";
 import { escapeHtml } from "../render/format";
 import { ht } from "../render/i18n";
 import { wireOpenLinks } from "../render/open_links";
 import { notificationMessage } from "../render/reminders";
+import { releaseNoticeChange, renderReleaseNotice } from "../render/release_notice";
 import { runtimeState } from "../render/runtime_state";
 import { renderAddServiceButton, renderTopnav } from "../render/topbar";
 import { totalText } from "../render/total";
@@ -103,6 +104,7 @@ export function topbar(active: View, current: AppState) {
         </details>
       </div>
     </header>
+    ${renderReleaseNotice(current.releaseNotice)}
   `;
 }
 
@@ -141,6 +143,52 @@ export function updateRuntimeChrome(current: AppState) {
   }
   const alerts = document.querySelector(".notification-menu");
   if (alerts) alerts.innerHTML = renderAlerts(current.notifications);
+  updateReleaseNotice(current);
+}
+
+// A release check that ends while a page is open shows its note there, without
+// redrawing the page: only the note under the top bar changes.
+function updateReleaseNotice(current: AppState) {
+  const topbarEl = document.querySelector(".topbar");
+  if (!topbarEl) return;
+  const existing = document.querySelector<HTMLElement>(".release-notice");
+  const close = existing?.querySelector<HTMLElement>("[data-release-dismiss]");
+  const link = existing?.querySelector<HTMLElement>("[data-url]");
+  const shown = existing ? {version: close?.dataset.releaseDismiss || "", url: link?.dataset.url || ""} : null;
+  const change = releaseNoticeChange(shown, current.releaseNotice);
+  if (change.action === "keep") return;
+  if (change.action === "remove") {
+    existing?.remove();
+    return;
+  }
+  const holder = document.createElement("template");
+  holder.innerHTML = change.html;
+  const fresh = holder.content.firstElementChild as HTMLElement | null;
+  if (!fresh) return;
+  if (existing) existing.replaceWith(fresh);
+  else topbarEl.after(fresh);
+  wireOpenLinks(fresh, BrowserOpenURL);
+  wireReleaseDismiss(fresh);
+}
+
+// Each × is wired once, however often the shell wiring runs over it.
+const wiredDismiss = new WeakSet<HTMLElement>();
+
+function wireReleaseDismiss(scope: ParentNode) {
+  scope.querySelectorAll<HTMLButtonElement>("[data-release-dismiss]").forEach((button) => {
+    if (wiredDismiss.has(button)) return;
+    wiredDismiss.add(button);
+    button.addEventListener("click", async () => {
+      // Only the note goes: the page and what was typed in it stay as they are.
+      button.closest(".release-notice")?.remove();
+      try {
+        await DismissReleaseNotice(button.dataset.releaseDismiss || "");
+        await loadAppState();
+      } catch (error) {
+        showErrorToast({scope: "settings", error: String(error)});
+      }
+    });
+  });
 }
 
 export function wireShellNav(scope: ParentNode = document) {
@@ -153,6 +201,7 @@ export function wireShellNav(scope: ParentNode = document) {
     });
   });
   wireOpenLinks(scope, BrowserOpenURL);
+  wireReleaseDismiss(scope);
   wireCopyText(scope, (text) => navigator.clipboard.writeText(text), (error) => showErrorToast({scope: "clipboard", error: String(error)}));
   scope.querySelector<HTMLSelectElement>("#currency-select")?.addEventListener("change", async (event) => {
     const currency = (event.target as HTMLSelectElement).value;

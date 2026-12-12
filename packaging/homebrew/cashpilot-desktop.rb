@@ -16,19 +16,32 @@ cask "cashpilot-desktop" do
     strategy :github_latest
   end
 
-  depends_on macos: ">= :monterey"
+  depends_on macos: :monterey
 
   app "cashpilot-desktop.app"
 
-  # Unloading alone leaves the plist, which launchd loads again at the next login
-  # and which then points into the removed app.
-  uninstall launchctl: "cloud.cashpilot.desktop.helper",
-            delete:    "~/Library/LaunchAgents/cloud.cashpilot.desktop.helper.plist"
+  zap launchctl: "cloud.cashpilot.desktop.helper",
+      trash:     [
+        "~/.tart/cache/IPSWs/UniversalMac_26.6.2_25G83_Restore.ipsw",
+        "~/.tart/cache/IPSWs/UniversalMac_26.6.2_25G83_Restore.ipsw.part",
+        "~/.tart/vms/CashPilot-VM",
+        "~/Library/Application Support/com.cashpilot.desktop",
+        "~/Library/Caches/CashPilot",
+        "~/Library/Caches/com.wails.cashpilot-desktop",
+        "~/Library/HTTPStorages/com.wails.cashpilot-desktop",
+        "~/Library/LaunchAgents/cloud.cashpilot.desktop.helper.plist",
+        "~/Library/Preferences/com.wails.cashpilot-desktop.plist",
+        "~/Library/Saved Application State/com.wails.cashpilot-desktop.savedState",
+        "~/Library/WebKit/com.wails.cashpilot-desktop",
+      ]
 
-  zap trash: [
-    "~/Library/Application Support/com.cashpilot.desktop",
-    "~/Library/LaunchAgents/cloud.cashpilot.desktop.helper.plist",
-    "~/Library/Preferences/com.wails.cashpilot-desktop.plist",
-    "~/Library/WebKit/com.wails.cashpilot-desktop",
-  ]
+  # The helper is in zap only: brew runs a cask's uninstall step on every upgrade,
+  # which would unload the helper and delete its LaunchAgent each time.
+  caveats <<~EOS
+    If you turned on the background helper, turn it off in Settings before you
+    uninstall, or uninstall with --zap.
+
+    If you set up the Secure VM from the app's Security page, remove it there
+    before you uninstall. Its system files in /Library stay until you do.
+  EOS
 end

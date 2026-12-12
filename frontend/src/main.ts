@@ -44,7 +44,7 @@ import { renderCatalog } from "./screens/catalog";
 import { renderImport, renderImportIfShown } from "./screens/import";
 import { hideRevealedSeed, renderDashboard } from "./screens/dashboard";
 import { closeWizardDeployDrafts, dropNewWalletPhrase, openWizard, renderSetupWizard, resetWizardForNav, wizardPreflightDraws, wizardSelected, wizardStep, wizardSummaryServices } from "./screens/wizard";
-let onboardingStep: "welcome" | "mode" | "join" | "runtime" = "welcome";
+let onboardingStep: "welcome" | "mode" | "join" | "providers" | "runtime" = "welcome";
 // The path the first run is on: "lead" (Run everything here), "follower" (Join my
 // CashPilot), or "" before the choice. It decides which steps the bar shows.
 let firstRunPath: Mode = "";
@@ -84,6 +84,8 @@ const boot = createBoot({
 let backendEventsWired = false;
 
 let eventRefreshInFlight = false;
+let eventRefreshPending = false;
+let lastFullRead = 0;
 let hostReadingPending = false;
 let runtimeCheckStarted = 0;
 let runtimeCheckCompleted = 0;
@@ -115,6 +117,8 @@ function wireBackendEvents() {
     void onBackendEvent();
     if (activeView === "settings") void loadImageUpdates();
   });
+  // The release check found a newer release (app_release_check.go).
+  EventsOn("release:changed", () => void onBackendEvent());
   EventsOn("app:error", (payload) => showErrorToast(payload));
   EventsOn("app:notice", (payload) => showInfoToast(payload));
   // Windows reopened CashPilot after a restart while this window was open.
@@ -212,19 +216,33 @@ async function loadAppState(scope: "all" | "runtime" = "all") {
   } else {
     return;
   }
+  // A runtime-only read says nothing about releases. Only a newer full
+  // snapshot can supersede this notice (for example after dismissal).
+  if (scope === "all") {
+    if (request < lastFullRead && previous) current.releaseNotice = previous.releaseNotice;
+    else lastFullRead = request;
+  }
   setState(current);
   // The caller draws the first screen and the transition out of onboarding.
   if (previous && (previous.config.firstRunComplete || !current.config.firstRunComplete)) updateRuntimeSurfaces(current);
 }
 
 async function onBackendEvent() {
-  if (eventRefreshInFlight) return;
   if (!state || !state.config.firstRunComplete) return;
+  if (eventRefreshInFlight) {
+    eventRefreshPending = true;
+    return;
+  }
   eventRefreshInFlight = true;
   try {
-    await loadAppState();
-  } catch {
-    // transient background refresh failure — ignore; next event/read recovers
+    do {
+      eventRefreshPending = false;
+      try {
+        await loadAppState();
+      } catch {
+        // A queued event still needs its own read after a failed refresh.
+      }
+    } while (eventRefreshPending);
   } finally {
     eventRefreshInFlight = false;
   }
@@ -299,6 +317,10 @@ function renderOnboarding(current: AppState) {
     renderJoinStep();
     return;
   }
+  if (onboardingStep === "providers") {
+    showProvidersStep(current);
+    return;
+  }
   const runtime = current.runtime;
   // Until the first reading of this PC lands, the card says it is checking: the
   // generic message would tell a PC with virtualization off to open Docker.
@@ -322,6 +344,8 @@ function renderOnboarding(current: AppState) {
           <div id="install-guides" class="guide-grid"></div>
   `, {wide: true});
   wireChrome();
+  // Arriving from the sign-up step, the page opens at its top.
+  maybeResetScroll();
   document.querySelector("#continue-btn")?.addEventListener("click", finishOnboarding);
   document.querySelector("#refresh-runtime")?.addEventListener("click", async () => {
     if (firstRunChecking) return;
@@ -346,6 +370,8 @@ function renderOnboarding(current: AppState) {
 }
 
 async function finishOnboarding() {
+  // The dashboard opens at its top, however far the runtime step was scrolled.
+  requestScrollReset();
   await CompleteOnboarding();
   await loadAppState();
   render();
@@ -435,10 +461,26 @@ function renderModeStep() {
         return;
       }
       firstRunPath = "lead";
-      onboardingStep = "runtime";
+      onboardingStep = "providers";
       render();
     });
   });
+}
+
+// First run, the sign-up step: the providers to open accounts with before
+// deploying. Skip and Continue both move on to the runtime; nothing is saved, so a
+// restart after the mode choice resumes at the runtime and never shows it again.
+function showProvidersStep(current: AppState) {
+  root.innerHTML = firstRunScreen("providers", {bar: gateBar(), path: firstRunPath, platform: chromePlatform, services: current.services});
+  wireChrome();
+  wireShellNav(root);
+  const next = () => {
+    onboardingStep = "runtime";
+    requestScrollReset();
+    render();
+  };
+  document.querySelector("#providers-continue")?.addEventListener("click", next);
+  document.querySelector("#providers-skip")?.addEventListener("click", next);
 }
 
 // First run, the join step of Join my CashPilot.

@@ -1,6 +1,6 @@
 // The setup wizard: pick categories and services, fill each service's form, and
 // deploy it here or on a worker. Also the new wallet it can create, and payouts.
-import { CollectService, DeployAdminStep, DeployService, DeployServiceLeavingRoute, DeployServiceRouted, DeployServiceWallet, DeployServiceWithAdminApproval, DeployToWorker, ExportCompose, GetCredentials, GetEarningsSummary, ListPayouts, PreflightService, RecordPayout, RemovePayout, SaveCredentials } from "../../wailsjs/go/main/App";
+import { CollectService, DeployAdminStep, DeployService, DeployServiceLeavingRoute, DeployServiceRouted, DeployServiceWallet, DeployServiceWithAdminApproval, DeployToWorker, ExportCompose, GetCredentials, GetEarningsSummary, ListPayouts, PreflightService, RecordPayout, RemovePayout, SaveCredentials, TestServiceCredentials } from "../../wailsjs/go/main/App";
 import { wireSessionConsent } from "../app/consent";
 import { askDeployConsent } from "../app/deploy_consent";
 import { readAcks } from "../app/dom";
@@ -8,6 +8,7 @@ import { loadAppState, render, showView } from "../app/hooks";
 import { capitalize, maybeResetScroll, pageFoot, pageHead, requestScrollReset, root, topbar, wireChrome, wireShellNav, withChrome } from "../app/shell";
 import { setActiveView, setState, state, type View } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
+import { credentialCheckTone, credentialEdits, renderCredentialCheck } from "../render/credential_check";
 import { wireWalletCopy } from "../app/wallet_copy";
 import { kindLabel, wizardCategoryChoices, wizardCategoryCopy } from "../render/catalog";
 import { cancelledText, type DeployAnswer, deployErrorText, type DeployFeedback, type DeployStatus, renderDeployFeedback, runCheckedDeploy } from "../render/deploy_consent";
@@ -23,7 +24,7 @@ import { thirdPartyAckGiven } from "../render/third_party";
 import { type PhrasePanelView, phraseWords, pickPositions, renderPhrasePanel, seedFileVar, walletChoiceRefusal, walletDeployAnswer, wordsMatch } from "../render/wallet";
 import { runWorkerDeploy, whereChoice, workerDeployText } from "../render/where";
 import { renderWizardServiceSetup, wizardServiceMeta } from "../render/wizard";
-import type { AdminStep, AppState, Deployment, PreflightReport, RouteState, Service, WalletChoice, WorkerTarget } from "../wails";
+import type { AdminStep, AppState, CredentialCheckResult, Deployment, PreflightReport, RouteState, Service, WalletChoice, WorkerTarget } from "../wails";
 
 export let wizardStep = 1;
 
@@ -61,9 +62,10 @@ export function openWizard(input?: string | Event) {
 
 export function renderSetupWizard(current: AppState) {
   // Reuse only the edits from cards that stay open during this redraw.
-  const secretDrafts = new Map([...root.querySelectorAll<HTMLInputElement>('[data-wizard-env][type="password"]')]
-    .filter((input) => input.value)
-    .map((input) => [wizardSecretInputKey(input), input.value]));
+  const drafts = new Map([...root.querySelectorAll<HTMLInputElement>("[data-wizard-env]")]
+    .filter((input) => input.type === "password" || input.dataset.edited ||
+      wizardChecks.has(input.closest<HTMLElement>("[data-form-slug]")?.dataset.formSlug || ""))
+    .map((input) => [wizardInputKey(input), { value: input.value, edited: input.dataset.edited }]));
   const services = current.services || [];
   const categories = wizardCategoryChoices(services);
   if (wizardCategories.length === 0 && categories.length > 0) {
@@ -161,6 +163,17 @@ export function renderSetupWizard(current: AppState) {
       void runWizardAction(slug, action);
     });
   });
+  document.querySelectorAll<HTMLButtonElement>("[data-credential-check]").forEach((button) => {
+    const slug = button.dataset.credentialCheck || "";
+    drawWizardCheck(slug);
+    button.addEventListener("click", () => void testWizardLogin(slug));
+    for (const input of wizardCredentialInputs(slug)) {
+      input.addEventListener("input", () => {
+        input.dataset.edited = "true";
+        invalidateWizardCheck(slug);
+      });
+    }
+  });
   document.querySelectorAll<HTMLButtonElement>("[data-compose-export]").forEach((button) => {
     button.addEventListener("click", () => {
       const slug = button.dataset.composeExport || "";
@@ -177,8 +190,11 @@ export function renderSetupWizard(current: AppState) {
   });
   wireSessionConsent(document);
   wireWalletChoices();
-  for (const input of root.querySelectorAll<HTMLInputElement>('[data-wizard-env][type="password"]')) {
-    input.value = secretDrafts.get(wizardSecretInputKey(input)) || "";
+  for (const input of root.querySelectorAll<HTMLInputElement>("[data-wizard-env]")) {
+    const draft = drafts.get(wizardInputKey(input));
+    if (!draft) continue;
+    input.value = draft.value;
+    if (draft.edited) input.dataset.edited = draft.edited;
   }
   fillNewWalletPanel();
   selectedServices.forEach((service) => {
@@ -314,7 +330,7 @@ function renderWizardSetup(services: Service[]) {
     <p class="muted">${ht("main.wizard.setup.lede")}</p>
     ${composeSelectionExport(services)}
     <div class="wizard-setup-list">
-      ${services.map((service) => renderWizardServiceSetup(service, state?.collectorFields, state?.hostname, state?.summary?.breakdown, deploymentOf(service.slug)?.customImage, state?.scaling?.[service.slug], deploymentOf(service.slug)?.instances, state?.route, wizardRouteDrafts[service.slug], state?.config?.sessionConsent, Boolean(deploymentOf(service.slug)), state?.workerTargets, wizardWhereDrafts[service.slug], wizardDeployFeedback[service.slug])).join("")}
+      ${services.map((service) => renderWizardServiceSetup(service, state?.collectorFields, state?.hostname, state?.summary?.breakdown, deploymentOf(service.slug)?.customImage, state?.scaling?.[service.slug], deploymentOf(service.slug)?.instances, state?.route, wizardRouteDrafts[service.slug], state?.config?.sessionConsent, Boolean(deploymentOf(service.slug)), state?.workerTargets, wizardWhereDrafts[service.slug], wizardDeployFeedback[service.slug], state?.credentialChecks)).join("")}
     </div>
   `;
 }
@@ -386,12 +402,17 @@ export function resetWizardForNav(view: View) {
   wizardWhereDrafts = {};
 }
 
-function wizardSecretInputKey(input: HTMLInputElement) {
-  return JSON.stringify([input.closest<HTMLElement>("[data-form-slug]")?.dataset.formSlug, input.dataset.wizardEnv]);
+function wizardInputKey(input: HTMLInputElement) {
+  return JSON.stringify([input.closest<HTMLElement>("[data-form-slug]")?.dataset.formSlug, input.dataset.wizardEnv, input.type]);
 }
 
 export function closeWizardDeployDrafts() {
-  for (const input of root.querySelectorAll<HTMLInputElement>('[data-wizard-env][type="password"]')) input.value = "";
+  for (const slug of wizardChecks.keys()) wizardCredentialEdits.edited(slug);
+  wizardChecks.clear();
+  for (const input of root.querySelectorAll<HTMLInputElement>("[data-wizard-env]")) {
+    delete input.dataset.edited;
+    if (input.type === "password") input.value = "";
+  }
   for (const settings of wizardDeploying.values()) {
     settings.open = false;
     clearRequestSecrets(settings.values, settings.secretKeys, settings.wallet);
@@ -424,8 +445,9 @@ async function hydrateWizardForm(service: Service) {
           input.dataset.savedSecret = "true";
           input.placeholder = t("main.wizard.secretSaved");
         }
-      } else if (values[key]) {
+      } else if (!input.dataset.edited && values[key] && input.value !== values[key]) {
         input.value = values[key];
+        invalidateWizardCheck(service.slug);
       }
     }
   } catch (error) {
@@ -464,6 +486,8 @@ async function hydrateWizardPreflight(service: Service) {
 }
 
 function readWizardForm(slug: string) {
+  // A save or deploy consumes the typed secrets and clears their inputs.
+  invalidateWizardCheck(slug);
   const values: Record<string, string> = {};
   const savedSecrets: Record<string, boolean> = {};
   const secretKeys: string[] = [];
@@ -478,6 +502,56 @@ function readWizardForm(slug: string) {
   }
   const typedSecrets = secretKeys.filter((key) => values[key].trim());
   return { values, savedSecrets, secretKeys, typedSecrets };
+}
+
+const wizardCredentialEdits = credentialEdits();
+
+// Store only the outcome, never the submitted fields. A redraw replaces the
+// button and result line while the request can still be in flight.
+const wizardChecks = new Map<string, CredentialCheckResult | "pending">();
+
+function drawWizardCheck(slug: string) {
+  const button = root.querySelector<HTMLButtonElement>(`[data-credential-check="${CSS.escape(slug)}"]`);
+  if (!button) return;
+  const result = wizardChecks.get(slug);
+  button.disabled = result === "pending";
+  const line = button.parentElement?.querySelector<HTMLElement>("[data-credential-check-result]");
+  if (!line) return;
+  line.innerHTML = result ? renderCredentialCheck(result, button.dataset.serviceName || slug) : "";
+  const tone = result ? credentialCheckTone(result) : "";
+  line.className = `credential-check ${tone === "ok" ? "text-success" : tone === "warn" ? "text-warn" : "muted"}`;
+}
+
+function invalidateWizardCheck(slug: string) {
+  if (!wizardChecks.delete(slug)) return;
+  wizardCredentialEdits.edited(slug);
+  drawWizardCheck(slug);
+}
+
+async function testWizardLogin(slug: string) {
+  const values: Record<string, string> = {};
+  const secretKeys: string[] = [];
+  for (const input of wizardCredentialInputs(slug)) {
+    const key = input.dataset.wizardEnv || "";
+    values[key] = input.value;
+    if (input.type === "password") secretKeys.push(key);
+  }
+  const unchanged = wizardCredentialEdits.start(slug);
+  wizardChecks.set(slug, "pending");
+  drawWizardCheck(slug);
+  try {
+    const request = sendCredentialRequest(values, secretKeys, (fields) => TestServiceCredentials(slug, fields));
+    clearRequestSecrets(values, secretKeys);
+    const result = await request;
+    if (unchanged()) wizardChecks.set(slug, result);
+  } catch (error) {
+    if (!unchanged()) return;
+    wizardChecks.delete(slug);
+    showErrorToast({scope: "credentials", error: String(error)});
+  } finally {
+    clearRequestSecrets(values, secretKeys);
+    drawWizardCheck(slug);
+  }
 }
 
 function clearRequestSecrets(values: Record<string, string>, keys: string[], wallet?: WalletChoice) {

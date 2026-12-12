@@ -33,8 +33,19 @@ Set `CASHPILOT_EARNER_SECRETS=file` to keep earner credentials out of Docker's c
 | `fleetPort` | `8085` | Port of the fleet API |
 | `metricsEnabled` | `false` | Opt-in Prometheus `/metrics` endpoint on the fleet API, without authentication |
 | `isolation` | empty (`auto`) | LAN isolation for container earners: `auto`, `on` or `off`. See [LAN isolation](#lan-isolation) |
+| `updateCheckOff` | `false` | Turns off the daily release check. See [Release check](#release-check) |
 | `imageUpdates` | `auto` at 04:00 on a new install | App image updates: `off`, `notify` or `auto`, the hour, and a choice per app. See [App image updates](#app-image-updates) |
 | `ipChecks` | empty (`local`) | IP checks: `local` rates each exit from lists downloaded in bulk, `off` downloads nothing and rates nothing. Settings > IP checks. See [IP checks](ip-quality.md) |
+
+## Release check
+
+Once a day, the window asks GitHub's public API which CashPilotClub Desktop release is the newest (`GET https://api.github.com/repos/GeiserX/CashPilot-Desktop/releases/latest`). When that release is newer than the one you run, a line under the top bar says so, with a "what's new" link to the release page. × closes it until the next release.
+
+- It only tells you. It never downloads or installs anything.
+- The request has a fixed `User-Agent: CashPilotClub-Desktop` and an `Accept` header, and nothing else: no version, no ID, no cookie, no query. GitHub sees your IP address, as it does for any request.
+- At most one request a day. The day counts from the moment the request starts, so a failed request is not retried until the next day. The window and the background helper share the record in `config.json` (`updateCheck`), and the background helper never asks.
+- A build that does not know its own version (a local build) never shows the note.
+- To stop the request, set **Update check** (`CASHPILOT_UPDATE_CHECK`) to `false` in Settings, or `"updateCheckOff": true` in `config.json`. The web app uses the same name.
 
 ## App image updates
 

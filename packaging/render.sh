@@ -3,9 +3,18 @@
 #
 #   packaging/render.sh vX.Y.Z
 #
-# Downloads the release assets the packages install and the tagged icon, checks the file names the
-# packages rely on are inside the archives, then writes the version and the sha256 of
-# each asset into packaging/. Run it before copying a package to its store.
+# Downloads the release assets the packages install and the tagged icon, checks each
+# asset against the release's SHA256SUMS and the file names the packages rely on are
+# inside the archives, then writes the version and the sha256 of each asset into
+# packaging/. Run it before copying a package to its store.
+#
+# Dry run, before a release exists:
+#
+#   CASHPILOT_RENDER_ASSETS=/path/to/assets packaging/render.sh vX.Y.Z
+#
+# reads the assets, SHA256SUMS and appicon.png from that folder instead of GitHub.
+# Run it on a copy of packaging/ (it rewrites the files next to it), and never commit
+# what it writes from fake assets.
 set -euo pipefail
 
 tag="${1:-}"
@@ -29,17 +38,43 @@ sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
 }
 
+local_assets="${CASHPILOT_RENDER_ASSETS:-}"
+if [ -n "$local_assets" ]; then
+  echo "LOCAL ASSETS from $local_assets: a dry run, not $tag as published. Do not commit what this writes." >&2
+fi
+
+# fetch NAME DEST: the release asset NAME (or the icon, NAME appicon.png) into $tmp/DEST.
+# A missing file stops the render and names it.
 fetch() {
-  curl -fsSL --retry 3 -o "$tmp/$2" "$1"
+  if [ -n "$local_assets" ]; then
+    cp "$local_assets/$1" "$tmp/$2" 2>/dev/null \
+      || { echo "$1 is not in $local_assets" >&2; exit 1; }
+    return
+  fi
+  local url="$base/$1"
+  if [ "$1" = appicon.png ]; then url="https://raw.githubusercontent.com/$repo/$tag/build/appicon.png"; fi
+  curl -fsSL --retry 3 -o "$tmp/$2" "$url" \
+    || { echo "$tag has no $1. The packages need every one of these files, so render a release that has it (the Intel Mac zip arrived after v2.3.0)." >&2; exit 1; }
 }
 
-fetch "$base/CashPilot-Desktop-darwin-arm64.zip" mac.zip
-fetch "$base/CashPilot-Desktop-darwin-amd64.zip" mac-intel.zip \
-  || { echo "$tag has no CashPilot-Desktop-darwin-amd64.zip. The cask needs both Mac zips, so render a release made after the Intel build." >&2; exit 1; }
-fetch "$base/CashPilot-Desktop-linux-amd64.tar.gz" linux.tar.gz
+fetch SHA256SUMS sums
+fetch CashPilot-Desktop-darwin-arm64.zip mac.zip
+fetch CashPilot-Desktop-darwin-amd64.zip mac-intel.zip
+fetch CashPilot-Desktop-linux-amd64.tar.gz linux.tar.gz
 # winget installs the NSIS installer (InstallerType nullsoft), not the portable exe.
-fetch "$base/CashPilot-Desktop-windows-amd64-setup.exe" windows-setup.exe
-fetch "https://raw.githubusercontent.com/$repo/$tag/build/appicon.png" icon.png
+fetch CashPilot-Desktop-windows-amd64-setup.exe windows-setup.exe
+fetch appicon.png icon.png
+
+# Each installed asset must be the file the release workflow built and listed in
+# SHA256SUMS, matched by its exact name.
+for pair in CashPilot-Desktop-darwin-arm64.zip:mac.zip CashPilot-Desktop-darwin-amd64.zip:mac-intel.zip \
+            CashPilot-Desktop-linux-amd64.tar.gz:linux.tar.gz CashPilot-Desktop-windows-amd64-setup.exe:windows-setup.exe; do
+  name="${pair%%:*}"
+  want="$(awk -v n="$name" '{f=$2; sub(/^\*/, "", f)} f == n {print tolower($1); exit}' "$tmp/sums")"
+  [ -n "$want" ] || { echo "$name is not in SHA256SUMS" >&2; exit 1; }
+  got="$(sha256 "$tmp/${pair#*:}")"
+  [ "$got" = "$want" ] || { echo "$name sha256 $got != SHA256SUMS $want" >&2; exit 1; }
+done
 
 # The cask installs "cashpilot-desktop.app" and the PKGBUILD installs the file
 # "CashPilot Desktop"; refuse to render if a release renamed either.
@@ -60,6 +95,12 @@ linux_sha="$(sha256 "$tmp/linux.tar.gz")"
 win_sha="$(sha256 "$tmp/windows-setup.exe" | tr 'a-f' 'A-F')"
 icon_sha="$(sha256 "$tmp/icon.png")"
 desktop_sha="$(sha256 "$aur/cashpilot-desktop.desktop")"
+
+# The all-zero placeholder must never ship: Homebrew would refuse every download.
+zero="0000000000000000000000000000000000000000000000000000000000000000"
+for sha in "$mac_sha" "$mac_intel_sha" "$linux_sha" "$win_sha" "$icon_sha" "$desktop_sha"; do
+  [ "$sha" != "$zero" ] || { echo "a checksum came out as all zeros; refusing to write it" >&2; exit 1; }
+done
 
 # Homebrew cask: one sha256 per Mac chip.
 V="$ver" A="$mac_sha" I="$mac_intel_sha" perl -pi -e '

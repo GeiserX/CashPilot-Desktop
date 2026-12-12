@@ -106,6 +106,10 @@ export function DiscardPartialRestore(arg1) {
   return window['go']['main']['App']['DiscardPartialRestore'](arg1);
 }
 
+export function DismissReleaseNotice(arg1) {
+  return window['go']['main']['App']['DismissReleaseNotice'](arg1);
+}
+
 export function DockerDesktopEngineReady() {
   return window['go']['main']['App']['DockerDesktopEngineReady']();
 }
@@ -444,6 +448,10 @@ export function SwitchToLead() {
 
 export function TestProxy(arg1) {
   return window['go']['main']['App']['TestProxy'](arg1);
+}
+
+export function TestServiceCredentials(arg1, arg2) {
+  return window['go']['main']['App']['TestServiceCredentials'](arg1, arg2);
 }
 
 export function UndoStateBackup(arg1) {

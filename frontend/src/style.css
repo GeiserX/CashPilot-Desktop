@@ -156,6 +156,10 @@ code { color: var(--text-primary); }
 .muted, .subtitle { color: var(--text-muted); }
 .text-warn { color: var(--warning) !important; }
 .text-fail { color: var(--error) !important; }
+.text-success { color: var(--success) !important; }
+/* Test login under the credential fields (render/credential_check.ts). */
+.credential-check-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 8px 0 4px; }
+.credential-check { margin: 0; font-size: var(--fs-2); }
 .compact-copy { margin: 2px 0 0; font-size: var(--fs-2); }
 .eyebrow { font-size: var(--fs-2); color: var(--text-muted); margin: 0 0 4px; }
 /* Smaller and muted, but next to the link it describes, never only in a footer. */
@@ -344,6 +348,20 @@ code { color: var(--text-primary); }
   text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px;
 }
 .footer-link:hover { color: var(--text-primary); }
+
+/* A newer release is out (render/release_notice.ts): one quiet line under the
+   top bar, closed with ×. */
+.release-notice {
+  display: flex; gap: 8px; align-items: center;
+  max-width: var(--page-max); width: 100%; margin: 0 auto; padding: 8px 24px;
+  color: var(--text-muted); font-size: var(--fs-2);
+  border-bottom: 1px solid var(--border-color);
+}
+.release-notice-close {
+  margin-left: auto; padding: 0 6px; background: none; border: 0;
+  color: var(--text-muted); font-size: var(--fs-3); line-height: 1;
+}
+.release-notice-close:hover { color: var(--text-primary); }
 
 /* ----- Blocks (the console has sections, not cards) ----- */
 section { margin-bottom: 28px; }
@@ -1061,6 +1079,13 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
 .activity-raw { margin-top: 12px; }
 
 /* ----- How this computer runs (render/mode.ts) ----- */
+.onboarding-providers { display: flex; flex-direction: column; gap: 8px; margin: 16px 0 8px; }
+.onboarding-provider-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-secondary); }
+.onboarding-provider-info { min-width: 0; }
+.onboarding-provider-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.onboarding-provider-name { font-weight: 600; }
+.onboarding-provider-bonus, .onboarding-provider-row .referral-code { margin: 4px 0 0; font-size: 0.85rem; color: var(--text-secondary); }
+.onboarding-provider-actions { display: flex; gap: 6px; flex-shrink: 0; }
 .mode-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin: 16px 0 12px; }
 .mode-card {
   display: grid; gap: 6px; align-content: start; padding: 14px 16px;

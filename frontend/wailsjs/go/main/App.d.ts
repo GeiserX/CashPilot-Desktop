@@ -13,6 +13,7 @@ import {importers} from '../models';
 import {proxies} from '../models';
 import {securevm} from '../models';
 import {setupresume} from '../models';
+import {collectors} from '../models';
 
 export function AcceptSessionRisk(arg1:string,arg2:string):Promise<Record<string, config.SessionConsent>>;
 
@@ -65,6 +66,8 @@ export function DeployServiceWithAdminApproval(arg1:string,arg2:Record<string, s
 export function DeployToWorker(arg1:string,arg2:main.WorkerDeployRequest):Promise<main.WorkerDeployResult>;
 
 export function DiscardPartialRestore(arg1:string):Promise<void>;
+
+export function DismissReleaseNotice(arg1:string):Promise<void>;
 
 export function DockerDesktopEngineReady():Promise<boolean>;
 
@@ -235,6 +238,8 @@ export function StopServiceCopy(arg1:string,arg2:number):Promise<void>;
 export function SwitchToLead():Promise<main.LeaveResult>;
 
 export function TestProxy(arg1:number):Promise<services.ProxyTestResult>;
+
+export function TestServiceCredentials(arg1:string,arg2:Record<string, string>):Promise<collectors.CheckResult>;
 
 export function UndoStateBackup(arg1:string):Promise<void>;
 
