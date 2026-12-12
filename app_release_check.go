@@ -49,6 +49,11 @@ func (a *App) startReleaseCheck(ctx context.Context) {
 	}()
 }
 
+type releaseResult struct {
+	claimedAt string
+	release   releasecheck.Release
+}
+
 // runReleaseCheck asks GitHub when the check is on and due, and reports
 // whether it did. The day is claimed under the config lock BEFORE the request,
 // so a failed request, a crash or a second process never makes a second one.
@@ -56,8 +61,15 @@ func (a *App) runReleaseCheck(ctx context.Context) bool {
 	if ctx == nil || a.cfg == nil {
 		return false
 	}
+	a.releaseCheckMu.Lock()
+	defer a.releaseCheckMu.Unlock()
+	if a.pendingRelease != nil {
+		a.saveReleaseResult()
+		return false
+	}
 	claimed := false
 	now := releaseNow()
+	claimedAt := now.UTC().Format(time.RFC3339)
 	err := a.cfg.Update(func(cur *config.AppConfig) {
 		if cur.UpdateCheckOff {
 			return
@@ -69,7 +81,7 @@ func (a *App) runReleaseCheck(ctx context.Context) bool {
 		if !releasecheck.Due(state.LastCheck, now) {
 			return
 		}
-		state.LastCheck = now.UTC().Format(time.RFC3339)
+		state.LastCheck = claimedAt
 		cur.UpdateCheck = &state
 		claimed = true
 	})
@@ -81,21 +93,33 @@ func (a *App) runReleaseCheck(ctx context.Context) bool {
 		// Unknown: keep what was seen before and say nothing until tomorrow.
 		return true
 	}
+	a.pendingRelease = &releaseResult{claimedAt: claimedAt, release: release}
+	a.saveReleaseResult()
+	return true
+}
+
+// Called with releaseCheckMu held. Retry a failed write on the next tick.
+// A later claim by another window supersedes this result.
+func (a *App) saveReleaseResult() {
+	pending := a.pendingRelease
 	changed := false
-	_ = a.cfg.Update(func(cur *config.AppConfig) {
-		var state config.UpdateCheck
-		if cur.UpdateCheck != nil {
-			state = *cur.UpdateCheck
+	err := a.cfg.Update(func(cur *config.AppConfig) {
+		if cur.UpdateCheck == nil || cur.UpdateCheck.LastCheck != pending.claimedAt {
+			return
 		}
-		changed = state.Latest != release.Tag || state.URL != release.URL
-		state.Latest = release.Tag
-		state.URL = release.URL
+		state := *cur.UpdateCheck
+		changed = state.Latest != pending.release.Tag || state.URL != pending.release.URL
+		state.Latest = pending.release.Tag
+		state.URL = pending.release.URL
 		cur.UpdateCheck = &state
 	})
+	if err != nil {
+		return
+	}
+	a.pendingRelease = nil
 	if changed {
 		announceRelease(a)
 	}
-	return true
 }
 
 // releaseNotice is the note to show, or nil: the check is off, this build does

@@ -157,3 +157,19 @@ func TestAppStateListsTheCheckableServices(t *testing.T) {
 		t.Fatalf("credentialChecks %v", state.CredentialChecks)
 	}
 }
+
+func TestCredentialCheckSamplesClockUnderLock(t *testing.T) {
+	app, _, now := credentialCheckApp(t)
+	sampled := false
+	credentialCheckNow = func() time.Time {
+		sampled = true
+		if app.credentialChecks.mu.TryLock() {
+			app.credentialChecks.mu.Unlock()
+			t.Error("clock sampled before locking the cooldown")
+		}
+		return *now
+	}
+	if _, err := app.TestServiceCredentials("honeygain", nil); err != nil || !sampled {
+		t.Fatalf("sampled=%t, err=%v", sampled, err)
+	}
+}

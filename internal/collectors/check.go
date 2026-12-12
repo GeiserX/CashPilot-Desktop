@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"math"
 	"net/http"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -137,28 +140,47 @@ var checkShapes = map[string]func(bodies map[string][]byte) bool{
 	"idlepay": func(map[string][]byte) bool { return true },
 	"proxyrack": func(b map[string][]byte) bool {
 		v, ok := jsonAt(b["https://peer.proxyrack.com/api/balance"], "data", "balance")
-		_, isString := v.(string)
-		return ok && isString
+		amount, isString := v.(string)
+		if !ok || !isString {
+			return false
+		}
+		n, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimPrefix(amount, "$")), 64)
+		return err == nil && !math.IsNaN(n) && !math.IsInf(n, 0)
 	},
 	"traffmonetizer": func(b map[string][]byte) bool {
 		return jsonNumberAt(b["https://data.traffmonetizer.io/api/app_user/get_balance"], "data", "balance")
 	},
 	"vast-ai": func(b map[string][]byte) bool {
 		body := b["https://console.vast.ai/api/v0/users/me/machine-earnings"]
+		var data map[string]any
+		if json.Unmarshal(body, &data) != nil {
+			return false
+		}
+		found := false
 		for _, key := range []string{"per_machine", "machine_earnings"} {
-			if v, ok := jsonAt(body, key); ok {
-				if _, isList := v.([]any); isList {
-					return true
+			if rows, ok := data[key].([]any); ok {
+				// A new host can have no machines. Every actual row needs an amount.
+				for _, row := range rows {
+					if !hasAmount(row, "total", "total_earn", "gpu_earn", "sto_earn", "bwu_earn", "bwd_earn") {
+						return false
+					}
 				}
+				found = true
 			}
 		}
-		if v, ok := jsonAt(body, "summary"); ok {
-			if _, isObject := v.(map[string]any); isObject {
-				return true
-			}
-		}
-		return jsonNumberAt(body, "current", "total") || jsonNumberAt(body, "current", "balance") || jsonNumberAt(body, "total")
+		return found || hasAmount(data["summary"], "total_gpu", "total_stor", "total_bwu", "total_bwd") ||
+			hasAmount(data["current"], "total", "balance") || hasAmount(data, "total")
 	},
+}
+
+func hasAmount(value any, keys ...string) bool {
+	obj, _ := value.(map[string]any)
+	for _, key := range keys {
+		if _, ok := obj[key].(float64); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // jsonAt returns the value at path in a JSON object body.

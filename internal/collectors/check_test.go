@@ -282,3 +282,29 @@ func redirectTo(srv *httptest.Server) http.RoundTripper {
 		return srv.Client().Transport.RoundTrip(req)
 	})
 }
+
+func TestCheckRequiresNumericAmounts(t *testing.T) {
+	for _, tc := range []struct{ slug, body, want string }{
+		{"proxyrack", `{"data":{"balance":"abc"}}`, CheckUnexpected},
+		{"proxyrack", `{"data":{"balance":""}}`, CheckUnexpected},
+		{"proxyrack", `{"data":{"balance":"$  "}}`, CheckUnexpected},
+		{"proxyrack", `{"data":{"balance":"NaN"}}`, CheckUnexpected},
+		{"proxyrack", `{"data":{"balance":"$+Inf"}}`, CheckUnexpected},
+		{"proxyrack", `{"data":{"balance":"$0.00"}}`, CheckOK},
+		{"vast-ai", `{"summary":{}}`, CheckUnexpected},
+		{"vast-ai", `{"summary":{"total_gpu":null}}`, CheckUnexpected},
+		{"vast-ai", `{"summary":{"total_gpu":0}}`, CheckOK},
+		{"vast-ai", `{"per_machine":[{}]}`, CheckUnexpected},
+		{"vast-ai", `{"machine_earnings":[{"total":1},{"machine_id":3}]}`, CheckUnexpected},
+		{"vast-ai", `{"per_machine":[{"gpu_earn":null}]}`, CheckUnexpected},
+		{"vast-ai", `{"per_machine":[{"gpu_earn":0},{"total_earn":0}]}`, CheckOK},
+		{"vast-ai", `{"machine_earnings":[{"total":0}]}`, CheckOK},
+		{"vast-ai", `{"per_machine":[]}`, CheckOK},
+		{"vast-ai", `{"machine_earnings":[]}`, CheckOK},
+	} {
+		r := checkRegistry(&stubTransport{routes: checkReplies(tc.slug, tc.body)})
+		if got := r.CheckCredentials(context.Background(), tc.slug, fullForm); got.Outcome != tc.want {
+			t.Errorf("%s %s: got %s, want %s", tc.slug, tc.body, got.Outcome, tc.want)
+		}
+	}
+}

@@ -170,6 +170,10 @@ type App struct {
 	// credentialChecks is the per-service cooldown of Test login
 	// (app_credential_check.go).
 	credentialChecks credentialChecks
+
+	// Keep a fetched release until its result has been committed to config.
+	releaseCheckMu sync.Mutex
+	pendingRelease *releaseResult
 }
 
 // fenceController is the slice of the Docker provider that keeps earners off the LAN.

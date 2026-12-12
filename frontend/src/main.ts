@@ -84,6 +84,8 @@ const boot = createBoot({
 let backendEventsWired = false;
 
 let eventRefreshInFlight = false;
+let eventRefreshPending = false;
+let lastFullRead = 0;
 let hostReadingPending = false;
 let runtimeCheckStarted = 0;
 let runtimeCheckCompleted = 0;
@@ -214,19 +216,33 @@ async function loadAppState(scope: "all" | "runtime" = "all") {
   } else {
     return;
   }
+  // A runtime-only read says nothing about releases. Only a newer full
+  // snapshot can supersede this notice (for example after dismissal).
+  if (scope === "all") {
+    if (request < lastFullRead && previous) current.releaseNotice = previous.releaseNotice;
+    else lastFullRead = request;
+  }
   setState(current);
   // The caller draws the first screen and the transition out of onboarding.
   if (previous && (previous.config.firstRunComplete || !current.config.firstRunComplete)) updateRuntimeSurfaces(current);
 }
 
 async function onBackendEvent() {
-  if (eventRefreshInFlight) return;
   if (!state || !state.config.firstRunComplete) return;
+  if (eventRefreshInFlight) {
+    eventRefreshPending = true;
+    return;
+  }
   eventRefreshInFlight = true;
   try {
-    await loadAppState();
-  } catch {
-    // transient background refresh failure — ignore; next event/read recovers
+    do {
+      eventRefreshPending = false;
+      try {
+        await loadAppState();
+      } catch {
+        // A queued event still needs its own read after a failed refresh.
+      }
+    } while (eventRefreshPending);
   } finally {
     eventRefreshInFlight = false;
   }

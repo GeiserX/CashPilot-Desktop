@@ -62,9 +62,10 @@ export function openWizard(input?: string | Event) {
 
 export function renderSetupWizard(current: AppState) {
   // Reuse only the edits from cards that stay open during this redraw.
-  const secretDrafts = new Map([...root.querySelectorAll<HTMLInputElement>('[data-wizard-env][type="password"]')]
-    .filter((input) => input.value)
-    .map((input) => [wizardSecretInputKey(input), input.value]));
+  const drafts = new Map([...root.querySelectorAll<HTMLInputElement>("[data-wizard-env]")]
+    .filter((input) => input.type === "password" || input.dataset.edited ||
+      wizardChecks.has(input.closest<HTMLElement>("[data-form-slug]")?.dataset.formSlug || ""))
+    .map((input) => [wizardInputKey(input), { value: input.value, edited: input.dataset.edited }]));
   const services = current.services || [];
   const categories = wizardCategoryChoices(services);
   if (wizardCategories.length === 0 && categories.length > 0) {
@@ -163,13 +164,15 @@ export function renderSetupWizard(current: AppState) {
     });
   });
   document.querySelectorAll<HTMLButtonElement>("[data-credential-check]").forEach((button) => {
-    button.addEventListener("click", () => void testWizardLogin(button));
-    // An edited field makes the last answer stale, and the answer still on its way.
-    button.closest("[data-form-slug]")?.addEventListener("input", () => {
-      wizardCredentialEdits.edited(button.dataset.credentialCheck || "");
-      const line = button.parentElement?.querySelector<HTMLElement>("[data-credential-check-result]");
-      if (line) { line.textContent = ""; line.className = "credential-check muted"; }
-    });
+    const slug = button.dataset.credentialCheck || "";
+    drawWizardCheck(slug);
+    button.addEventListener("click", () => void testWizardLogin(slug));
+    for (const input of wizardCredentialInputs(slug)) {
+      input.addEventListener("input", () => {
+        input.dataset.edited = "true";
+        invalidateWizardCheck(slug);
+      });
+    }
   });
   document.querySelectorAll<HTMLButtonElement>("[data-compose-export]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -187,8 +190,11 @@ export function renderSetupWizard(current: AppState) {
   });
   wireSessionConsent(document);
   wireWalletChoices();
-  for (const input of root.querySelectorAll<HTMLInputElement>('[data-wizard-env][type="password"]')) {
-    input.value = secretDrafts.get(wizardSecretInputKey(input)) || "";
+  for (const input of root.querySelectorAll<HTMLInputElement>("[data-wizard-env]")) {
+    const draft = drafts.get(wizardInputKey(input));
+    if (!draft) continue;
+    input.value = draft.value;
+    if (draft.edited) input.dataset.edited = draft.edited;
   }
   fillNewWalletPanel();
   selectedServices.forEach((service) => {
@@ -396,12 +402,17 @@ export function resetWizardForNav(view: View) {
   wizardWhereDrafts = {};
 }
 
-function wizardSecretInputKey(input: HTMLInputElement) {
-  return JSON.stringify([input.closest<HTMLElement>("[data-form-slug]")?.dataset.formSlug, input.dataset.wizardEnv]);
+function wizardInputKey(input: HTMLInputElement) {
+  return JSON.stringify([input.closest<HTMLElement>("[data-form-slug]")?.dataset.formSlug, input.dataset.wizardEnv, input.type]);
 }
 
 export function closeWizardDeployDrafts() {
-  for (const input of root.querySelectorAll<HTMLInputElement>('[data-wizard-env][type="password"]')) input.value = "";
+  for (const slug of wizardChecks.keys()) wizardCredentialEdits.edited(slug);
+  wizardChecks.clear();
+  for (const input of root.querySelectorAll<HTMLInputElement>("[data-wizard-env]")) {
+    delete input.dataset.edited;
+    if (input.type === "password") input.value = "";
+  }
   for (const settings of wizardDeploying.values()) {
     settings.open = false;
     clearRequestSecrets(settings.values, settings.secretKeys, settings.wallet);
@@ -434,8 +445,9 @@ async function hydrateWizardForm(service: Service) {
           input.dataset.savedSecret = "true";
           input.placeholder = t("main.wizard.secretSaved");
         }
-      } else if (values[key]) {
+      } else if (!input.dataset.edited && values[key] && input.value !== values[key]) {
         input.value = values[key];
+        invalidateWizardCheck(service.slug);
       }
     }
   } catch (error) {
@@ -474,6 +486,8 @@ async function hydrateWizardPreflight(service: Service) {
 }
 
 function readWizardForm(slug: string) {
+  // A save or deploy consumes the typed secrets and clears their inputs.
+  invalidateWizardCheck(slug);
   const values: Record<string, string> = {};
   const savedSecrets: Record<string, boolean> = {};
   const secretKeys: string[] = [];
@@ -492,19 +506,29 @@ function readWizardForm(slug: string) {
 
 const wizardCredentialEdits = credentialEdits();
 
-// Test login: the form's values as they stand (a blank secret means the saved
-// one), sent the way a save sends them, and nothing kept. The fields stay filled,
-// since nothing has been saved yet.
-async function testWizardLogin(button: HTMLButtonElement) {
-  const slug = button.dataset.credentialCheck || "";
-  const name = button.dataset.serviceName || slug;
+// Store only the outcome, never the submitted fields. A redraw replaces the
+// button and result line while the request can still be in flight.
+const wizardChecks = new Map<string, CredentialCheckResult | "pending">();
+
+function drawWizardCheck(slug: string) {
+  const button = root.querySelector<HTMLButtonElement>(`[data-credential-check="${CSS.escape(slug)}"]`);
+  if (!button) return;
+  const result = wizardChecks.get(slug);
+  button.disabled = result === "pending";
   const line = button.parentElement?.querySelector<HTMLElement>("[data-credential-check-result]");
-  const show = (result: CredentialCheckResult | "pending") => {
-    if (!line) return;
-    line.innerHTML = renderCredentialCheck(result, name);
-    const tone = credentialCheckTone(result);
-    line.className = `credential-check ${tone === "ok" ? "text-success" : tone === "warn" ? "text-warn" : "muted"}`;
-  };
+  if (!line) return;
+  line.innerHTML = result ? renderCredentialCheck(result, button.dataset.serviceName || slug) : "";
+  const tone = result ? credentialCheckTone(result) : "";
+  line.className = `credential-check ${tone === "ok" ? "text-success" : tone === "warn" ? "text-warn" : "muted"}`;
+}
+
+function invalidateWizardCheck(slug: string) {
+  if (!wizardChecks.delete(slug)) return;
+  wizardCredentialEdits.edited(slug);
+  drawWizardCheck(slug);
+}
+
+async function testWizardLogin(slug: string) {
   const values: Record<string, string> = {};
   const secretKeys: string[] = [];
   for (const input of wizardCredentialInputs(slug)) {
@@ -512,19 +536,21 @@ async function testWizardLogin(button: HTMLButtonElement) {
     values[key] = input.value;
     if (input.type === "password") secretKeys.push(key);
   }
-  button.disabled = true;
   const unchanged = wizardCredentialEdits.start(slug);
-  show("pending");
+  wizardChecks.set(slug, "pending");
+  drawWizardCheck(slug);
   try {
-    const result = await sendCredentialRequest(values, secretKeys, (request) => TestServiceCredentials(slug, request));
-    // An answer for values edited since is not about what the form shows now.
-    if (unchanged()) show(result);
+    const request = sendCredentialRequest(values, secretKeys, (fields) => TestServiceCredentials(slug, fields));
+    clearRequestSecrets(values, secretKeys);
+    const result = await request;
+    if (unchanged()) wizardChecks.set(slug, result);
   } catch (error) {
-    if (line) line.textContent = "";
+    if (!unchanged()) return;
+    wizardChecks.delete(slug);
     showErrorToast({scope: "credentials", error: String(error)});
   } finally {
     clearRequestSecrets(values, secretKeys);
-    button.disabled = false;
+    drawWizardCheck(slug);
   }
 }
 

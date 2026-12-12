@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -14,10 +16,11 @@ import (
 // githubStub stands in for GitHub's latest-release endpoint and records every
 // request it gets.
 type githubStub struct {
-	mu       sync.Mutex
-	requests []*http.Request
-	status   int
-	tag      string
+	mu          sync.Mutex
+	requests    []*http.Request
+	status      int
+	tag         string
+	beforeReply func()
 }
 
 func (g *githubStub) hits() int {
@@ -36,7 +39,12 @@ func releaseCheckUnderTest(t *testing.T, tag string) (*appUnderTest, *githubStub
 		stub.mu.Lock()
 		stub.requests = append(stub.requests, r.Clone(context.Background()))
 		status, tag := stub.status, stub.tag
+		hook := stub.beforeReply
+		stub.beforeReply = nil
 		stub.mu.Unlock()
+		if hook != nil {
+			hook()
+		}
 		w.WriteHeader(status)
 		if status == http.StatusOK {
 			_, _ = w.Write([]byte(`{"tag_name":"` + tag + `","html_url":"https://github.com/GeiserX/CashPilot-Desktop/releases/tag/` + tag + `"}`))
@@ -219,5 +227,52 @@ func TestASaveWithoutUpdateCheckKeepsTheOffAnotherProcessSaved(t *testing.T) {
 	}
 	if !app.cfg.Config().UpdateCheckOff {
 		t.Fatal("a currency-only save turned the update check back on")
+	}
+}
+
+func TestReleaseSaveRetriesWithoutRefetch(t *testing.T) {
+	app, stub, now := releaseCheckUnderTest(t, "v2.4.0")
+	events := 0
+	announceRelease = func(a *App) {
+		events++
+		if releaseNotice(a.cfg.Config()) == nil {
+			t.Error("announced an unsaved release")
+		}
+	}
+	// The daily claim succeeds. Block just the result's atomic rename.
+	path := filepath.Join(app.cfg.AppDir(), "config.json")
+	stub.mu.Lock()
+	stub.beforeReply = func() {
+		if err := os.Rename(path, path+".claim"); err != nil {
+			t.Error(err)
+			return
+		}
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Error(err)
+		}
+	}
+	stub.mu.Unlock()
+	ctx := context.Background()
+	app.runReleaseCheck(ctx)
+	if events != 0 || releaseNotice(app.cfg.Config()) != nil {
+		t.Errorf("failed save published the release (%d events)", events)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path+".claim", path); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(time.Hour)
+	if app.runReleaseCheck(ctx) {
+		t.Error("retry made a fresh request")
+	}
+	app.runReleaseCheck(ctx)
+	disk, err := config.NewManager()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := releaseNotice(disk.Config()); n == nil || n.Version != "2.4.0" || events != 1 || stub.hits() != 1 {
+		t.Fatalf("after retry: notice=%+v events=%d requests=%d", n, events, stub.hits())
 	}
 }

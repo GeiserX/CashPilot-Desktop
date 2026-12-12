@@ -35,9 +35,10 @@ type credentialChecks struct {
 }
 
 // claim reserves slug's test now, or says how many seconds remain.
-func (c *credentialChecks) claim(slug string, now time.Time) (int, bool) {
+func (c *credentialChecks) claim(slug string) (int, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	now := credentialCheckNow()
 	if c.last == nil {
 		c.last = map[string]time.Time{}
 	}
@@ -65,7 +66,7 @@ func (a *App) TestServiceCredentials(slug string, values map[string]string) (col
 	if err != nil {
 		return collectors.CheckResult{}, err
 	}
-	if wait, ok := a.credentialChecks.claim(slug, credentialCheckNow()); !ok {
+	if wait, ok := a.credentialChecks.claim(slug); !ok {
 		return collectors.CheckResult{Outcome: collectors.CheckCooldown, RetryAfter: wait}, nil
 	}
 	ctx := a.ctx
