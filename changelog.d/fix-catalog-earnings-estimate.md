@@ -1,0 +1,1 @@
+- The catalog no longer shows monthly earnings estimates that can go out of date. You can still see the earnings your nodes report.

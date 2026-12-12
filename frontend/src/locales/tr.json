@@ -477,7 +477,6 @@
   "catalog.col.service": "Hizmet",
   "catalog.col.kind": "Tür",
   "catalog.col.runsOn": "Çalıştığı yer",
-  "catalog.col.estimate": "Tahmini aylık",
   "catalog.col.grade": "Derecelendirme",
   "catalog.group.here": "Burada dağıtılanlar",
   "catalog.group.rest": "Çalışmayanlar",

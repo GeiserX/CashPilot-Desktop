@@ -477,7 +477,6 @@
   "catalog.col.service": "Service",
   "catalog.col.kind": "Kind",
   "catalog.col.runsOn": "Runs on",
-  "catalog.col.estimate": "Est. per month",
   "catalog.col.grade": "Grade",
   "catalog.group.here": "Deployed here",
   "catalog.group.rest": "Not running",

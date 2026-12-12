@@ -477,7 +477,6 @@
   "catalog.col.service": "Dienst",
   "catalog.col.kind": "Soort",
   "catalog.col.runsOn": "Draait op",
-  "catalog.col.estimate": "Geschat per maand",
   "catalog.col.grade": "Cijfer",
   "catalog.group.here": "Hier uitgerold",
   "catalog.group.rest": "Draait niet",

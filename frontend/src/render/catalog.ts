@@ -1,5 +1,7 @@
 // The catalog as the web console draws it: one table, the services deployed here
-// first, then the rest, one line each with what it pays and where it runs.
+// first, then the rest, one line each with where it runs. It shows no monthly
+// earnings estimate: what a service pays changes too often for one to stay true
+// (scripts/no_estimate_check.mjs).
 //
 // Sign up stays on every row that has a sign-up link: for providers with a
 // referral programme it is the referral link, disclosed under the table.
@@ -18,16 +20,6 @@ import { customBadge } from "./custom.js";
 import { gradeBadge } from "./rating.js";
 import { codeEntryCopy, hasAccount } from "./details.js";
 import { thirdPartyBadge } from "./third_party.js";
-
-/** "$0-5 / device" from the catalog's monthly estimate, or a dash when it has none. */
-export function estimateText(service: Service): string {
-  const e = service.earnings;
-  if (!e || (!(e.monthlyLow > 0) && !(e.monthlyHigh > 0))) return "—";
-  const cur = (e.currency || "USD").toUpperCase();
-  const range = `${e.monthlyLow || 0}-${e.monthlyHigh || 0}`;
-  const money = cur === "USD" ? `$${range}` : `${range} ${cur}`;
-  return e.per ? `${money} / ${e.per}` : money;
-}
 
 /** A deployed service's square: green only when it is actually running. */
 function statusDot(status: string): string {
@@ -135,7 +127,6 @@ export function catalogRow(service: Service, deployment: Deployment | undefined,
       </td>
       <td>${escapeHtml(kindLabel(service.category) || service.category)}</td>
       <td class="cell-sub-wrap">${escapeHtml((service.platforms || []).join(", ") || t("catalog.noPlatforms"))}</td>
-      <td class="c-num">${escapeHtml(estimateText(service))}</td>
       <td class="c-grade">${gradeBadge(service.ratingResult)}</td>
       <td class="c-act"><div class="action-btns">${main}${signup}${code}</div></td>
     </tr>
@@ -148,14 +139,14 @@ export function renderCatalogTable(services: Service[], deployments: Deployment[
   const here = services.filter((svc) => deployedBy.has(svc.slug));
   const rest = services.filter((svc) => !deployedBy.has(svc.slug));
   const group = (title: string, list: Service[]) => list.length
-    ? `<tr class="group-row"><th colspan="6">${escapeHtml(title)} <span class="count">${list.length}</span></th></tr>
+    ? `<tr class="group-row"><th colspan="5">${escapeHtml(title)} <span class="count">${list.length}</span></th></tr>
        ${list.map((svc) => catalogRow(svc, deployedBy.get(svc.slug), outdatedSet.has(svc.slug))).join("")}`
     : "";
   if (!services.length) return `<p class="block-empty">${ht("catalog.noMatch")}</p>`;
   return `
     <table class="catalog-table">
       <thead>
-        <tr><th>${ht("catalog.col.service")}</th><th>${ht("catalog.col.kind")}</th><th>${ht("catalog.col.runsOn")}</th><th class="c-num">${ht("catalog.col.estimate")}</th><th class="c-grade">${ht("catalog.col.grade")}</th><th class="c-act"></th></tr>
+        <tr><th>${ht("catalog.col.service")}</th><th>${ht("catalog.col.kind")}</th><th>${ht("catalog.col.runsOn")}</th><th class="c-grade">${ht("catalog.col.grade")}</th><th class="c-act"></th></tr>
       </thead>
       <tbody>
         ${group(t("catalog.group.here"), here)}

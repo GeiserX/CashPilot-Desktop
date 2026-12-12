@@ -477,7 +477,6 @@
   "catalog.col.service": "Serviço",
   "catalog.col.kind": "Tipo",
   "catalog.col.runsOn": "Roda em",
-  "catalog.col.estimate": "Est. por mês",
   "catalog.col.grade": "Avaliação",
   "catalog.group.here": "Implantados aqui",
   "catalog.group.rest": "Não em execução",

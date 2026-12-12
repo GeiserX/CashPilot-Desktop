@@ -477,7 +477,6 @@
   "catalog.col.service": "सेवा",
   "catalog.col.kind": "प्रकार",
   "catalog.col.runsOn": "कहाँ चलता है",
-  "catalog.col.estimate": "अनुमानित प्रति माह",
   "catalog.col.grade": "ग्रेड",
   "catalog.group.here": "यहाँ डिप्लॉय है",
   "catalog.group.rest": "नहीं चल रहा",
