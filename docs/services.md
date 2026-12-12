@@ -59,9 +59,9 @@ Services CashPilotClub can deploy and manage automatically via Docker containers
 
 ## Browser Extension / Desktop Only
 
-CashPilotClub lists these services in the catalog with sign-up links. Some also have earnings estimates.
+The app catalog shows sign-up links for active and beta services. Some also have earnings estimates. The app hides retired services such as Gradient Network.
 
-CashPilotClub does not deploy these services as Docker containers. On macOS, you can install Grass and Wipter in the Secure VM. If a provider supplies a Docker stack, as Blockcast does for BEACON, you run it yourself.
+CashPilotClub does not deploy these services as Docker containers. On a Mac with Apple silicon, you can install Grass and Wipter in the Secure VM. If a provider supplies a Docker stack, as Blockcast does for BEACON, you run it yourself.
 
 | Service | Residential IP | VPS IP | Devices / Acct | Devices / IP | Payout | Status |
 |---------|:-:|:-:|:-:|:-:|--------|--------|
