@@ -761,6 +761,36 @@ func TestAnotherDesktopIsRefused(t *testing.T) {
 	}
 }
 
+// oldClientSeesADesktop is explainStatus's match in Desktops released before the
+// rename (internal/upstream/join.go at 4f27af7). Those Desktops stay in the field.
+func oldClientSeesADesktop(body string) bool {
+	return strings.Contains(strings.ToLower(body), "cashpilot desktop")
+}
+
+func TestOldDesktopsStillRecogniseBothRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		app  *App
+		info map[string]any
+	}{
+		{"another Desktop", newFleetTestApp(t, "fleet-key"), map[string]any{"device_type": "desktop"}},
+		{"hub switched off", newSpokeOnlyApp(t), map[string]any{"os": "linux"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := postHeartbeat(t, tc.app, map[string]any{"name": "w", "client_id": "w", "system_info": tc.info})
+			if w.Code != http.StatusForbidden {
+				t.Fatalf("status = %d, want 403", w.Code)
+			}
+			if !oldClientSeesADesktop(w.Body.String()) {
+				t.Errorf("a Desktop from before the rename does not recognise this refusal: %s", w.Body.String())
+			}
+			if !strings.Contains(w.Body.String(), "CashPilotClub Desktop") {
+				t.Errorf("the message does not use the new name: %s", w.Body.String())
+			}
+		})
+	}
+}
+
 func TestARefusedDesktopIsNotEnrolled(t *testing.T) {
 	// A 403 is worthless if the row was written or a key issued on the way out.
 	app := newFleetTestApp(t, "fleet-key")

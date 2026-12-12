@@ -14,6 +14,7 @@ import { renderFenceStatusLine } from "../render/fence_status";
 import { escapeHtml } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { draftOf, drawsOver, ImageUpdateEdits, renderImageUpdatesCard } from "../render/imageupdates";
+import { ipChecksSaves, renderIPChecksCard } from "../render/ipquality";
 import { renderLanguageCard } from "../render/language";
 import { type ModeCardView, renderModeCard } from "../render/mode";
 import { renderRestoreCard, renderRestorePreview, restoreResultText } from "../render/restore";
@@ -34,6 +35,8 @@ let modeLeft: LeaveResult | null = null;
 // Moves on with every Settings draw, so an answer that arrives after the user left
 // Settings, or after a newer draw began, is dropped instead of drawn over the page.
 let settingsRequest = 0;
+// A mode saved while a Settings draw waits on its reads wins over what it read.
+const ipChecksSaved = ipChecksSaves();
 
 function drawnSettingFields() {
   return Array.from(document.querySelectorAll<HTMLInputElement>("[data-setting]")).map(settingField);
@@ -49,6 +52,7 @@ function restoreSettingDrafts(before: SettingField[]) {
 
 export async function renderSettings(current: AppState) {
   const request = ++settingsRequest;
+  const ipChecksBegan = ipChecksSaved.began();
   let settings: SettingsState;
   try {
     settings = await GetSettingsState();
@@ -89,6 +93,7 @@ export async function renderSettings(current: AppState) {
   // keeps what the user typed and did not save yet.
   const drafts = drawnSettingFields();
   const imageDraft = imageUpdateDraft();
+  const ipChecks = ipChecksSaved.toDraw(ipChecksBegan, settings.ipChecks);
   // The consents are read from the live state, not from `current`: a Withdraw
   // during the awaits above already changed them, and drawing the older map would
   // bring the withdrawn row back.
@@ -128,6 +133,8 @@ export async function renderSettings(current: AppState) {
 
           <div id="image-updates-slot"></div>
 
+          <div id="ip-checks-slot">${ipChecks ? renderIPChecksCard(ipChecks) : ""}</div>
+
           <section class="card">
             <div class="card-header">
               <div>
@@ -158,6 +165,7 @@ export async function renderSettings(current: AppState) {
   document.querySelector("#save-settings")?.addEventListener("click", () => void saveSettingsFromForm());
   document.querySelector<HTMLSelectElement>("#language-select")?.addEventListener("change", (event) => void chooseLanguage((event.target as HTMLSelectElement).value));
   wireSecretSettings(settings.environment);
+  wireIPChecks();
   document.querySelector<HTMLInputElement>("#bg-helper-toggle")?.addEventListener("change", (event) => void toggleBackgroundHelper(event));
   wireRestore();
   wireModeCard();
@@ -426,6 +434,33 @@ function renderCollectorSetting(item: SettingsState["collectors"][number]) {
       <strong class="${item.configured ? "configured" : ""}">${item.configured ? ht("main.collector.configured") : ht("main.collector.notConfigured")}</strong>
     </button>
   `;
+}
+
+// Settings > IP checks: a choice saves at once, like the language picker, and the
+// card is drawn again from what the backend saved.
+function wireIPChecks() {
+  document.querySelectorAll<HTMLInputElement>("[data-ip-checks]").forEach((input) => {
+    input.addEventListener("change", () => void saveIPChecks(input.value));
+  });
+}
+
+async function saveIPChecks(mode: string) {
+  let saved: SettingsState | null = null;
+  try {
+    saved = await SaveSettings({ ipChecks: mode });
+  } catch (error) {
+    showErrorToast({scope: "settings", error: String(error)});
+    try {
+      saved = await GetSettingsState();
+    } catch {
+      return;
+    }
+  }
+  if (saved?.ipChecks) ipChecksSaved.saved(saved.ipChecks);
+  const slot = document.querySelector<HTMLElement>("#ip-checks-slot");
+  if (!slot || activeView !== "settings" || !saved?.ipChecks) return;
+  slot.innerHTML = renderIPChecksCard(saved.ipChecks);
+  wireIPChecks();
 }
 
 // Save Variables: a note next to the button says Saving…, then Saved or Not saved

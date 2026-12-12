@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
@@ -223,6 +224,11 @@ type fence struct {
 	reconcileMu  sync.Mutex // whole reconciles, so one cannot overwrite a later one's status
 	stateMu      sync.Mutex // status
 	status       FenceStatus
+
+	// egressKnown is a copy of egress, with the time of the lookup that found
+	// it, that a reader takes without waiting on a lookup in flight
+	// (KnownEgressIP).
+	egressKnown atomic.Value // knownEgress
 }
 
 // FenceSetting normalises a Settings value: auto, on or off. Anything else is auto.
@@ -500,7 +506,7 @@ func checkFenceNetwork(n *network.Inspect) error {
 	// a missing option is as bad as "true".
 	for _, opt := range []string{optMasquerade, optICC} {
 		if !strings.EqualFold(n.Options[opt], "false") {
-			return fmt.Errorf("%w: the %s network does not have %s=false, so the fence cannot hold on it. Remove the network so CashPilot can create it again", errFenceConflict, FenceNetwork, opt)
+			return fmt.Errorf("%w: the %s network does not have %s=false, so the fence cannot hold on it. Remove the network so CashPilotClub can create it again", errFenceConflict, FenceNetwork, opt)
 		}
 	}
 	return nil
@@ -523,7 +529,7 @@ func ensureNetwork(ctx context.Context, cli fenceAPI) (*network.Inspect, error) 
 	}
 	if other != nil {
 		if len(other.Containers) > 0 {
-			return nil, fmt.Errorf("%w: a network named %s already exists, CashPilot did not create it, and containers use it. Remove it so CashPilot can create its own", errFenceConflict, FenceNetwork)
+			return nil, fmt.Errorf("%w: a network named %s already exists, CashPilotClub did not create it, and containers use it. Remove it so CashPilotClub can create its own", errFenceConflict, FenceNetwork)
 		}
 		if _, err := cli.NetworkRemove(ctx, other.ID, client.NetworkRemoveOptions{}); err != nil {
 			return nil, err
@@ -885,6 +891,7 @@ func (f *fence) egressIP(ctx context.Context) string {
 	if err == nil && ip.Is4() {
 		f.egress = ip.String()
 		f.egressAt = now
+		f.egressKnown.Store(knownEgress{ip: f.egress, at: now})
 	} else if ctx.Err() == nil {
 		f.egressAt = now
 	}

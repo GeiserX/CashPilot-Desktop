@@ -29,7 +29,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/services"
 )
 
-// The server-commands API (worker_api.go): a joined CashPilot server deploys, stops,
+// The server-commands API (worker_api.go): a joined CashPilotClub server deploys, stops,
 // starts, restarts and removes services on this computer through the web worker's
 // routes, with the key it issued to this computer at the join.
 
@@ -479,7 +479,7 @@ func TestServerCommandsKeepTheLocalDeployRules(t *testing.T) {
 	}
 }
 
-// An older CashPilot can still send a seed in env. A refused deploy must leave
+// An older CashPilotClub can still send a seed in env. A refused deploy must leave
 // both the Docker volume and Desktop's local files untouched.
 func TestServerCommandsRefuseSeedFileDeployWithoutWrites(t *testing.T) {
 	app := joinedApp(t)
@@ -517,7 +517,7 @@ func TestServerCommandsRefuseSeedFileDeployWithoutWrites(t *testing.T) {
 	if w.Code != http.StatusForbidden {
 		t.Errorf("deploy returned HTTP %d, want 403", w.Code)
 	}
-	if msg := detailText(t, w); !strings.Contains(msg, "wallet seed phrase in a file") || !strings.Contains(msg, "Open CashPilot Desktop on that computer") {
+	if msg := detailText(t, w); !strings.Contains(msg, "wallet seed phrase in a file") || !strings.Contains(msg, "Open CashPilotClub Desktop on that computer") {
 		t.Error("the refusal does not explain where to deploy Sia")
 	}
 	if strings.Contains(w.Body.String(), phrase) {
@@ -745,7 +745,7 @@ func TestServerCommandsRefuseToDeleteACriticalVolume(t *testing.T) {
 }
 
 // Clearing the server's address in Settings leaves the server too, so it cleans up as
-// Leave does: the API closes and the firewall rule CashPilot made is removed.
+// Leave does: the API closes and the firewall rule CashPilotClub made is removed.
 func TestClearingTheAddressInSettingsClosesServerCommands(t *testing.T) {
 	useAddrs(t, "192.168.1.30")
 	app := joinedApp(t)

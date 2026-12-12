@@ -2,7 +2,7 @@
 // Browser-free checks on the desktop-app risk disclosure (src/render/session.ts).
 //
 // A manual-only provider's app runs in the user's own session, next to their files,
-// their home network and the logins CashPilot keeps. These checks hold that:
+// their home network and the logins CashPilotClub keeps. These checks hold that:
 //
 //   1. THE TEXT APPEARS, with every risk it lists, for the app it names.
 //   2. THE TICKBOX GATES THE INSTALL STEPS. No consent, or a consent to an older text,
@@ -47,6 +47,8 @@ import { oneAtATime, wireSessionConsent } from "../.harness-build/render/session
 const TEXT_SHA256 = {
   "2026-11-24": "f4661263a583656da0b79b472478769db19bf187bff8534108dc35da60bf8c12",
   "2026-11-24+vm": "8fdeabedbab2a4f63b0efe51de97d5c8282fddccca9c96e509fa0ad94a064e86",
+  "2026-12-10": "66def55872dde508d88f4ee1a84df47b78c71c4f24f3076c4074c4dcd509dde6",
+  "2026-12-10+vm": "94239a99ecaf9563da1ea477e45aebb5baff85b35e5533ef4d881f2c9f8d4940",
 };
 
 let failures = 0;
@@ -76,7 +78,7 @@ for (const [risk, phrase] of [
   ["the home network", "reach every device on your home network"],
   ["a tailnet, VPN or work network", "reach your Tailscale, VPN or work network"],
   ["files, browsers and saved passwords", "read your files, your browsers and the passwords"],
-  ["CashPilot's own logins", "read the logins that CashPilot keeps"],
+  ["CashPilotClub's own logins", "read the logins that CashPilotClub keeps"],
   ["admin installs", "install other software, because most of these apps run as administrator"],
   ["the antivirus request", "Do not turn off antivirus scanning"],
   ["the ISP and abuse risk", "other people's traffic leaves through your internet address"],

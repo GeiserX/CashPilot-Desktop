@@ -124,6 +124,15 @@ jobs:
           CGO_LDFLAGS: -mmacosx-version-min=12.0
         run: go run github.com/wailsapp/wails/v2/cmd/wails@v2.12.0 build -clean -ldflags "$CASHPILOT_LDFLAGS"
 
+      # Wails copies only the binary, Info.plist and the icons. The localized
+      # display name must be in the bundle before codesign seals it.
+      - name: Add the app's display name (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          app="$(find build/bin -maxdepth 1 -name '*.app' | head -1)"
+          test -n "$app" || { echo "no .app bundle found in build/bin"; ls -la build/bin; exit 1; }
+          scripts/mac-localize-name.sh "$app"
+
       # A Mac file named for one chip must hold that chip's code, or the Mac it
       # is for cannot open it. Its minimum macOS must be 12, which Go 1.26 needs.
       - name: Check the Mac build (macOS)

@@ -239,7 +239,7 @@ func WritableArchive(archive []byte) ([]byte, error) {
 // ReadBundleFile reads a backup file, refusing one larger than MaxBundleBytes
 // without reading it whole.
 func ReadBundleFile(path string) ([]byte, error) {
-	const tooLarge = "this file is larger than any backup CashPilot makes"
+	const tooLarge = "this file is larger than any backup CashPilotClub makes"
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("could not open the backup file: %w", err)

@@ -241,3 +241,67 @@ func TestTheFenceHelperReadsTheOtherExits(t *testing.T) {
 		t.Errorf("the fence helper %s predates FENCE_EXITS (needs 2.10.0 or newer)", fenceHelperImage)
 	}
 }
+
+// KnownEgressIP reads what the last lookup found and never asks, nor waits for a
+// lookup in flight.
+func TestKnownEgressIPNeverAsks(t *testing.T) {
+	lookups := 0
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	answer := "203.0.113.7"
+	p := &DockerProvider{}
+	p.fence.lookupEgress = func(context.Context) string {
+		lookups++
+		started <- struct{}{}
+		<-release
+		return answer
+	}
+	if got := p.KnownEgressIP(); got != "" || lookups != 0 {
+		t.Fatalf("before any lookup: %q, %d lookups", got, lookups)
+	}
+	done := make(chan string, 1)
+	go func() { done <- p.EgressIP(context.Background()) }()
+	<-started
+	// A lookup is in flight: the read does not wait for it.
+	if got := p.KnownEgressIP(); got != "" {
+		t.Fatalf("during the first lookup: %q", got)
+	}
+	close(release)
+	if got := <-done; got != answer {
+		t.Fatalf("lookup returned %q", got)
+	}
+	if got := p.KnownEgressIP(); got != answer || lookups != 1 {
+		t.Fatalf("after the lookup: %q, %d lookups", got, lookups)
+	}
+}
+
+// The last found address expires: once nothing has looked it up for
+// knownEgressMaxAge, the machine may be on another line, so it reads as unknown.
+// Reading it still never asks.
+func TestKnownEgressIPExpires(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	old := fenceNow
+	fenceNow = func() time.Time { return now }
+	t.Cleanup(func() { fenceNow = old })
+	lookups := 0
+	p := &DockerProvider{}
+	p.fence.lookupEgress = func(context.Context) string {
+		lookups++
+		return "203.0.113.7"
+	}
+	if got := p.EgressIP(context.Background()); got != "203.0.113.7" {
+		t.Fatalf("lookup returned %q", got)
+	}
+	now = now.Add(knownEgressMaxAge)
+	if got := p.KnownEgressIP(); got != "203.0.113.7" {
+		t.Fatalf("at the limit: %q", got)
+	}
+	now = now.Add(time.Second)
+	if got := p.KnownEgressIP(); got != "" || lookups != 1 {
+		t.Fatalf("past the limit: %q, %d lookups", got, lookups)
+	}
+	// A new lookup makes it current again.
+	if got := p.EgressIP(context.Background()); got != "203.0.113.7" || p.KnownEgressIP() != "203.0.113.7" || lookups != 2 {
+		t.Fatalf("after a new lookup: %q, %d lookups", p.KnownEgressIP(), lookups)
+	}
+}

@@ -12,10 +12,12 @@
 //     for you", say so plainly and let the deploy proceed. No finding blocks.
 //     The one block is not a finding: with no engine to run the service on
 //     (Input.RuntimeGap) the deploy cannot happen, and the report says so.
-//   - Never imply a check we did not run. Desktop cannot see what kind of internet
-//     connection it is on, how fast it is, or how much disk is free. Requirements
-//     that depend on those are reported as unverified preconditions in the user's
-//     own words, never as a pass, and everything unknown is listed by name.
+//   - Never imply a check we did not run. Desktop cannot see how fast its internet
+//     connection is or how much disk is free, and it knows what kind of
+//     connection it is on only when IP checks scored this computer's line from
+//     the local lists (Input.Line). Requirements that depend on what it cannot
+//     see are reported as unverified preconditions in the user's own words, never
+//     as a pass, and everything unknown is listed by name.
 //
 // Three things are deliberately NOT a straight copy of the web module, because on a
 // desktop they would be wrong:
@@ -46,6 +48,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/ipscore"
 )
 
 // The four verdicts, worst first. Same vocabulary as the web repository, so a
@@ -93,6 +96,10 @@ type Input struct {
 	// when it can run. Unlike every finding, this is not a judgement about earning:
 	// the deploy itself is refused until it is fixed, so the report says that.
 	RuntimeGap string
+	// Line is this computer's public address as IP checks scored it from the
+	// local lists (internal/ipquality), or nil when there is no score: no address
+	// known yet, checks off, or nothing on it in the lists.
+	Line *ipscore.Score
 }
 
 // Report is the whole answer, ready to render. Blocking is false unless the
@@ -151,16 +158,15 @@ func Assess(in Input) Report {
 		})
 	}
 
-	// Connection type. Desktop cannot see whether this machine sits on a home line or
-	// in a datacentre, so this stays an explicitly unverified precondition rather
-	// than being dressed up as a check. For the same reason requirements.hosting_note,
-	// which the web app shows only on a worker that reports a hosting connection, is
-	// never a finding here.
+	// Connection type. Without a score for this computer's line Desktop cannot see
+	// whether it sits on a home line or in a datacentre, so this stays an explicitly
+	// unverified precondition rather than being dressed up as a check. With one, the
+	// finding says what the local lists say, and how sure that is. Either way
+	// requirements.hosting_note, which the web app shows only on a worker that
+	// reports a hosting connection, is never a finding here.
+	lineSettled := lineSettlesConnection(in.Line)
 	if reqs.ResidentialIP && !reqs.VPSIP {
-		findings = append(findings, Finding{
-			Verdict: CheckYourself,
-			Message: i18n.T("go.preflight.residential"),
-		})
+		findings = append(findings, residentialFinding(in.Line))
 	}
 
 	if bandwidth := strings.TrimSpace(reqs.MinBandwidth); bandwidth != "" {
@@ -220,9 +226,11 @@ func Assess(in Input) Report {
 	// Say what was NOT checked, so a clean result is not mistaken for a guarantee
 	// about things nobody looked at.
 	notChecked := []string{
-		i18n.T("go.preflight.notChecked.connection"),
 		i18n.T("go.preflight.notChecked.speed"),
 		i18n.T("go.preflight.notChecked.disk"),
+	}
+	if !lineSettled {
+		notChecked = append([]string{i18n.T("go.preflight.notChecked.connection")}, notChecked...)
 	}
 	if strings.TrimSpace(svc.Docker.Image) != "" && !archChecked {
 		// No architecture reported, an unusual CPU, or an entry that declares no
@@ -251,6 +259,72 @@ func Assess(in Input) Report {
 		report.Blocking = true
 	}
 	return report
+}
+
+// lineSettlesConnection is true when IP checks settled what kind of line this
+// is: a poor verdict (a list hit) or a good one (a confirmed home line), with a
+// known network type. A fair line, a home ASN or a hosting-like name with no
+// list hit, is still the user's to check, so the connection stays in the
+// unchecked list. So does a poor line of unknown type (an abuse-list or VPN hit
+// with no network row): it still warns, but the kind of line is not known.
+func lineSettlesConnection(line *ipscore.Score) bool {
+	if !line.Scored() || line.IPType == "" || line.IPType == ipscore.TypeUnknown {
+		return false
+	}
+	return line.Verdict == ipscore.Poor || line.Verdict == ipscore.Good
+}
+
+// residentialFinding is the home-line requirement, said with what IP checks found
+// about this computer's line when they scored it. A poor line is a likely loss;
+// a fair or good one stays something to check, because the lists cannot confirm
+// a home line.
+func residentialFinding(line *ipscore.Score) Finding {
+	if !line.Scored() {
+		return Finding{Verdict: CheckYourself, Message: i18n.T("go.preflight.residential")}
+	}
+	reasons := make([]string, 0, len(line.Reasons))
+	for _, r := range line.Reasons {
+		if text := ReasonText(r); text != "" {
+			reasons = append(reasons, text)
+		}
+	}
+	args := []any{"ip", line.IP, "reasons", strings.Join(reasons, "; ")}
+	switch line.Verdict {
+	case ipscore.Poor:
+		return Finding{Verdict: Reduced, Message: i18n.T("go.preflight.residentialPoor", args...)}
+	case ipscore.Good:
+		return Finding{Verdict: CheckYourself, Message: i18n.T("go.preflight.residentialGood", args...)}
+	default:
+		return Finding{Verdict: CheckYourself, Message: i18n.T("go.preflight.residentialFair", args...)}
+	}
+}
+
+// ReasonText is one IP checks reason in the user's words, "" for a code this
+// build does not know. The frontend draws the same keys (render/ipquality.ts).
+func ReasonText(code string) string {
+	switch code {
+	case "tor_exit":
+		return i18n.T("ipq.reason.torExit")
+	case "vpn":
+		return i18n.T("ipq.reason.vpn")
+	case "hosting_list":
+		return i18n.T("ipq.reason.hostingList")
+	case "worker_says_hosting":
+		return i18n.T("ipq.reason.saysHosting")
+	case "worker_says_residential":
+		return i18n.T("ipq.reason.saysResidential")
+	case "hosting_guess":
+		return i18n.T("ipq.reason.hostingGuess")
+	case "residential_asn":
+		return i18n.T("ipq.reason.residentialAsn")
+	case "drop_listed":
+		return i18n.T("ipq.reason.dropListed")
+	case "ipsum_listed":
+		return i18n.T("ipq.reason.ipsumListed")
+	case "no_data":
+		return i18n.T("ipq.reason.noData")
+	}
+	return ""
 }
 
 // fleetFindings is what the REST of the fleet implies about deploying this here.

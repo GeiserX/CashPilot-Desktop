@@ -188,7 +188,7 @@ func TestBuildRefusesNonOverlappingForeignNAT(t *testing.T) {
 				t.Errorf("%s changed the host:\n  before: %v\n  after:  %v", operation, before, got)
 			}
 			for _, want := range []string{"OtherWorkload", "10.250.255.0/30", "Windows supports only one",
-				"CashPilot will not change or remove it", "remove it yourself", "keep it and skip Secure VM"} {
+				"CashPilotClub will not change or remove it", "remove it yourself", "keep it and skip Secure VM"} {
 				if err == nil || !strings.Contains(err.Error(), want) {
 					t.Fatalf("%s = %v, want a NAT refusal containing %q", operation, err, want)
 				}

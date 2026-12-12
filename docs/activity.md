@@ -91,8 +91,8 @@ sampled.
 The app downloads the iptoasn.com `ip2asn-combined` table (about 11 MB,
 "Licensed under Public Domain (PDDL v1.0)") into `ipgeo.sqlite` in its data
 directory and looks every address up locally. It refreshes it once a week while
-Activity is on; the page has a **Download now** button. No address is sent
-anywhere.
+Activity is on, and also while [IP checks](ip-quality.md) are on, which is the
+default; the page has a **Download now** button. No address is sent anywhere.
 
 ## Alerts
 

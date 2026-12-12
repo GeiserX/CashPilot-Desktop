@@ -43,7 +43,7 @@ func (d *Daemon) Remove(ctx context.Context, req RemoveRequest) RemoveReport {
 		return rootLock(parent)
 	}()
 	if err != nil {
-		rep.Left = append(rep.Left, "CashPilot could not take the install lock, so it removed nothing: "+err.Error())
+		rep.Left = append(rep.Left, "CashPilotClub could not take the install lock, so it removed nothing: "+err.Error())
 		return rep
 	}
 	defer unlock()
@@ -63,7 +63,7 @@ func (d *Daemon) Remove(ctx context.Context, req RemoveRequest) RemoveReport {
 	// deleting them would leave it guarding nothing, so a guard that does not
 	// stop stops the removal.
 	if err := d.removeDaemon(ctx); err != nil {
-		rep.Left = append(rep.Left, "the guard "+Label+" did not stop, so CashPilot removed nothing else: "+err.Error())
+		rep.Left = append(rep.Left, "the guard "+Label+" did not stop, so CashPilotClub removed nothing else: "+err.Error())
 		return rep
 	}
 	did("the guard daemon " + Label)
@@ -87,7 +87,7 @@ func (d *Daemon) Remove(ctx context.Context, req RemoveRequest) RemoveReport {
 		// The fence must outlive the VM: a VM that still runs keeps its pf
 		// rules and everything a second Remove needs.
 		if err := d.waitVMGone(ctx); err != nil {
-			rep.Left = append(rep.Left, VMName+" did not stop, so CashPilot kept its fence: "+err.Error())
+			rep.Left = append(rep.Left, VMName+" did not stop, so CashPilotClub kept its fence: "+err.Error())
 			rep.Left = append(rep.Left, d.Leftovers(ctx, req, inst)...)
 			return rep
 		}
@@ -100,14 +100,14 @@ func (d *Daemon) Remove(ctx context.Context, req RemoveRequest) RemoveReport {
 	keepState := false
 	unread := func(name string, err error) {
 		keepState = true
-		rep.Left = append(rep.Left, d.state(name)+" could not be read, so CashPilot kept it: "+err.Error())
+		rep.Left = append(rep.Left, d.state(name)+" could not be read, so CashPilotClub kept it: "+err.Error())
 	}
 	if tok, err := os.ReadFile(d.state(PFToken)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		unread(PFToken, err)
 	} else if err == nil {
 		if t := strings.TrimSpace(string(tok)); t != "" {
 			if _, err := d.R.Run(ctx, "/sbin/pfctl", "-X", t); err == nil {
-				did("CashPilot's pf reference")
+				did("CashPilotClub's pf reference")
 				// A released token cannot be released again, so a second
 				// Remove must not find it.
 				if err := os.Remove(d.state(PFToken)); err != nil {
@@ -115,7 +115,7 @@ func (d *Daemon) Remove(ctx context.Context, req RemoveRequest) RemoveReport {
 				}
 			} else {
 				keepState = true
-				rep.Left = append(rep.Left, "CashPilot's pf reference could not be released: "+err.Error())
+				rep.Left = append(rep.Left, "CashPilotClub's pf reference could not be released: "+err.Error())
 			}
 		}
 	}
@@ -146,7 +146,7 @@ func (d *Daemon) Remove(ctx context.Context, req RemoveRequest) RemoveReport {
 			}
 		}
 	} else if _, err := os.Lstat(SharingPlist); err == nil {
-		rep.Kept = append(rep.Kept, SharingPlist+": it was there before CashPilot's Secure VM, so it stays. It sets the DHCP lease time of macOS's virtual networks. To remove it: sudo rm '"+SharingPlist+"'")
+		rep.Kept = append(rep.Kept, SharingPlist+": it was there before CashPilotClub's Secure VM, so it stays. It sets the DHCP lease time of macOS's virtual networks. To remove it: sudo rm '"+SharingPlist+"'")
 	}
 	if err := os.Remove(d.P.Plist); err == nil {
 		did(d.P.Plist)

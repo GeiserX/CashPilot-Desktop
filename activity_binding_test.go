@@ -4,10 +4,13 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/activity"
+	"github.com/GeiserX/CashPilot-Desktop/internal/filelock"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
@@ -120,6 +123,27 @@ func TestRefreshActivityNetworks(t *testing.T) {
 		t.Fatalf("a second download must be refused while one runs, got %v", err)
 	}
 	a.activity.geoBusy.Unlock()
+
+	// The other process (the window or the helper) holds the table's lock: this
+	// one does not download, so the two never build the same temp files.
+	var asked atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		http.Error(w, "no table here", http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+	a.activity.geo.URL = srv.URL
+	other, ok := filelock.Acquire(t.Context(), filepath.Join(a.activity.geo.Dir, ipgeoLockName), 0)
+	if !ok {
+		t.Fatal("the other process could not take the lock")
+	}
+	if err := a.refreshActivityNetworks(t.Context()); !errors.Is(err, activity.ErrDownloadBusy) || asked.Load() != 0 {
+		t.Fatalf("a download while the other process builds the table: %v, %d requests", err, asked.Load())
+	}
+	other()
+	if err := a.refreshActivityNetworks(t.Context()); err == nil || errors.Is(err, activity.ErrDownloadBusy) || asked.Load() != 1 {
+		t.Fatalf("after the other process let go: %v, %d requests", err, asked.Load())
+	}
 	a.activity.geo = nil
 	if err := a.refreshActivityNetworks(t.Context()); err == nil {
 		t.Fatal("no network table yet must be an error")

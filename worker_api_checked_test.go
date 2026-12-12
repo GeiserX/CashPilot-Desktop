@@ -15,7 +15,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 )
 
-// The checked deploy route (worker_api.go): the CashPilot web worker's
+// The checked deploy route (worker_api.go): the CashPilotClub web worker's
 // GET and POST /api/containers/{slug}/deploy-checked, so a server can replace a
 // container here only when it is the one the owner saw. The lookup names the
 // container by its full ID ("none" when there is none); the deploy carries that
@@ -102,7 +102,7 @@ func TestCheckedLookupNamesTheContainerWithoutReadingLogs(t *testing.T) {
 	}
 }
 
-// A CashPilot worker's container under the same name is not one a deploy here
+// A CashPilotClub worker's container under the same name is not one a deploy here
 // can replace, so the lookup refuses it with 409 and the worker's words instead
 // of naming it for the user to approve.
 func TestCheckedLookupRefusesAWorkersContainer(t *testing.T) {
@@ -223,7 +223,7 @@ func TestCheckedDeployTellsAnOlderDesktopToUpdate(t *testing.T) {
 		t.Fatalf("replace_existing alone: %d %s; want 409", w.Code, w.Body.String())
 	}
 	d := refusalDetail(t, w)
-	if d["error"] != "replace_existing" || d["current_container"] != current || !strings.Contains(d["message"].(string), "Update CashPilot-Desktop") {
+	if d["error"] != "replace_existing" || d["current_container"] != current || !strings.Contains(d["message"].(string), "Update CashPilotClub Desktop") {
 		t.Fatalf("refusal = %v", d)
 	}
 	if earnerID(app) != current {
@@ -328,7 +328,7 @@ func TestCheckedDeployKeepsTheLockFromTheCheckToTheReplacement(t *testing.T) {
 }
 
 func TestTheLegacyDeployRouteIsUnchanged(t *testing.T) {
-	// An older CashPilot sends this route, with no expectation or with the short ID
+	// An older CashPilotClub sends this route, with no expectation or with the short ID
 	// of its container list; it keeps replacing whatever runs, as before.
 	app := joinedApp(t)
 	if w := call(t, app, http.MethodPost, "/api/containers/honeygain/deploy", testWorkerKey, honeygainSpec(t, app)); w.Code != http.StatusOK {
@@ -378,7 +378,7 @@ func TestCheckedDeployRefusesAStaleTargetBeforePullingAnything(t *testing.T) {
 }
 
 func TestCheckedDeployComparesAgainRightBeforeTheReplacement(t *testing.T) {
-	// The container changes outside CashPilot while the image is pulled, after
+	// The container changes outside CashPilotClub while the image is pulled, after
 	// the first comparison: the runtime's own comparison, under its replace lock,
 	// still refuses before anything is stopped.
 	app := joinedApp(t)
@@ -419,7 +419,7 @@ func TestCheckedDeployRefusesAServiceWithMoreCopiesHere(t *testing.T) {
 	}
 	const path = "/api/containers/traffmonetizer/deploy-checked"
 	w := call(t, app, http.MethodGet, path, testWorkerKey, nil)
-	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "2 more copies on that computer") || !strings.Contains(w.Body.String(), "Redeploy it in CashPilot Desktop on that computer") {
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "2 more copies on that computer") || !strings.Contains(w.Body.String(), "Redeploy it in CashPilotClub Desktop on that computer") {
 		t.Fatalf("lookup with three copies: %d %s; want 409 naming the other copies, read on the server", w.Code, w.Body.String())
 	}
 	svc, _ := app.catalog.Get("traffmonetizer")
@@ -480,7 +480,7 @@ func TestCheckedDeployKeepsThePlainRoutesRefusals(t *testing.T) {
 			http.StatusForbidden, "wallet seed phrase in a file"},
 		{"a service with no container", "/api/containers/wipter/deploy-checked",
 			map[string]any{"image": "wipter/wipter:1.0.0", "env": map[string]string{}, "expected_container": "none"},
-			http.StatusForbidden, "has no container, so it cannot be deployed from your CashPilot"},
+			http.StatusForbidden, "has no container, so it cannot be deployed from your CashPilotClub"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app.Docker.ResetCalls()
@@ -524,7 +524,7 @@ func TestCheckedLookupRefusesAServiceThatRunsAsAProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := call(t, app, http.MethodGet, path, testWorkerKey, nil)
-	for _, want := range []string{"runs as a program on that computer", "Redeploy it in CashPilot Desktop on that computer"} {
+	for _, want := range []string{"runs as a program on that computer", "Redeploy it in CashPilotClub Desktop on that computer"} {
 		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), want) {
 			t.Fatalf("lookup while the program is here: %d %s; want 409 saying %q", w.Code, w.Body.String(), want)
 		}

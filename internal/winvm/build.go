@@ -211,8 +211,8 @@ func (d BuildDeps) newPassword() string {
 	return string(out)
 }
 
-// ErrNotOwned means CashPilot could not match a host object to this install.
-var ErrNotOwned = errors.New("CashPilot could not verify ownership of a host object")
+// ErrNotOwned means CashPilotClub could not match a host object to this install.
+var ErrNotOwned = errors.New("CashPilotClub could not verify ownership of a host object")
 
 // installFile holds the temporary answer-file passwords until the first
 // PowerShell Direct session has replaced them. While it exists, the first

@@ -12,6 +12,7 @@ import { renderFleetConnect } from "../render/fleet_reach";
 import { type FleetSnippet, renderFleetSnippets } from "../render/fleet_snippets";
 import { escapeHtml } from "../render/format";
 import { ht, t } from "../render/i18n";
+import { renderThisLine, thisLineHolder } from "../render/ipquality";
 import { minerRows, minersToDraw, minerTick, renderMiners, tickGate, watchesMiners } from "../render/miners";
 import { fleetRedrawIsCurrent, keepsLiveProxyEditor, openProxyPasting, proxyListAddDone, proxyListAddInput, proxyListAddStarted, proxyListCheckDone, proxyListEdited, type ProxyListInput, proxyListFileRefusal, proxyListValuesFrom, type ProxyPasting, proxyPastingForRedraw, proxyValuesFrom, renderProxiesSection } from "../render/proxies";
 import { copyCommandQuestion, workerCopiesSection } from "../render/workercopies";
@@ -109,7 +110,7 @@ export async function renderFleet() {
               <span class="card-title">${ht("main.fleet.devices")}</span>
             </div>
             <div class="fleet-list">
-              ${fleet.devices.map((device) => renderFleetDevice(device, shownMiners?.[String(device.id)]) + (device.kind === "worker" ? workerCopiesSection(device.id, fleet.workerCommands?.[String(device.id)]) : "")).join("")}
+              ${fleet.devices.map((device) => renderFleetDevice(device, shownMiners?.[String(device.id)], device.id === 0 ? thisLineHolder(fleet.thisLine) : "") + (device.kind === "worker" ? workerCopiesSection(device.id, fleet.workerCommands?.[String(device.id)]) : "")).join("")}
             </div>
           </section>
 
@@ -182,16 +183,22 @@ function keepFleetMinersFresh(drawn: FleetState) {
     const holders = [...document.querySelectorAll<HTMLElement>("[data-fleet-miners]")];
     const rows = minerRows(fleet, holders.map((holder) => holder.dataset.fleetMiners || ""));
     for (const holder of holders) holder.innerHTML = rows[holder.dataset.fleetMiners || ""] ?? "";
+    // This computer's line too: it can arrive after the page opened (the first
+    // list download), and its rating can change. Only from a read that worked.
+    const line = document.querySelector<HTMLElement>("[data-this-line-holder]");
+    if (next && line) line.innerHTML = renderThisLine(next.thisLine);
   }, 15_000);
 }
 
-function renderFleetDevice(device: FleetState["devices"][number], miners?: MinerSnapshot | null) {
+// line is "This computer's line" (render/ipquality.ts), drawn on this computer's own card.
+function renderFleetDevice(device: FleetState["devices"][number], miners?: MinerSnapshot | null, line = "") {
   return `
     <article class="fleet-device ${device.kind}">
       <div class="split">
         <div>
           <strong><span class="runtime-dot ${device.status === "online" ? "ok" : "warn"}"></span> ${escapeHtml(device.name)}</strong>
           <p class="muted compact-copy">${escapeHtml(device.endpoint || t("main.fleet.device.noEndpoint"))} · ${escapeHtml(device.os || t("main.fleet.device.unknownOs"))} ${escapeHtml(device.arch || "")} · ${escapeHtml(device.lastSeen || t("main.fleet.device.neverSeen"))}</p>
+          ${line}
         </div>
         <div class="device-actions">
           <span class="badge">${escapeHtml(deviceKindLabel(device.kind))}</span>

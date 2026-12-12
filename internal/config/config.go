@@ -117,6 +117,10 @@ type AppConfig struct {
 	// talks to. Off by default, the bool zero value, so no install starts it on
 	// upgrade.
 	ActivityEnabled bool `json:"activityEnabled,omitempty"`
+	// IPChecks is the IP checks setting (internal/ipquality): "off", or "local"
+	// for a score from lists this computer downloads in bulk, so no egress
+	// address is sent anywhere. Empty is "local", the default.
+	IPChecks string `json:"ipChecks,omitempty"`
 	// SessionConsent maps a service slug to the risk disclosure the user accepted
 	// before installing that provider's desktop app in their own session, outside
 	// any fence. The wizard shows the install steps only while the recorded text
