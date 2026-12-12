@@ -1,0 +1,1 @@
+- Remove outdated earnings estimates from provider descriptions and ratings in all 20 catalog languages. Recorded balances and payouts stay unchanged.
