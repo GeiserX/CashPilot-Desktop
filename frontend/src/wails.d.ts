@@ -850,7 +850,16 @@ export interface HealthScore {
   stops: number;
 }
 
+export interface AccountBalance {
+  platform: string;
+  accountId: string;
+  day: string;
+  balance: number;
+  currency: string;
+}
+
 export interface EarningsSummary {
+  accounts?: AccountBalance[];
   displayCurrency: string;
   total: number;
   /**

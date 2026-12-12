@@ -9,18 +9,9 @@ package upstream
 // day of pairing: every earlier day this machine had recorded was simply absent
 // from the total, and there was no way to get it there.
 //
-// # WHY IT IS NOT A MERGE
-//
-// Both sides may have been reading the SAME provider account. Earnings are
-// stored as cumulative balance READINGS, and an earned figure is the clamped
-// delta between consecutive readings — so interleaving two samplers of one
-// account makes every apparent drop clamp to zero, and the total comes out
-// systematically understated. The server therefore files each client's readings
-// under that client's own source and differences the series separately.
-//
-// That is also what makes unlinking coherent: nothing here deletes or moves the
-// local rows, so a machine that stops being paired still holds exactly what it
-// earned on its own.
+// The server scopes each optional, installation-local UUID by the authenticated
+// worker and provider. Only an owner mapping can combine different sources.
+// Legacy readings stay unassigned. Unlinking leaves all local rows intact.
 
 import (
 	"bytes"
@@ -43,9 +34,10 @@ const ImportChunk = 1000
 // ImportReading is one historical balance reading, in the server's shape.
 //
 // FXRateUSD is a POINTER so an unknown rate is sent as absent rather than as
-// 0.0. Desktop does not record the exchange rate that was live on a past day,
+// 0.0. Older readings may lack the rate that was live on a past day,
 // and a zero rate would price that whole day's balance at nothing.
 type ImportReading struct {
+	AccountID string   `json:"account_id,omitempty"`
 	Slug      string   `json:"slug"`
 	Balance   float64  `json:"balance"`
 	Date      string   `json:"date"`

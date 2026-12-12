@@ -3,6 +3,7 @@ package store
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -21,12 +22,14 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/config"
+	"github.com/google/uuid"
 	"modernc.org/sqlite"
 )
 
 type Store struct {
-	db   *sql.DB
-	aead cipher.AEAD
+	db         *sql.DB
+	aead       cipher.AEAD
+	accountKey []byte
 }
 
 type Deployment struct {
@@ -64,10 +67,11 @@ type Deployment struct {
 }
 
 type EarningsRecord struct {
-	Platform string  `json:"platform"`
-	Balance  float64 `json:"balance"`
-	Currency string  `json:"currency"`
-	Error    string  `json:"error,omitempty"`
+	AccountID string  `json:"-"`
+	Platform  string  `json:"platform"`
+	Balance   float64 `json:"balance"`
+	Currency  string  `json:"currency"`
+	Error     string  `json:"error,omitempty"`
 	// ErrorKind says what kind of failure Error is, when the collector knows:
 	// "unread" means the login worked but no node could be read, so the
 	// credentials are not what is wrong. Empty for a failure of unknown kind.
@@ -82,6 +86,7 @@ type EarningsRecord struct {
 }
 
 type DailyBalance struct {
+	AccountID       string
 	Platform        string
 	Currency        string
 	Day             string // "YYYY-MM-DD" (UTC)
@@ -222,7 +227,9 @@ func Open(dataDir string) (*Store, error) {
 		return nil, err
 	}
 
-	s := &Store{db: db, aead: aead}
+	derive := hmac.New(sha256.New, key)
+	derive.Write([]byte("desktop/account-lookup/v1"))
+	s := &Store{db: db, aead: aead, accountKey: derive.Sum(nil)}
 	if err := s.migrate(); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -610,7 +617,7 @@ func (s *Store) SaveEarnings(record EarningsRecord) (EarningsRecord, error) {
 // SaveEarningsIfCredentialsMatch checks and saves in the same transaction. If
 // a credential write invalidates the read snapshot, retryBusy rechecks it
 // before inserting. This also covers another process sharing the database.
-func (s *Store) SaveEarningsIfCredentialsMatch(record EarningsRecord, matches func(map[string]string) bool) (EarningsRecord, bool, error) {
+func (s *Store) SaveEarningsIfCredentialsMatch(record EarningsRecord, selector string, matches func(map[string]string) bool) (EarningsRecord, bool, error) {
 	var saved EarningsRecord
 	matched := false
 	err := retryBusy(func() error {
@@ -620,9 +627,20 @@ func (s *Store) SaveEarningsIfCredentialsMatch(record EarningsRecord, matches fu
 		}
 		defer func() { _ = tx.Rollback() }()
 
-		current, err := s.getCredentials(record.Platform, tx.QueryRow)
-		if err != nil || !matches(current) {
-			return err
+		if matches != nil {
+			current, err := s.getCredentials(record.Platform, tx.QueryRow)
+			if err != nil || !matches(current) {
+				return err
+			}
+		}
+		if record.Error == "" {
+			if selector == "" {
+				return errors.New("missing account selector for successful balance")
+			}
+			record.AccountID, err = s.accountID(tx, record.Platform, selector)
+			if err != nil {
+				return err
+			}
 		}
 		result, err := saveEarnings(record, tx.Exec)
 		if err != nil {
@@ -635,6 +653,26 @@ func (s *Store) SaveEarningsIfCredentialsMatch(record EarningsRecord, matches fu
 		return nil
 	})
 	return saved, matched, err
+}
+
+// The index stays on this installation. Only the random UUID is exported.
+// Resolve it in the reading transaction, including when retrying a competing writer.
+func (s *Store) accountID(tx *sql.Tx, platform, selector string) (string, error) {
+	mac := hmac.New(sha256.New, s.accountKey)
+	mac.Write([]byte(platform + "\x00" + selector))
+	lookup := mac.Sum(nil)
+	var id string
+	err := tx.QueryRow("SELECT account_id FROM earnings_accounts WHERE platform=? AND lookup=?", platform, lookup).Scan(&id)
+	if err != sql.ErrNoRows {
+		return id, err
+	}
+	fresh, err := uuid.NewRandom()
+	if err != nil {
+		return "", err
+	}
+	id = fresh.String()
+	_, err = tx.Exec("INSERT INTO earnings_accounts(platform, lookup, account_id) VALUES(?,?,?)", platform, lookup, id)
+	return id, err
 }
 
 func validFxRate(rate *float64) sql.NullFloat64 {
@@ -653,9 +691,9 @@ func saveEarnings(record EarningsRecord, exec func(string, ...any) (sql.Result, 
 		record.FxRateUSD = nil
 	}
 	_, err := exec(`
-		INSERT INTO earnings(platform, balance, currency, error, error_kind, created_at, pool_address_hash, fx_rate_usd)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?)
-	`, record.Platform, record.Balance, record.Currency, record.Error, record.ErrorKind, record.CreatedAt, record.PoolAddressHash, rate)
+		INSERT INTO earnings(platform, balance, currency, error, error_kind, created_at, pool_address_hash, fx_rate_usd, account_id)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, record.Platform, record.Balance, record.Currency, record.Error, record.ErrorKind, record.CreatedAt, record.PoolAddressHash, rate, record.AccountID)
 	return record, err
 }
 
@@ -669,7 +707,7 @@ func saveEarnings(record EarningsRecord, exec func(string, ...any) (sql.Result, 
 // shape ListDailyBalances already uses.
 func (s *Store) ListLatestEarnings() []EarningsRecord {
 	rows, err := s.db.Query(`
-		SELECT e.platform, e.balance, e.currency, e.error, e.error_kind, e.created_at, e.pool_address_hash, e.fx_rate_usd
+		SELECT e.platform, e.balance, e.currency, e.error, e.error_kind, e.created_at, e.pool_address_hash, e.fx_rate_usd, e.account_id
 		FROM earnings e
 		INNER JOIN (
 			SELECT platform, MAX(id) AS mx FROM earnings GROUP BY platform
@@ -684,7 +722,7 @@ func (s *Store) ListLatestEarnings() []EarningsRecord {
 	for rows.Next() {
 		var record EarningsRecord
 		var rate sql.NullFloat64
-		if err := rows.Scan(&record.Platform, &record.Balance, &record.Currency, &record.Error, &record.ErrorKind, &record.CreatedAt, &record.PoolAddressHash, &rate); err == nil {
+		if err := rows.Scan(&record.Platform, &record.Balance, &record.Currency, &record.Error, &record.ErrorKind, &record.CreatedAt, &record.PoolAddressHash, &rate, &record.AccountID); err == nil {
 			if rate.Valid && !math.IsNaN(rate.Float64) && !math.IsInf(rate.Float64, 0) && rate.Float64 > 0 {
 				v := rate.Float64
 				record.FxRateUSD = &v
@@ -720,8 +758,8 @@ func (s *Store) LatestBalanceCurrency(platform string, pool bool, poolAddressHas
 }
 
 // ListDailyBalances returns the latest successful balance (rows whose error column
-// is empty) for each (platform, day) over the last daysBack days. The latest row
-// per (platform, day) is chosen by MAX(id), not MAX(created_at): created_at is
+// is empty) for each (platform, account, day) over the last daysBack days. The latest row
+// per (platform, account, day) is chosen by MAX(id), not MAX(created_at): created_at is
 // stored as RFC3339Nano whose variable-length fraction makes a lexicographic
 // MAX(created_at) mis-order same-second rows (e.g. "…:00Z" sorts AFTER "…:00.5Z"
 // because 'Z' > '.'), so the monotonic AUTOINCREMENT id is the deterministic
@@ -745,7 +783,7 @@ func (s *Store) DailyBalances(daysBack int) ([]DailyBalance, error) {
 // later earnings on the same UTC day stay in the correct address period.
 func (s *Store) ListPoolBalances(slug string, daysBack int) []DailyBalance {
 	rows, err := s.db.Query(`
-		SELECT platform, currency, date(created_at) AS day, balance, pool_address_hash, fx_rate_usd
+		SELECT platform, currency, date(created_at) AS day, balance, pool_address_hash, fx_rate_usd, account_id
 		FROM earnings
 		WHERE platform = ? AND error = '' AND date(created_at) >= date('now', ?)
 		ORDER BY day, id
@@ -761,18 +799,18 @@ func (s *Store) ListPoolBalances(slug string, daysBack int) []DailyBalance {
 }
 
 // ListIncomeDailyReadings returns the closing successful reading per
-// (platform, UTC day, pool_address_hash) on or before end (or all history when
+// (platform, account, UTC day, pool_address_hash) on or before end (or all history when
 // end is empty), ordered chronologically. Earlier readings before an export's
 // start date are included so the caller can compute the opening baseline.
 func (s *Store) ListIncomeDailyReadings(end string) ([]DailyBalance, error) {
 	rows, err := s.db.Query(`
-		SELECT e.platform, e.currency, date(e.created_at) AS day, e.balance, e.pool_address_hash, e.fx_rate_usd
+		SELECT e.platform, e.currency, date(e.created_at) AS day, e.balance, e.pool_address_hash, e.fx_rate_usd, e.account_id
 		FROM earnings e
 		JOIN (
 			SELECT platform, date(created_at) AS day, pool_address_hash, MAX(id) AS mx
 			FROM earnings
 			WHERE error = '' AND (? = '' OR date(created_at) <= ?)
-			GROUP BY platform, date(created_at), pool_address_hash
+			GROUP BY platform, date(created_at), pool_address_hash, account_id
 		) latest
 			ON e.id = latest.mx
 		WHERE e.error = ''
@@ -786,17 +824,17 @@ func (s *Store) ListIncomeDailyReadings(end string) ([]DailyBalance, error) {
 
 func (s *Store) readDailyBalances(daysBack int, strict bool) ([]DailyBalance, error) {
 	rows, err := s.db.Query(`
-		SELECT e.platform, e.currency, date(e.created_at) AS day, e.balance, e.pool_address_hash, e.fx_rate_usd
+		SELECT e.platform, e.currency, date(e.created_at) AS day, e.balance, e.pool_address_hash, e.fx_rate_usd, e.account_id
 		FROM earnings e
 		JOIN (
 			SELECT platform, date(created_at) AS day, MAX(id) AS mx
 			FROM earnings
 			WHERE error = '' AND date(created_at) >= date('now', ?)
-			GROUP BY platform, date(created_at)
+			GROUP BY platform, date(created_at), account_id
 		) latest
 			ON e.id = latest.mx
 		WHERE e.error = ''
-		ORDER BY day, e.platform
+		ORDER BY day, e.platform, e.id
 	`, fmt.Sprintf("-%d days", daysBack))
 	if err != nil {
 		return nil, err
@@ -811,7 +849,7 @@ func scanBalances(rows *sql.Rows, strict bool) ([]DailyBalance, error) {
 	for rows.Next() {
 		var record DailyBalance
 		var rate sql.NullFloat64
-		if err := rows.Scan(&record.Platform, &record.Currency, &record.Day, &record.Balance, &record.PoolAddressHash, &rate); err != nil {
+		if err := rows.Scan(&record.Platform, &record.Currency, &record.Day, &record.Balance, &record.PoolAddressHash, &rate, &record.AccountID); err != nil {
 			if strict {
 				return nil, err
 			}
@@ -1284,6 +1322,18 @@ func (s *Store) migrate() error {
 			updated_at TEXT NOT NULL,
 			generation TEXT NOT NULL DEFAULT ''
 		);
+		CREATE TABLE IF NOT EXISTS earnings_imports (
+			target TEXT NOT NULL,
+			client TEXT NOT NULL,
+			through_id INTEGER NOT NULL,
+			PRIMARY KEY(target, client)
+		);
+		CREATE TABLE IF NOT EXISTS earnings_accounts (
+			platform TEXT NOT NULL,
+			lookup BLOB NOT NULL,
+			account_id TEXT NOT NULL UNIQUE,
+			PRIMARY KEY(platform, lookup)
+		);
 		CREATE TABLE IF NOT EXISTS earnings (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			platform TEXT NOT NULL,
@@ -1292,6 +1342,7 @@ func (s *Store) migrate() error {
 			error TEXT NOT NULL DEFAULT '',
 			error_kind TEXT NOT NULL DEFAULT '',
 			pool_address_hash TEXT NOT NULL DEFAULT '',
+			account_id TEXT NOT NULL DEFAULT '',
 			fx_rate_usd REAL,
 			created_at TEXT NOT NULL
 		);
@@ -1355,6 +1406,7 @@ func (s *Store) migrate() error {
 		{"fleet_devices", "key_confirmed", "ALTER TABLE fleet_devices ADD COLUMN key_confirmed INTEGER NOT NULL DEFAULT 0"},
 		{"deployments", "custom_image", "ALTER TABLE deployments ADD COLUMN custom_image TEXT NOT NULL DEFAULT ''"},
 		{"deployments", "instances", "ALTER TABLE deployments ADD COLUMN instances INTEGER NOT NULL DEFAULT 1"},
+		{"earnings", "account_id", "ALTER TABLE earnings ADD COLUMN account_id TEXT NOT NULL DEFAULT ''"},
 		{"earnings", "error_kind", "ALTER TABLE earnings ADD COLUMN error_kind TEXT NOT NULL DEFAULT ''"},
 		{"earnings", "pool_address_hash", "ALTER TABLE earnings ADD COLUMN pool_address_hash TEXT NOT NULL DEFAULT ''"},
 		{"earnings", "fx_rate_usd", "ALTER TABLE earnings ADD COLUMN fx_rate_usd REAL"},

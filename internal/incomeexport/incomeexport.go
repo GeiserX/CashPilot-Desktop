@@ -70,6 +70,7 @@ type earnedStep struct {
 }
 
 type seriesKey struct {
+	accountID       string
 	platform        string
 	poolAddressHash string
 }
@@ -181,7 +182,7 @@ func BuildCSV(ctx context.Context, in Input) (Result, error) {
 		currency = "USD"
 	}
 
-	// Compute positive native deltas per (platform, poolAddressHash) series in day order.
+	// Compute positive native deltas per (platform, account, poolAddressHash) series in day order.
 	readings := append([]store.DailyBalance(nil), in.Readings...)
 	sort.SliceStable(readings, func(i, j int) bool {
 		if readings[i].Day != readings[j].Day {
@@ -199,7 +200,7 @@ func BuildCSV(ctx context.Context, in Input) (Result, error) {
 		if cur == "" {
 			cur = "USD"
 		}
-		key := seriesKey{platform: r.Platform, poolAddressHash: r.PoolAddressHash}
+		key := seriesKey{platform: r.Platform, accountID: r.AccountID, poolAddressHash: r.PoolAddressHash}
 		before, hasBefore := prev[key]
 		prev[key] = prevReading{currency: cur, balance: r.Balance, day: r.Day}
 		if !hasBefore || before.currency != cur {

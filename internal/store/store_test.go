@@ -1519,7 +1519,7 @@ func TestSaveEarningsRechecksCredentialsAfterPeerWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	record := EarningsRecord{Platform: slug, Currency: "XMR", Balance: 0.1}
-	_, matched, err := s.SaveEarningsIfCredentialsMatch(record, func(values map[string]string) bool {
+	_, matched, err := s.SaveEarningsIfCredentialsMatch(record, "second", func(values map[string]string) bool {
 		if values[key] != "first" {
 			return false
 		}
@@ -1532,7 +1532,7 @@ func TestSaveEarningsRechecksCredentialsAfterPeerWrite(t *testing.T) {
 	if err != nil || matched || len(s.ListLatestEarnings()) != 0 {
 		t.Fatalf("changed credentials must discard the result, got matched=%v err=%v", matched, err)
 	}
-	saved, matched, err := s.SaveEarningsIfCredentialsMatch(record, func(values map[string]string) bool {
+	saved, matched, err := s.SaveEarningsIfCredentialsMatch(record, "second", func(values map[string]string) bool {
 		return values[key] == "second"
 	})
 	if err != nil || !matched || saved.CreatedAt == "" || len(s.ListLatestEarnings()) != 1 {

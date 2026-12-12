@@ -84,7 +84,7 @@ func TestSaveEarningsIfCredentialsMatchReportsAStoreError(t *testing.T) {
 		t.Fatal(err)
 	}
 	called := false
-	saved, matched, err := s.SaveEarningsIfCredentialsMatch(EarningsRecord{Platform: "supportxmr", Currency: "XMR"}, func(map[string]string) bool {
+	saved, matched, err := s.SaveEarningsIfCredentialsMatch(EarningsRecord{Platform: "supportxmr", Currency: "XMR"}, "test", func(map[string]string) bool {
 		called = true
 		return true
 	})

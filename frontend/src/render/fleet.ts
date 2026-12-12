@@ -6,19 +6,15 @@
 //
 // Pure: takes a FleetView, returns an HTML string, touches no global.
 
-import type { FleetView } from "../wails";
+import type { AccountBalance, FleetView } from "../wails";
 import { escapeHtml, formatBalance, relativeTime } from "./format.js";  // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, raw } from "./i18n.js";
 
 /**
  * Render the paired server's account-level figures.
  *
- * It sits BELOW the local numbers rather than replacing them, and it is labelled
- * as the ACCOUNT's rather than this machine's, because those are different
- * claims. Earnings are collected per PLATFORM from the provider; if two machines
- * run the same service the provider reports one balance and nothing can split
- * it. Saying "this machine earned X" would be false in exactly the case a fleet
- * user is in.
+ * Shared means multiple machines run a provider. Only the server knows
+ * whether the owner linked the provider accounts behind the readings.
  *
  * `now` is injectable so the "12 minutes ago" phrasing is testable without
  * freezing the clock.
@@ -75,4 +71,19 @@ export function renderFleetSection(fleet: FleetView, now: number = Date.now()): 
       }
     </section>
   `;
+}
+
+// A read-only reference for comparing this machine's IDs with the owner's
+// preview. Never infer a link here or add local balances to the fleet total.
+export function renderAccountIDs(accounts?: AccountBalance[]): string {
+  if (!accounts?.length) return "";
+  return `<details class="card">
+    <summary>${ht("fleet.localIDs")}</summary>
+    <p class="muted compact-copy">${ht("fleet.sharedTitle")}</p>
+    <ul>${accounts.map((a) => `<li>
+      ${escapeHtml(a.platform)} &middot; ${escapeHtml(a.day)} &middot;
+      ${escapeHtml(formatBalance(a.balance, a.currency))}
+      <code dir="ltr">${escapeHtml(a.accountId)}</code>
+    </li>`).join("")}</ul>
+  </details>`;
 }

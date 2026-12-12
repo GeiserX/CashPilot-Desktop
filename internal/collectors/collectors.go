@@ -176,7 +176,9 @@ func (r *Registry) Supports(slug string) bool {
 }
 
 func (r *Registry) Collect(ctx context.Context, slug string, credentials map[string]string) (store.EarningsRecord, error) {
-	return r.store.SaveEarnings(r.collectRecord(ctx, slug, credentials))
+	record := r.collectRecord(ctx, slug, credentials)
+	saved, _, err := r.store.SaveEarningsIfCredentialsMatch(record, accountSelector(slug, credentials), nil)
+	return saved, err
 }
 
 // CollectSaved saves the read only if the saved account still matches after
@@ -184,7 +186,7 @@ func (r *Registry) Collect(ctx context.Context, slug string, credentials map[str
 func (r *Registry) CollectSaved(ctx context.Context, slug string, credentials map[string]string) (store.EarningsRecord, error) {
 	hash, pool := PoolAddressHash(slug, credentials)
 	record := r.collectRecord(ctx, slug, credentials)
-	saved, matched, err := r.store.SaveEarningsIfCredentialsMatch(record, func(current map[string]string) bool {
+	saved, matched, err := r.store.SaveEarningsIfCredentialsMatch(record, accountSelector(slug, credentials), func(current map[string]string) bool {
 		if pool {
 			currentHash, _ := PoolAddressHash(slug, current)
 			return currentHash == hash
