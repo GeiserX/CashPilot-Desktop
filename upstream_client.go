@@ -29,10 +29,9 @@ import (
 // which stays the default and loses nothing.
 //
 // Two directions of traffic, and they are not the same thing. Every heartbeat
-// reports what this machine is RUNNING. Once — the first time the server
-// confirms this worker — it also hands over the earnings history this Desktop
-// collected BEFORE it was paired, so the fleet view does not begin on the day
-// of pairing with every earlier day missing from the total.
+// reports what this machine is running. Confirmed workers copy legacy
+// history once. Capable servers also receive pending account closes after
+// an upgrade or another period of standalone collection.
 //
 // The push is a copy, never a migration: the local rows are read and left
 // exactly where they are. That is what lets an unlinked Desktop go on showing
@@ -412,6 +411,9 @@ func (a *App) sendUpstream(ctx context.Context, client *upstream.Client, serverU
 	// would just log a 403 every minute.
 	if upstream.Confirmed(credential.Worker, resp.WorkerKey) {
 		a.pushHistoryOnce(ctx, client, serverURL, credential.Worker, pairing.Revision)
+		if resp.EarningsAccountIDs {
+			a.pushAccountHistory(ctx, client, serverURL, payload.ClientID, credential.Worker, pairing.Revision)
+		}
 	}
 	return again
 }
@@ -459,7 +461,13 @@ func (a *App) pushHistoryOnce(ctx context.Context, client *upstream.Client, serv
 		return
 	}
 
-	readings := historyReadings(a.store.ListDailyBalances(upstreamHistoryDays))
+	// Never let an old server silently fold identified rows into legacy history.
+	balances, err := a.store.DailyBalances(upstreamHistoryDays)
+	if err != nil {
+		log.Printf("upstream: reading local earnings: %v", err)
+		return
+	}
+	readings := historyReadings(slices.DeleteFunc(balances, func(b store.DailyBalance) bool { return b.AccountID != "" }))
 	clientID := a.upstreamPayload().ClientID
 	imported, skipped := 0, 0
 	for _, batch := range upstream.ChunkReadings(readings, upstream.ImportChunk) {
@@ -522,10 +530,7 @@ const upstreamHistoryDays = 400
 
 // historyReadings converts the local daily balances into the server's shape.
 //
-// The FX rate is deliberately left ABSENT rather than filled from today's
-// rates: Desktop does not record what a currency was worth on a past day, and
-// stamping a historical reading with the current rate would misprice it
-// confidently. Absent means unknown, which is the truth.
+// Use only a rate captured at collection time. A missing rate stays absent.
 func historyReadings(balances []store.DailyBalance) []upstream.ImportReading {
 	out := make([]upstream.ImportReading, 0, len(balances))
 	for _, b := range balances {
@@ -535,10 +540,12 @@ func historyReadings(balances []store.DailyBalance) []upstream.ImportReading {
 			continue
 		}
 		out = append(out, upstream.ImportReading{
-			Slug:     slug,
-			Balance:  b.Balance,
-			Date:     day,
-			Currency: strings.TrimSpace(b.Currency),
+			AccountID: b.AccountID,
+			FXRateUSD: b.FxRateUSD,
+			Slug:      slug,
+			Balance:   b.Balance,
+			Date:      day,
+			Currency:  strings.TrimSpace(b.Currency),
 		})
 	}
 	return out

@@ -126,10 +126,22 @@ Limits:
 
 `mode` in `config.json` is `lead` (Run everything here) or `follower` (Join my CashPilotClub). The first run asks. An install from before this setting gets it once from what it has: a saved server address means `follower`, none means `lead`, and it never sees the first run again. To switch later, use the Settings card **How this computer runs**. Each direction shows what happens before anything changes:
 
-- Joining: the earning apps keep running; this computer's earnings history is copied to the server once; this computer stops collecting earnings, because the server logs in to the provider accounts; and the hub (**Accept workers**) turns off, with a list of the workers and phones to point at the server instead.
+- Joining: the earning apps keep running; the server receives eligible balance history from this computer; this computer stops collecting earnings, because the server logs in to the provider accounts; and the hub (**Accept workers**) turns off, with a list of the workers and phones to point at the server instead.
 - Leaving: the earning apps keep running; the address and both keys are cleared; local collection starts again at once. The server keeps this computer's row until you remove it on its Fleet page.
 
 While joined, the dashboard says the earnings are on the server, and shows the last heartbeat and the last error in plain words. Collector errors from before the join are not shown, because this computer no longer collects.
+
+### Match accounts across computers
+
+Open **Local account IDs** on the dashboard to see the latest reading in the dashboard window for each identified account. Compare the provider, computer, ID and UTC date with the entries on your CashPilotClub server. Equal balances alone cannot tell you whether two computers read the same account.
+
+Each installation creates a random ID when it first records a successful reading for an account. A password change with the same email keeps the ID. A different login or pool payout address starts a separate series. For providers identified only by a token or session, replacing that credential can start a new series even if the underlying account is unchanged. Returning to a previously seen identity reuses its ID. Desktop keeps the lookup private. The ID sent with a reading is a random UUID, independent of the login, token and address.
+
+Desktop keeps each account's last successful reading per UTC day. It calculates changes separately, including when you switch accounts twice in a day. For pools, the current balance still follows the configured payout address. The income CSV keeps cash-outs separate from positive balance changes.
+
+A confirmed worker copies up to 400 days of available history. Servers that advertise account support receive the ID on each new reading and can replace that account's earlier close for the same day. An older server can still receive legacy history. Identified readings stay local until a compatible server answers, subject to local retention. If you leave, collect locally and rejoin, Desktop sends the new closes. The server handles ongoing collection while joined.
+
+Earlier readings without an ID stay unassigned. To combine readings across computers, the server owner selects the accounts, reviews the balance and accrued earnings preview, and explicitly approves the scope. Check whether the change covers future readings only or also includes history. This decision affects the server's figures. Desktop keeps the original local readings.
 
 ### The server starts and stops services here
 

@@ -19,7 +19,7 @@
 //
 //   node scripts/fleet_render_check.mjs        # against ./.harness-build
 
-import { renderFleetSection } from "../.harness-build/render/fleet.js";
+import { renderAccountIDs, renderFleetSection } from "../.harness-build/render/fleet.js";
 import { escapeHtml, formatBalance, relativeTime } from "../.harness-build/render/format.js";
 
 let failures = 0;
@@ -44,6 +44,15 @@ function view(overrides = {}) {
     withoutReadings: [],
     ...overrides,
   };
+}
+
+{
+  check("legacy data has no local ID panel", renderAccountIDs([]) === "");
+  const a = { platform: "test<script>", day: "2026-12-10", balance: 12, currency: "USD" };
+  const html = renderAccountIDs([{ ...a, accountId: "first" }, { ...a, accountId: "second" }]);
+  check("equal balances keep two account IDs", html.includes("first") && html.includes("second"));
+  check("the panel names the owner and escapes the provider", html.includes("Only the owner") && !html.includes("<script>"));
+  check("no local total is added to the server amount", !html.includes("24.00"));
 }
 
 // ---------------------------------------------------------------------------

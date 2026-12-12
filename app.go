@@ -600,8 +600,9 @@ type Notification struct {
 // Balances stored per service are CUMULATIVE lifetime totals; the summary turns
 // them into a single display-currency total plus per-day accrual figures.
 type EarningsSummary struct {
-	DisplayCurrency string  `json:"displayCurrency"`
-	Total           float64 `json:"total"`
+	Accounts        []AccountBalance `json:"accounts,omitempty"`
+	DisplayCurrency string           `json:"displayCurrency"`
+	Total           float64          `json:"total"`
 	// TotalKnown is false when Total is 0 only because nothing could be priced.
 	// Absent is not zero: the UI must render an em dash, never a fabricated 0.
 	TotalKnown   bool             `json:"totalKnown"`
@@ -625,6 +626,15 @@ type EarningsSummary struct {
 	// FiatCurrencies lists the ECB fiat codes currently available for income CSV
 	// conversion (USD is always included).
 	FiatCurrencies []string `json:"fiatCurrencies,omitempty"`
+}
+
+// AccountBalance lets an owner match an opaque local ID to the server preview.
+type AccountBalance struct {
+	Platform  string  `json:"platform"`
+	AccountID string  `json:"accountId"`
+	Day       string  `json:"day"`
+	Balance   float64 `json:"balance"`
+	Currency  string  `json:"currency"`
 }
 
 // ServiceEarning is one service's latest balance, both native and converted to
@@ -1027,21 +1037,42 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 	// "contributes 0", never a garbage cumulative number.
 	daysBack := int(now.Sub(beforeLastMonthStartTime).Hours()/24) + 7
 
-	// Build per-platform day -> cumulative balance maps, the platform's currency,
+	// Build per-account day -> cumulative balance maps, the account's currency,
 	// and a sorted list of the days it was actually collected.
-	perPlat := map[string]map[string]store.DailyBalance{}
-	perCur := map[string]string{}
-	daysByPlat := map[string][]string{}
+	type series struct{ platform, account string }
+	latestAccounts := map[string]map[string]AccountBalance{}
+	perPlat := map[series]map[string]store.DailyBalance{}
+	perCur := map[series]string{}
+	daysByPlat := map[series][]string{}
 	for _, b := range a.store.ListDailyBalances(daysBack) {
-		if perPlat[b.Platform] == nil {
-			perPlat[b.Platform] = map[string]store.DailyBalance{}
+		key := series{b.Platform, b.AccountID}
+		if b.AccountID != "" {
+			if latestAccounts[b.Platform] == nil {
+				latestAccounts[b.Platform] = map[string]AccountBalance{}
+			}
+			latestAccounts[b.Platform][b.AccountID] = AccountBalance{Platform: b.Platform, AccountID: b.AccountID, Day: b.Day, Balance: b.Balance, Currency: b.Currency}
 		}
-		if _, seen := perPlat[b.Platform][b.Day]; !seen {
-			daysByPlat[b.Platform] = append(daysByPlat[b.Platform], b.Day)
+		if perPlat[key] == nil {
+			perPlat[key] = map[string]store.DailyBalance{}
 		}
-		perPlat[b.Platform][b.Day] = b
-		perCur[b.Platform] = b.Currency
+		if _, seen := perPlat[key][b.Day]; !seen {
+			daysByPlat[key] = append(daysByPlat[key], b.Day)
+		}
+		perPlat[key][b.Day] = b
+		perCur[key] = b.Currency
 	}
+	for _, accounts := range latestAccounts {
+		for _, account := range accounts {
+			summary.Accounts = append(summary.Accounts, account)
+		}
+	}
+	sort.Slice(summary.Accounts, func(i, j int) bool {
+		x, y := summary.Accounts[i], summary.Accounts[j]
+		if x.Platform != y.Platform {
+			return x.Platform < y.Platform
+		}
+		return x.AccountID < y.AccountID
+	})
 	for plat := range daysByPlat {
 		sort.Strings(daysByPlat[plat])
 	}
@@ -1049,7 +1080,7 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 	// asOf carries the cumulative balance forward: the balance on the latest
 	// collected day on or before `day` (ok=false when nothing was collected on or
 	// before that day, i.e. there is no established baseline yet).
-	asOf := func(plat, day string) (store.DailyBalance, bool) {
+	asOf := func(plat series, day string) (store.DailyBalance, bool) {
 		var val store.DailyBalance
 		found := false
 		for _, d := range daysByPlat[plat] {
@@ -1076,17 +1107,17 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 		}
 		return max(0, toDisp-fromDisp)
 	}
-	platformDelta := func(plat, fromDay, toDay string) float64 {
+	platformDelta := func(plat series, fromDay, toDay string) float64 {
 		from, fromOK := asOf(plat, fromDay)
 		to, toOK := asOf(plat, toDay)
 		// A day's accrual needs a previous balance from the same address.
 		// Legacy pool rows have an empty hash.
-		if !fromOK || !toOK || from.PoolAddressHash != to.PoolAddressHash {
+		if !fromOK || !toOK || from.Currency != to.Currency || from.PoolAddressHash != to.PoolAddressHash {
 			return 0
 		}
-		return balanceDelta(from, to, perCur[plat])
+		return balanceDelta(from, to, to.Currency)
 	}
-	sumDelta := func(delta func(plat, fromDay, toDay string) float64, fromDay, toDay string) float64 {
+	sumDelta := func(delta func(plat series, fromDay, toDay string) float64, fromDay, toDay string) float64 {
 		var sum float64
 		for plat := range daysByPlat {
 			sum += delta(plat, fromDay, toDay)
@@ -1105,7 +1136,30 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 	// converted" -- see the TotalKnown assignment below.
 	priced, unpriced := 0, 0
 	latestDay := ""
-	poolHistory := map[string][]store.DailyBalance{}
+	// Keep the configured payout address for the pool's current balance.
+	// Per-account histories also retain intra-day openings and returns to
+	// an earlier address. Old, unassigned rows keep their address periods.
+	poolHistory := map[series][]store.DailyBalance{}
+	activePool := map[string]store.DailyBalance{}
+	for key := range daysByPlat {
+		slug := key.platform
+		if _, pool := collectors.PoolAddressHash(slug, nil); !pool {
+			continue
+		}
+		if _, loaded := activePool[slug]; loaded {
+			continue
+		}
+		activePool[slug] = store.DailyBalance{}
+		creds, err := a.store.GetCredentials(slug)
+		hash, _ := collectors.PoolAddressHash(slug, creds)
+		for _, row := range a.store.ListPoolBalances(slug, daysBack) {
+			k := series{slug, row.AccountID}
+			poolHistory[k] = append(poolHistory[k], row)
+			if err == nil && hash != "" && row.PoolAddressHash == hash {
+				activePool[slug] = row
+			}
+		}
+	}
 	for plat, days := range daysByPlat {
 		if len(days) == 0 {
 			continue
@@ -1116,27 +1170,19 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 		}
 		cur := perCur[plat]
 		bal := perPlat[plat][last].Balance
-		if _, pool := collectors.PoolAddressHash(plat, nil); pool {
-			history := a.store.ListPoolBalances(plat, daysBack)
-			poolHistory[plat] = history
-			creds, err := a.store.GetCredentials(plat)
-			hash, _ := collectors.PoolAddressHash(plat, creds)
-			if err != nil || hash == "" {
+		if active, pool := activePool[plat.platform]; pool {
+			if active.Platform == "" || active.AccountID != plat.account {
 				continue
 			}
-			i := len(history) - 1
-			for i >= 0 && history[i].PoolAddressHash != hash {
-				i--
-			}
-			if i < 0 {
-				continue
-			}
-			cur, bal = history[i].Currency, history[i].Balance
+			cur, bal = active.Currency, active.Balance
+		} else if plat.account == "" && len(latestAccounts[plat.platform]) > 0 {
+			// An unassigned close is not evidence of another current account.
+			continue
 		}
 		if a.exchange.IsPoints(cur) {
 			summary.Points = append(summary.Points, PointsBalance{
-				Platform: plat,
-				Name:     a.serviceName(plat),
+				Platform: plat.platform,
+				Name:     a.serviceName(plat.platform),
 				Balance:  bal,
 				Currency: cur,
 			})
@@ -1176,9 +1222,9 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 	// The first period still needs a baseline from before fromDay. Every pool
 	// figure (Today, Daily, Month) goes through here, so a payout address
 	// changed during a day still counts the new address's later gains.
-	periodDelta := func(plat, fromDay, toDay string) float64 {
-		history, pool := poolHistory[plat]
-		if !pool {
+	periodDelta := func(plat series, fromDay, toDay string) float64 {
+		history := poolHistory[plat]
+		if _, pool := activePool[plat.platform]; !pool {
 			return platformDelta(plat, fromDay, toDay)
 		}
 		// A period is one balance identity (on unMineable, one address in one
@@ -1194,6 +1240,8 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 		haveBaseline := start > 0
 		if haveBaseline {
 			baseline = history[start-1]
+		} else if plat.account != "" && len(history) > 0 && history[0].Day <= toDay {
+			baseline, haveBaseline = history[0], true
 		}
 		last, seen := baseline, haveBaseline
 		var accrued float64
