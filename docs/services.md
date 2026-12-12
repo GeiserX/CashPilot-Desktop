@@ -59,10 +59,11 @@ Services CashPilotClub can deploy and manage automatically via Docker containers
 
 ## Browser Extension / Desktop Only
 
-These services have no Docker image. CashPilotClub lists them in the catalog with signup links and earning estimates.
+CashPilotClub does not deploy these services. Most have no Docker image. A few, such as Blockcast's BEACON, publish their own Docker stack, which you run yourself. CashPilotClub lists them in the catalog with signup links and earning estimates.
 
 | Service | Residential IP | VPS IP | Devices / Acct | Devices / IP | Payout | Status |
 |---------|:-:|:-:|:-:|:-:|--------|--------|
+| [Blockcast (BEACON)](https://app.blockcast.network/?referral-code=GQ5pYd) | ✅ | ❌ | Undocumented | Undocumented | Points only, no token yet | Beta |
 | [Bytebenefit](https://bytebenefit.io/invited?ref=Brl4z3) | ✅ | ❌ | Unlimited | Undocumented | PayPal | Active |
 | [Bytelixir](https://bytelixir.com/r/OYEIRE0VSZBZ) | ✅ | ❌ | Unlimited | 1 | Crypto | Active |
 | [Dawn Internet](https://infrastructure.finance/validator-extension?code=2QLQV97F) | ✅ | ❌ | Unlimited | 1 | Crypto (DAWN) | Active |
