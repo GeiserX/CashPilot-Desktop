@@ -13,7 +13,7 @@ import (
 )
 
 // The GPU miners are the web files byte for byte: SRBMiner-Multi at
-// GeiserX/CashPilot 6111922 (#843), KRig for Pearl on Kryptex Pool at 9b13204 (#841)
+// GeiserX/CashPilot 0705d440 (#1281), KRig for Pearl on Kryptex Pool at 9b13204 (#841)
 // KRig for Quantus on Kryptex Pool, and SRBMiner-Multi for Ravencoin, Ergo, Xelis
 // and Quai on Kryptex Pool. #1163 changed only their rating blocks, not what they
 // run. #1294 changed only rating evidence sources on the six Kryptex files: a source
@@ -22,7 +22,7 @@ import (
 // catalogsync, check the tests below still describe it, and update its sum in the
 // same PR.
 var gpuMinerWebSHA256 = map[string]string{
-	"srbminer-multi":    "c2f6019d7a4b2ee49b38f79c827021b37d181f6f84b8d19b2870634d7c328046",
+	"srbminer-multi":    "01f077cee4391d7da51c6d9dfccc58a024d142aefbf26f454070f13a28694936",
 	"kryptex-pearl":     "c5e9b77dad20ad5947c294e3416bace642965cbea884a87fb48266aa91cac251",
 	"kryptex-quantus":   "fb1674c54157ac34049e908f1abfed6da3f7ac30d7118ab0e6ada5b79191810c",
 	"kryptex-ravencoin": "2821a291ddaea60304a7d77d77a73a340d4c26efbae5225a2a42e8d39aab88e3",
