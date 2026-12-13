@@ -41,9 +41,14 @@ generate:
 
 # services/ is a vendored copy of the CashPilot web catalog; catalog-overlay/ holds
 # the Desktop-only deltas. Set SRC=../CashPilot to use a local checkout.
+# Both then run the referral text lint (vendored from the web repository) on
+# services/: beside a referral link the catalog names no other way to the provider.
 catalog-sync:
-	@# Also vendors app/procnet.py and app/importers/sources.yml byte for byte.
+	@# Also vendors app/procnet.py, app/importers/sources.yml and
+	@# scripts/referral_text_lint.py byte for byte.
 	go run ./cmd/catalogsync $(if $(SRC),-src $(SRC),)
+	python3 scripts/referral_text_lint.py services
 
 catalog-check:
 	go run ./cmd/catalogsync -check $(if $(SRC),-src $(SRC),)
+	python3 scripts/referral_text_lint.py services
