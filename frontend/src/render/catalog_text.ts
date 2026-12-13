@@ -15,10 +15,10 @@
 //     "text (https://...)". A provider with a referral link shows only that link,
 //     exactly as the catalog has it, because a plain link beside it lets a new
 //     user sign up without the code (render/details.ts hasReferralLink). Any other
-//     provider shows plain https addresses on the exact hosts it declares. Link
-//     text is an allowlist too (LINK_TEXT): words only, so it can never carry an
-//     address. Both are matched on the raw string, never after a URL parser has
-//     normalised it.
+//     provider shows plain https addresses on the exact hosts it declares. The
+//     href is matched on the raw string, never after a URL parser has normalised
+//     it. Link text is the catalog's own prose and shows as written; the catalog
+//     lint (scripts/catalog_referral_lint.mjs) keeps addresses out of it.
 //
 // Why not the browser's DOMParser: render/ must run in Node for the checks
 // (CLAUDE.md), and a DOM shim there would test a different parser from the one the
@@ -153,38 +153,22 @@ export function shownAddress(href: string, owner: TextOwner | null | undefined):
   return host && ownHosts(owner).includes(host) ? href : "";
 }
 
-// Link text the author may keep: letters, each with the marks that sit
-// on it, ASCII digits, spaces, apostrophes and hyphens. No dot of any kind, no ":",
-// "/", "@" or "\", so no text can pass for an address (a look-alike host, a
-// homograph, punycode, an IP, "user@"). Left out on purpose: modifier letters (Lm,
-// such as the colon-like U+02D0), digits other than 0-9 (such as "⒈" with its own
-// full stop, or "⅟" with its own slash), a mark with no letter under it, and the
-// marks that draw a slash or a line across a letter or draw nothing at all.
-const LINK_TEXT =
-  /^(?:[\p{Lu}\p{Ll}\p{Lt}\p{Lo}](?:(?![\u0334-\u0338\u034F\u20D2-\u20D6\u20D8-\u20DA\u20E5-\u20E6\u20EA-\u20EB\uFE00-\uFE0F\u{E0100}-\u{E01EF}])[\p{Mn}\p{Mc}])*|[0-9 '’-])+$/u;
-
 /**
- * One link as words. Text LINK_TEXT allows stays, followed by "(address)" when
- * shownAddress allows one. Any other text is replaced by the shown address, or
- * dropped when none shows, except that text which is exactly the shown address
- * without "https://" stays as written. "" means the link draws nothing.
+ * One link as words: its text as the catalog wrote it, followed by "(address)" when
+ * shownAddress allows one. Link text is the catalog author's prose, like the text
+ * around the link, so it shows as written; the href is what is checked. Text that is
+ * already the address without "https://" is not repeated.
  */
 function linkWords(text: string, href: string | undefined, owner: TextOwner | null | undefined): string {
-  const words = text.trim().replace(/\s+/g, " ");
   const address = href === undefined ? "" : shownAddress(href, owner);
+  const words = text.trim();
   // A referral link with no words (an image, only spaces) still shows its address,
-  // in brackets so text written right beside it can never run into the code: it
-  // must never vanish because its label did. Any other empty link draws nothing.
+  // in brackets so text right beside it never runs into the code: it must never
+  // vanish because its label did. Any other empty link draws nothing.
   if (!words) return owner && hasReferralLink(owner) && address ? `(${address})` : "";
-  let body: string;
-  if (address.startsWith("https://") && words === address.slice("https://".length)) body = words;
-  else if (LINK_TEXT.test(words)) body = address ? `${words} (${address})` : words;
-  else body = address;
-  if (!body) return "";
-  // Keep the spaces around the link, or its words run into the text beside it.
-  const lead = text.length - text.trimStart().length;
-  const trail = text.length - text.trimEnd().length;
-  return text.slice(0, lead) + body + text.slice(text.length - trail);
+  const repeats = !address || words === address || words === address.replace(/^https:\/\//, "");
+  const end = text.trimEnd().length;
+  return text.slice(0, end) + (repeats ? "" : ` (${address})`) + text.slice(end);
 }
 
 /**
@@ -235,54 +219,17 @@ function asciiLower(value: string): string {
 export function catalogText(input: string, owner?: TextOwner | null): string {
   const n = input.length;
   const lower = asciiLower(input);
-  // The output as pieces, joined once at the end: trimming the end of one long
-  // string after every dropped link would copy it each time.
-  const out: string[] = [];
-  const last = () => out[out.length - 1] ?? "";
+  let out = "";
   let link: { text: string; href: string | undefined } | null = null;
-  // A link that draws nothing leaves one space where there was any, never two, and
-  // none after "(" or "[", at the start, or before closing punctuation, so the prose
-  // reads "(same as)." and not "(same as )." or "( )".
-  let dropped: { space: boolean } | null = null;
-  const append = (value: string) => {
-    if (dropped && value) {
-      const rest = value.trimStart();
-      const space = dropped.space || rest.length < value.length;
-      if (!rest) {
-        dropped.space = space;
-        return;
-      }
-      if (space && out.length && !/[([]$/.test(last()) && !/^[)\].,;:!?]/.test(rest)) out.push(" ");
-      value = rest;
-      dropped = null;
-    }
-    if (value) out.push(value);
-  };
   const emit = (value: string) => {
     if (link) link.text += value;
-    else append(value);
+    else out += value;
   };
   const closeLink = () => {
     if (!link) return;
     const open = link;
     link = null;
-    const words = linkWords(open.text, open.href, owner);
-    if (words) {
-      append(words);
-    } else {
-      let space = /\s/.test(open.text) || Boolean(dropped?.space);
-      while (out.length) {
-        const piece = last();
-        const trimmed = piece.trimEnd();
-        if (trimmed.length < piece.length) space = true;
-        if (trimmed) {
-          out[out.length - 1] = trimmed;
-          break;
-        }
-        out.pop();
-      }
-      dropped = { space };
-    }
+    out += linkWords(open.text, open.href, owner);
   };
   // The end of a comment or bogus comment that starts at `from`, or -1 at EOF.
   const bogusEnd = (from: number) => {
@@ -360,7 +307,7 @@ export function catalogText(input: string, owner?: TextOwner | null): string {
   // A "<" kept as text can meet a letter from the next text once a tag between them
   // is gone ("<" + "<a>x" reads "<x"). Part them, so the result never reads as a tag
   // even to a caller that forgets to escape it.
-  return out.join("").replace(/<(?=[a-zA-Z!/?])/g, "< ");
+  return out.replace(/<(?=[a-zA-Z!/?])/g, "< ");
 }
 
 /**

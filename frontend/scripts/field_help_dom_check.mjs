@@ -19,7 +19,7 @@ const [dist = "dist"] = process.argv.slice(2);
 assert.ok(process.env.CHROME_BIN, "Set CHROME_BIN to your Chromium executable.");
 
 function scenario() {
-  const description = "Your Repocket API key — sign in to Repocket, open Bandwidth sharing, and copy the API key shown under Use this API key with Docker (this is NOT your account password). The key is on <a href=\"https://app.repocket.com/dashboard/bandwidth\" onclick=\"window.clicked=1\">repocket.com</a>; sign up with <a href=\"https://link.repocket.com/r/b1zMxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\">this link</a> <a href=\"javascript:window.clicked=2\">x</a> <script>window.clicked=3<\/script>"; // <\/ keeps the inline <script> it is drawn into open
+  const description = "Your Repocket API key — sign in to Repocket, open Bandwidth sharing, and copy the API key shown under Use this API key with Docker (this is NOT your account password). The key is on <a href=\"https://app.repocket.com/dashboard/bandwidth\" onclick=\"window.clicked=1\">the dashboard</a>; sign up with <a href=\"https://link.repocket.com/r/b1zMxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\">this link</a> <a href=\"javascript:window.clicked=2\">x</a> <script>window.clicked=3<\/script>"; // <\/ keeps the inline <script> it is drawn into open
   const state = {
     config: { firstRunComplete: true, displayCurrency: "USD" }, deployments: [], notifications: [],
     runtime: { available: true, nativeAvailable: false, message: "" },
@@ -65,9 +65,9 @@ function scenario() {
       typed: field.value.length > 0,
       placeholderEmpty: field.placeholder === "",
       shown: getComputedStyle(help).display !== "none" && getComputedStyle(help).visibility !== "hidden" && h.height > 0 && h.width > 0,
-      // Beside a referral link only that link shows, unchanged; the plain link and its "repocket.com" text are gone.
+      // Beside a referral link only that link's address shows, unchanged; the plain link keeps its words and adds no address.
       address: help.textContent.includes("this link (https://link.repocket.com/r/b1zMxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx)")
-        && !help.textContent.includes("repocket.com;") && !help.textContent.includes("app.repocket.com"),
+        && help.textContent.includes("on the dashboard;") && !help.textContent.includes("app.repocket.com"),
       belowInput: h.top >= i.bottom - 0.5,
       aboveSecretHint: h.bottom <= s.top + 0.5,
       insideCard: h.left >= c.left - 0.5 && h.right <= c.right + 0.5,

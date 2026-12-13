@@ -352,8 +352,7 @@ check("hostile guidance renders as one help line", /<small class="field-help">[^
 check("no tag from the guidance reaches the card",
   !/<(a|b|i|img|script)\b/i.test(hostileHelp) && !/\bon(click|error)=/i.test(hostileHelp), hostileHelp);
 check("no unsafe scheme is shown", !/javascript:|data:text/i.test(hostileHelp), hostileHelp);
-// Link text with quotes is not words, so the address that shows replaces it.
-check("the safe https address is shown in place of the link text", helpOf(hostileHelp, "K").includes("and https://ok.example/page") && !helpOf(hostileHelp, "K").includes("quoted"), hostileLine);
+check("the safe https address is shown after the link text", helpOf(hostileHelp, "K").includes("&quot;quoted&quot; page (https://ok.example/page)"), hostileLine);
 check("and no anchor tag survives into the card", !rp.includes("<a "), rp);
 check("nor a stray href attribute", !rp.includes("href="), rp);
 

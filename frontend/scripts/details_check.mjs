@@ -169,8 +169,9 @@ check(
   hint,
 );
 check(
-  "beside a referral link, the hint drops a plain link to the provider, text included",
-  !hint.includes("honeygain.com"),
+  // Its text is the catalog's own words and shows as written; the catalog lint keeps addresses out of it.
+  "beside a referral link, a plain link to the provider adds no address",
+  !hint.includes("https://") && !hint.includes("(dashboard.honeygain.com"),
   hint,
 );
 
@@ -208,8 +209,7 @@ check(
 );
 check(
   "a hint never carries the link's markup, handler or unsafe scheme",
-  // The second link's text holds quotes, which link text may not, and its address is refused, so it draws nothing.
-  !/<a\b|href=|onclick|javascript:|here/i.test(dashboardHint) && dashboardHint.includes("this link (https://link.repocket.com/b1zM) or."),
+  !/<a\b|href=|onclick|javascript:/i.test(dashboardHint) && dashboardHint.includes("this link (https://link.repocket.com/b1zM) or &quot;here&quot;."),
   dashboardHint,
 );
 

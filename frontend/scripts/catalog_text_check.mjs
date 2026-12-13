@@ -11,9 +11,9 @@
 //   3. A provider with a referral link shows one address: its signup URL, when the
 //      href equals it byte for byte. Nothing else, so no plain link beside it lets a
 //      new user sign up without the code.
-//   4. Link text is words only (letters, marks, digits, spaces, ' ’ -). Any other
-//      text is replaced by the shown address, or dropped, so it never carries an
-//      address the rules refuse.
+//   4. Link text is the catalog author's prose and shows as written; only the href
+//      decides what address shows. A referral link never vanishes, even with no
+//      words. scripts/catalog_referral_lint.mjs keeps addresses out of the text.
 //
 // The catalog part checks every link in the real catalog (the service files and
 // every translation in services/_i18n) against an oracle computed here from the
@@ -58,23 +58,6 @@ function expect(name, input, owner, expected) {
 // ---------------------------------------------------------------------------
 expect("the referral link shows unchanged beside its text", 'Sign up with <a href="https://link.repocket.com/b1zM">this link</a>.', repocket, "Sign up with this link (https://link.repocket.com/b1zM).");
 expect("the referral link written as its own text shows once", 'Sign up with <a href="https://link.repocket.com/b1zM">link.repocket.com/b1zM</a>', repocket, "Sign up with link.repocket.com/b1zM");
-// Link text that only looks like words: Unicode letters, marks and digits that
-// draw a dot, a slash or a colon. Each is refused, so with a refused href it draws
-// nothing, and beside an allowed one it is replaced by the address.
-for (const [name, text] of [
-  ["a combining dot and slash after a space", "evil \u0323com\u0338signup"],
-  ["digits with a full stop", "\u2488\u2489\u248a\u248b"],
-  ["a modifier colon and fraction slashes", "https\u02d0\u215f\u215fevil \u0323com"],
-  ["fullwidth digits with dots below", "\uff11\uff19\uff12\u0323\uff10\u0323\uff12\u0323\uff11"],
-  ["a slash overlay on a letter", "evil\u0338com"],
-  ["a reverse solidus overlay", "evil\u20e5com"],
-  ["an invisible mark", "evil\u034fcom"],
-  ["a variation selector", "evil\ufe00com"],
-  ["mathematical digits", "\u{1d7cf}\u{1d7d7}\u{1d7d0}"],
-]) {
-  expect(`link text with ${name} is refused`, `a <a href="https://evil.example/x">${text}</a> b`, plain, "a b");
-  expect(`link text with ${name} becomes the shown address`, `<a href="https://idlepay.io/x">${text}</a>`, plain, "https://idlepay.io/x");
-}
 // Words in other scripts stay, marks on their letters included.
 for (const [name, text] of [
   ["accented letters", "Café ñandú"],
@@ -87,20 +70,17 @@ for (const [name, text] of [
   ["ASCII digits", "step 2"],
 ]) expect(`link text in ${name} stays`, `<a href="https://idlepay.io/x">${text}</a>`, plain, `${text} (https://idlepay.io/x)`);
 // A referral URL that is not https is never cut as if it were: its label is not
-// its address without "https://", so the label is replaced by the URL.
+// its address without "https://", so the URL is added after it.
 expect("an http referral URL is never cut by https's length", '<a href="http://ref.example/c">ef.example/c</a>',
-  { website: "http://ref.example", referral: { signupUrl: "http://ref.example/c", code: "c" }, cashout: { dashboardUrl: "" } }, "http://ref.example/c");
+  { website: "http://ref.example", referral: { signupUrl: "http://ref.example/c", code: "c" }, cashout: { dashboardUrl: "" } }, "ef.example/c (http://ref.example/c)");
 // The catalog's referral URL is compared once trimmed, as everywhere else reads it.
 expect("a referral URL with spaces around it in the catalog still shows", 'Sign up with <a href="https://link.repocket.com/b1zM">this link</a>.',
   { ...repocket, referral: { ...repocket.referral, signupUrl: " https://link.repocket.com/b1zM \n" } }, "Sign up with this link (https://link.repocket.com/b1zM).");
 expect("a referral link with only an image keeps its address", 'Sign up with <a href="https://link.repocket.com/b1zM"><img alt="Sign up" src="logo.png"></a>.', repocket, "Sign up with (https://link.repocket.com/b1zM).");
 expect("a referral link with only spaces keeps its address", 'Sign up with <a href="https://link.repocket.com/b1zM"> </a>.', repocket, "Sign up with (https://link.repocket.com/b1zM).");
 expect("an empty referral link never runs into the text beside it", 'x<a href="https://link.repocket.com/b1zM"></a>y', repocket, "x(https://link.repocket.com/b1zM)y");
-expect("a link with only an image and a refused href draws nothing", 'Sign up with <a href="https://evil.example/x"><img src="x.png"></a>.', repocket, "Sign up with.");
+expect("a link with only an image and a refused href draws nothing", 'Sign up with <a href="https://evil.example/x"><img src="x.png"></a>.', repocket, "Sign up with .");
 expect("the referral link written with references shows unchanged", '<a href="https://link.repocket.com/b1z&#77;">here</a>', repocket, "here (https://link.repocket.com/b1zM)");
-expect("a label holding a URL is replaced by the referral URL, shown once",
-  '<a href="https://link.repocket.com/b1zM">Open https://link.repocket.com/b1zM</a>', repocket, "https://link.repocket.com/b1zM");
-expect("so is a label ending a sentence", '<a href="https://link.repocket.com/b1zM">open link.repocket.com/b1zM.</a>', repocket, "https://link.repocket.com/b1zM");
 // The equality is the whole referral check: a code in a query, a "%" or a ":" is
 // part of the URL the catalog wrote, never a reason to drop the referral link.
 const queryReferral = { website: "https://idlepay.io", referral: { signupUrl: "https://idlepay.io/?ref=5896D60E&lt=2", code: "5896D60E" }, cashout: { dashboardUrl: "" } };
@@ -148,7 +128,7 @@ expect("the root may show", '<a href="https://idlepay.io/">here</a>', plain, "he
 expect("without the service it belongs to, no address shows", '<a href="https://idlepay.io/help">here</a>', null, "here");
 expect("link text that is the shown address without https:// shows once, as written",
   '<a href="https://idlepay.io/help">idlepay.io/help</a>', plain, "idlepay.io/help");
-expect("a query refuses a plain href", '<a href="https://idlepay.io/?ref=5896D60E">idlepay.io/?ref=5896D60E</a>', plain, "");
+expect("a query refuses a plain href", '<a href="https://idlepay.io/?ref=5896D60E">idlepay.io/?ref=5896D60E</a>', plain, "idlepay.io/?ref=5896D60E");
 expect("single-quoted hrefs and extra attributes are read", "<a href='https://idlepay.io/x' target='_blank'>here</a>", plain, "here (https://idlepay.io/x)");
 expect("references in an href are decoded before the match", '<a href="https:&#47;&#x2F;idlepay.io&#47;x">here</a>', plain, "here (https://idlepay.io/x)");
 expect("&amp; decodes to a & a plain href refuses", '<a href="https://idlepay.io/k&amp;b">here</a>', plain, "here");
@@ -202,35 +182,16 @@ expect("a declared host with a port declares nothing", '<a href="https://idlepay
 expect("another tenant of a shared host is refused", '<a href="https://other.github.io/app/x">here</a>', tenant, "here");
 
 // ---------------------------------------------------------------------------
-// Rule 4: link text is words only. Anything else is replaced by the shown
-// address, or dropped with its spacing, so it never carries an address.
+// Rule 4: link text shows as written; the href alone decides the address.
 // ---------------------------------------------------------------------------
-// Text that would pass for an address: each is replaced by the address that shows.
-const spoofs = [
-  "//evil.example/x", "https:evil.example/x", "bücher.example/signup", "repocket.сom", "evil.xn--p1ai",
-  "«repocket.com»", "→repocket.com/signup", "at:repocket.com/signup", "192.0.2.1/signup", "user@evil.example/signup",
-  "idlepay.io/x/", "HTTP://www.idlepay.io/x", "idlepay.io/x evil.example", "x。evil。example",
-];
-for (const spoof of spoofs) {
-  expect(`link text ${JSON.stringify(spoof)} becomes the shown address`, `<a href="https://idlepay.io/x">${spoof}</a>`, plain, "https://idlepay.io/x");
-}
-for (const spoof of ["http://link.repocket.com/b1zM", "www.link.repocket.com/b1zM/", "link.repocket.com/b1zM?x=1", "LINK.repocket.com/b1zM"]) {
-  expect(`referral: link text ${JSON.stringify(spoof)} becomes the referral URL`, `<a href="https://link.repocket.com/b1zM">${spoof}</a>`, repocket, "https://link.repocket.com/b1zM");
-}
 expect("words stay, with the address after them", '<a href="https://idlepay.io/x">l\'écran de Bitping’s co-op 2</a>', plain, "l'écran de Bitping’s co-op 2 (https://idlepay.io/x)");
 expect("Korean words stay", '<a href="https://idlepay.io/x">대시보드</a>에서', plain, "대시보드 (https://idlepay.io/x)에서");
 expect("words without an address stay", '<a href="javascript:x">open the app</a>', plain, "open the app");
-expect("referral card: a home link whose text is its URL is dropped", 'Visit <a href="https://repocket.com/">https://repocket.com/</a> today', repocket, "Visit today");
-expect("referral card: a bare home domain as link text is dropped", '(same as <a href="https://app.repocket.com/dashboard/share-internet">repocket.com</a>).', repocket, "(same as).");
-expect("a dropped link inside brackets leaves no space", '( <a href="https://evil.example/">evil.example</a> )', plain, "()");
-expect("a dropped link at the start leaves no space", '<a href="https://evil.example/">evil.example</a> next', plain, "next");
-expect("two dropped links leave one space", 'a <a href="https://evil.example/">evil.example</a> <a href="https://evil.example/">x.y</a> b', plain, "a b");
-expect("a dropped link before a comma", 'see <a href="https://evil.example/">evil.example</a>, then', plain, "see, then");
-expect("a dropped glued link keeps its neighbours apart only where they were", 'a<a href="https://evil.example/">evil.example</a>b', plain, "ab");
-expect("plain: link text the same as the shown address shows once", '(same as <a href="https://nodes.bitping.com">nodes.bitping.com</a>).',
+expect("link text the same as the shown address shows once", '(same as <a href="https://nodes.bitping.com">nodes.bitping.com</a>).',
   { website: "https://bitping.com", referral: { signupUrl: "", code: "" }, cashout: { dashboardUrl: "https://nodes.bitping.com" } }, "(same as nodes.bitping.com).");
-expect("without a service, an address in link text is dropped", '<a href="https://idlepay.io/x">idlepay.io/x</a>', null, "");
-expect("an empty link draws nothing", 'a <a href="https://idlepay.io/x"> </a> b', plain, "a b");
+expect("link text that is the full shown address shows once", '<a href="https://idlepay.io/x">https://idlepay.io/x</a>', plain, "https://idlepay.io/x");
+expect("a refused href adds nothing to its text", 'see <a href="https://evil.example/x">the page</a>.', plain, "see the page.");
+expect("an empty plain link draws nothing", 'a <a href="https://idlepay.io/x"> </a> b', plain, "a  b");
 
 // ---------------------------------------------------------------------------
 // Rule 1: hostile markup becomes text, and only text.
@@ -239,12 +200,12 @@ const markup = [
   ["onclick on the link", '<a href="https://idlepay.io/x" onclick="alert(1)">ok</a>', "ok (https://idlepay.io/x)"],
   ["onclick before href", '<a onclick="alert(1)" href="https://idlepay.io/x">ok</a>', "ok (https://idlepay.io/x)"],
   ["a quote and a tag in the href's query", '<a href="https://idlepay.io/x?q=&quot;><img src=x onerror=alert(1)>">t</a>', "t"],
-  ["a quote that ends the href early", '<a href="https://idlepay.io/a"b>c">t</a>', "https://idlepay.io/a"],
+  ["a quote that ends the href early", '<a href="https://idlepay.io/a"b>c">t</a>', 'c">t (https://idlepay.io/a)'],
   ["> inside a quoted attribute", '<a title="a>b" href="https://idlepay.io/x">t<b onmouseover="alert(1)">bold</b></a>', "tbold (https://idlepay.io/x)"],
   ["a nested link", '<a href="https://idlepay.io/x"><a href="javascript:alert(1)">inner</a></a>', "inner"],
   ["a script body", "<img src=x onerror=alert(1)>text<script>alert(1)</script>", "text"],
   ["a style body", "a<style>body{display:none}</style>b", "ab"],
-  ["quotes and references in link text", '<a href="https://idlepay.io/x">a "quoted" <i>text</i> &lt;tag&gt;</a>', "https://idlepay.io/x"],
+  ["quotes and references in link text", '<a href="https://idlepay.io/x">a "quoted" <i>text</i> &lt;tag&gt;</a>', 'a "quoted" text &lt;tag&gt; (https://idlepay.io/x)'],
   ["a < kept as text before a tag", "<<b>x", "< x"],
   ["a < kept as text before an end tag", "<</b>/x", "< /x"],
   ["an unclosed tag at the end", "safe <img src=x onerror=alert(1)", "safe "],
@@ -328,8 +289,8 @@ const shapes = {
   "dots then a letter in a link": (k) => '<a href="javascript:x">' + ".".repeat(20000 * k) + "x</a>",
   "a long plain href": (k) => '<a href="https://idlepay.io/' + "a/".repeat(10000 * k) + '!">t</a>',
   "many words in a link": (k) => '<a href="https://app.repocket.com/dashboard/x">' + "x ".repeat(10000 * k) + "</a>",
-  "many dropped links": (k) => '<a href="https://evil.example/">x.y</a> '.repeat(600 * k),
-  "words between dropped links": (k) => 'word <a href="https://evil.example/">x.y</a> '.repeat(500 * k),
+  "many refused links": (k) => '<a href="https://evil.example/">x.y</a> '.repeat(600 * k),
+  "words between refused links": (k) => 'word <a href="https://evil.example/">x.y</a> '.repeat(500 * k),
   "letters before a style": (k) => "İ".repeat(20000 * k) + "<style>x</style>",
 };
 for (const [name, shape] of Object.entries(shapes)) {
@@ -447,34 +408,8 @@ const bare = (value) => {
   } catch { return ""; }
 };
 
-/**
- * The host a word names when it reads as an address, written here without the
- * renderer's helpers: a word with "://", or a bare host[/path] whose last label is
- * two letters or more. "" when it is not an address.
- */
-function wordHost(word) {
-  const core = word.replace(/^[()[\]{}<>"'.,;:!?]+/, "").replace(/[()[\]{}<>"'.,;:!?]+$/, "");
-  if (core.includes("://")) {
-    // The URL runs from its scheme to the first character no URL holds unescaped.
-    const url = core.match(/[a-z][a-z0-9+.-]*:\/\/[^\s()<>"'\[\]{}]*/i)?.[0] || core;
-    try { return new URL(url).hostname.toLowerCase() || "?"; } catch { return "?"; }
-  }
-  const host = (core.match(/^[A-Za-z0-9.-]+/) || [""])[0].replace(/\.+$/, "").toLowerCase();
-  const labels = host.split(".");
-  if (labels.length < 2 || labels.some((label) => !/^[a-z0-9-]+$/.test(label))) return "";
-  return /^[a-z]{2,}$/.test(labels[labels.length - 1]) ? host : "";
-}
-
-/** The address inside a word: from its scheme to the first bracket or quote, or the word less its edge punctuation. */
-function addressPart(word) {
-  const url = word.match(/https?:\/\/[^\s()<>"']*/i);
-  // A bare address ends at the first character that is not printable ASCII: "link.x/y에서".
-  const bareWord = (word.replace(/^[("']+/, "").match(/^[\x21-\x7e]+/) || [""])[0];
-  return url ? url[0].replace(/[.,;:!?\]}]+$/, "") : bareWord.replace(/[().,;:!?"'\]}]+$/g, "");
-}
-
 /** The rule invariants on one output, for a service from the catalog. */
-function invariants(where, out, service, input, authorAddresses = true) {
+function invariants(where, out, service, input) {
   check(`${where}: no tag`, !/<[a-zA-Z!/?]/.test(out), out);
   check(`${where}: no handler`, !/\bon[a-z]+\s*=/i.test(out), out);
   const rule = oracle(service);
@@ -502,22 +437,7 @@ function invariants(where, out, service, input, authorAddresses = true) {
     check(`${where}: ${address} is on a host the YAML declares`, rule.hosts.has(url.hostname.toLowerCase()), `${[...rule.hosts]} | ${out}`);
     check(`${where}: ${address} does not repeat the word before it`, bare(before.replace(/[().,;:!?"']+$/, "")) !== bare(address), out);
   }
-  // Every address-like word anywhere in the output, link text included. A word the
-  // author wrote outside every link may show once for each time it was written
-  // there, as that exact word; everything else must pass the rule. Exempting a host
-  // because the author named it would let a link text carry it a second time.
-  const split = (text) => text.split(/[\s<>"']+/).filter(Boolean);
-  const authorWords = new Map();
-  if (authorAddresses) for (const word of split(input.replace(/<a\b[^>]*>[\s\S]*?<\/a\s*>/gi, " "))) authorWords.set(word, (authorWords.get(word) || 0) + 1);
-  for (const word of split(out)) {
-    const host = wordHost(word);
-    if (!host) continue;
-    const allowed = rule.referral ? bare(addressPart(word)) === bare(referral) : rule.hosts.has(host);
-    if (allowed) continue;
-    const left = authorWords.get(word) || 0;
-    if (left > 0) { authorWords.set(word, left - 1); continue; }
-    check(`${where}: ${word} in the text is the author's own or passes the rule`, false, `${rule.referral ? referral : [...rule.hosts]} | ${out}`);
-  }
+
 }
 
 let linksSeen = 0;
@@ -583,8 +503,6 @@ const random = mulberry32(20261213);
 const pick = (list) => list[Math.floor(random() * list.length)];
 const realLinks = texts.flatMap((item) => (item.text.match(/<a\b[^>]*>[\s\S]*?<\/a\s*>/gi) || []).map((link) => ({ slug: item.slug, link })));
 // Plain words never start with "on", so a handler in the output can only come from a tag.
-// No plain word reads as an address either, so the fuzz exempts none: every
-// address in its output must pass the rule, whichever link or tag it came from.
 const words = ["word", "İstanbul", "<", ">", '"', "'", "=", "&", "&#38;", "&lt;", "-->", "--!>", "]]>", " ", "x.y", "-"];
 const evilText = () => pick(["https://evil.example/x", "evil.example/x?ref=1", "//evil.example/x", "user@evil.example", "repocket.сom", "app.repocket.com/r/x", "idlepay.io/?ref=OTHER"]);
 const tags = [
@@ -596,7 +514,7 @@ const tags = [
   () => `<![CDATA[ a>b ]]>`, () => `<?x y?>`, () => `</ x>`,
   () => `<script>alert(1)</script>`, () => `<style>b{}</style>`, () => `<SCRIPT>x</SCRIPT>`,
   () => `<a href="https://app.repocket.com/dashboard/&#x77;allet">`,
-  // Address-like text inside links, closed, unclosed, and after a link that never closes.
+  // Address-like text inside links: closed, unclosed, and behind a quoted ">".
   () => `<a href="${pick(["https://evil.example/", "javascript:x", "https://app.repocket.com/dashboard/wallet"])}">${evilText()}</a>`,
   () => `<a href="https://evil.example/">see ${evilText()}`,
   () => `<a title='x>y'>${evilText()}</a>`,
@@ -616,7 +534,7 @@ for (let round = 0; round < 3000; round++) {
   const input = parts.join(" ");
   const out = stripHtml(input, service);
   fuzzCases++;
-  invariants(`fuzz ${round}`, out, service, input, false);
+  invariants(`fuzz ${round}`, out, service, input);
   if (failures - failuresBeforeFuzz > 50) break;
 }
 check("the fuzz ran every case", fuzzCases === 3000, `${fuzzCases} cases`);
