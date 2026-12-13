@@ -32,6 +32,9 @@ func shortHome(t *testing.T) string {
 	for _, key := range []string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "COLIMA_HOME", "XDG_RUNTIME_DIR"} {
 		t.Setenv(key, "")
 	}
+	// An empty runtime dir, not an unset one: unset falls back to /run/user/<uid>
+	// on Linux, where a real rootless Docker or Podman socket could answer.
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	t.Setenv("HOME", home)
 	saved := DefaultSocket
 	DefaultSocket = filepath.Join(home, "default.sock")

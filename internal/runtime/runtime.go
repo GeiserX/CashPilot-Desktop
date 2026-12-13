@@ -1040,13 +1040,21 @@ func (p *DockerProvider) removeWith(ctx context.Context, cli *client.Client, slu
 	}
 	for _, volume := range plan.Volumes {
 		if _, err := cli.VolumeRemove(ctx, volume.Source, client.VolumeRemoveOptions{Force: true}); err != nil {
-			if cerrdefs.IsNotFound(err) {
+			if volumeGone(err) {
 				continue
 			}
 			return fmt.Errorf("%s: %w", i18n.T("go.runtime.deploy.volumeDeleteFailed", "volume", volume.Source), err)
 		}
 	}
 	return nil
+}
+
+// volumeGone reports whether a VolumeRemove error means the volume no longer
+// exists, so there is nothing left to delete. The Engine answers 404 for a
+// missing volume driver too, and then the data is still on disk, so a 404 alone
+// is not enough: only the volume store's own "no such volume" counts.
+func volumeGone(err error) bool {
+	return cerrdefs.IsNotFound(err) && strings.Contains(err.Error(), "no such volume")
 }
 
 // maxLogBytes caps how much of a container's log stream Logs reads into memory.
