@@ -58,6 +58,41 @@ function expect(name, input, owner, expected) {
 // ---------------------------------------------------------------------------
 expect("the referral link shows unchanged beside its text", 'Sign up with <a href="https://link.repocket.com/b1zM">this link</a>.', repocket, "Sign up with this link (https://link.repocket.com/b1zM).");
 expect("the referral link written as its own text shows once", 'Sign up with <a href="https://link.repocket.com/b1zM">link.repocket.com/b1zM</a>', repocket, "Sign up with link.repocket.com/b1zM");
+// Link text that only looks like words: Unicode letters, marks and digits that
+// draw a dot, a slash or a colon. Each is refused, so with a refused href it draws
+// nothing, and beside an allowed one it is replaced by the address.
+for (const [name, text] of [
+  ["a combining dot and slash after a space", "evil \u0323com\u0338signup"],
+  ["digits with a full stop", "\u2488\u2489\u248a\u248b"],
+  ["a modifier colon and fraction slashes", "https\u02d0\u215f\u215fevil \u0323com"],
+  ["fullwidth digits with dots below", "\uff11\uff19\uff12\u0323\uff10\u0323\uff12\u0323\uff11"],
+  ["a slash overlay on a letter", "evil\u0338com"],
+  ["a reverse solidus overlay", "evil\u20e5com"],
+  ["an invisible mark", "evil\u034fcom"],
+  ["a variation selector", "evil\ufe00com"],
+  ["mathematical digits", "\u{1d7cf}\u{1d7d7}\u{1d7d0}"],
+]) {
+  expect(`link text with ${name} is refused`, `a <a href="https://evil.example/x">${text}</a> b`, plain, "a b");
+  expect(`link text with ${name} becomes the shown address`, `<a href="https://idlepay.io/x">${text}</a>`, plain, "https://idlepay.io/x");
+}
+// Words in other scripts stay, marks on their letters included.
+for (const [name, text] of [
+  ["accented letters", "Café ñandú"],
+  ["a decomposed accent", "Cafe\u0301"],
+  ["Cyrillic", "Зарегистрироваться"],
+  ["Devanagari", "साइन अप करें"],
+  ["Arabic", "سجّل الآن"],
+  ["Vietnamese", "Đăng ký ngay"],
+  ["Japanese", "登録する"],
+  ["ASCII digits", "step 2"],
+]) expect(`link text in ${name} stays`, `<a href="https://idlepay.io/x">${text}</a>`, plain, `${text} (https://idlepay.io/x)`);
+// A referral URL that is not https is never cut as if it were: its label is not
+// its address without "https://", so the label is replaced by the URL.
+expect("an http referral URL is never cut by https's length", '<a href="http://ref.example/c">ef.example/c</a>',
+  { website: "http://ref.example", referral: { signupUrl: "http://ref.example/c", code: "c" }, cashout: { dashboardUrl: "" } }, "http://ref.example/c");
+// The catalog's referral URL is compared once trimmed, as everywhere else reads it.
+expect("a referral URL with spaces around it in the catalog still shows", 'Sign up with <a href="https://link.repocket.com/b1zM">this link</a>.',
+  { ...repocket, referral: { ...repocket.referral, signupUrl: " https://link.repocket.com/b1zM \n" } }, "Sign up with this link (https://link.repocket.com/b1zM).");
 expect("a referral link with only an image keeps its address", 'Sign up with <a href="https://link.repocket.com/b1zM"><img alt="Sign up" src="logo.png"></a>.', repocket, "Sign up with (https://link.repocket.com/b1zM).");
 expect("a referral link with only spaces keeps its address", 'Sign up with <a href="https://link.repocket.com/b1zM"> </a>.', repocket, "Sign up with (https://link.repocket.com/b1zM).");
 expect("an empty referral link never runs into the text beside it", 'x<a href="https://link.repocket.com/b1zM"></a>y', repocket, "x(https://link.repocket.com/b1zM)y");
@@ -146,6 +181,10 @@ const refused = [
   ["no slashes", '<a href="https:idlepay.io">idlepay</a>', "idlepay"],
   ["an empty user and a password", '<a href="https://:pw@idlepay.io/x">idlepay</a>', "idlepay"],
   ["a .. segment", '<a href="https://idlepay.io/a/../x">idlepay</a>', "idlepay"],
+  ["a . segment", '<a href="https://idlepay.io/a/./x">idlepay</a>', "idlepay"],
+  ["a NUL reference", '<a href="https://idlepay.io/x&#0;">idlepay</a>', "idlepay"],
+  ["a lone surrogate reference", '<a href="https://idlepay.io/x&#xD800;">idlepay</a>', "idlepay"],
+  ["a reference past Unicode", '<a href="https://idlepay.io/x&#x110000;">idlepay</a>', "idlepay"],
   ["an upper-case host", '<a href="https://IDLEPAY.io/x">idlepay</a>', "idlepay"],
   ["an upper-case scheme", '<a href="HTTPS://idlepay.io/x">idlepay</a>', "idlepay"],
   ["a space before the scheme", '<a href=" https://idlepay.io/x">idlepay</a>', "idlepay"],

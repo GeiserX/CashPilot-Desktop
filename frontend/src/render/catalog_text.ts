@@ -146,17 +146,22 @@ function ownHosts(owner: TextOwner): string[] {
 export function shownAddress(href: string, owner: TextOwner | null | undefined): string {
   if (!owner) return "";
   if (hasReferralLink(owner)) {
-    const referral = owner.referral?.signupUrl || "";
+    const referral = (owner.referral?.signupUrl || "").trim();
     return referral && href === referral ? referral : "";
   }
   const host = plainHost(href);
   return host && ownHosts(owner).includes(host) ? href : "";
 }
 
-// Link text the author may keep: letters, marks, digits, spaces, apostrophes and
-// hyphens. No dot of any kind, no ":", "/", "@" or "\", so no text can pass for an
-// address (a look-alike host, a homograph, punycode, an IP, "user@").
-const LINK_TEXT = /^[\p{L}\p{M}\p{N} '’-]+$/u;
+// Link text the author may keep: letters, each with the marks that sit
+// on it, ASCII digits, spaces, apostrophes and hyphens. No dot of any kind, no ":",
+// "/", "@" or "\", so no text can pass for an address (a look-alike host, a
+// homograph, punycode, an IP, "user@"). Left out on purpose: modifier letters (Lm,
+// such as the colon-like U+02D0), digits other than 0-9 (such as "⒈" with its own
+// full stop, or "⅟" with its own slash), a mark with no letter under it, and the
+// marks that draw a slash or a line across a letter or draw nothing at all.
+const LINK_TEXT =
+  /^(?:[\p{Lu}\p{Ll}\p{Lt}\p{Lo}](?:(?![\u0334-\u0338\u034F\u20D2-\u20D6\u20D8-\u20DA\u20E5-\u20E6\u20EA-\u20EB\uFE00-\uFE0F\u{E0100}-\u{E01EF}])[\p{Mn}\p{Mc}])*|[0-9 '’-])+$/u;
 
 /**
  * One link as words. Text LINK_TEXT allows stays, followed by "(address)" when
@@ -172,7 +177,7 @@ function linkWords(text: string, href: string | undefined, owner: TextOwner | nu
   // must never vanish because its label did. Any other empty link draws nothing.
   if (!words) return owner && hasReferralLink(owner) && address ? `(${address})` : "";
   let body: string;
-  if (address && words === address.slice("https://".length)) body = words;
+  if (address.startsWith("https://") && words === address.slice("https://".length)) body = words;
   else if (LINK_TEXT.test(words)) body = address ? `${words} (${address})` : words;
   else body = address;
   if (!body) return "";
