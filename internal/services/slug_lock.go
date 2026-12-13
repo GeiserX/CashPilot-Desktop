@@ -56,7 +56,7 @@ func SetLockWaitedForTest(f func(slug string)) (restore func()) {
 // the lock file cannot be made or flock fails for another reason than a
 // holder. The change is refused, never made under this process's half alone,
 // since another process would not see it.
-var ErrSlugLock = errors.New("the lock CashPilot takes to change this service cannot be taken")
+var ErrSlugLock = errors.New("this service's lock cannot be taken, so the change was not made")
 
 // lockDeploy takes slug's lock, waiting for as long as another holder keeps
 // it, and returns its release. It fails, holding nothing, when the lock cannot
