@@ -179,12 +179,19 @@ check("a service with no hint renders nothing", credentialHint({...honeygain, co
 
 // A hint whose link text is not its address: the address is what the user needs,
 // so it shows as escaped text, and only when it is https.
-const dashboardHint = credentialHint({...honeygain, collector: {credentialHint:
+const repocketLike = {...honeygain, slug: "repocket", website: "https://repocket.com",
+  referral: {...honeygain.referral, signupUrl: "https://link.repocket.com/b1zM", code: "b1zM"},
+  cashout: {...honeygain.cashout, dashboardUrl: "https://app.repocket.com/dashboard/wallet"}};
+const dashboardHint = credentialHint({...repocketLike, collector: {credentialHint:
   'Copy the key from <a href="https://app.repocket.com/dashboard/bandwidth" onclick="alert(1)">repocket.com</a> or <a href="javascript:alert(2)">"here"</a>.'}});
 check(
   "a hint shows the dashboard address its link pointed to",
   dashboardHint.includes("repocket.com (https://app.repocket.com/dashboard/bandwidth)"),
   dashboardHint,
+);
+check(
+  "a hint shows no address off the provider's own domain",
+  !credentialHint({...honeygain, collector: {credentialHint: 'See <a href="https://app.repocket.com/dashboard">here</a>.'}}).includes("https://"),
 );
 check(
   "a hint never carries the link's markup, handler or unsafe scheme",

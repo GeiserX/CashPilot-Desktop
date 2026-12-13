@@ -315,6 +315,8 @@ function helpOf(html, key) {
 }
 const guided = renderWizardServiceSetup(service({
   slug: "repocket",
+  website: "https://repocket.com",
+  referral: { signupUrl: "https://link.repocket.com/b1zM", code: "b1zM" },
   docker: { env: [envVar("RP_API_KEY", {
     label: "API Key", secret: true,
     description: 'Sign in to Repocket, open Bandwidth sharing and copy the key from <a href="https://app.repocket.com/dashboard/bandwidth">repocket.com</a>',
@@ -338,6 +340,7 @@ check("a description that only repeats the key adds nothing", !bare.includes("fi
 
 // Hostile guidance: whatever the catalog writes, the help line is escaped text.
 const hostileHelp = renderWizardServiceSetup(service({
+  website: "https://ok.example",
   docker: { env: [envVar("K", {
     label: "Key",
     description: 'Go to <a href="javascript:alert(1)" onclick="alert(2)">the <b>dashboard</b></a>, then <a href="data:text/html,<script>alert(3)</script>">here</a> and <a href="https://ok.example/?q=&quot;><img src=x onerror=alert(4)>">"quoted" <i>page</i></a> <script>alert(5)</script>',

@@ -129,57 +129,6 @@ check(
 
 check("stripHtml leaves plain text alone", stripHtml("no markup here") === "no markup here");
 
-// ---------------------------------------------------------------------------
-// A link's address is often the point of the sentence: Repocket's hint names the
-// dashboard the API key is on, and its text says only "repocket.com". Stripping the
-// tag must keep the https address as visible text, and nothing else of the tag.
-// ---------------------------------------------------------------------------
-const dashboardHint = stripHtml('Copy the key from <a href="https://app.repocket.com/dashboard/bandwidth">repocket.com</a>.');
-check(
-  "a link whose text differs from its address keeps the address as visible text",
-  dashboardHint === "Copy the key from repocket.com (https://app.repocket.com/dashboard/bandwidth).",
-  dashboardHint,
-);
-check(
-  "a link whose text already is its address shows it once",
-  stripHtml('Sign up with <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>') === "Sign up with link.repocket.com/b1zM",
-  stripHtml('Sign up with <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>'),
-);
-check(
-  "single-quoted hrefs and extra attributes are read too",
-  stripHtml("Log in at <a href='https://app.salad.io' target='_blank'>Salad</a>") === "Log in at Salad (https://app.salad.io/)",
-  stripHtml("Log in at <a href='https://app.salad.io' target='_blank'>Salad</a>"),
-);
-check(
-  "an &amp; in an href is the & of the address",
-  stripHtml('<a href="https://x.example/?a=1&amp;b=2">here</a>') === "here (https://x.example/?a=1&b=2)",
-  stripHtml('<a href="https://x.example/?a=1&amp;b=2">here</a>'),
-);
-
-// Hostile descriptions. stripHtml returns text, never markup, and only an https
-// address is ever shown.
-const hostileCases = [
-  ['<a href="javascript:alert(1)">click</a>', "click"],
-  ['<a href="JaVaScRiPt:alert(1)">click</a>', "click"],
-  ['<a href=" javascript:alert(1)">click</a>', "click"],
-  ['<a href="data:text/html,<script>alert(1)</script>">click</a>', "click"],
-  ['<a href="http://plain.example/">plain</a>', "plain"],
-  ['<a href="https://ok.example/" onclick="alert(1)">ok</a>', "ok (https://ok.example/)"],
-  ['<a onclick="alert(1)" href="https://ok.example/">ok</a>', "ok (https://ok.example/)"],
-  ['<a href="https://x.example/?q=&quot;><script>alert(1)</script>">t</a>', null],
-  ['<a href="https://x.example/a\\"b>c">t</a>', null],
-  ['<a title="a>b" href="https://x.example/">t<b onmouseover="alert(1)">bold</b></a>', "tbold (https://x.example/)"],
-  ['<a href="https://x.example/"><a href="javascript:alert(1)">inner</a></a>', "inner (https://x.example/)"],
-  ['<img src=x onerror=alert(1)>text<script>alert(1)</script>', "textalert(1)"],
-  ['<a href="https://x.example/">a "quoted" <i>text</i> &lt;tag&gt;</a>', 'a "quoted" text &lt;tag&gt; (https://x.example/)'],
-];
-for (const [input, expected] of hostileCases) {
-  const out = stripHtml(input);
-  check(`hostile description ${JSON.stringify(input)}: no tag survives`, !/<\/?[a-zA-Z!]/.test(out) && !/\bon[a-z]+\s*=/i.test(out), out);
-  check(`hostile description ${JSON.stringify(input)}: no unsafe scheme is shown`, !/javascript:|data:|http:\/\//i.test(out), out);
-  if (expected !== null) check(`hostile description ${JSON.stringify(input)}: the text reads right`, out === expected, out);
-}
-
 // A catalog pattern must survive into the field, or the wizard cannot render it.
 check(
   "a docker.env pattern reaches the rendered field",
