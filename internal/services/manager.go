@@ -779,10 +779,11 @@ var ErrDeploymentSuperseded = errors.New("the deployment was removed, or deploye
 // Remove does, with two differences. The service's own container goes by
 // the ID the row names, not by its name, so a container a later deploy made
 // under the same name is never the one removed; a row with no ID goes by
-// name. Copies 2 and up and proxied copies still go by their names, as Remove
-// takes them: a deploy of the slug in another process, between the row read
-// and those steps, can lose its copies and proxied copies. The deploy lock
-// holds only within this process. And the row goes only while it is still
+// name. Copies 2 and up go by the IDs a list right after the row read gave,
+// so copies a deploy in another process makes later under their names stay.
+// Proxied copies still go by their names, as Remove takes them: such a deploy,
+// between the row read and that step, can lose its proxied copies. The deploy
+// lock holds only within this process. And the row goes only while it is still
 // generation gen, with the removal mark in the same transaction, and no mark
 // once a row of the slug is there again (store.RemoveDeploymentGeneration).
 // Every deploy gives the row a new generation (store.RecordDeployment), and
@@ -892,6 +893,21 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 			return m.store.DeleteProxiedCopiesOf(slug)
 		}
 	}
+	// A removal of generation gen takes copies 2 and up by the IDs they have
+	// now, read right after the row: a deploy of the slug in another process,
+	// later in the removal, can put new copies under the same names, and those
+	// stay. The deploy lock holds only within this process.
+	byID, _ := copier.(copyIDLister)
+	pinned := gen != "" && byID != nil
+	var copyIDs []runtime.CopyID
+	if pinned {
+		ids, err := byID.CopyIDs(ctx, slug)
+		if err != nil {
+			m.store.RecordEvent(slug, "remove_error", err.Error())
+			return err
+		}
+		copyIDs = ids
+	}
 	// A delete the critical-data check refuses must cost nothing, so it is asked
 	// before the proxied copies go. A plan that cannot be read stops the delete
 	// here too, approved or not: provider.Remove reads it again and would fail
@@ -921,14 +937,27 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 	// volume_per_copy ones, which can never be critical, so the critical-data
 	// refusal below can never be what stops the first copy after them.
 	if copier != nil {
-		copies, err := copier.Copies(ctx, slug)
-		if err != nil {
-			m.store.RecordEvent(slug, "remove_error", err.Error())
-			return err
+		copies := copyIDs
+		if !pinned {
+			ns, err := copier.Copies(ctx, slug)
+			if err != nil {
+				m.store.RecordEvent(slug, "remove_error", err.Error())
+				return err
+			}
+			for _, n := range ns {
+				copies = append(copies, runtime.CopyID{N: n})
+			}
 		}
-		for _, n := range copies {
+		for _, c := range copies {
+			n := c.N
 			var left *runtime.VolumesLeftError
-			err := copier.RemoveCopy(ctx, slug, n, opts.StopTimeout, m.copyVolumesToDelete(slug, n, deleteData))
+			volumes := m.copyVolumesToDelete(slug, n, deleteData)
+			var err error
+			if pinned {
+				err = byID.RemoveCopyByID(ctx, slug, n, c.ID, opts.StopTimeout, volumes)
+			} else {
+				err = copier.RemoveCopy(ctx, slug, n, opts.StopTimeout, volumes)
+			}
 			if errors.As(err, &left) {
 				// The copy is gone and the removal goes on, but the owner asked for
 				// the data to go, so the volume left on disk is reported at the end.
@@ -1012,6 +1041,13 @@ func (m *Manager) copyVolumesToDelete(slug string, n int, deleteData bool) []str
 type copyLister interface {
 	Copies(ctx context.Context, slug string) ([]int, error)
 	RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int, volumes []string) error
+}
+
+// copyIDLister is the part of a copy provider a removal of one generation
+// uses: copies 2 and up with their containers' IDs, each removed by its ID.
+type copyIDLister interface {
+	CopyIDs(ctx context.Context, slug string) ([]runtime.CopyID, error)
+	RemoveCopyByID(ctx context.Context, slug string, n int, id string, stopTimeoutSeconds int, volumes []string) error
 }
 
 // onEngine opens the session of a removal on the engine ref names, and binds
