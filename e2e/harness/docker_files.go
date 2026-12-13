@@ -46,6 +46,20 @@ func (d *Docker) PutVolumeFile(volume, rel string, data []byte) {
 	d.putFile(volume, rel, VolumeFile{Data: append([]byte(nil), data...), Mode: 0o644})
 }
 
+// SetImageFile puts a file at path, outside any volume, in every container of
+// image, as a program in it would write it: a tunnel's /run/ready.
+func (d *Docker) SetImageFile(image, path string, data []byte) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.imageFiles == nil {
+		d.imageFiles = map[string]map[string]VolumeFile{}
+	}
+	if d.imageFiles[image] == nil {
+		d.imageFiles[image] = map[string]VolumeFile{}
+	}
+	d.imageFiles[image][path] = VolumeFile{Data: data, Mode: 0o644}
+}
+
 // Created returns every container ever created, in order, as its create asked for
 // it: the short-lived helpers a deploy removes again included.
 func (d *Docker) Created() []Container {
@@ -124,6 +138,9 @@ func (d *Docker) archive(w http.ResponseWriter, r *http.Request, id string) {
 		f, found := VolumeFile{}, false
 		if ok {
 			f, found = d.volumeFiles[volume][rel]
+		}
+		if !found {
+			f, found = d.imageFiles[c.Image][target]
 		}
 		if !found {
 			writeJSON(w, http.StatusNotFound, map[string]string{"message": "Could not find the file " + target + " in container " + id})

@@ -139,13 +139,7 @@ func (m *Manager) HoldDirect(ctx context.Context) []string {
 			name = fmt.Sprintf("%s-%d", u.Slug, u.Instance)
 			err = m.StopCopy(ctx, u.Slug, u.Instance)
 		} else {
-			err = m.providerForSlug(u.Slug).Stop(ctx, u.Slug, m.stopTimeout(u.Slug))
-			if err == nil {
-				if dep, ok, derr := m.store.GetDeployment(u.Slug); derr == nil && ok {
-					dep.Status = "stopped"
-					_ = m.store.UpsertDeployment(dep)
-				}
-			}
+			err = m.holdDirect(ctx, u.Slug)
 		}
 		if err != nil {
 			m.store.RecordEvent(u.Slug, "stop_error", err.Error())
@@ -155,6 +149,20 @@ func (m *Manager) HoldDirect(ctx context.Context) []string {
 		stopped = append(stopped, name)
 	}
 	return stopped
+}
+
+// holdDirect is HoldDirect's stop of slug's first copy, under its lock, as
+// Stop.
+func (m *Manager) holdDirect(ctx context.Context, slug string) error {
+	defer m.lockDeploy(slug)()
+	if err := m.providerForSlug(slug).Stop(ctx, slug, m.stopTimeout(slug)); err != nil {
+		return err
+	}
+	if dep, ok, err := m.store.GetDeployment(slug); err == nil && ok {
+		dep.Status = "stopped"
+		_ = m.store.UpsertDeployment(dep)
+	}
+	return nil
 }
 
 // Route returns the proxy slug is routed through and whether it runs as that route:

@@ -50,6 +50,9 @@ import (
 // copy of Desktop's of its slug there, and stays owed until then. So an
 // entry a process replays from its memory or from a record it read before
 // another process settled it never removes what the user deployed since.
+// A run holds the lock of each service it may touch, in every Desktop
+// process, from before its first list to its end (services.Manager.HoldSlugs),
+// so a deploy, removal or refresh of one of them waits for the run.
 // After its first list and before each removal the sweep reads install.json
 // again, and stops once that no longer names this install closed in phase
 // installing or ready: Undo started, another install is there, or no gate of
@@ -73,6 +76,10 @@ var errSweepInstallGone = errors.New("the Secure VM install is no longer the one
 // entry's copies were last read on, before a removal through the services.
 var errSweepEngineMoved = errors.New("the Docker engine changed since the list")
 
+// errSweepCopyLate is a copy of Desktop's of a slug whose lock the run does
+// not hold: it was made after the run took its locks, and the next run takes it.
+var errSweepCopyLate = errors.New("deployed while the sweep ran; the next run removes it")
+
 type sweepStore interface {
 	RecordSecureVMSweep(store.SecureVMSweep) error
 	OweSecureVMSweep(installID string, owed []store.SweepOwed) error
@@ -90,6 +97,10 @@ type hostCopySweeper struct {
 	// and touches nothing. A ref with no address pins nothing
 	// (services.Manager.RemoveOnEngine).
 	removeSlug func(ctx context.Context, slug string, ref allow.EngineRef, gen string) error
+	// hold takes the lock of each slug, in sorted order, and returns the
+	// context removeSlug runs with while the run holds them, and the release
+	// (services.Manager.HoldSlugs). nil takes no lock.
+	hold func(ctx context.Context, slugs []string) (context.Context, func())
 	// removeID removes one copy the list read, by its ID, on a session
 	// pinned to the engine the list read it on (runtime.RemoveHostCopy).
 	removeID func(ctx context.Context, c allow.HostCopy) error
@@ -146,6 +157,7 @@ func (a *App) wireSecureVMSweepOn(ctx context.Context, goOS, path string) {
 		return
 	}
 	s := newHostCopySweeper(runtime.ListHostCopies, a.services.RemoveOnEngine, runtime.RemoveHostCopy, a.store)
+	s.hold = a.services.HoldSlugs
 	s.resolved = runtime.ResolvedEngine
 	s.canon = runtime.CanonicalEngine
 	a.startSecureVMSweep(s, path, func() bool {
@@ -503,6 +515,32 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 			latest[ref.Addr] = ref
 		}
 	}
+	// held reports a slug whose lock the run holds. With hold set, the run
+	// takes the lock of each slug a list before the first one names, and of
+	// each entry it carries, and keeps them to its end: a deploy, a removal or
+	// a refresh of one of them, in this process or another, waits for the
+	// run, so the lists and removals below never act on what such a change
+	// makes. A copy of a slug that list did not name is left to the next run.
+	held := func(string) bool { return true }
+	if s.hold != nil {
+		names, err := s.list(ctx)
+		if err != nil {
+			return finish(err)
+		}
+		var slugs []string
+		for _, c := range names.Copies {
+			if c.Ours && c.Slug != "" {
+				slugs = append(slugs, c.Slug)
+			}
+		}
+		for _, o := range todo {
+			slugs = append(slugs, o.Slug)
+		}
+		var release func()
+		ctx, release = s.hold(ctx, slugs)
+		defer release()
+		held = func(slug string) bool { return slices.Contains(slugs, slug) }
+	}
 	scan, err := s.list(ctx)
 	if err != nil {
 		return finish(err)
@@ -513,7 +551,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 	saw(scan)
 	at := map[string]allow.EngineRef{}
 	for _, c := range scan.Copies {
-		if c.Ours && c.Engine == "" {
+		if c.Ours && c.Engine == "" && held(c.Slug) {
 			at[c.Slug] = c.Ref()
 			first = append(first, c)
 		}
@@ -658,6 +696,12 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		}
 		if gone() {
 			return finish(errSweepInstallGone)
+		}
+		if !held(c.Slug) {
+			// Made after the run took its locks: the next run takes it.
+			errs = append(errs, fmt.Errorf("%s: %w", c.Name, errSweepCopyLate))
+			stays[c.Slug] = true
+			continue
 		}
 		ref := c.Ref()
 		var late store.SweepOwed

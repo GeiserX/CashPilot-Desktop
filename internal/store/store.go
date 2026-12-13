@@ -30,6 +30,8 @@ type Store struct {
 	db         *sql.DB
 	aead       cipher.AEAD
 	accountKey []byte
+	// dir is the data folder the store was opened in (Dir).
+	dir string
 }
 
 type Deployment struct {
@@ -229,13 +231,18 @@ func Open(dataDir string) (*Store, error) {
 
 	derive := hmac.New(sha256.New, key)
 	derive.Write([]byte("desktop/account-lookup/v1"))
-	s := &Store{db: db, aead: aead, accountKey: derive.Sum(nil)}
+	s := &Store{db: db, aead: aead, accountKey: derive.Sum(nil), dir: dataDir}
 	if err := s.migrate(); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
 	return s, nil
 }
+
+// Dir is the data folder the store was opened in. Every Desktop process on
+// this computer opens the same one (config.AppDataDir), so what they must not
+// do at once locks a file in it.
+func (s *Store) Dir() string { return s.dir }
 
 func (s *Store) Close() error {
 	return s.db.Close()

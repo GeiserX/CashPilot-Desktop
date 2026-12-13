@@ -483,13 +483,15 @@ func TestRemoveButtonGoesByName(t *testing.T) {
 // Another process deploys the service again over its row, as a redeploy, an
 // image update or a settings save does: Deploy writes the row it finds,
 // without deleting it first. That deploy is a new generation. A removal of
-// the generation read before it, whether the deploy came before the removal
-// or during it, leaves the new row, the removal mark and the events alone,
-// and answers ErrDeploymentSuperseded.
+// the generation read before it leaves the new row, the removal mark and the
+// events alone, and answers ErrDeploymentSuperseded. A deploy asked for while
+// the removal runs waits for the removal's lock (slug_lock.go): the removal
+// takes the generation it read, and then the deploy makes a new one, whose
+// row and container stay, whichever step of the removal it was asked at.
 func TestRemoveOnEngineKeepsADeployOverTheRow(t *testing.T) {
 	for _, c := range []struct {
 		name string
-		// at are the calls the deploy runs before; none is before the removal.
+		// at are the calls the deploy is asked at; none is before the removal.
 		at func(old string) []string
 	}{
 		{"before the removal", func(string) []string { return nil }},
@@ -502,35 +504,51 @@ func TestRemoveOnEngineKeepsADeployOverTheRow(t *testing.T) {
 			r := newOnEngineRig(t)
 			read := r.gen(t)
 			old, _ := r.a.Container("cashpilot-example")
-			// other is the other process: its own manager over the same store.
-			other := NewManager(runtime.NewDockerProvider(), newRemovalCatalog(t), r.st)
-			deployed := false
+			// other is the other process: its own manager over its own
+			// connection to the same data folder.
+			otherStore, err := store.Open(r.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = otherStore.Close() })
+			other := NewManager(runtime.NewDockerProvider(), newRemovalCatalog(t), otherStore)
+			var done <-chan struct{}
 			deploy := func() {
-				if deployed {
+				if done != nil {
 					return
 				}
-				deployed = true
-				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-				defer cancel()
-				if _, err := other.Deploy(ctx, "example", map[string]string{"TOKEN": "sample-value"}); err != nil {
-					t.Errorf("the other process's deploy: %v", err)
-				}
+				done = runQueued(t, func() {
+					ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+					defer cancel()
+					if _, err := other.Deploy(ctx, "example", map[string]string{"TOKEN": "sample-value"}); err != nil {
+						t.Errorf("the other process's deploy: %v", err)
+					}
+				})
 			}
 			calls := c.at(old.ID)
 			if len(calls) == 0 {
 				deploy()
+				<-done
 			}
 			for _, call := range calls {
 				r.a.BeforeCall(call, deploy)
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			err := r.m.RemoveOnEngine(ctx, "example", r.refA, read)
-			if !deployed {
+			err = r.m.RemoveOnEngine(ctx, "example", r.refA, read)
+			if done == nil {
 				t.Fatal("the deploy never ran")
 			}
-			if !errors.Is(err, ErrDeploymentSuperseded) {
-				t.Fatalf("RemoveOnEngine = %v, want ErrDeploymentSuperseded", err)
+			<-done
+			if len(calls) == 0 {
+				if !errors.Is(err, ErrDeploymentSuperseded) {
+					t.Fatalf("RemoveOnEngine = %v, want ErrDeploymentSuperseded", err)
+				}
+				if r.removed(t) || slices.ContainsFunc(historyOf(t, r.dir, "example"), func(e string) bool { return strings.HasPrefix(e, "removed:") }) {
+					t.Fatalf("marked %v, events %q", r.removed(t), historyOf(t, r.dir, "example"))
+				}
+			} else if err != nil {
+				t.Fatalf("RemoveOnEngine = %v, want the generation it read removed", err)
 			}
 			dep, ok, _ := r.st.GetDeployment("example")
 			if !ok || dep.Generation == read || dep.ContainerID == old.ID {
@@ -539,8 +557,8 @@ func TestRemoveOnEngineKeepsADeployOverTheRow(t *testing.T) {
 			if now, ok := r.a.Container("cashpilot-example"); !ok || now.ID != dep.ContainerID {
 				t.Fatalf("the deployed container: %+v, %v; row names %q", now, ok, dep.ContainerID)
 			}
-			if r.removed(t) || slices.ContainsFunc(historyOf(t, r.dir, "example"), func(e string) bool { return strings.HasPrefix(e, "removed:") }) {
-				t.Fatalf("marked %v, events %q", r.removed(t), historyOf(t, r.dir, "example"))
+			if r.removed(t) {
+				t.Fatal("the service is marked removed under the deploy that came after")
 			}
 		})
 	}
