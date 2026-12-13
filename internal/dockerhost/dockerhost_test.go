@@ -19,6 +19,9 @@ func currentContextAt(t *testing.T, name, host string, skipVerify bool) string {
 	for _, key := range []string{"DOCKER_HOST", "DOCKER_CONTEXT", "COLIMA_HOME", "XDG_RUNTIME_DIR"} {
 		t.Setenv(key, "")
 	}
+	// An empty runtime dir, not an unset one: unset falls back to /run/user/<uid>
+	// on Linux, where a real rootless Docker or Podman socket could answer.
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	t.Setenv("DOCKER_CONFIG", config)
 	t.Setenv("HOME", t.TempDir())
 	sum := sha256.Sum256([]byte(name))

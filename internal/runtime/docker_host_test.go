@@ -38,6 +38,9 @@ func dockerHostEnv(t *testing.T) string {
 	for _, key := range []string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "COLIMA_HOME", "XDG_RUNTIME_DIR", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"} {
 		t.Setenv(key, "")
 	}
+	// An empty runtime dir, not an unset one: unset falls back to /run/user/<uid>
+	// on Linux, where a real rootless Docker or Podman socket could answer.
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	saved := dockerhost.DefaultSocket
 	dockerhost.DefaultSocket = filepath.Join(home, "no-default.sock")
 	t.Cleanup(func() { dockerhost.DefaultSocket = saved })
