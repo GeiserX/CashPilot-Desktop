@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	goruntime "runtime"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -215,7 +216,11 @@ func FallbackCandidates(home string) []string {
 			filepath.Join(home, ".docker", "run", "docker.sock"),
 			filepath.Join(home, ".docker", "desktop", "docker.sock"))
 	}
-	if xdg := os.Getenv("XDG_RUNTIME_DIR"); xdg != "" {
+	xdg := os.Getenv("XDG_RUNTIME_DIR")
+	if xdg == "" && goruntime.GOOS == "linux" {
+		xdg = filepath.Join("/run/user", strconv.Itoa(os.Getuid()))
+	}
+	if xdg != "" {
 		candidates = append(candidates, filepath.Join(xdg, "docker.sock"))
 	}
 	return candidates
@@ -229,7 +234,11 @@ var PodmanSocket = "/run/podman/podman.sock"
 // user's own (rootless) and the system one (rootful). They need not exist.
 func PodmanCandidates() []string {
 	var out []string
-	if xdg := os.Getenv("XDG_RUNTIME_DIR"); xdg != "" {
+	xdg := os.Getenv("XDG_RUNTIME_DIR")
+	if xdg == "" && goruntime.GOOS == "linux" {
+		xdg = filepath.Join("/run/user", strconv.Itoa(os.Getuid()))
+	}
+	if xdg != "" {
 		out = append(out, filepath.Join(xdg, "podman", "podman.sock"))
 	}
 	return append(out, PodmanSocket)
