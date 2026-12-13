@@ -58,6 +58,10 @@ function expect(name, input, owner, expected) {
 // ---------------------------------------------------------------------------
 expect("the referral link shows unchanged beside its text", 'Sign up with <a href="https://link.repocket.com/b1zM">this link</a>.', repocket, "Sign up with this link (https://link.repocket.com/b1zM).");
 expect("the referral link written as its own text shows once", 'Sign up with <a href="https://link.repocket.com/b1zM">link.repocket.com/b1zM</a>', repocket, "Sign up with link.repocket.com/b1zM");
+expect("a referral link with only an image keeps its address", 'Sign up with <a href="https://link.repocket.com/b1zM"><img alt="Sign up" src="logo.png"></a>.', repocket, "Sign up with (https://link.repocket.com/b1zM).");
+expect("a referral link with only spaces keeps its address", 'Sign up with <a href="https://link.repocket.com/b1zM"> </a>.', repocket, "Sign up with (https://link.repocket.com/b1zM).");
+expect("an empty referral link never runs into the text beside it", 'x<a href="https://link.repocket.com/b1zM"></a>y', repocket, "x(https://link.repocket.com/b1zM)y");
+expect("a link with only an image and a refused href draws nothing", 'Sign up with <a href="https://evil.example/x"><img src="x.png"></a>.', repocket, "Sign up with.");
 expect("the referral link written with references shows unchanged", '<a href="https://link.repocket.com/b1z&#77;">here</a>', repocket, "here (https://link.repocket.com/b1zM)");
 expect("a label holding a URL is replaced by the referral URL, shown once",
   '<a href="https://link.repocket.com/b1zM">Open https://link.repocket.com/b1zM</a>', repocket, "https://link.repocket.com/b1zM");
@@ -436,6 +440,17 @@ function invariants(where, out, service, input, authorAddresses = true) {
   check(`${where}: no handler`, !/\bon[a-z]+\s*=/i.test(out), out);
   const rule = oracle(service);
   const referral = rule.referral ? service.referral.signupUrl.trim() : "";
+  // Every link to the exact referral URL keeps it in the output: as "(URL)", or as
+  // the link text when that text is the URL without "https://". A reader that drops
+  // a referral address loses the referral without a sound.
+  if (rule.referral) {
+    const decode = (value) => value.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+    const hrefs = [...input.matchAll(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)].map((m) => decode(m[1] ?? m[2]));
+    const expected = hrefs.filter((href) => href === referral).length;
+    const schemeless = referral.slice("https://".length);
+    const shown = out.split(schemeless).length - 1;
+    check(`${where}: every link to the referral URL keeps it`, shown >= expected, `${expected} links, ${shown} shown | ${out}`);
+  }
   // The reader adds an address only as " (https://...)" after a link's text.
   for (const [, before, address] of out.matchAll(/(\S*) \((https:\/\/[^\s()]+)\)/g)) {
     if (rule.referral) {

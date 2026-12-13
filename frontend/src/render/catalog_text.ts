@@ -166,8 +166,11 @@ const LINK_TEXT = /^[\p{L}\p{M}\p{N} '’-]+$/u;
  */
 function linkWords(text: string, href: string | undefined, owner: TextOwner | null | undefined): string {
   const words = text.trim().replace(/\s+/g, " ");
-  if (!words) return "";
   const address = href === undefined ? "" : shownAddress(href, owner);
+  // A referral link with no words (an image, only spaces) still shows its address,
+  // in brackets so text written right beside it can never run into the code: it
+  // must never vanish because its label did. Any other empty link draws nothing.
+  if (!words) return owner && hasReferralLink(owner) && address ? `(${address})` : "";
   let body: string;
   if (address && words === address.slice("https://".length)) body = words;
   else if (LINK_TEXT.test(words)) body = address ? `${words} (${address})` : words;
