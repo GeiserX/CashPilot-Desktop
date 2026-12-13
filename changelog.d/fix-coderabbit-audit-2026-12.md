@@ -1,0 +1,1 @@
+- Ignore `NotFound` errors during volume removal, preserve wrapped error chains in proxied tunnel/gate failures, fall back to `/run/user/<uid>` for rootless Docker/Podman sockets on Linux when `XDG_RUNTIME_DIR` is unset, and document the single-data-dir rule for Linux Secure VM placement.

@@ -1040,6 +1040,9 @@ func (p *DockerProvider) removeWith(ctx context.Context, cli *client.Client, slu
 	}
 	for _, volume := range plan.Volumes {
 		if _, err := cli.VolumeRemove(ctx, volume.Source, client.VolumeRemoveOptions{Force: true}); err != nil {
+			if cerrdefs.IsNotFound(err) {
+				continue
+			}
 			return fmt.Errorf("%s: %w", i18n.T("go.runtime.deploy.volumeDeleteFailed", "volume", volume.Source), err)
 		}
 	}

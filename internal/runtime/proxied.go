@@ -1019,7 +1019,7 @@ func startSidecar(ctx context.Context, d tunnelDocker, name, slug, network strin
 		dropGate(d, tag)
 		var pe *ProxyError
 		if errors.As(err, &pe) {
-			return "", Exit{}, &ProxyError{redact(pe.msg, spec.secrets())}
+			return "", Exit{}, proxyErrFrom(redact(pe.msg, spec.secrets()), err)
 		}
 		return "", Exit{}, proxyErrFrom(redact(i18n.T("go.runtime.proxy.tunnelStartFailed", "error", err.Error()), spec.secrets()), err)
 	}
@@ -1125,7 +1125,7 @@ func gateUp(ctx context.Context, d tunnelDocker, innerID, tag, network, image st
 		if errors.As(err, &pe) {
 			return err
 		}
-		return proxyErr(i18n.T("go.runtime.proxy.gateFailed", "error", err.Error()))
+		return proxyErrFrom(i18n.T("go.runtime.proxy.gateFailed", "error", err.Error()), err)
 	}
 	if err := d.connect(ctx, name, id); err != nil {
 		return fail(err)
