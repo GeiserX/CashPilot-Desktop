@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
+	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
@@ -131,6 +131,23 @@ func (p *twoProcesses) consistent(t *testing.T) {
 	}
 }
 
+// gone fails unless nothing of the example service is left: no row, no
+// container of it or of its tunnels, and no proxied copy's record.
+func (p *twoProcesses) gone(t *testing.T) {
+	t.Helper()
+	if dep, row, err := p.sa.GetDeployment("example"); err != nil || row {
+		t.Errorf("the row: %+v, %v, %v", dep, row, err)
+	}
+	for _, name := range p.docker.Names() {
+		if strings.HasPrefix(name, "cashpilot-example") || strings.HasPrefix(name, "cashpilot-tunnel-example") {
+			t.Errorf("%s stayed", name)
+		}
+	}
+	if records, err := p.sa.ListProxiedCopies(p.proxy); err != nil || len(records) != 0 {
+		t.Errorf("records %+v, %v", records, err)
+	}
+}
+
 // Two changes of one service wait for each other, in two processes on one
 // data folder and in one process. Changes of two services never do.
 func TestOneServiceChangesOneAtATime(t *testing.T) {
@@ -147,14 +164,18 @@ func TestOneServiceChangesOneAtATime(t *testing.T) {
 		{"this process, another service", p.a, "keeper", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			release := sync.OnceFunc(p.a.lockDeploy("example"))
+			release := sync.OnceFunc(mustLock(t, p.a, "example"))
 			t.Cleanup(release)
 			// Each returns once the change waits, or is done.
 			var done <-chan struct{}
 			if c.other == p.b {
 				done, _ = inOtherProcess(t, p.dir, "lock:"+c.slug)
 			} else {
-				done = runQueued(t, func() { c.other.lockDeploy(c.slug)() })
+				done = runQueued(t, func() {
+					if release, err := c.other.lockDeploy(c.slug); err == nil {
+						release()
+					}
+				})
 			}
 			select {
 			case <-done:
@@ -178,7 +199,7 @@ func TestRefreshLeavesAServiceAChangeHolds(t *testing.T) {
 	p := newTwoProcesses(t)
 	before, _, _ := p.sa.GetDeployment("example")
 	p.docker.SetState("cashpilot-example", "exited")
-	release := p.b.lockDeploy("example")
+	release := mustLock(t, p.b, "example")
 	deps, err := p.a.Refresh(timeout(t))
 	if err != nil {
 		t.Fatal(err)
@@ -261,11 +282,12 @@ func TestARemovalNeverLeavesAProxiedCopyAddedBeforeIt(t *testing.T) {
 	p.consistent(t)
 }
 
-// Codex finding 3: a proxied copy added in another process while a removal
-// runs, after the removal read the row, waits for the removal, and then stays
-// with its record: whether it is asked for as the removal lists the proxied
-// copies, or after they went, as it lists copies 2 and up.
-func TestAProxiedCopyAddedDuringARemovalStays(t *testing.T) {
+// Codex finding 3: a proxied copy asked for in another process while a
+// removal runs, after the removal read the row, waits for the removal: whether
+// it is asked for as the removal lists the proxied copies, or after they went,
+// as it lists copies 2 and up. The removal takes the whole service, and the
+// add then finds no service to add a copy of. Nothing of the service is left.
+func TestAProxiedCopyAskedForDuringARemovalWaitsForIt(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		// skip is how many lists of the removal go before the add.
@@ -277,6 +299,7 @@ func TestAProxiedCopyAddedDuringARemovalStays(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			p := newTwoProcesses(t)
 			var done <-chan struct{}
+			var waited func() bool
 			var addErr error
 			var hook func()
 			left := c.skip
@@ -286,30 +309,31 @@ func TestAProxiedCopyAddedDuringARemovalStays(t *testing.T) {
 					p.docker.BeforeCall("GET /containers/json", hook)
 					return
 				}
-				done = runQueued(t, func() { _, addErr = p.b.DeployProxied(timeout(t), "example", p.proxy) })
+				done, waited = runWaiting(t, func() { _, addErr = p.b.DeployProxied(timeout(t), "example", p.proxy) })
 			}
 			p.docker.BeforeCall("GET /containers/json", hook)
-			err := p.removeGen(t, p.a, p.gen(t))
+			if err := p.removeGen(t, p.a, p.gen(t)); err != nil {
+				t.Fatalf("removal: %v", err)
+			}
 			if done == nil {
 				t.Fatal("the add never ran")
 			}
 			<-done
-			p.consistent(t)
-			if addErr == nil {
-				if records, _ := p.sa.ListProxiedCopies(p.proxy); len(records) != 1 {
-					t.Errorf("the add succeeded, records %+v", records)
-				}
+			if !waited() {
+				t.Fatal("the add did not wait for the removal")
 			}
-			if err != nil {
-				t.Errorf("removal: %v", err)
+			if want := i18n.T("go.services.proxy.deployFirst", "name", "Example"); addErr == nil || addErr.Error() != want {
+				t.Fatalf("the add answered %v, want %q", addErr, want)
 			}
+			p.gone(t)
 		})
 	}
 }
 
 // Codex finding 4: a proxied copy outlives redeploys. A removal of the
 // generation before the last redeploy, while another process deploys again,
-// either takes the copy with its record before that deploy, or leaves both.
+// takes the copy with its record, and that deploy waits for it: what is left
+// is the new deploy's row and copy 1, and no proxied copy.
 func TestARemovalOfAnOlderGenerationNeverSplitsAProxiedCopy(t *testing.T) {
 	p := newTwoProcesses(t)
 	if _, err := p.a.DeployProxied(timeout(t), "example", p.proxy); err != nil {
@@ -324,22 +348,38 @@ func TestARemovalOfAnOlderGenerationNeverSplitsAProxiedCopy(t *testing.T) {
 	// The removal checked the row and listed the proxied copies: the deploy
 	// is asked for right before the earner goes.
 	var done <-chan struct{}
+	var waited func() bool
 	deploy := func() {
 		if done == nil {
-			done = runQueued(t, func() { p.deploy(t, p.b, 1) })
+			done, waited = runWaiting(t, func() { p.deploy(t, p.b, 1) })
 		}
 	}
 	p.docker.BeforeCall("POST /containers/"+earner.ID+"/stop", deploy)
 	p.docker.BeforeCall("DELETE /containers/"+earner.ID, deploy)
-	err := p.removeGen(t, p.a, gen)
+	if err := p.removeGen(t, p.a, gen); err != nil {
+		t.Fatalf("removal: %v", err)
+	}
 	if done == nil {
 		t.Fatal("the deploy never ran")
 	}
 	<-done
-	if err != nil && !errors.Is(err, ErrDeploymentSuperseded) {
-		t.Fatalf("removal: %v", err)
+	if !waited() {
+		t.Fatal("the deploy did not wait for the removal")
 	}
-	p.consistent(t)
+	dep, row, err := p.sa.GetDeployment("example")
+	if err != nil || !row || dep.Generation == gen {
+		t.Fatalf("the row: %+v, %v, %v; want the new deploy's", dep, row, err)
+	}
+	first, ok := p.docker.Container("cashpilot-example")
+	if !ok || first.ID != dep.ContainerID || first.State != "running" {
+		t.Fatalf("copy 1: %+v, %v; the row names %s", first, ok, dep.ContainerID)
+	}
+	if names := p.docker.Names(); !slices.Equal(names, []string{"cashpilot-example"}) {
+		t.Fatalf("containers %q, want copy 1 only", names)
+	}
+	if records, err := p.sa.ListProxiedCopies(p.proxy); err != nil || len(records) != 0 {
+		t.Fatalf("records %+v, %v; want none", records, err)
+	}
 }
 
 // Codex finding 5: a first add of a proxied copy that fails takes its record

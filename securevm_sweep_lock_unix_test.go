@@ -68,7 +68,7 @@ func TestSweepNeverTakesADeployMadeWhileItRuns(t *testing.T) {
 	sweepHold(s, m)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	run, err := s.removeOurs(ctx, nil, nil, nil)
+	run, err := s.removeOurs(ctx, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestSweepLeavesACopyOfAServiceItDidNotLock(t *testing.T) {
 	s := newHostCopySweeper(runtime.ListHostCopies, m.RemoveOnEngine, runtime.RemoveHostCopy, st)
 	s.resolved = runtime.ResolvedEngine
 	s.canon = runtime.CanonicalEngine
-	s.hold = func(ctx context.Context, slugs []string) (context.Context, func()) {
+	s.hold = func(ctx context.Context, slugs []string) (context.Context, func(), error) {
 		// Made once the services are named and before their locks are taken.
 		late = d.Seed(harness.Container{Name: "cashpilot-earnfm", Image: "earnfm/earnfm-client:1.0.0", State: "running",
 			Labels: map[string]string{runtime.LabelManaged: "true", runtime.LabelRuntime: "existing-docker", runtime.LabelService: "earnfm"}})
@@ -110,7 +110,7 @@ func TestSweepLeavesACopyOfAServiceItDidNotLock(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	run, err := s.removeOurs(ctx, nil, nil, nil)
+	run, err := s.removeOurs(ctx, nil, nil, nil, nil)
 	if !errors.Is(err, errSweepCopyLate) {
 		t.Fatalf("sweep = %v, want the late copy left to the next run", err)
 	}

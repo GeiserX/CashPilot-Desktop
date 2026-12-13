@@ -381,7 +381,11 @@ func (m *Manager) DeployWallet(ctx context.Context, slug string, credentials map
 			return store.Deployment{}, nil, errors.New(i18n.T("go.services.update.stopped", "slug", slug))
 		}
 	}
-	defer m.lockDeploy(slug)()
+	releaseLock, lockErr := m.lockDeploy(slug)
+	if lockErr != nil {
+		return store.Deployment{}, nil, lockErr
+	}
+	defer releaseLock()
 	svc, ok := m.catalog.Get(slug)
 	if !ok {
 		return store.Deployment{}, nil, errors.New(i18n.T("go.services.unknownService", "slug", slug))
@@ -643,7 +647,11 @@ func (m *Manager) Stop(ctx context.Context, slug string) error {
 	}
 	// As Start: the stop and the status it writes are one change of the
 	// service, so a deploy or a removal never lands between them.
-	defer m.lockDeploy(slug)()
+	releaseLock, lockErr := m.lockDeploy(slug)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
 	if err := m.providerForSlug(slug).Stop(ctx, slug, m.stopTimeout(slug)); err != nil {
 		m.store.RecordEvent(slug, "stop_error", err.Error())
 		return err
@@ -662,7 +670,11 @@ func (m *Manager) Start(ctx context.Context, slug string) error {
 	}
 	// A restore holds the deploy lock from before its hold is on disk until its data
 	// read back, so a start never lands on the container it is still writing.
-	defer m.lockDeploy(slug)()
+	releaseLock, lockErr := m.lockDeploy(slug)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
 	if err := m.startAllowed(slug); err != nil {
 		m.store.RecordEvent(slug, "start_error", err.Error())
 		return err
@@ -687,7 +699,11 @@ func (m *Manager) Restart(ctx context.Context, slug string) error {
 		}
 		return m.StartProxied(ctx, slug, id)
 	}
-	defer m.lockDeploy(slug)() // as Start: never while a restore writes the service
+	releaseLock, lockErr := m.lockDeploy(slug) // as Start: never while a restore writes the service
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
 	if err := m.startAllowed(slug); err != nil {
 		m.store.RecordEvent(slug, "restart_error", err.Error())
 		return err
@@ -811,7 +827,11 @@ type engineRemover interface {
 // remove is Remove, and RemoveOnEngine when gen is set. With on, the
 // removal goes on one session on the engine on names (RemoveOnEngine).
 func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCritical bool, gen string, on *allow.EngineRef) error {
-	defer m.lockUnlessHeld(ctx, slug)()
+	releaseLock, lockErr := m.lockUnlessHeld(ctx, slug)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
 	// volumesLeft are copies' own volumes Docker refused to delete: the removal
 	// finishes, then reports them, so the owner knows what stayed on disk.
 	var volumesLeft []error

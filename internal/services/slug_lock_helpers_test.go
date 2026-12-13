@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -41,6 +42,31 @@ func runQueued(t *testing.T, op func()) (done <-chan struct{}) {
 	case <-finished:
 	}
 	return finished
+}
+
+// runWaiting is runQueued, and waited reports whether op waited for a slug's
+// lock: the hook saw it, not a clock.
+func runWaiting(t *testing.T, op func()) (done <-chan struct{}, waited func() bool) {
+	t.Helper()
+	var saw atomic.Bool
+	waiting := make(chan struct{}, 1)
+	t.Cleanup(SetLockWaitedForTest(func(string) {
+		saw.Store(true)
+		select {
+		case waiting <- struct{}{}:
+		default:
+		}
+	}))
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		op()
+	}()
+	select {
+	case <-waiting:
+	case <-finished:
+	}
+	return finished, saw.Load
 }
 
 // otherProcessEnv names the change TestOtherProcess makes, and the data
@@ -122,7 +148,10 @@ func TestOtherProcess(t *testing.T) {
 	kind, arg, _ := strings.Cut(op, ":")
 	switch kind {
 	case "lock":
-		m.lockDeploy(arg)()
+		var release func()
+		if release, err = m.lockDeploy(arg); err == nil {
+			release()
+		}
 	case "add-proxied":
 		id, _ := strconv.ParseInt(arg, 10, 64)
 		_, err = m.DeployProxied(ctx, "example", id)
@@ -134,4 +163,14 @@ func TestOtherProcess(t *testing.T) {
 		return
 	}
 	fmt.Println("DONE ok")
+}
+
+// mustLock takes slug's lock on m, failing the test when it cannot.
+func mustLock(t *testing.T, m *Manager, slug string) func() {
+	t.Helper()
+	release, err := m.lockDeploy(slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return release
 }

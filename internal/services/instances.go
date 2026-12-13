@@ -125,7 +125,11 @@ func (m *Manager) StopCopy(ctx context.Context, slug string, n int) error {
 	key := copyStopKey(slug, n)
 	defer m.stops.lock(key)()
 	m.stops.record(key)
-	defer m.lockDeploy(slug)()
+	releaseLock, lockErr := m.lockDeploy(slug)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
 	if err := copier.StopCopy(ctx, slug, n, m.stopTimeout(slug)); err != nil {
 		m.store.RecordEvent(slug, "stop_error", fmt.Sprintf("copy %d: %v", n, err))
 		return err
@@ -139,7 +143,11 @@ func (m *Manager) StartCopy(ctx context.Context, slug string, n int) error {
 	if err != nil {
 		return err
 	}
-	defer m.lockDeploy(slug)()
+	releaseLock, lockErr := m.lockDeploy(slug)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
 	if err := m.startAllowed(slug); err != nil {
 		m.store.RecordEvent(slug, "start_error", fmt.Sprintf("copy %d: %v", n, err))
 		return err

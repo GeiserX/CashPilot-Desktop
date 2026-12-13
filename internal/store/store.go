@@ -1517,6 +1517,10 @@ func (s *Store) migrate() error {
 	if err := s.addColumnIfMissing("securevm_sweeps", "owed", `ALTER TABLE securevm_sweeps ADD COLUMN owed TEXT NOT NULL DEFAULT '[]'`); err != nil {
 		return err
 	}
+	// The slugs a sweep left a copy of (securevm_sweeps.go); none before it.
+	if err := s.addColumnIfMissing("securevm_sweeps", "late", `ALTER TABLE securevm_sweeps ADD COLUMN late TEXT NOT NULL DEFAULT '[]'`); err != nil {
+		return err
+	}
 	if _, err = s.execWrite(securevmPlacementsDDL); err != nil {
 		return err
 	}

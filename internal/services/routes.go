@@ -154,7 +154,11 @@ func (m *Manager) HoldDirect(ctx context.Context) []string {
 // holdDirect is HoldDirect's stop of slug's first copy, under its lock, as
 // Stop.
 func (m *Manager) holdDirect(ctx context.Context, slug string) error {
-	defer m.lockDeploy(slug)()
+	releaseLock, lockErr := m.lockDeploy(slug)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
 	if err := m.providerForSlug(slug).Stop(ctx, slug, m.stopTimeout(slug)); err != nil {
 		return err
 	}
@@ -208,7 +212,11 @@ func (m *Manager) Routes() map[string]int64 {
 // It holds the service's deploy lock throughout, as DeployWith does, so that rollback
 // never undoes another deploy's route.
 func (m *Manager) DeployRouted(ctx context.Context, slug string, credentials map[string]string, id int64, acknowledged ...string) (ProxiedResult, error) {
-	defer m.lockDeploy(slug)()
+	releaseLock, lockErr := m.lockDeploy(slug)
+	if lockErr != nil {
+		return ProxiedResult{}, lockErr
+	}
+	defer releaseLock()
 	svc, ok := m.catalog.Get(slug)
 	if !ok {
 		return ProxiedResult{}, errors.New(i18n.T("go.services.unknownService", "slug", slug))

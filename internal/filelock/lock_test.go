@@ -2,6 +2,7 @@ package filelock
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -39,37 +40,43 @@ func TestAcquireMakesTheOtherProcessWait(t *testing.T) {
 	second()
 }
 
-// TryAcquire never waits: it takes a free lock, and reports a held one as
-// busy. A Forever wait takes the lock once the holder lets go.
-func TestTryAcquireAndAForeverWait(t *testing.T) {
+// TryAcquire never waits: it takes a free lock, and answers ErrBusy for a
+// held one. Wait takes the lock once the holder lets go.
+func TestTryAcquireAndWait(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "locks", "x.lock")
-	first, busy := TryAcquire(path)
-	if first == nil || busy {
-		t.Fatalf("a free lock: %v, busy %v", first != nil, busy)
+	first, err := TryAcquire(path)
+	if err != nil {
+		t.Fatalf("a free lock: %v", err)
 	}
-	if again, busy := TryAcquire(path); again != nil || !busy {
-		t.Fatalf("a held lock: taken %v, busy %v", again != nil, busy)
+	if again, err := TryAcquire(path); again != nil || !errors.Is(err, ErrBusy) {
+		t.Fatalf("a held lock: taken %v, %v", again != nil, err)
 	}
-	got := make(chan func())
+	got := make(chan error)
 	go func() {
-		release, ok := Acquire(t.Context(), path, Forever)
-		if !ok {
-			release = nil
+		release, err := Wait(t.Context(), path)
+		if err == nil {
+			release()
 		}
-		got <- release
+		got <- err
 	}()
 	first()
-	second := <-got
-	if second == nil {
-		t.Fatal("the Forever wait gave up")
+	if err := <-got; err != nil {
+		t.Fatalf("the wait: %v", err)
 	}
-	second()
-	file := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(file, nil, 0o600); err != nil {
+}
+
+// A lock that cannot be made is a failure, never ErrBusy, and Wait answers it
+// at once: a lock folder that is a plain file.
+func TestALockThatCannotBeMadeFailsAtOnce(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "locks"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if release, busy := TryAcquire(filepath.Join(file, "x.lock")); release != nil || busy {
-		// A path under a file cannot be opened: neither taken nor busy.
-		t.Fatalf("an unopenable lock: taken %v, busy %v", release != nil, busy)
+	path := filepath.Join(dir, "locks", "x.lock")
+	if release, err := TryAcquire(path); release != nil || err == nil || errors.Is(err, ErrBusy) {
+		t.Fatalf("TryAcquire: taken %v, %v", release != nil, err)
+	}
+	if release, err := Wait(t.Context(), path); release != nil || err == nil || errors.Is(err, ErrBusy) {
+		t.Fatalf("Wait: taken %v, %v", release != nil, err)
 	}
 }

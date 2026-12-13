@@ -99,8 +99,9 @@ type hostCopySweeper struct {
 	removeSlug func(ctx context.Context, slug string, ref allow.EngineRef, gen string) error
 	// hold takes the lock of each slug, in sorted order, and returns the
 	// context removeSlug runs with while the run holds them, and the release
-	// (services.Manager.HoldSlugs). nil takes no lock.
-	hold func(ctx context.Context, slugs []string) (context.Context, func())
+	// (services.Manager.HoldSlugs). A lock it cannot take fails it, holding
+	// none. nil takes no lock.
+	hold func(ctx context.Context, slugs []string) (context.Context, func(), error)
 	// removeID removes one copy the list read, by its ID, on a session
 	// pinned to the engine the list read it on (runtime.RemoveHostCopy).
 	removeID func(ctx context.Context, c allow.HostCopy) error
@@ -133,6 +134,7 @@ type hostCopySweeper struct {
 type sweepPending struct {
 	removed []string
 	owed    []store.SweepOwed
+	late    []string
 }
 
 func newHostCopySweeper(list func(context.Context) (allow.Scan, error), removeSlug func(context.Context, string, allow.EngineRef, string) error,
@@ -289,7 +291,7 @@ func (s *hostCopySweeper) loop(installID string) {
 // too.
 func (s *hostCopySweeper) seen(installID string) []string {
 	rec, ok, err := s.store.GetSecureVMSweep(installID)
-	if err != nil || !ok || !rec.Done || len(rec.Owed) > 0 {
+	if err != nil || !ok || !rec.Done || len(rec.Owed) > 0 || len(rec.Late) > 0 {
 		s.trigger(installID)
 	}
 	if err == nil && ok && rec.Done {
@@ -317,7 +319,10 @@ func (s *hostCopySweeper) sweep(ctx context.Context, installID string) (bool, er
 	p := s.pending[installID]
 	s.mu.Unlock()
 	carried := append(slices.Clone(prev.Owed), p.owed...)
-	if ok && prev.Done && len(carried) == 0 && len(p.removed) == 0 {
+	// late are the services an earlier run left a copy of: a run that ended
+	// done still runs again for them.
+	late := slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(prev.Late), p.late...))))
+	if ok && prev.Done && len(carried) == 0 && len(p.removed) == 0 && len(late) == 0 {
 		return false, nil
 	}
 	var keep func() bool
@@ -325,16 +330,21 @@ func (s *hostCopySweeper) sweep(ctx context.Context, installID string) (bool, er
 		keep = func() bool { return s.gate(installID) == sweepGateClosed }
 	}
 	ahead := func(owed []store.SweepOwed) error { return s.store.OweSecureVMSweep(installID, owed) }
-	run, err := s.removeOurs(ctx, keep, ahead, carried)
+	run, err := s.removeOurs(ctx, keep, ahead, carried, late)
 	removed := slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(p.removed), run.removed...))))
-	rec := store.SecureVMSweep{InstallID: installID, Removed: removed, Owed: run.owed, Settled: run.settled}
+	// The services this process still has to write as late: the ones it
+	// carried that the run did not clear, and the ones the run left.
+	stillLate := slices.Compact(slices.Sorted(slices.Values(append(slices.DeleteFunc(slices.Clone(p.late), func(slug string) bool {
+		return slices.Contains(run.cleared, slug)
+	}), run.late...))))
+	rec := store.SecureVMSweep{InstallID: installID, Removed: removed, Owed: run.owed, Settled: run.settled, Late: stillLate, Cleared: run.cleared}
 	if err == nil {
 		rec.Others, rec.Skipped, rec.Done = linuxvm.OtherCopyCommands(run.left), run.left.Skipped, true
 	}
-	if rec.Done || len(removed) > 0 || len(run.owed) > 0 || len(run.settled) > 0 {
+	if rec.Done || len(removed) > 0 || len(run.owed) > 0 || len(run.settled) > 0 || len(stillLate) > 0 || len(run.cleared) > 0 {
 		if werr := s.store.RecordSecureVMSweep(rec); werr != nil {
 			s.mu.Lock()
-			s.pending[installID] = sweepPending{removed: removed, owed: run.owed}
+			s.pending[installID] = sweepPending{removed: removed, owed: run.owed, late: stillLate}
 			s.mu.Unlock()
 			return true, errors.Join(err, werr)
 		}
@@ -374,13 +384,16 @@ func (s *hostCopySweeper) release(installID string) {
 }
 
 // sweepRun is what removeOurs did: the names it removed, the entries it
-// settled, the entries it still owes, and the second list without
-// Desktop's copies.
+// settled, the entries it still owes, the second list without Desktop's
+// copies, the services it left a copy of Desktop's of (late), and the late
+// services it was given that it held and left none of (cleared).
 type sweepRun struct {
 	removed []string
 	settled []store.SweepOwed
 	owed    []store.SweepOwed
 	left    allow.Scan
+	late    []string
+	cleared []string
 }
 
 // removeOurs removes every host copy Desktop made, on every engine, and
@@ -446,7 +459,13 @@ type sweepRun struct {
 // that stops after a container went, and before its row did, leaves the
 // entry to the next process. A first write that fails stops removeOurs
 // before any removal; a second one keeps that copy.
-func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahead func([]store.SweepOwed) error, carried []store.SweepOwed) (sweepRun, error) {
+//
+// A copy of Desktop's goes by the service it belongs to (allow.HostCopy.
+// Service), whose lock guards it, not by the earner its image is of. late
+// are services an earlier run left a copy of: the run takes their locks too,
+// and once its second list ran, the ones it held and left no copy of are
+// cleared. The services it leaves a copy of are late again.
+func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahead func([]store.SweepOwed) error, carried []store.SweepOwed, late []string) (sweepRun, error) {
 	var run sweepRun
 	// todo are the entries still owed, each once.
 	var todo []store.SweepOwed
@@ -521,6 +540,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 	// a refresh of one of them, in this process or another, waits for the
 	// run, so the lists and removals below never act on what such a change
 	// makes. A copy of a slug that list did not name is left to the next run.
+	// A lock that cannot be taken fails the run before any removal.
 	held := func(string) bool { return true }
 	if s.hold != nil {
 		names, err := s.list(ctx)
@@ -529,15 +549,19 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		}
 		var slugs []string
 		for _, c := range names.Copies {
-			if c.Ours && c.Slug != "" {
-				slugs = append(slugs, c.Slug)
+			if c.Ours && c.Service() != "" {
+				slugs = append(slugs, c.Service())
 			}
 		}
 		for _, o := range todo {
 			slugs = append(slugs, o.Slug)
 		}
+		slugs = append(slugs, late...)
 		var release func()
-		ctx, release = s.hold(ctx, slugs)
+		ctx, release, err = s.hold(ctx, slugs)
+		if err != nil {
+			return finish(err)
+		}
 		defer release()
 		held = func(slug string) bool { return slices.Contains(slugs, slug) }
 	}
@@ -551,7 +575,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 	saw(scan)
 	at := map[string]allow.EngineRef{}
 	for _, c := range scan.Copies {
-		if c.Ours && c.Engine == "" && held(c.Slug) {
+		if c.Ours && c.Engine == "" && held(c.Service()) {
 			at[c.Slug] = c.Ref()
 			first = append(first, c)
 		}
@@ -686,6 +710,8 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 	run.left = allow.Scan{Skipped: second.Skipped, Read: second.Read}
 	saw(second)
 	stays := map[string]bool{}
+	// left are the services a copy of Desktop's stayed of.
+	left := map[string]bool{}
 	// kept are slug and engine of each copy of Desktop's still there, as the
 	// second list read it.
 	var kept []place
@@ -697,10 +723,11 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		if gone() {
 			return finish(errSweepInstallGone)
 		}
-		if !held(c.Slug) {
+		if !held(c.Service()) {
 			// Made after the run took its locks: the next run takes it.
 			errs = append(errs, fmt.Errorf("%s: %w", c.Name, errSweepCopyLate))
 			stays[c.Slug] = true
+			left[c.Service()] = true
 			continue
 		}
 		ref := c.Ref()
@@ -721,6 +748,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 			if err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", c.Name, err))
 				stays[c.Slug] = true
+				left[c.Service()] = true
 				continue
 			}
 			if owe {
@@ -729,6 +757,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		}
 		if err := s.removeID(ctx, c); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", c.Name, err))
+			left[c.Service()] = true
 			kept = append(kept, place{c.Slug, ref})
 			if c.Engine == "" {
 				stays[c.Slug] = true
@@ -736,6 +765,12 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 			continue
 		}
 		run.removed = append(run.removed, c.Name)
+	}
+	run.late = slices.Sorted(maps.Keys(left))
+	for _, slug := range late {
+		if held(slug) && !left[slug] {
+			run.cleared = append(run.cleared, slug)
+		}
 	}
 	// An entry owed on an engine the second list read, with no copy of
 	// Desktop's left there, goes to the engine Desktop resolves now: its
@@ -829,7 +864,7 @@ func (a *App) SecureVMRemoveHostCopies() ([]string, error) {
 	if a.secureVMSweeper == nil {
 		return nil, errors.New(i18n.T("go.securevm.unavailable"))
 	}
-	run, err := a.secureVMSweeper.removeOurs(a.bg(), nil, nil, nil)
+	run, err := a.secureVMSweeper.removeOurs(a.bg(), nil, nil, nil, nil)
 	removed := run.removed
 	if err != nil {
 		return removed, err

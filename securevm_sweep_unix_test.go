@@ -134,7 +134,7 @@ func TestSweepOwedSlugFollowsItsEngineToANewSocketFileOnASocket(t *testing.T) {
 			s := newHostCopySweeper(runtime.ListHostCopies, m.RemoveOnEngine, runtime.RemoveHostCopy, st)
 			s.resolved = runtime.ResolvedEngine
 			s.canon = runtime.CanonicalEngine
-			run, err := s.removeOurs(ctx, nil, nil, []store.SweepOwed{owed})
+			run, err := s.removeOurs(ctx, nil, nil, []store.SweepOwed{owed}, nil)
 			marks, merr := st.RemovedSlugs()
 			if merr != nil {
 				t.Fatal(merr)
@@ -212,7 +212,7 @@ func TestSweepOwesNoEntryFromAListWhoseInfoFailed(t *testing.T) {
 		d.FailInfoWith(info)
 		d.ResetCalls()
 		failRemove = n < 2
-		run, err := s.removeOurs(ctx, nil, nil, carried)
+		run, err := s.removeOurs(ctx, nil, nil, carried, nil)
 		carried = run.owed
 		for _, o := range run.owed {
 			if o.Daemon != "engine-a" {
@@ -285,7 +285,7 @@ func TestSweepRowContainerOnAnotherEngine(t *testing.T) {
 	s.canon = runtime.CanonicalEngine
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	run, err := s.removeOurs(ctx, nil, nil, nil)
+	run, err := s.removeOurs(ctx, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +371,7 @@ func TestSweepOwedSlugRetriesWithTheSocketFileTheSecondListRead(t *testing.T) {
 	s := newHostCopySweeper(list, remove, runtime.RemoveHostCopy, st)
 	s.resolved = runtime.ResolvedEngine
 	s.canon = runtime.CanonicalEngine
-	run, err := s.removeOurs(ctx, nil, nil, []store.SweepOwed{owed})
+	run, err := s.removeOurs(ctx, nil, nil, []store.SweepOwed{owed}, nil)
 	if lists != 2 || len(second.Read) != 1 {
 		t.Fatalf("control: %d lists, the second read %+v", lists, second.Read)
 	}

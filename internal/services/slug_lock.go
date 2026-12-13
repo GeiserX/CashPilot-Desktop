@@ -3,6 +3,8 @@ package services
 import (
 	"context"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"log"
 	"path/filepath"
 	"regexp"
@@ -50,19 +52,35 @@ func SetLockWaitedForTest(f func(slug string)) (restore func()) {
 	return func() { lockWaited = prev }
 }
 
+// ErrSlugLock is the error of a change that cannot take its service's lock:
+// the lock file cannot be made or flock fails for another reason than a
+// holder. The change is refused, never made under this process's half alone,
+// since another process would not see it.
+var ErrSlugLock = errors.New("the lock CashPilot takes to change this service cannot be taken")
+
 // lockDeploy takes slug's lock, waiting for as long as another holder keeps
-// it, and returns its release.
-func (m *Manager) lockDeploy(slug string) func() {
-	release, _ := m.lockSlug(slug, true)
-	return release
+// it, and returns its release. It fails, holding nothing, when the lock cannot
+// be taken.
+func (m *Manager) lockDeploy(slug string) (func(), error) {
+	return m.lockSlug(slug, true)
 }
 
-// tryLockDeploy takes slug's lock only if nobody holds it now.
+// tryLockDeploy takes slug's lock only if nobody holds it now. A lock that
+// cannot be taken at all is logged and left as one a holder keeps.
 func (m *Manager) tryLockDeploy(slug string) (func(), bool) {
-	return m.lockSlug(slug, false)
+	release, err := m.lockSlug(slug, false)
+	if err != nil {
+		if !errors.Is(err, filelock.ErrBusy) {
+			log.Printf("services: %v", err)
+		}
+		return nil, false
+	}
+	return release, true
 }
 
-func (m *Manager) lockSlug(slug string, wait bool) (func(), bool) {
+// lockSlug takes slug's lock. Without wait, a lock another holder keeps is
+// filelock.ErrBusy.
+func (m *Manager) lockSlug(slug string, wait bool) (func(), error) {
 	m.deployLocksMu.Lock()
 	if m.deployLocks == nil {
 		m.deployLocks = map[string]*sync.Mutex{}
@@ -75,37 +93,32 @@ func (m *Manager) lockSlug(slug string, wait bool) (func(), bool) {
 	m.deployLocksMu.Unlock()
 	if !l.TryLock() {
 		if !wait {
-			return nil, false
+			return nil, filelock.ErrBusy
 		}
 		lockWaited(slug)
 		l.Lock()
 	}
 	path := m.slugLockPath(slug)
 	if path == "" {
-		return l.Unlock, true
+		return l.Unlock, nil
 	}
-	unlock, busy := filelock.TryAcquire(path)
-	if unlock == nil && busy {
+	unlock, err := filelock.TryAcquire(path)
+	if errors.Is(err, filelock.ErrBusy) {
 		if !wait {
 			l.Unlock()
-			return nil, false
+			return nil, err
 		}
 		lockWaited(slug)
-		var ok bool
-		if unlock, ok = filelock.Acquire(context.Background(), path, filelock.Forever); !ok {
-			unlock = nil
-		}
+		unlock, err = filelock.Wait(context.Background(), path)
 	}
-	if unlock == nil {
-		// The lock file cannot be opened. This process's half still holds,
-		// and a change must not fail for it.
-		log.Printf("services: %s: the lock file %s cannot be opened; only this process waits for it", slug, path)
-		return l.Unlock, true
+	if err != nil {
+		l.Unlock()
+		return nil, fmt.Errorf("%s: %w: %s: %w", slug, ErrSlugLock, path, err)
 	}
 	return func() {
 		unlock()
 		l.Unlock()
-	}, true
+	}, nil
 }
 
 // plainSlug is a slug that is a file name as it is on every system.
@@ -129,29 +142,36 @@ type heldSlugs struct{ m *Manager }
 // HoldSlugs takes the lock of each slug, in sorted order, waiting for each,
 // and returns a context that says this manager holds them, with the release.
 // A removal (RemoveOnEngine) run with that context takes no lock of a slug in
-// it: its caller holds it already.
-func (m *Manager) HoldSlugs(ctx context.Context, slugs []string) (context.Context, func()) {
+// it: its caller holds it already. A lock that cannot be taken fails it,
+// holding none.
+func (m *Manager) HoldSlugs(ctx context.Context, slugs []string) (context.Context, func(), error) {
 	slugs = slices.Compact(slices.Sorted(slices.Values(slugs)))
 	releases := make([]func(), 0, len(slugs))
+	releaseAll := func() {
+		for _, release := range slices.Backward(releases) {
+			release()
+		}
+	}
 	for _, slug := range slugs {
-		releases = append(releases, m.lockDeploy(slug))
+		release, err := m.lockDeploy(slug)
+		if err != nil {
+			releaseAll()
+			return ctx, func() {}, err
+		}
+		releases = append(releases, release)
 	}
 	held := map[string]bool{}
 	for _, slug := range slugs {
 		held[slug] = true
 	}
-	return context.WithValue(ctx, heldSlugs{m}, held), func() {
-		for _, release := range slices.Backward(releases) {
-			release()
-		}
-	}
+	return context.WithValue(ctx, heldSlugs{m}, held), releaseAll, nil
 }
 
 // lockUnlessHeld is lockDeploy, or nothing when ctx says this manager's
 // caller holds slug already (HoldSlugs).
-func (m *Manager) lockUnlessHeld(ctx context.Context, slug string) func() {
+func (m *Manager) lockUnlessHeld(ctx context.Context, slug string) (func(), error) {
 	if held, _ := ctx.Value(heldSlugs{m}).(map[string]bool); held[slug] {
-		return func() {}
+		return func() {}, nil
 	}
 	return m.lockDeploy(slug)
 }
