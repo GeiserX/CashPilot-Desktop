@@ -68,7 +68,7 @@ func TestBoundStaysOnItsEngine(t *testing.T) {
 	if err := on.RemoveCopy(ctx, "repocket", 2, 1, nil); err != nil {
 		t.Fatal(err)
 	}
-	if removed, err := on.RemoveAllProxied(ctx, "repocket", nil); err != nil || !slices.Equal(removed, []string{"cashpilot-repocket-p1"}) {
+	if removed, err := on.RemoveAllProxied(ctx, "repocket"); err != nil || !slices.Equal(removed, []string{"cashpilot-repocket-p1"}) {
 		t.Fatalf("RemoveAllProxied = %q, %v", removed, err)
 	}
 	if err := on.Remove(ctx, "repocket", RemoveOptions{Critical: map[string]string{}}); err != nil {

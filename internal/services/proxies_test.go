@@ -91,7 +91,7 @@ func (f *fakeProxyProvider) RemoveProxied(_ context.Context, slug string, id int
 	delete(f.running, key(slug, id))
 	return []string{slug}, nil
 }
-func (f *fakeProxyProvider) RemoveAllProxied(_ context.Context, slug string, _ runtime.Owns) ([]string, error) {
+func (f *fakeProxyProvider) RemoveAllProxied(_ context.Context, slug string) ([]string, error) {
 	f.allGone = append(f.allGone, slug)
 	return nil, nil
 }

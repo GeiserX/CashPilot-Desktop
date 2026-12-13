@@ -92,17 +92,11 @@ func managedCopy(ctx context.Context, cli inspectClient, slug string, n int) (st
 // managedCopyMounts is managedCopy that also returns the copy's mounts from the same
 // inspect, so a removal reads which volumes are its own without asking again.
 func managedCopyMounts(ctx context.Context, cli inspectClient, slug string, n int) (string, []container.MountPoint, error) {
-	return managedCopyMountsAt(ctx, cli, copyName(slug, n), slug, n)
-}
-
-// managedCopyMountsAt is managedCopyMounts of the container ref names: copy n's
-// name, or the ID of the container a list gave for it.
-func managedCopyMountsAt(ctx context.Context, cli inspectClient, ref, slug string, n int) (string, []container.MountPoint, error) {
 	if n <= 1 {
 		return "", nil, errors.New(i18n.T("go.runtime.copies.firstIsService", "slug", slug))
 	}
 	name := copyName(slug, n)
-	inspect, err := cli.ContainerInspect(ctx, ref, client.ContainerInspectOptions{})
+	inspect, err := cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
 	if err != nil {
 		return "", nil, err
 	}
@@ -124,40 +118,6 @@ func (p *DockerProvider) Copies(ctx context.Context, slug string) ([]int, error)
 
 // copiesWith is Copies on cli.
 func copiesWith(ctx context.Context, cli *client.Client, slug string) ([]int, error) {
-	ids, err := copyIDsWith(ctx, cli, slug)
-	if err != nil {
-		return nil, err
-	}
-	var copies []int
-	for _, c := range ids {
-		copies = append(copies, c.N)
-	}
-	return copies, nil
-}
-
-// CopyID is copy N of a service, the ID of the container that is it, and
-// the generation of the deploy that made it (LabelGeneration), "" when an
-// older Desktop made it.
-type CopyID struct {
-	N          int
-	ID         string
-	Generation string
-}
-
-// CopyIDs is Copies with the ID of each copy's container, so a removal can
-// take those containers and never a copy another process makes later under
-// the same name (RemoveCopyByID).
-func (p *DockerProvider) CopyIDs(ctx context.Context, slug string) ([]CopyID, error) {
-	cli, err := dockerClient()
-	if err != nil {
-		return nil, err
-	}
-	defer cli.Close()
-	return copyIDsWith(ctx, cli, slug)
-}
-
-// copyIDsWith is CopyIDs on cli, in copy order.
-func copyIDsWith(ctx context.Context, cli *client.Client, slug string) ([]CopyID, error) {
 	list, err := cli.ContainerList(ctx, client.ContainerListOptions{
 		All:     true,
 		Filters: make(client.Filters).Add("label", LabelManaged+"=true", LabelRuntime+"="+desktopRuntime, LabelService+"="+slug),
@@ -165,16 +125,15 @@ func copyIDsWith(ctx context.Context, cli *client.Client, slug string) ([]CopyID
 	if err != nil {
 		return nil, err
 	}
-	var copies []CopyID
+	var copies []int
 	for _, c := range withoutSetAside(list.Items) {
 		// The daemon filtered by label already; checked again so a runtime that
-		// ignores a filter cannot hand back another service's copies, or the
-		// web worker's containers of the same service.
-		if n := instanceOf(c.Labels); n > 1 && IsDesktopContainer(c.Labels) && c.Labels[LabelService] == slug && !IsProxied(c.Labels) {
-			copies = append(copies, CopyID{N: n, ID: c.ID, Generation: c.Labels[LabelGeneration]})
+		// ignores a filter cannot hand back another service's copies.
+		if n := instanceOf(c.Labels); n > 1 && c.Labels[LabelService] == slug && !IsProxied(c.Labels) {
+			copies = append(copies, n)
 		}
 	}
-	sort.SliceStable(copies, func(i, j int) bool { return copies[i].N < copies[j].N })
+	sort.Ints(copies)
 	return copies, nil
 }
 
@@ -277,43 +236,6 @@ func (p *DockerProvider) RemoveCopy(ctx context.Context, slug string, n, stopTim
 	}
 	defer cli.Close()
 	return p.removeCopyWith(ctx, cli, slug, n, stopTimeoutSeconds, volumes)
-}
-
-// RemoveCopyByID is RemoveCopy of the one container id, which a list gave as
-// copy n of slug (CopyIDs): it is checked to be that copy, stopped and
-// removed, with those of volumes it mounts. Whatever holds copy n's name now
-// is left alone, and so is a container set aside under it. A container of
-// that ID that is gone is no failure, before its stop or after: there is
-// nothing left to take. Its volumes still go then.
-func (p *DockerProvider) RemoveCopyByID(ctx context.Context, slug string, n int, id string, stopTimeoutSeconds int, volumes []string) error {
-	cli, err := dockerClient()
-	if err != nil {
-		return err
-	}
-	defer cli.Close()
-	return p.removeCopyByIDWith(ctx, cli, slug, n, id, stopTimeoutSeconds, volumes)
-}
-
-// removeCopyByIDWith is RemoveCopyByID on cli.
-func (p *DockerProvider) removeCopyByIDWith(ctx context.Context, cli *client.Client, slug string, n int, id string, stopTimeoutSeconds int, volumes []string) error {
-	// Not while a deploy of the same copy runs, as RemoveCopy.
-	defer p.lockReplacing(copyName(slug, n))()
-	name, mounts, err := managedCopyMountsAt(ctx, cli, id, slug, n)
-	if cerrdefs.IsNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	own := ownCopyVolumes(mounts, volumes)
-	timeout := stopTimeoutForContainer(ctx, cli, id, stopTimeoutSeconds)
-	_, _ = cli.ContainerStop(ctx, id, client.ContainerStopOptions{Timeout: &timeout})
-	// The stop can take the copy's whole grace period, and the container can
-	// go in it, by its own --rm or another removal.
-	if _, err := cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true}); err != nil && !cerrdefs.IsNotFound(err) {
-		return err
-	}
-	return removeCopyVolumes(ctx, cli, name, own)
 }
 
 // removeCopyWith is RemoveCopy on cli.

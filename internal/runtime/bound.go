@@ -38,17 +38,7 @@ func (b Bound) RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSecond
 	return b.p.removeCopyWith(ctx, b.cli, slug, n, stopTimeoutSeconds, volumes)
 }
 
-// CopyIDs is DockerProvider.CopyIDs on the bound client.
-func (b Bound) CopyIDs(ctx context.Context, slug string) ([]CopyID, error) {
-	return copyIDsWith(ctx, b.cli, slug)
-}
-
-// RemoveCopyByID is DockerProvider.RemoveCopyByID on the bound client.
-func (b Bound) RemoveCopyByID(ctx context.Context, slug string, n int, id string, stopTimeoutSeconds int, volumes []string) error {
-	return b.p.removeCopyByIDWith(ctx, b.cli, slug, n, id, stopTimeoutSeconds, volumes)
-}
-
 // RemoveAllProxied is DockerProvider.RemoveAllProxied on the bound client.
-func (b Bound) RemoveAllProxied(ctx context.Context, slug string, owns Owns) ([]string, error) {
-	return removeAllProxied(ctx, liveTunnelDocker{cli: b.cli, fence: &b.p.fence}, slug, owns)
+func (b Bound) RemoveAllProxied(ctx context.Context, slug string) ([]string, error) {
+	return removeAllProxied(ctx, liveTunnelDocker{cli: b.cli, fence: &b.p.fence}, slug)
 }

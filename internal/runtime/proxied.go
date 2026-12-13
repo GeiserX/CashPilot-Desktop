@@ -142,9 +142,6 @@ type ProxiedDeploy struct {
 	// Acknowledged are the owner's ticks (proxies.Acknowledgements). The earner gets
 	// NET_ADMIN, NET_RAW, /dev/net/tun or a UDP route only with the tick for each.
 	Acknowledged []string
-	// Generation, when set, labels the earner and its tunnel (LabelGeneration):
-	// the generation of the service's row the copy is added beside.
-	Generation string
 }
 
 // Exit is where a tunnel's traffic comes out.
@@ -249,9 +246,7 @@ type ProxyProvider interface {
 	// watchdog stopped it, with an error IsTunnelTripped reports.
 	StartProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int, spec ProxySpec, ownIP string, unlessTripped bool) (Exit, error)
 	RemoveProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int) ([]string, error)
-	// RemoveAllProxied removes slug's proxied copies, only those owns accepts
-	// when it is set (Owns).
-	RemoveAllProxied(ctx context.Context, slug string, owns Owns) ([]string, error)
+	RemoveAllProxied(ctx context.Context, slug string) ([]string, error)
 	ProxiedStatus(ctx context.Context) ([]ProxiedCopy, error)
 	// ReadProxied is ProxiedStatus that changes nothing: it starts no earner and
 	// sweeps no tunnel, for readers that only report (the heartbeat, the usage graphs).
@@ -607,7 +602,7 @@ func earnerCreate(req ProxiedDeploy, sidecarID, image, osType string) (client.Co
 		return client.ContainerCreateOptions{}, proxyErr(err.Error())
 	}
 	stopTimeout := StopTimeoutSeconds(svc)
-	labels := withGeneration(containerLabels(req.Slug, 1), req.Generation)
+	labels := containerLabels(req.Slug, 1)
 	labels[LabelProxy] = strconv.FormatInt(req.ProxyID, 10)
 	cfg := &container.Config{
 		Image:       image,
@@ -979,7 +974,7 @@ func removeSidecar(d tunnelDocker, id string) {
 // so a fence that cannot be applied never costs the running copy.
 // isolated makes it an isolated tunnel: on a gate's internal network only, behind a
 // new gate (gateUp), and removed with it on any failure.
-func startSidecar(ctx context.Context, d tunnelDocker, name, slug, network string, proxyID *int64, spec ProxySpec, ownIP string, isolated bool, generation string) (string, Exit, error) {
+func startSidecar(ctx context.Context, d tunnelDocker, name, slug, network string, proxyID *int64, spec ProxySpec, ownIP string, isolated bool) (string, Exit, error) {
 	label := slug
 	if proxyID != nil {
 		label = fmt.Sprintf("%s-p%d", slug, *proxyID)
@@ -993,7 +988,6 @@ func startSidecar(ctx context.Context, d tunnelDocker, name, slug, network strin
 		return "", Exit{}, err
 	}
 	opts := sidecarCreate(name, slug, proxyID, image, network)
-	withGeneration(opts.Config.Labels, generation)
 	tag := ""
 	inner := files
 	if isolated {
@@ -1306,7 +1300,7 @@ func deployProxied(ctx context.Context, d tunnelDocker, req ProxiedDeploy) (Exit
 	}
 	// The new tunnel proves an exit while the old pair keeps running, so a tunnel that
 	// cannot start costs nothing. Only then does the old pair go.
-	sidecarID, exit, err := startSidecar(ctx, d, staged, req.Slug, network, &pid, req.Proxy, req.OwnIP, isolatedEarner(req.Service), req.Generation)
+	sidecarID, exit, err := startSidecar(ctx, d, staged, req.Slug, network, &pid, req.Proxy, req.OwnIP, isolatedEarner(req.Service))
 	if err != nil {
 		return Exit{}, err
 	}
@@ -1550,12 +1544,7 @@ func removeProxied(ctx context.Context, d tunnelDocker, slug string, proxyID int
 	return removed, nil
 }
 
-// Owns says whether a removal takes a container, read from its labels right
-// before it goes: a removal of one generation takes only what its deploys
-// made (LabelGeneration).
-type Owns func(labels map[string]string) bool
-
-func removeAllProxied(ctx context.Context, d tunnelDocker, slug string, owns Owns) ([]string, error) {
+func removeAllProxied(ctx context.Context, d tunnelDocker, slug string) ([]string, error) {
 	found, err := d.list(ctx, LabelManaged+"=true", LabelRuntime+"="+desktopRuntime, LabelService+"="+slug, LabelProxy)
 	if err != nil {
 		return nil, err
@@ -1572,15 +1561,8 @@ func removeAllProxied(ctx context.Context, d tunnelDocker, slug string, owns Own
 	})
 	var removed []string
 	for _, c := range mine {
-		// An earner and its tunnel carry one generation, so owns never takes a
-		// tunnel from under an earner it keeps.
-		if owns != nil && !owns(c.Labels) {
-			continue
-		}
 		_ = d.stop(ctx, c.ID, 10)
-		// A container gone since the list, by a redeploy that replaced it
-		// under its name or another removal, has nothing left to take.
-		if err := d.remove(ctx, c.ID); err != nil && !cerrdefs.IsNotFound(err) {
+		if err := d.remove(ctx, c.ID); err != nil {
 			return removed, err
 		}
 		removed = append(removed, summaryName(c))
@@ -1842,7 +1824,7 @@ func testProxy(ctx context.Context, d tunnelDocker, spec ProxySpec, ownIP string
 	if err != nil {
 		return Exit{}, err
 	}
-	id, exit, err := startSidecar(ctx, d, name, testTunnelSlug, network, nil, spec, ownIP, false, "")
+	id, exit, err := startSidecar(ctx, d, name, testTunnelSlug, network, nil, spec, ownIP, false)
 	if err != nil {
 		return Exit{}, err
 	}
@@ -1898,9 +1880,9 @@ func (p *DockerProvider) RemoveProxied(ctx context.Context, slug string, proxyID
 }
 
 // RemoveAllProxied removes every proxied copy of slug and its tunnel, when the
-// service itself is removed; with owns, only those it accepts.
-func (p *DockerProvider) RemoveAllProxied(ctx context.Context, slug string, owns Owns) ([]string, error) {
-	return withTunnelDocker(&p.fence, func(d tunnelDocker) ([]string, error) { return removeAllProxied(ctx, d, slug, owns) })
+// service itself is removed.
+func (p *DockerProvider) RemoveAllProxied(ctx context.Context, slug string) ([]string, error) {
+	return withTunnelDocker(&p.fence, func(d tunnelDocker) ([]string, error) { return removeAllProxied(ctx, d, slug) })
 }
 
 // ProxiedStatus is one entry per proxied copy on this machine, and it starts an

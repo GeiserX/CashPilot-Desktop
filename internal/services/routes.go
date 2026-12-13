@@ -141,7 +141,10 @@ func (m *Manager) HoldDirect(ctx context.Context) []string {
 		} else {
 			err = m.providerForSlug(u.Slug).Stop(ctx, u.Slug, m.stopTimeout(u.Slug))
 			if err == nil {
-				m.setStatus(u.Slug, "stopped")
+				if dep, ok, derr := m.store.GetDeployment(u.Slug); derr == nil && ok {
+					dep.Status = "stopped"
+					_ = m.store.UpsertDeployment(dep)
+				}
 			}
 		}
 		if err != nil {
@@ -234,7 +237,7 @@ func (m *Manager) DeployRouted(ctx context.Context, slug string, credentials map
 	if _, _, err := m.store.SetRoute(slug, id); err != nil {
 		return ProxiedResult{}, fmt.Errorf("%s: %w", i18n.T("go.services.route.notRecorded", "name", svc.Name), err)
 	}
-	result, err := m.runProxied(ctx, slug, id, svc, credentials, true, acknowledged, "")
+	result, err := m.runProxied(ctx, slug, id, svc, credentials, true, acknowledged)
 	if err != nil {
 		if had {
 			_, _, _ = m.store.SetRoute(slug, before)

@@ -60,7 +60,7 @@ type Deployment struct {
 	UpdatedAt     string `json:"updatedAt"`
 	// Generation names this deployment of the slug. Each deploy or restore
 	// gives the row a new one (RecordDeployment), over a row that is there
-	// too. The refresh, a stop and a start keep it (UpsertDeploymentAt), and
+	// too. The refresh, a stop and a start keep it (UpsertDeployment), and
 	// give a new one only when they insert the row. A removal that read a
 	// row removes only that row (RemoveDeploymentGeneration).
 	Generation string `json:"-"`
@@ -430,29 +430,21 @@ func (s *Store) ListServiceDetails() map[string]string {
 // process just made under the slug writes that container under a
 // generation no earlier read of the row holds. A new row gets a new one,
 // whatever dep carries: a stop that writes back a row another process
-// removed since starts a row of its own. Refresh, Stop, Start, Restart and
-// HoldDirect write with UpsertDeploymentAt instead, at the revision they read
-// (deployment_revisions.go).
+// removed since starts a row of its own.
 func (s *Store) UpsertDeployment(dep Deployment) error {
-	_, err := s.writeDeployment(dep, false, nil)
-	return err
+	return s.writeDeployment(dep, false)
 }
 
 // RecordDeployment writes the row of a container a deploy or a restore just
 // made. It always gives the row a new generation, over a row that is there
 // too: a removal that read the row before this deploy removes nothing of it
-// (RemoveDeploymentGeneration). The generation is dep.Generation when the
-// deploy set it, the one it labelled its containers with (NewGeneration),
-// and a new one otherwise.
+// (RemoveDeploymentGeneration).
 func (s *Store) RecordDeployment(dep Deployment) error {
-	_, err := s.writeDeployment(dep, true, nil)
-	return err
+	return s.writeDeployment(dep, true)
 }
 
-// writeDeployment is UpsertDeployment, RecordDeployment with renew, and
-// UpsertDeploymentAt with at. It moves slug's revision when the row's
-// generation changes (deployment_revisions.go), in the same transaction.
-func (s *Store) writeDeployment(dep Deployment, renew bool, at *int64) (bool, error) {
+// writeDeployment is UpsertDeployment, and RecordDeployment with renew.
+func (s *Store) writeDeployment(dep Deployment, renew bool) error {
 	now := time.Now().UTC()
 	if dep.CreatedAt == "" {
 		dep.CreatedAt = now.Format(time.RFC3339Nano)
@@ -464,60 +456,22 @@ func (s *Store) writeDeployment(dep Deployment, renew bool, at *int64) (bool, er
 	if renew {
 		generation = "excluded.generation"
 	}
-	// A deploy names the generation its containers are labelled with
-	// (NewGeneration); every other new generation is made here.
-	fresh := newGeneration()
-	if renew && dep.Generation != "" {
-		fresh = dep.Generation
-	}
-	var wrote bool
-	err := s.inTx(func(tx *sql.Tx) error {
-		wrote = false
-		if at != nil {
-			if ok, err := revisionIs(tx, dep.Slug, *at); err != nil || !ok {
-				return err
-			}
-		}
-		before := ""
-		err := tx.QueryRow(`SELECT generation FROM deployments WHERE slug = ?`, dep.Slug).Scan(&before)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		var after string
-		if err := tx.QueryRow(`
-			INSERT INTO deployments(slug, container_id, name, image, status, runtime, cpu_percent, memory_mb, created_at, updated_at, generation)
-			VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT(slug) DO UPDATE SET
-				container_id=excluded.container_id,
-				name=excluded.name,
-				image=excluded.image,
-				status=excluded.status,
-				runtime=excluded.runtime,
-				cpu_percent=excluded.cpu_percent,
-				memory_mb=excluded.memory_mb,
-				updated_at=excluded.updated_at,
-				generation=`+generation+`
-			RETURNING generation
-		`, dep.Slug, dep.ContainerID, dep.Name, dep.Image, dep.Status, dep.Runtime, dep.CPUPercent, dep.MemoryMB, dep.CreatedAt, dep.UpdatedAt, fresh).Scan(&after); err != nil {
-			return err
-		}
-		if after != before {
-			if _, err := tx.Exec(bumpRevisionSQL, dep.Slug); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(recordGenerationSQL, dep.Slug, after); err != nil {
-				return err
-			}
-		}
-		wrote = true
-		return nil
-	})
-	return wrote, err
+	_, err := s.execWrite(`
+		INSERT INTO deployments(slug, container_id, name, image, status, runtime, cpu_percent, memory_mb, created_at, updated_at, generation)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(slug) DO UPDATE SET
+			container_id=excluded.container_id,
+			name=excluded.name,
+			image=excluded.image,
+			status=excluded.status,
+			runtime=excluded.runtime,
+			cpu_percent=excluded.cpu_percent,
+			memory_mb=excluded.memory_mb,
+			updated_at=excluded.updated_at,
+			generation=`+generation+`
+	`, dep.Slug, dep.ContainerID, dep.Name, dep.Image, dep.Status, dep.Runtime, dep.CPUPercent, dep.MemoryMB, dep.CreatedAt, dep.UpdatedAt, newGeneration())
+	return err
 }
-
-// NewGeneration is a new Deployment.Generation, for a deploy that labels its
-// containers with it before it records the row (RecordDeployment).
-func NewGeneration() string { return newGeneration() }
 
 // newGeneration is a new Deployment.Generation.
 func newGeneration() string {
@@ -550,7 +504,7 @@ func (s *Store) SetWalletAddress(slug, address string) error {
 }
 
 func (s *Store) DeleteDeployment(slug string) error {
-	_, err := s.deleteDeployment(slug, nil)
+	_, err := s.execWrite(`DELETE FROM deployments WHERE slug = ?`, slug)
 	return err
 }
 
@@ -559,9 +513,7 @@ func (s *Store) DeleteDeployment(slug string) error {
 // or deployed again, since gen was read stays as it is. When it deletes the
 // row it marks slug removed (MarkRemoved) in the same transaction, unless a
 // row of slug is there again by then: a deploy by another process that
-// lands right after the delete keeps no removal mark. The delete moves slug's
-// revision (deployment_revisions.go), so a refresh that listed before it never
-// writes the row back.
+// lands right after the delete keeps no removal mark.
 func (s *Store) RemoveDeploymentGeneration(slug, gen string) (bool, error) {
 	var deleted bool
 	err := retryBusy(func() error {
@@ -579,9 +531,6 @@ func (s *Store) RemoveDeploymentGeneration(slug, gen string) (bool, error) {
 			return err
 		}
 		if n > 0 {
-			if _, err := tx.Exec(bumpRevisionSQL, slug); err != nil {
-				return err
-			}
 			if _, err := tx.Exec(`INSERT OR REPLACE INTO removed_services(slug, removed_at)
 				SELECT ?, datetime('now') WHERE NOT EXISTS (SELECT 1 FROM deployments WHERE slug = ?)`, slug, slug); err != nil {
 				return err
@@ -1503,17 +1452,6 @@ func (s *Store) migrate() error {
 	if _, err = s.execWrite(`UPDATE deployments SET generation = lower(hex(randomblob(8))) WHERE generation = ''`); err != nil {
 		return err
 	}
-	if _, err = s.execWrite(deploymentRevisionsDDL); err != nil {
-		return err
-	}
-	if _, err = s.execWrite(deploymentGenerationsDDL); err != nil {
-		return err
-	}
-	// Every row's generation is one its slug has had, the rows from before this
-	// table included.
-	if _, err = s.execWrite(`INSERT OR IGNORE INTO deployment_generations(slug, generation) SELECT slug, generation FROM deployments`); err != nil {
-		return err
-	}
 	if _, err = s.execWrite(stateBackupsDDL); err != nil {
 		return err
 	}
@@ -1537,9 +1475,6 @@ func (s *Store) migrate() error {
 		// unless-stopped, which keeps the owner's stop itself (runtime sidecarCreate).
 		{"stopped_by_owner", `ALTER TABLE proxied_copies ADD COLUMN stopped_by_owner INTEGER NOT NULL DEFAULT 0`},
 		{"tripped", `ALTER TABLE proxied_copies ADD COLUMN tripped INTEGER NOT NULL DEFAULT 0`},
-		// The service's generation the copy was added under
-		// (deployment_generations.go). A copy recorded before it has "".
-		{"generation", `ALTER TABLE proxied_copies ADD COLUMN generation TEXT NOT NULL DEFAULT ''`},
 	} {
 		if err := s.addColumnIfMissing("proxied_copies", col.name, col.ddl); err != nil {
 			return err

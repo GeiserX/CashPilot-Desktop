@@ -1,1 +1,0 @@
-- **Cleaning up a service no longer removes copies a new deploy just made.** When CashPilot clears a service's host copies before the Secure VM takes it over, it now removes only the extra copies (copy 2 and up) that were there when the cleanup started. If a second CashPilot window deploys the service again during the cleanup, the new copies stay.

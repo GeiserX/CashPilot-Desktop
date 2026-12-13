@@ -55,9 +55,6 @@ type ProxiedCopy struct {
 	StoppedByOwner bool
 	Tripped        bool
 	Acknowledged   []string
-	// Generation is the service's generation the copy was added beside
-	// (SaveProxiedCopyAt); "" for a routed copy, and for one recorded before.
-	Generation string
 }
 
 // InsertProxy stores a new proxy and returns its id.
@@ -207,14 +204,12 @@ func (s *Store) ListProxies() ([]Proxy, error) {
 
 // SaveProxiedCopy records a copy of slug through a proxy, with the owner's ticks it
 // was added with. Adding it again replaces them and clears every stop mark: the
-// owner's deploy runs it. It records no generation: a routed copy is the service
-// itself, with no row beside it. A copy beside the service's row is recorded
-// with SaveProxiedCopyAt.
+// owner's deploy runs it.
 func (s *Store) SaveProxiedCopy(proxyID int64, slug string, acknowledged []string) error {
 	_, err := s.execWrite(`
 		INSERT INTO proxied_copies(proxy_id, slug, stopped_by_cap, created_at, acknowledged)
 		VALUES(?, ?, 0, datetime('now'), ?)
-		ON CONFLICT(proxy_id, slug) DO UPDATE SET stopped_by_cap = 0, stopped_by_owner = 0, tripped = 0, acknowledged = excluded.acknowledged, generation = ''
+		ON CONFLICT(proxy_id, slug) DO UPDATE SET stopped_by_cap = 0, stopped_by_owner = 0, tripped = 0, acknowledged = excluded.acknowledged
 	`, proxyID, slug, strings.Join(acknowledged, ","))
 	return err
 }
@@ -262,7 +257,7 @@ func (s *Store) DeleteProxiedCopiesOf(slug string) error {
 
 // ListProxiedCopies returns the copy records, of one proxy when proxyID > 0.
 func (s *Store) ListProxiedCopies(proxyID int64) ([]ProxiedCopy, error) {
-	query := `SELECT proxy_id, slug, stopped_by_cap, stopped_by_owner, tripped, acknowledged, generation FROM proxied_copies`
+	query := `SELECT proxy_id, slug, stopped_by_cap, stopped_by_owner, tripped, acknowledged FROM proxied_copies`
 	var args []any
 	if proxyID > 0 {
 		query += ` WHERE proxy_id = ?`
@@ -278,7 +273,7 @@ func (s *Store) ListProxiedCopies(proxyID int64) ([]ProxiedCopy, error) {
 		var c ProxiedCopy
 		var capped, owner, tripped int
 		var acks string
-		if err := rows.Scan(&c.ProxyID, &c.Slug, &capped, &owner, &tripped, &acks, &c.Generation); err != nil {
+		if err := rows.Scan(&c.ProxyID, &c.Slug, &capped, &owner, &tripped, &acks); err != nil {
 			return nil, err
 		}
 		c.StoppedByCap, c.StoppedByOwner, c.Tripped = capped != 0, owner != 0, tripped != 0

@@ -224,7 +224,7 @@ func bindsGate(fn *ast.FuncDecl) bool {
 
 // boundRoots are the bound view's methods (bound.go): the removal steps
 // that must ride the client they are given.
-var boundRoots = []string{"Bound.Remove", "Bound.Copies", "Bound.RemoveCopy", "Bound.CopyIDs", "Bound.RemoveCopyByID", "Bound.RemoveAllProxied"}
+var boundRoots = []string{"Bound.Remove", "Bound.Copies", "Bound.RemoveCopy", "Bound.RemoveAllProxied"}
 
 // clientBuilders are the functions that build a client of their own.
 var clientBuilders = map[string]bool{"dockerClient": true, "NewDockerClient": true, "withTunnelDocker": true, "openSession": true, "openPinned": true, "OpenEngine": true}
@@ -311,7 +311,7 @@ func TestBoundNeverBuildsAClient(t *testing.T) {
 	for _, root := range boundRoots {
 		walk(root, []string{root})
 	}
-	for _, want := range []string{"DockerProvider.removeWith", "copiesWith", "DockerProvider.removeCopyWith", "copyIDsWith", "DockerProvider.removeCopyByIDWith", "removeAllProxied", "dropGate", "liveTunnelDocker.remove"} {
+	for _, want := range []string{"DockerProvider.removeWith", "copiesWith", "DockerProvider.removeCopyWith", "removeAllProxied", "dropGate", "liveTunnelDocker.remove"} {
 		if !seen[want] {
 			t.Errorf("the scan never reached %s; it is not following the bound view's calls", want)
 		}

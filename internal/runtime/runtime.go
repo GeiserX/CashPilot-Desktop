@@ -38,11 +38,6 @@ const (
 	LabelService = "cashpilot.service"
 	LabelVersion = "cashpilot.version"
 	LabelRuntime = "cashpilot.runtime"
-	// LabelGeneration is the generation of the deploy that made a container
-	// (DeploySpec.Generation, ProxiedDeploy.Generation): a removal of one
-	// generation takes only containers its deploys made (store
-	// deployment_generations.go). A container from an older Desktop has none.
-	LabelGeneration = "cashpilot.generation"
 )
 
 type Provider interface {
@@ -137,9 +132,6 @@ type DeploySpec struct {
 	// moved to another build since is refused before anything changes, so the
 	// build that is watched, undone and held is the one the check named.
 	ExpectImage string
-	// Generation, when set, labels the container (LabelGeneration): the
-	// generation the deploy records its row with (store.NewGeneration).
-	Generation string
 }
 
 type ContainerInfo struct {
@@ -397,7 +389,7 @@ func (p *DockerProvider) Deploy(ctx context.Context, spec DeploySpec, progress f
 		// The grace period travels with the container, so stopping it later does not
 		// need the catalog to find it again.
 		StopTimeout: &stopTimeout,
-		Labels:      withGeneration(gatedLabels(containerLabels(spec.Slug, spec.Instance), svc), spec.Generation),
+		Labels:      gatedLabels(containerLabels(spec.Slug, spec.Instance), svc),
 		Hostname:    name,
 	}
 	if svc.Docker.Command != "" {
@@ -995,12 +987,6 @@ func (p *DockerProvider) removeWith(ctx context.Context, cli *client.Client, slu
 	if opts.ContainerID != "" {
 		ref = opts.ContainerID
 	}
-	if opts.ContainerID == "" && opts.Owns != nil {
-		// The container under the name now may be a newer deploy's.
-		if got, err := cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{}); err == nil && got.Container.Config != nil && !opts.Owns(got.Container.Config.Labels) {
-			return ErrNotOwned
-		}
-	}
 	mounts, err := managedContainerMounts(ctx, cli, ref)
 	// A roll-back that could not rename the old container back leaves only it, set
 	// aside: it is the service, and goes with the same data choices.
@@ -1009,9 +995,6 @@ func (p *DockerProvider) removeWith(ctx context.Context, cli *client.Client, slu
 		left, ok, aerr := onlySetAside(ctx, cli, name, slug, 1)
 		if aerr != nil {
 			return aerr
-		}
-		if ok && opts.Owns != nil && left.Config != nil && !opts.Owns(left.Config.Labels) {
-			return ErrNotOwned
 		}
 		if ok {
 			mounts, err, asideOnly = left.Mounts, nil, true
@@ -1556,14 +1539,6 @@ func containerLabels(slug string, instance int) map[string]string {
 	}
 	if catalog.IsCustomSlug(slug) {
 		labels[LabelCustom] = "true"
-	}
-	return labels
-}
-
-// withGeneration adds gen to labels as LabelGeneration, when it is set.
-func withGeneration(labels map[string]string, gen string) map[string]string {
-	if gen != "" {
-		labels[LabelGeneration] = gen
 	}
 	return labels
 }

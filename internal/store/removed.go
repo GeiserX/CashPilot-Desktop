@@ -1,7 +1,5 @@
 package store
 
-import "database/sql"
-
 // removedServicesDDL is created by migrate. A service the user removed keeps its
 // saved credentials, so without this mark the reminders would count it as in use
 // for ever. The web app keeps the same mark (_removed_deployment:<slug>).
@@ -56,18 +54,11 @@ func (s *Store) migrateRemovedServices() error {
 
 // MarkRemoved records that the user removed slug. A real re-add clears it: a
 // deploy, a restore, a routed or proxied copy, or a credentials save from the
-// form, an import or a worker deploy. A write of the row never does: a refresh
-// or a status write runs without the deploy lock, and a stale write must not
-// undo a removal. The mark moves slug's revision, so a refresh or a status
-// write that read before it writes nothing of slug (deployment_revisions.go).
+// form, an import or a worker deploy. UpsertDeployment never does: Refresh
+// calls it without the deploy lock, and a stale write must not undo a removal.
 func (s *Store) MarkRemoved(slug string) error {
-	return s.inTx(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`INSERT OR REPLACE INTO removed_services(slug, removed_at) VALUES(?, datetime('now'))`, slug); err != nil {
-			return err
-		}
-		_, err := tx.Exec(bumpRevisionSQL, slug)
-		return err
-	})
+	_, err := s.execWrite(`INSERT OR REPLACE INTO removed_services(slug, removed_at) VALUES(?, datetime('now'))`, slug)
+	return err
 }
 
 // ClearRemoved forgets the removal of slug: the user added it again.
