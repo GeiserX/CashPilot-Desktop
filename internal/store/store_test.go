@@ -895,6 +895,32 @@ func TestListDailyBalancesTieBreakByID(t *testing.T) {
 	}
 }
 
+// An account switched away from keeps its newest row through the purge, and
+// ListLatestAccountBalances still returns it however old it is.
+func TestPurgeAndLatestKeepEachAccount(t *testing.T) {
+	s := openTestStore(t)
+	ts := func(daysAgo int) string {
+		return time.Now().UTC().AddDate(0, 0, -daysAgo).Format(time.RFC3339Nano)
+	}
+	for _, r := range []EarningsRecord{
+		{Platform: "salad", AccountID: "A", Balance: 1, Currency: "USD", CreatedAt: ts(600)},
+		{Platform: "salad", AccountID: "A", Balance: 2, Currency: "USD", CreatedAt: ts(500)},
+		{Platform: "salad", AccountID: "B", Balance: 7, Currency: "USD", CreatedAt: ts(5)},
+		{Platform: "salad", AccountID: "", Error: "down", Currency: "USD", CreatedAt: ts(1)},
+	} {
+		if _, err := s.SaveEarnings(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := s.PurgeOldData(400); err != nil || n != 1 {
+		t.Fatalf("PurgeOldData = %d, %v; want only account A's older row deleted", n, err)
+	}
+	got := s.ListLatestAccountBalances()
+	if len(got) != 2 || got[0].AccountID != "A" || got[0].Balance != 2 || got[1].AccountID != "B" || got[1].Balance != 7 {
+		t.Fatalf("ListLatestAccountBalances = %+v", got)
+	}
+}
+
 // TestPurgeOldData pins the retention purge: with a 400-day window it deletes
 // earnings and runtime_events rows older than the cutoff, KEEPS the most-recent
 // earnings row per platform even when that row is itself older than the cutoff

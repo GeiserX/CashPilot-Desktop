@@ -2137,6 +2137,7 @@ export namespace main {
 	    day: string;
 	    balance: number;
 	    currency: string;
+	    pool: boolean;
 
 	    static createFrom(source: any = {}) {
 	        return new AccountBalance(source);
@@ -2149,6 +2150,7 @@ export namespace main {
 	        this.day = source["day"];
 	        this.balance = source["balance"];
 	        this.currency = source["currency"];
+	        this.pool = source["pool"];
 	    }
 	}
 	export class EarningsSummary {

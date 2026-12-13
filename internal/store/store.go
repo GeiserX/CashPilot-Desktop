@@ -779,6 +779,30 @@ func (s *Store) DailyBalances(daysBack int) ([]DailyBalance, error) {
 	return s.readDailyBalances(daysBack, true)
 }
 
+// ListLatestAccountBalances returns each account's latest successful reading,
+// however old: an account the owner switched away from keeps its ID visible for
+// comparison with a server preview. Rows with no account ID are left out.
+func (s *Store) ListLatestAccountBalances() []DailyBalance {
+	rows, err := s.db.Query(`
+		SELECT e.platform, e.currency, date(e.created_at) AS day, e.balance, e.pool_address_hash, e.fx_rate_usd, e.account_id
+		FROM earnings e
+		INNER JOIN (
+			SELECT MAX(id) AS mx FROM earnings
+			WHERE error = '' AND account_id != ''
+			GROUP BY platform, account_id
+		) latest ON e.id = latest.mx
+		ORDER BY e.platform, e.account_id
+	`)
+	if err != nil {
+		return nil
+	}
+	out, err := scanBalances(rows, false)
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
 // ListPoolBalances keeps each successful reading so an opening balance and
 // later earnings on the same UTC day stay in the correct address period.
 func (s *Store) ListPoolBalances(slug string, daysBack int) []DailyBalance {
@@ -961,7 +985,7 @@ func round1(v float64) float64 {
 }
 
 // PurgeOldData deletes earnings and runtime_events rows older than the cutoff,
-// but NEVER the most-recent earnings row per platform (so ListLatestEarnings and
+// but NEVER the most-recent earnings row per platform and account (so ListLatestEarnings and
 // the dashboard breakdown keep working for a service that hasn't updated in a
 // long time). Returns the number of rows deleted. A retentionDays <= 0 is a no-op
 // (retention disabled).
@@ -973,12 +997,13 @@ func (s *Store) PurgeOldData(retentionDays int) (int64, error) {
 	// same way so the string comparison below is apples-to-apples.
 	cutoff := time.Now().UTC().AddDate(0, 0, -retentionDays).Format(time.RFC3339Nano)
 
-	// Keep the most-recent row per platform regardless of age: a service that has
-	// not reported in longer than the retention window must still contribute its
-	// last-known balance to ListLatestEarnings and the dashboard breakdown.
+	// Keep the most-recent row per platform and account regardless of age: a
+	// service, or an account the owner switched away from, that has not reported
+	// in longer than the retention window must keep its last-known balance for
+	// ListLatestEarnings, the dashboard breakdown and the account references.
 	earningsRes, err := s.execWrite(`
 		DELETE FROM earnings
-		WHERE created_at < ? AND id NOT IN (SELECT MAX(id) FROM earnings GROUP BY platform)
+		WHERE created_at < ? AND id NOT IN (SELECT MAX(id) FROM earnings GROUP BY platform, account_id)
 	`, cutoff)
 	if err != nil {
 		return 0, err
@@ -1462,6 +1487,9 @@ func (s *Store) migrate() error {
 		return err
 	}
 	if _, err = s.execWrite(obligationStateDDL); err != nil {
+		return err
+	}
+	if _, err = s.execWrite(obligationAnchorsDDL); err != nil {
 		return err
 	}
 	if err = s.migrateRemovedServices(); err != nil {

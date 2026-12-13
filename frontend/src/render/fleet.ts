@@ -79,10 +79,10 @@ export function renderAccountIDs(accounts?: AccountBalance[]): string {
   if (!accounts?.length) return "";
   return `<details class="card">
     <summary>${ht("fleet.localIDs")}</summary>
-    <p class="muted compact-copy">${ht("fleet.sharedTitle")}</p>
+    <p class="muted compact-copy">${ht("fleet.localIDsNote")}</p>
     <ul>${accounts.map((a) => `<li>
       ${escapeHtml(a.platform)} &middot; ${escapeHtml(a.day)} &middot;
-      ${escapeHtml(formatBalance(a.balance, a.currency))}
+      ${escapeHtml(formatBalance(a.balance, a.currency, a.pool))}
       <code dir="ltr">${escapeHtml(a.accountId)}</code>
     </li>`).join("")}</ul>
   </details>`;
