@@ -31,17 +31,17 @@ const (
 	// ScriptSHA256 is the SHA-256 of the embedded script. The install command
 	// checks the copy root runs against it, and install.json's script_sha
 	// must equal it, or the page asks for Undo, then Install.
-	ScriptSHA256 = "f9b7da3fb9e2144fd6733af32c65a65bfab0ee1f059d17fa1518c780b9a300dd"
+	ScriptSHA256 = "72d00b14ab4f56d8f02497e264045398564b8801af38eeafb5e7e3bf6d909a3c"
 	// ScriptCommit is the full commit the script comes from, passed as
 	// --ref. The guest downloads docker-compose.worker.yml at this commit
 	// and checks it against the script's COMPOSE_SHA256, so it must be a
 	// commit that serves that file (a0355038 or later, never the v3.5.0
 	// tag 9a2bebdc).
-	ScriptCommit = "aa765a23f403a90e54ec78ce3e5d5aa790a67f83"
+	ScriptCommit = "5a60a012ca37db285a1ea77053307794bfcd5f75"
 	// WorkerImage is the script's WORKER_IMAGE (its line 66): the one image
 	// both worker services in the guest run. The guest's architecture,
 	// amd64, comes from this pin; /api/status does not report one.
-	WorkerImage = "drumsergio/cashpilot-worker:3.4.0@sha256:2fadd4c385c46add5fd89cb0e77d585d993af621a7b06cc77ab7ea5fdc4ca427"
+	WorkerImage = "drumsergio/cashpilot-worker:3.7.0@sha256:19a4f7df51e4f6ae5acb0a9c5156a7ee0a8c6c607312d03b4d7e5318f907719d"
 	// ScriptVersion is the script's CPVM_VERSION.
 	ScriptVersion = 1
 )
