@@ -60,7 +60,7 @@ type Deployment struct {
 	UpdatedAt     string `json:"updatedAt"`
 	// Generation names this deployment of the slug. Each deploy or restore
 	// gives the row a new one (RecordDeployment), over a row that is there
-	// too. The refresh, a stop and a start keep it (UpsertDeployment), and
+	// too. The refresh, a stop and a start keep it (UpsertDeploymentAt), and
 	// give a new one only when they insert the row. A removal that read a
 	// row removes only that row (RemoveDeploymentGeneration).
 	Generation string `json:"-"`
@@ -430,8 +430,9 @@ func (s *Store) ListServiceDetails() map[string]string {
 // process just made under the slug writes that container under a
 // generation no earlier read of the row holds. A new row gets a new one,
 // whatever dep carries: a stop that writes back a row another process
-// removed since starts a row of its own. Refresh writes with
-// UpsertDeploymentAt instead, at the revision it read before its list.
+// removed since starts a row of its own. Refresh, Stop, Start, Restart and
+// HoldDirect write with UpsertDeploymentAt instead, at the revision they read
+// (deployment_revisions.go).
 func (s *Store) UpsertDeployment(dep Deployment) error {
 	_, err := s.writeDeployment(dep, false, nil)
 	return err

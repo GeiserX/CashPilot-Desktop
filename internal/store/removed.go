@@ -56,10 +56,10 @@ func (s *Store) migrateRemovedServices() error {
 
 // MarkRemoved records that the user removed slug. A real re-add clears it: a
 // deploy, a restore, a routed or proxied copy, or a credentials save from the
-// form, an import or a worker deploy. UpsertDeployment never does: Refresh
-// calls it without the deploy lock, and a stale write must not undo a removal.
-// The mark moves slug's revision, so a refresh that listed before it writes
-// nothing of slug (deployment_revisions.go).
+// form, an import or a worker deploy. A write of the row never does: a refresh
+// or a status write runs without the deploy lock, and a stale write must not
+// undo a removal. The mark moves slug's revision, so a refresh or a status
+// write that read before it writes nothing of slug (deployment_revisions.go).
 func (s *Store) MarkRemoved(slug string) error {
 	return s.inTx(func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`INSERT OR REPLACE INTO removed_services(slug, removed_at) VALUES(?, datetime('now'))`, slug); err != nil {

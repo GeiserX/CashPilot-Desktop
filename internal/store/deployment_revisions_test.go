@@ -170,3 +170,25 @@ func TestDeploymentRevisionsMigrate(t *testing.T) {
 		t.Fatalf("a refresh that read revision 0 before the deploy: %v, %v", ok, err)
 	}
 }
+
+// GetDeploymentWithRevision reads the row with its slug's revision now, and
+// no row as none.
+func TestGetDeploymentWithRevision(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, rev, ok, err := s.GetDeploymentWithRevision("repocket"); ok || rev != 0 || err != nil {
+		t.Fatalf("no row: %v, %d, %v", ok, rev, err)
+	}
+	for _, container := range []string{"c1", "c2"} {
+		if err := s.RecordDeployment(Deployment{Slug: "repocket", ContainerID: container, Status: "running"}); err != nil {
+			t.Fatal(err)
+		}
+		dep, rev, ok, err := s.GetDeploymentWithRevision("repocket")
+		if !ok || err != nil || dep.ContainerID != container || dep.Generation != gen(t, s, "repocket") || rev != revision(t, s, "repocket") || rev == 0 {
+			t.Fatalf("after deploying %s: %+v, %d, %v, %v; revision now %d", container, dep, rev, ok, err, revision(t, s, "repocket"))
+		}
+	}
+}

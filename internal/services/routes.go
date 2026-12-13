@@ -141,10 +141,7 @@ func (m *Manager) HoldDirect(ctx context.Context) []string {
 		} else {
 			err = m.providerForSlug(u.Slug).Stop(ctx, u.Slug, m.stopTimeout(u.Slug))
 			if err == nil {
-				if dep, ok, derr := m.store.GetDeployment(u.Slug); derr == nil && ok {
-					dep.Status = "stopped"
-					_ = m.store.UpsertDeployment(dep)
-				}
+				m.setStatus(u.Slug, "stopped")
 			}
 		}
 		if err != nil {

@@ -661,12 +661,33 @@ func (m *Manager) Stop(ctx context.Context, slug string) error {
 		m.store.RecordEvent(slug, "stop_error", err.Error())
 		return err
 	}
-	if dep, ok, err := m.store.GetDeployment(slug); err == nil && ok {
-		dep.Status = "stopped"
-		_ = m.store.UpsertDeployment(dep)
-	}
+	m.setStatus(slug, "stopped")
 	m.store.RecordEvent(slug, "stopped", "")
 	return nil
+}
+
+// afterStatusRead runs between setStatus's read of the row and its write; a
+// seam for tests.
+var afterStatusRead = func(string) {}
+
+// setStatus writes status into slug's row once a stop, a start or a restart
+// left the container in it. It holds no lock another Desktop process honours,
+// so it reads the row with its revision and writes it back only at that
+// revision (store.UpsertDeploymentAt). A deploy or a removal that lands
+// between the read and the write wins: the deploy's row stays as the deploy
+// wrote it, and a removed row stays gone, with its removal mark. The dropped
+// write is recorded as a status_kept event, and the next refresh writes what
+// the engine shows. With no row there is nothing to write.
+func (m *Manager) setStatus(slug, status string) {
+	dep, rev, ok, err := m.store.GetDeploymentWithRevision(slug)
+	if err != nil || !ok {
+		return
+	}
+	afterStatusRead(slug)
+	dep.Status = status
+	if wrote, err := m.store.UpsertDeploymentAt(dep, rev); err == nil && !wrote {
+		m.store.RecordEvent(slug, "status_kept", fmt.Sprintf("%s not written: the service was deployed or removed since its row was read, so the row stays as that left it", status))
+	}
 }
 
 func (m *Manager) Start(ctx context.Context, slug string) error {
@@ -685,10 +706,7 @@ func (m *Manager) Start(ctx context.Context, slug string) error {
 		m.store.RecordEvent(slug, "start_error", err.Error())
 		return err
 	}
-	if dep, ok, err := m.store.GetDeployment(slug); err == nil && ok {
-		dep.Status = "running"
-		_ = m.store.UpsertDeployment(dep)
-	}
+	m.setStatus(slug, "running")
 	m.store.RecordEvent(slug, "started", "")
 	return nil
 }
@@ -710,10 +728,7 @@ func (m *Manager) Restart(ctx context.Context, slug string) error {
 		m.store.RecordEvent(slug, "restart_error", err.Error())
 		return err
 	}
-	if dep, ok, err := m.store.GetDeployment(slug); err == nil && ok {
-		dep.Status = "running"
-		_ = m.store.UpsertDeployment(dep)
-	}
+	m.setStatus(slug, "running")
 	m.store.RecordEvent(slug, "restarted", "")
 	return nil
 }

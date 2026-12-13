@@ -19,7 +19,9 @@ import (
 // writes and deletes only while the slug's revision is still the one it read
 // (UpsertDeploymentAt, DeleteDeploymentAt), checked in the transaction of the
 // write. A listing taken after the change reads the new revision, so a refresh
-// that lists another container then is still written.
+// that lists another container then is still written. A stop, a start, a
+// restart and HoldDirect read the row with its revision
+// (GetDeploymentWithRevision) and write the status back at it the same way.
 //
 // The revision lives in a table of its own, not in the row, so it outlives the
 // row: a row removed after the listing is never brought back by it. A slug
@@ -123,4 +125,35 @@ func (s *Store) inTx(write func(tx *sql.Tx) error) error {
 		}
 		return tx.Commit()
 	})
+}
+
+// GetDeploymentWithRevision is GetDeployment with slug's revision, read in one
+// statement, for a caller that writes the row back with UpsertDeploymentAt: a
+// stop, a start or a restart that writes the status it left the container in.
+func (s *Store) GetDeploymentWithRevision(slug string) (Deployment, int64, bool, error) {
+	var rev int64
+	row := s.db.QueryRow(`
+		SELECT d.slug, d.container_id, d.name, d.image, d.status, d.runtime, d.cpu_percent, d.memory_mb, d.custom_image, d.instances, d.wallet_address, d.created_at, d.updated_at, d.generation,
+			COALESCE(r.revision, 0)
+		FROM deployments d LEFT JOIN deployment_revisions r ON r.slug = d.slug
+		WHERE d.slug = ?
+	`, slug)
+	dep, err := scanDeployment(withRevision{row, &rev})
+	if errors.Is(err, sql.ErrNoRows) {
+		return Deployment{}, 0, false, nil
+	}
+	if err != nil {
+		return Deployment{}, 0, false, err
+	}
+	return dep, rev, true, nil
+}
+
+// withRevision scans a deployment row followed by its revision.
+type withRevision struct {
+	row scanner
+	rev *int64
+}
+
+func (w withRevision) Scan(dest ...any) error {
+	return w.row.Scan(append(dest, w.rev)...)
 }
