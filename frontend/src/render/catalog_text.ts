@@ -11,13 +11,12 @@
 //     states (WHATWG HTML 13.2.5) for tags, attributes, comments and raw text, so
 //     every character is looked at a bounded number of times.
 //
-//   - Show a link's address only when an allowlist says so (shownAddress). The
-//     address is often the point (Repocket's hint names the dashboard page the API
-//     key is on), so it shows as "text (https://...)". Only an https address on the
-//     exact host of one of the provider's declared URLs, with no user name in it;
-//     and for a provider with a referral link, only a page in its declared dashboard
-//     area, because a plain link beside the referral link lets a new user sign up
-//     without the code (render/details.ts hasReferralLink).
+//   - Show a link's address only when an allowlist says so (shownAddress), as
+//     "text (https://...)". A provider with a referral link shows only that link,
+//     exactly as the catalog has it, because a plain link beside it lets a new
+//     user sign up without the code (render/details.ts hasReferralLink). Any other
+//     provider shows https addresses on the exact hosts it declares. A refused
+//     address never shows, not even inside the link's own text.
 //
 // Why not the browser's DOMParser: render/ must run in Node for the checks
 // (CLAUDE.md), and a DOM shim there would test a different parser from the one the
@@ -98,88 +97,34 @@ function decodeCharacterReferences(value: string): string {
   });
 }
 
-/** The URL a link or catalog field names, or null when it is not a plain https address on a named host. */
+/**
+ * The URL a link or catalog field names, or null when it is not a plain https
+ * address on a named host. Refused: a user name or password
+ * ("https://app.repocket.com@evil.example/" reads like Repocket's), an IP address,
+ * a port, a host with a final dot, and any "%" in the path, so what shows is what
+ * the browser would open.
+ */
 function httpsUrl(raw: string | undefined | null): URL | null {
+  const text = String(raw || "").trim();
   let url: URL;
   try {
-    url = new URL(String(raw || "").trim());
+    url = new URL(text);
   } catch {
     return null;
   }
-  // No user name or password: "https://app.repocket.com@evil.example/" reads like Repocket's.
-  if (url.protocol !== "https:" || url.username || url.password) return null;
+  if (url.protocol !== "https:" || url.username || url.password || url.port) return null;
+  // The path as written, before the parser decodes "%2e%2e" into "..": no "%" in it.
+  const afterHost = text.indexOf("/", text.indexOf("://") + 3);
+  const written = afterHost < 0 ? "" : text.slice(afterHost).split(/[?#]/, 1)[0];
+  if (url.hostname.endsWith(".") || url.pathname.includes("%") || written.includes("%")) return null;
   // httpsHost refuses IP addresses in every form the URL parser writes.
   return httpsHost(url.href) ? url : null;
 }
 
-/** A host as compared: lower case, no final dot. */
-function hostOf(url: URL): string {
-  return asciiLower(url.hostname).replace(/\.+$/, "");
-}
-
-/** A path without its final slashes: "/dashboard/" and "/dashboard" are one page. */
-function trimPath(path: string): string {
-  return path.replace(/\/+$/, "");
-}
-
-/**
- * Where a provider with a referral link may send the user: the directory of its
- * declared dashboard page. "https://app.repocket.com/dashboard/wallet" allows
- * everything under "https://app.repocket.com/dashboard/", where the API key page
- * is. A dashboard at the root of its host allows only that page.
- */
-function dashboardScope(owner: TextOwner): { host: string; path: string; exact: boolean } | null {
-  const dashboard = httpsUrl(owner.cashout?.dashboardUrl);
-  if (!dashboard) return null;
-  const path = trimPath(dashboard.pathname);
-  // A dashboard at a host root would allow that root, which is a landing page.
-  if (!path) return null;
-  const directory = path.slice(0, path.lastIndexOf("/"));
-  return directory ? { host: hostOf(dashboard), path: directory, exact: false } : { host: hostOf(dashboard), path, exact: true };
-}
-
-/**
- * The address a link's href may show, or "" when it must not. An allowlist, so
- * nothing the catalog writes can widen it:
- *
- *   - https only, no user name or password, a named host (no IP address);
- *   - the exact host of one of the provider's own declared URLs: its website,
- *     signup link or dashboard;
- *   - the provider's referral signup URL, when the href is exactly that URL, shown
- *     exactly as the catalog has it, code and all;
- *   - otherwise, for a provider with a referral link, only its dashboard area
- *     (dashboardScope), outside the referral link's own route, with no query or
- *     fragment. A plain link beside the referral link would let a new user sign up
- *     without the code, and a page in the dashboard is an instruction for someone
- *     who already has an account. A provider with a referral link and no dashboard
- *     field (or one at a host root) shows no other address.
- */
-export function shownAddress(href: string, owner: TextOwner | null | undefined): string {
-  if (!owner) return "";
-  const url = httpsUrl(href);
-  if (!url) return "";
-  // The referral link itself: shown exactly as the catalog has it, code and all.
-  const referral = referralUrl(owner);
-  if (referral && href.trim() === referral) return referral;
-  const host = hostOf(url);
-  const own = [owner.website, owner.referral?.signupUrl, owner.cashout?.dashboardUrl]
-    .map(httpsUrl).filter((item): item is URL => item !== null).map(hostOf);
-  if (!own.includes(host)) return "";
-  if (hasReferralLink(owner)) {
-    const scope = dashboardScope(owner);
-    if (!scope || host !== scope.host || url.search || url.hash) return "";
-    const path = trimPath(url.pathname);
-    if (path !== scope.path && (scope.exact || !path.startsWith(`${scope.path}/`))) return "";
-    // Nothing beside the referral link's own route: "/ref/OTHER" or "/ref/" next to
-    // "/ref/CODE" would be the same signup without the code.
-    const signup = httpsUrl(referral);
-    if (signup && hostOf(signup) === host) {
-      const signupPath = trimPath(signup.pathname);
-      const route = signupPath.slice(0, signupPath.lastIndexOf("/"));
-      if (path === signupPath || (route && (path === route || path.startsWith(`${route}/`)))) return "";
-    }
-  }
-  return url.href;
+/** The exact hosts of a provider's declared URLs: website, signup link, dashboard. */
+function ownHosts(owner: TextOwner): string[] {
+  return [owner.website, owner.referral?.signupUrl, owner.cashout?.dashboardUrl]
+    .map(httpsUrl).filter((item): item is URL => item !== null).map((url) => asciiLower(url.hostname));
 }
 
 /**
@@ -193,6 +138,28 @@ function referralUrl(owner: TextOwner): string {
 }
 
 /**
+ * The address a link's href may show, or "" when it must not. An allowlist, so
+ * nothing the catalog writes can widen it:
+ *
+ *   - a provider with a referral link shows exactly one address: its referral
+ *     signup URL, when the href is that URL byte for byte, shown as the catalog
+ *     has it, code and all. Nothing else, so no plain link to the provider ever
+ *     sits beside the referral link, where a new user could sign up without the
+ *     code;
+ *   - a provider without one shows an https address on the exact host of one of
+ *     its declared URLs (website, signup link, dashboard), as httpsUrl allows.
+ */
+export function shownAddress(href: string, owner: TextOwner | null | undefined): string {
+  if (!owner) return "";
+  if (hasReferralLink(owner)) {
+    const referral = referralUrl(owner);
+    return referral && href.trim() === referral ? referral : "";
+  }
+  const url = httpsUrl(href);
+  return url && ownHosts(owner).includes(asciiLower(url.hostname)) ? url.href : "";
+}
+
+/**
  * An address as the user reads it: host without "www.", path without a final
  * slash, and the query. "" when it is not an address. A text without a scheme is
  * read as https, so "idlepay.io?ref=1" and "https://idlepay.io/?ref=1" are the
@@ -203,7 +170,7 @@ function bareAddress(value: string): string {
   if (!text || /\s/.test(text)) return "";
   try {
     const url = new URL(text.includes("://") ? text : `https://${text}`);
-    return `${asciiLower(url.hostname).replace(/^www\./, "")}${trimPath(url.pathname)}${url.search}`;
+    return `${asciiLower(url.hostname).replace(/^www\./, "")}${url.pathname.replace(/\/+$/, "")}${url.search}`;
   } catch {
     return "";
   }
@@ -220,45 +187,76 @@ function trimPunctuation(word: string): string {
   return word.slice(start, end);
 }
 
-/** Whether one of the words of a link's text already is this address. */
-function namesAddress(words: string, address: string): boolean {
-  const target = bareAddress(address);
-  return words.split(/\s+/).some((word) => {
-    const bare = bareAddress(trimPunctuation(word));
-    return bare !== "" && bare === target;
-  });
+/**
+ * The host a word names when it reads as an address: any word with a scheme
+ * ("https://x", "javascript:..." has none and is not one), or a bare host with an
+ * optional path ("repocket.com", "repocket.com/signup", "evil.example/x?ref=1").
+ * A bare host needs a dot and a last label of two letters or more, so "1.5" and
+ * "e.g" are words. "" when the word is not an address. For a scheme without a
+ * readable host the result is "?", which no allowlist holds.
+ */
+function addressHost(word: string): string {
+  if (word.includes("://")) {
+    try {
+      return asciiLower(new URL(word).hostname) || "?";
+    } catch {
+      return "?";
+    }
+  }
+  // The host is the leading run of letters, digits, dots and hyphens, so text glued
+  // after it ("repocket.com에서", "repocket.com/signup") does not hide it.
+  let host = asciiLower(word.match(/^[A-Za-z0-9.-]+/)?.[0] || "");
+  let end = host.length;
+  while (end > 0 && host[end - 1] === ".") end--;
+  host = host.slice(0, end);
+  const labels = host.split(".");
+  if (labels.length < 2 || labels.some((label) => !/^[a-z0-9-]+$/.test(label))) return "";
+  return /^[a-z]{2,}$/.test(labels[labels.length - 1]) ? host : "";
 }
 
 /**
- * A link text with every scheme-bearing URL in it reduced to its host. Used when
- * the link's address is not shown: the text must not show the refused address
- * either. "https://repocket.com/" reads "repocket.com", which keeps the sentence.
+ * One link as words: its text, and the address in brackets when shownAddress
+ * allows it and the text does not already name it.
+ *
+ * The text never carries an address the rule refuses. A word in it that reads as
+ * an address stays only when it is the shown address. Otherwise, beside a referral
+ * link it is dropped (not even the provider's bare home domain), and elsewhere it
+ * shrinks to its host when that host is one the provider declares, or is dropped.
  */
-function withoutAddresses(words: string): string {
-  return words.split(/(\s+)/).map((word) => {
-    if (!word.includes("://")) return word;
-    const core = trimPunctuation(word);
-    const at = word.indexOf(core);
-    let host = "";
-    try {
-      host = new URL(core).hostname;
-    } catch {
-      host = "";
-    }
-    return word.slice(0, at) + host + word.slice(at + core.length);
-  }).join("");
-}
-
-/** One link as words: its text, and the address in brackets when it may show and adds something. */
 function linkWords(text: string, href: string | undefined, owner: TextOwner | null | undefined): string {
-  const words = text.trim();
   // A link with no words draws nothing in a browser, so it adds nothing here either.
-  if (!words) return "";
+  if (!text.trim()) return "";
   const address = href === undefined ? "" : shownAddress(href, owner);
-  if (address && namesAddress(words, address)) return words;
-  const label = withoutAddresses(words).trim();
-  if (!address) return label;
-  return label ? `${label} (${address})` : address;
+  const target = address ? bareAddress(address) : "";
+  const referral = owner ? hasReferralLink(owner) : false;
+  const hosts = owner && !referral ? ownHosts(owner) : [];
+  let named = false;
+  const kept: string[] = [];
+  for (const word of text.split(/\s+/)) {
+    if (!word) continue;
+    const core = trimPunctuation(word);
+    const host = core ? addressHost(core) : "";
+    if (!host) {
+      kept.push(word);
+      continue;
+    }
+    if (target && bareAddress(core) === target) {
+      named = true;
+      kept.push(word);
+      continue;
+    }
+    if (referral || !hosts.includes(host)) continue;
+    const at = word.indexOf(core);
+    kept.push(word.slice(0, at) + host + word.slice(at + core.length));
+  }
+  // Keep the spaces around the link, or its words run into the text beside it.
+  let lead = 0;
+  while (lead < text.length && isSpace(text[lead])) lead++;
+  let trail = text.length;
+  while (trail > lead && isSpace(text[trail - 1])) trail--;
+  const label = kept.join(" ");
+  const words = !address || named ? label : label ? `${label} (${address})` : address;
+  return text.slice(0, lead) + words + text.slice(trail);
 }
 
 /**
@@ -272,6 +270,22 @@ function commentEnd(input: string, from: number): number {
     if (input[at + 2] === ">") return at + 3;
     if (input[at + 2] === "!" && input[at + 3] === ">") return at + 4;
     at = input.indexOf("--", at + 1);
+  }
+  return -1;
+}
+
+/**
+ * Where the raw text of a <name> element that starts at `from` ends: the "<" of
+ * its end tag, which is "</name" followed by a space, "/" or ">" ("</scripts>"
+ * does not close <script>). -1 when it never ends. Only moves forward.
+ */
+function rawTextEnd(input: string, lower: string, name: string, from: number): number {
+  const opener = `</${name}`;
+  let at = lower.indexOf(opener, from);
+  while (at >= 0) {
+    const after = input[at + opener.length] ?? "";
+    if (after === ">" || after === "/" || isSpace(after)) return at;
+    at = lower.indexOf(opener, at + 1);
   }
   return -1;
 }
@@ -329,7 +343,7 @@ export function catalogText(input: string, owner?: TextOwner | null): string {
         link = { text: "", href: tag.attributes.get("href") };
       }
       if (RAW_TEXT.has(tag.name)) {
-        const close = tag.name === "plaintext" ? -1 : lower.indexOf(`</${tag.name}`, i);
+        const close = tag.name === "plaintext" ? -1 : rawTextEnd(input, lower, tag.name, i);
         if (close < 0) break;
         i = close;
       }

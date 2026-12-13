@@ -40,12 +40,10 @@ const repocket = {
   referral: { signupUrl: "https://link.repocket.com/b1zM", code: "b1zM" },
   cashout: { dashboardUrl: "https://app.repocket.com/dashboard/wallet" },
 };
-// A provider without one.
-const plain = { website: "https://idlepay.io", referral: { signupUrl: "", code: "" }, cashout: { dashboardUrl: "" } };
+// A provider without one, with a website and a dashboard on another host.
+const plain = { website: "https://idlepay.io", referral: { signupUrl: "", code: "" }, cashout: { dashboardUrl: "https://app.idlepay.io/devices" } };
 // A provider on a shared host.
 const tenant = { website: "https://tenant.github.io/app", referral: { signupUrl: "", code: "" }, cashout: { dashboardUrl: "" } };
-// A provider with a referral link and no dashboard field.
-const noDashboard = { website: "https://bytelixir.com", referral: { signupUrl: "https://bytelixir.com/r/abc", code: "abc" }, cashout: { dashboardUrl: "" } };
 
 function expect(name, input, owner, expected) {
   const out = stripHtml(input, owner);
@@ -53,119 +51,125 @@ function expect(name, input, owner, expected) {
 }
 
 // ---------------------------------------------------------------------------
-// Rule 2: the address shows when the allowlist allows it.
+// Rule 3: a provider with a referral link shows that link and no other address.
 // ---------------------------------------------------------------------------
-// The case the fix exists for: Repocket's hint links its API key page in the
-// dashboard, with "repocket.com" as the text (the catalog's credential_hint as
-// vendored in 73596453).
-expect("Repocket's API key page shows beside its link text",
-  "Use your Repocket account email and password (same as <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>).",
-  repocket, "Use your Repocket account email and password (same as repocket.com (https://app.repocket.com/dashboard/share-internet)).");
-expect("the declared dashboard page itself shows", '<a href="https://app.repocket.com/dashboard/wallet">here</a>', repocket, "here (https://app.repocket.com/dashboard/wallet)");
-expect("the dashboard directory page shows", '<a href="https://app.repocket.com/dashboard">here</a>', repocket, "here (https://app.repocket.com/dashboard)");
-expect("without the service it belongs to, no address shows", '<a href="https://app.repocket.com/dashboard/wallet">here</a>', null, "here");
-expect("a link whose text already is its address shows it once",
-  'Sign up with <a href="https://link.repocket.com/b1zM">link.repocket.com/b1zM</a>', repocket, "Sign up with link.repocket.com/b1zM");
+expect("the referral link shows unchanged beside its text", 'Sign up with <a href="https://link.repocket.com/b1zM">this link</a>.', repocket, "Sign up with this link (https://link.repocket.com/b1zM).");
+expect("the referral link written as its own text shows once", 'Sign up with <a href="https://link.repocket.com/b1zM">link.repocket.com/b1zM</a>', repocket, "Sign up with link.repocket.com/b1zM");
+expect("the referral link written with references shows unchanged", '<a href="https://link.repocket.com/b1z&#77;">here</a>', repocket, "here (https://link.repocket.com/b1zM)");
+expect("a label that already holds the referral URL does not repeat it",
+  '<a href="https://link.repocket.com/b1zM">Open https://link.repocket.com/b1zM</a>', repocket, "Open https://link.repocket.com/b1zM");
+expect("nor when it ends a sentence", '<a href="https://link.repocket.com/b1zM">open link.repocket.com/b1zM.</a>', repocket, "open link.repocket.com/b1zM.");
+const nearReferral = [
+  ["the referral URL with a query", "https://link.repocket.com/b1zM?x=1"],
+  ["the referral URL with a fragment", "https://link.repocket.com/b1zM#x"],
+  ["the referral URL with a final slash", "https://link.repocket.com/b1zM/"],
+  ["a longer code", "https://link.repocket.com/b1zMX"],
+  ["another code", "https://link.repocket.com/OTHER"],
+  ["no code", "https://link.repocket.com/"],
+  ["the referral URL in upper case", "https://LINK.repocket.com/b1zM"],
+  ["the referral URL with a port", "https://link.repocket.com:443/b1zM"],
+  ["the website", "https://repocket.com"],
+  ["the provider's root with www", "https://www.repocket.com/"],
+  ["the declared dashboard page", "https://app.repocket.com/dashboard/wallet"],
+  ["a page beside the dashboard", "https://app.repocket.com/dashboard/share-internet"],
+  ["a signup page", "https://app.repocket.com/signup"],
+  ["a short referral route /r/", "https://app.repocket.com/r/abc"],
+  ["a one-letter route /c", "https://app.repocket.com/c"],
+  ["an /invited route", "https://app.repocket.com/invited"],
+  ["a translated signup route", "https://app.repocket.com/es/registro"],
+];
+for (const [name, href] of nearReferral) expect(`referral rule: ${name} is refused`, `<a href="${href}">here</a>`, repocket, "here");
+// kryptex-quai: dashboard_url equals its website, a public pool page.
+const kryptex = { website: "https://pool.kryptex.com/en/quai-kawpow", referral: { signupUrl: "https://kryptex.com/?ref=CODE", code: "CODE" }, cashout: { dashboardUrl: "https://pool.kryptex.com/en/quai-kawpow" } };
+for (const href of ["https://pool.kryptex.com/en", "https://pool.kryptex.com/en/xmr", "https://pool.kryptex.com/en/signup", "https://pool.kryptex.com/en/quai-kawpow"]) {
+  expect(`referral rule: kryptex-quai never shows ${href}`, `<a href="${href}">pool</a>`, kryptex, "pool");
+}
+
+// ---------------------------------------------------------------------------
+// Rule 2: a provider without a referral link shows https addresses on the exact
+// hosts it declares.
+// ---------------------------------------------------------------------------
+expect("an address on the website host shows", '<a href="https://idlepay.io/help/keys">here</a>', plain, "here (https://idlepay.io/help/keys)");
+expect("an address on the dashboard host shows", '<a href="https://app.idlepay.io/devices">here</a>', plain, "here (https://app.idlepay.io/devices)");
+expect("the root may show", '<a href="https://idlepay.io/">here</a>', plain, "here (https://idlepay.io/)");
+expect("without the service it belongs to, no address shows", '<a href="https://idlepay.io/help">here</a>', null, "here");
 expect("text and address are compared as addresses: idlepay.io?ref= is https://idlepay.io/?ref=",
   '<a href="https://idlepay.io/?ref=5896D60E">idlepay.io?ref=5896D60E</a>', plain, "idlepay.io?ref=5896D60E");
-expect("a label that already holds the address does not repeat it",
-  '<a href="https://app.repocket.com/dashboard/wallet">Open https://app.repocket.com/dashboard/wallet</a>', repocket, "Open https://app.repocket.com/dashboard/wallet");
-expect("nor when the address in the label ends a sentence",
-  '<a href="https://app.repocket.com/dashboard/wallet/">open app.repocket.com/dashboard/wallet.</a>', repocket, "open app.repocket.com/dashboard/wallet.");
-expect("single-quoted hrefs and extra attributes are read",
-  "<a href='https://app.repocket.com/dashboard/x' target='_blank'>here</a>", repocket, "here (https://app.repocket.com/dashboard/x)");
+expect("single-quoted hrefs and extra attributes are read", "<a href='https://idlepay.io/x' target='_blank'>here</a>", plain, "here (https://idlepay.io/x)");
 expect("&amp; in an href is the & of the address", '<a href="https://idlepay.io/k?a=1&amp;b=2">here</a>', plain, "here (https://idlepay.io/k?a=1&b=2)");
 expect("&#38; and &#x26; in an href are the & of the address too",
   '<a href="https://idlepay.io/k?a=1&#38;b=2&#x26;c=3">here</a>', plain, "here (https://idlepay.io/k?a=1&b=2&c=3)");
-expect("without a referral link the provider's root may show", '<a href="https://idlepay.io/">here</a>', plain, "here (https://idlepay.io/)");
 expect("a shared host's own tenant shows", '<a href="https://tenant.github.io/app/x">here</a>', tenant, "here (https://tenant.github.io/app/x)");
-
-// ---------------------------------------------------------------------------
-// Rule 2: an address that must not show. The link text stays.
-// ---------------------------------------------------------------------------
 const refused = [
   ["javascript:", '<a href="javascript:alert(1)">click</a>', "click"],
   ["javascript: in mixed case", '<a href="JaVaScRiPt:alert(1)">click</a>', "click"],
   ["javascript: after a space", '<a href=" javascript:alert(1)">click</a>', "click"],
   ["javascript: written with character references", '<a href="jav&#x61;script:alert(1)">click</a>', "click"],
   ["data:", '<a href="data:text/html,<script>alert(1)</script>">click</a>', "click"],
-  ["http:", '<a href="http://app.repocket.com/dashboard/wallet">plain</a>', "plain"],
-  ["a user name before the host", '<a href="https://app.repocket.com@evil.example/dashboard">repocket</a>', "repocket"],
-  ["a user name and password", '<a href="https://app.repocket.com:pw@evil.example/dashboard">repocket</a>', "repocket"],
-  ["a user name on the provider's own host", '<a href="https://user@app.repocket.com/dashboard/wallet">repocket</a>', "repocket"],
-  ["an IPv4 host", '<a href="https://192.0.2.1/dashboard">box</a>', "box"],
-  ["an IPv4 host written as a number", '<a href="https://3221225985/dashboard">box</a>', "box"],
-  ["an IPv6 host", '<a href="https://[2001:db8::1]/dashboard">box</a>', "box"],
-  ["another provider's domain", '<a href="https://evil.example/dashboard">repocket.com</a>', "repocket.com"],
-  ["a look-alike domain", '<a href="https://app.repocket.com.evil.example/dashboard/x">repocket.com</a>', "repocket.com"],
-  ["an undeclared host of the provider's domain", '<a href="https://evil.repocket.com/dashboard/x">repocket.com</a>', "repocket.com"],
-  ["data-href is not href", '<a data-href="https://evil.example/x" href="https://app.repocket.com/dashboard/bandwidth">repocket.com</a>',
-    "repocket.com (https://app.repocket.com/dashboard/bandwidth)"],
-  ["href= inside another attribute is not href", '<a title="use href=https://evil.example/x" href="https://app.repocket.com/dashboard/bandwidth">repocket.com</a>',
-    "repocket.com (https://app.repocket.com/dashboard/bandwidth)"],
-  ["the first href wins, as in a browser", '<a href="https://app.repocket.com/dashboard/x" href="https://evil.example/x">r</a>', "r (https://app.repocket.com/dashboard/x)"],
+  ["http:", '<a href="http://idlepay.io/x">plain</a>', "plain"],
+  ["a user name before the host", '<a href="https://idlepay.io@evil.example/x">idlepay</a>', "idlepay"],
+  ["a user name and password", '<a href="https://idlepay.io:pw@evil.example/x">idlepay</a>', "idlepay"],
+  ["a user name on the provider's own host", '<a href="https://user@idlepay.io/x">idlepay</a>', "idlepay"],
+  ["a port", '<a href="https://idlepay.io:8443/x">idlepay</a>', "idlepay"],
+  ["a host with a final dot", '<a href="https://idlepay.io./x">idlepay</a>', "idlepay"],
+  ["a % in the path", '<a href="https://idlepay.io/%2e%2e/x">idlepay</a>', "idlepay"],
+  ["a space in the path, which the parser writes as %20", '<a href="https://idlepay.io/a b">idlepay</a>', "idlepay"],
+  ["an IPv4 host", '<a href="https://192.0.2.1/x">box</a>', "box"],
+  ["an IPv4 host written as a number", '<a href="https://3221225985/x">box</a>', "box"],
+  ["an IPv6 host", '<a href="https://[2001:db8::1]/x">box</a>', "box"],
+  ["another provider's domain", '<a href="https://evil.example/x">here</a>', "here"],
+  ["a look-alike domain", '<a href="https://idlepay.io.evil.example/x">here</a>', "here"],
+  ["an undeclared host of the provider's domain", '<a href="https://evil.idlepay.io/x">here</a>', "here"],
+  ["data-href is not href", '<a data-href="https://evil.example/x" href="https://idlepay.io/x">here</a>', "here (https://idlepay.io/x)"],
+  ["href= inside another attribute is not href", '<a title="use href=https://evil.example/x" href="https://idlepay.io/x">here</a>', "here (https://idlepay.io/x)"],
+  ["the first href wins, as in a browser", '<a href="https://idlepay.io/x" href="https://evil.example/x">r</a>', "r (https://idlepay.io/x)"],
 ];
-for (const [name, input, expected] of refused) expect(`refused address: ${name}`, input, repocket, expected);
+for (const [name, input, expected] of refused) expect(`refused address: ${name}`, input, plain, expected);
 expect("another tenant of a shared host is refused", '<a href="https://other.github.io/app/x">here</a>', tenant, "here");
 
-// A refused address never shows as the link's own text: a scheme-bearing URL in
-// the text shrinks to its host, which keeps the sentence readable.
-expect("a refused home link whose text is its URL shows only the host",
-  'Visit <a href="https://repocket.com/">https://repocket.com/</a> today', repocket, "Visit repocket.com today");
-expect("a refused link whose text is another URL shows only that host",
-  '<a href="javascript:alert(1)">https://evil.example/path?x=1</a>', repocket, "evil.example");
-expect("a URL inside refused link text shrinks too",
-  '<a href="https://repocket.com/">see https://repocket.com/signup, now</a>', repocket, "see repocket.com, now");
+// ---------------------------------------------------------------------------
+// Rule 2: a refused address never shows, not even inside the link's own text.
+// ---------------------------------------------------------------------------
+// Beside a referral link, an address in link text other than the referral URL is
+// dropped, even the provider's bare home domain.
+expect("referral card: a home link whose text is its URL drops it", 'Visit <a href="https://repocket.com/">https://repocket.com/</a> today', repocket, "Visit  today");
+expect("referral card: a bare home domain as link text is dropped", 'same as <a href="https://app.repocket.com/dashboard/share-internet">repocket.com</a>).', repocket, "same as ).");
+expect("referral card: a schemeless signup path is dropped", '<a href="https://repocket.com/signup">sign up at repocket.com/signup now</a>', repocket, "sign up at now");
+expect("referral card: an evil address with a query is dropped", '<a href="https://evil.example/x?ref=1">go to evil.example/x?ref=1</a>', repocket, "go to");
+expect("referral card: a label with two URLs keeps neither", '<a href="https://repocket.com/">https://repocket.com/ or app.repocket.com/signup</a>', repocket, "or");
+expect("referral card: beside the shown referral URL, another URL in the label is dropped",
+  '<a href="https://link.repocket.com/b1zM">link.repocket.com/b1zM or https://evil.example/x</a>', repocket, "link.repocket.com/b1zM or");
+// Without a referral link, an address in link text shrinks to its host when that
+// host is declared, and is dropped when it is not.
+expect("plain: a refused link whose text is its URL keeps only a declared host",
+  '<a href="http://idlepay.io/">https://idlepay.io/help</a>', plain, "idlepay.io");
+expect("plain: a schemeless path on a declared host shrinks to the host", '<a href="javascript:x">see idlepay.io/signup now</a>', plain, "see idlepay.io now");
+expect("plain: an evil address is dropped", '<a href="https://evil.example/x?ref=1">evil.example/x?ref=1</a>', plain, "");
+expect("plain: a mixed label with two URLs keeps the declared host only",
+  '<a href="javascript:x">https://evil.example/a and https://app.idlepay.io/k</a>', plain, "and app.idlepay.io");
+expect("plain: an evil URL next to the shown one is dropped, the shown one stays",
+  '<a href="https://idlepay.io/x">https://idlepay.io/x (not https://evil.example/x)</a>', plain, "https://idlepay.io/x (not");
+expect("without a service, every address in link text is dropped", '<a href="https://idlepay.io/x">idlepay.io/x</a>', null, "");
+expect("referral card: a bare domain with text glued after it is dropped", '<a href="https://repocket.com/">repocket.com에서</a> 가입', repocket, " 가입");
+expect("plain: a host with text glued after it shrinks to the host", '<a href="javascript:x">idlepay.io에서</a>', plain, "idlepay.io");
+expect("numbers and abbreviations are words, not addresses", '<a href="javascript:x">v1.5 e.g. done</a>', plain, "v1.5 e.g. done");
 
-// ---------------------------------------------------------------------------
-// Rule 3: beside a referral link, only the dashboard area.
-// ---------------------------------------------------------------------------
-const referralCases = [
-  ["the provider's root", "https://repocket.com"],
-  ["the provider's root with a slash", "https://www.repocket.com/"],
-  ["a subdomain's root", "https://app.repocket.com/"],
-  ["a root with a query", "https://repocket.com/?utm=x"],
-  ["the referral host's root", "https://link.repocket.com/"],
-  ["the referral route with another code", "https://link.repocket.com/OTHER"],
-  ["a signup page", "https://app.repocket.com/signup"],
-  ["a short referral route /r/", "https://app.repocket.com/r/abc"],
-  ["a one-letter route /c", "https://app.repocket.com/c"],
-  ["an /invited route", "https://app.repocket.com/invited"],
-  ["a translated signup route", "https://app.repocket.com/es/registro"],
-  ["another referral code", "https://app.repocket.com/ref/OTHER"],
-  ["a dashboard page with a ref query", "https://app.repocket.com/dashboard/wallet?ref=OTHER"],
-  ["a dashboard page with a fragment", "https://app.repocket.com/dashboard/wallet#signup"],
-  ["a sibling of the dashboard directory", "https://app.repocket.com/dashboards/x"],
-  ["the website host's dashboard path", "https://repocket.com/dashboard/wallet"],
-];
-for (const [name, href] of referralCases) expect(`referral rule: ${name}`, `<a href="${href}">here</a>`, repocket, "here");
-expect("referral rule: the referral link itself shows unchanged", '<a href="https://link.repocket.com/b1zM">here</a>', repocket, "here (https://link.repocket.com/b1zM)");
-expect("referral rule: the referral link written with references shows unchanged", '<a href="https://link.repocket.com/b1z&#77;">here</a>', repocket, "here (https://link.repocket.com/b1zM)");
-const sameHost = { website: "https://app.x.example", referral: { signupUrl: "https://app.x.example/dashboard/ref/CODE", code: "CODE" }, cashout: { dashboardUrl: "https://app.x.example/dashboard/wallet" } };
-expect("referral rule: a referral route inside the dashboard keeps its code", '<a href="https://app.x.example/dashboard/ref/CODE">here</a>', sameHost, "here (https://app.x.example/dashboard/ref/CODE)");
-expect("referral rule: another code on that route is refused", '<a href="https://app.x.example/dashboard/ref/OTHER">here</a>', sameHost, "here");
-expect("referral rule: that route without a code is refused", '<a href="https://app.x.example/dashboard/ref">here</a>', sameHost, "here");
-expect("referral rule: a dashboard page beside that route stays", '<a href="https://app.x.example/dashboard/keys">here</a>', sameHost, "here (https://app.x.example/dashboard/keys)");
-const rootDashboard = { website: "https://hg.example", referral: { signupUrl: "https://dash.hg.example/ref/CODE", code: "CODE" }, cashout: { dashboardUrl: "https://dash.hg.example/" } };
-expect("referral rule: a dashboard at a host root allows no root", '<a href="https://dash.hg.example/">here</a>', rootDashboard, "here");
-expect("referral rule: a deep dashboard page stays", '<a href="https://app.repocket.com/dashboard/bandwidth">here</a>', repocket, "here (https://app.repocket.com/dashboard/bandwidth)");
-expect("referral rule: no dashboard field, no address", '<a href="https://bytelixir.com/dashboard">here</a>', noDashboard, "here");
 
 // ---------------------------------------------------------------------------
 // Rule 1: hostile markup becomes text, and only text.
 // ---------------------------------------------------------------------------
 const markup = [
-  ["onclick on the link", '<a href="https://app.repocket.com/dashboard/x" onclick="alert(1)">ok</a>', "ok (https://app.repocket.com/dashboard/x)"],
-  ["onclick before href", '<a onclick="alert(1)" href="https://app.repocket.com/dashboard/x">ok</a>', "ok (https://app.repocket.com/dashboard/x)"],
-  ["a quote and a tag in the href", '<a href="https://app.repocket.com/dashboard/x?q=&quot;><img src=x onerror=alert(1)>">t</a>', "t"],
-  ["a quote that ends the href early", '<a href="https://app.repocket.com/dashboard/a"b>c">t</a>', 'c">t (https://app.repocket.com/dashboard/a)'],
-  ["> inside a quoted attribute", '<a title="a>b" href="https://app.repocket.com/dashboard/x">t<b onmouseover="alert(1)">bold</b></a>', "tbold (https://app.repocket.com/dashboard/x)"],
-  ["a nested link", '<a href="https://app.repocket.com/dashboard/x"><a href="javascript:alert(1)">inner</a></a>', "inner"],
+  ["onclick on the link", '<a href="https://idlepay.io/x" onclick="alert(1)">ok</a>', "ok (https://idlepay.io/x)"],
+  ["onclick before href", '<a onclick="alert(1)" href="https://idlepay.io/x">ok</a>', "ok (https://idlepay.io/x)"],
+  ["a quote and a tag in the href's query, shown percent-encoded", '<a href="https://idlepay.io/x?q=&quot;><img src=x onerror=alert(1)>">t</a>', "t (https://idlepay.io/x?q=%22%3E%3Cimg%20src=x%20onerror=alert(1)%3E)"],
+  ["a quote that ends the href early", '<a href="https://idlepay.io/a"b>c">t</a>', 'c">t (https://idlepay.io/a)'],
+  ["> inside a quoted attribute", '<a title="a>b" href="https://idlepay.io/x">t<b onmouseover="alert(1)">bold</b></a>', "tbold (https://idlepay.io/x)"],
+  ["a nested link", '<a href="https://idlepay.io/x"><a href="javascript:alert(1)">inner</a></a>', "inner"],
   ["a script body", "<img src=x onerror=alert(1)>text<script>alert(1)</script>", "text"],
   ["a style body", "a<style>body{display:none}</style>b", "ab"],
-  ["quotes and references in link text", '<a href="https://app.repocket.com/dashboard/x">a "quoted" <i>text</i> &lt;tag&gt;</a>', 'a "quoted" text &lt;tag&gt; (https://app.repocket.com/dashboard/x)'],
+  ["quotes and references in link text", '<a href="https://idlepay.io/x">a "quoted" <i>text</i> &lt;tag&gt;</a>', 'a "quoted" text &lt;tag&gt; (https://idlepay.io/x)'],
   ["an unclosed tag at the end", "safe <img src=x onerror=alert(1)", "safe "],
-  ["an unclosed quoted attribute", 'safe <a href="https://app.repocket.com/x>more', "safe "],
+  ["an unclosed quoted attribute", 'safe <a href="https://idlepay.io/x>more', "safe "],
   ["a comment holding >", "a<!-- x > <script>alert(1)</script> -->b", "ab"],
   ["a comment closed by --!>", "a<!-- x --!>b", "ab"],
   ["a comment with -- inside", "a<!-- x -- y --->b", "ab"],
@@ -178,9 +182,11 @@ const markup = [
   ["a bogus end tag", "a</ x>b", "ab"],
   ["a split <a", "a<\na href=x>b", "a<\na href=x>b"],
   ["a < that is not a tag", "1 < 2 and 3 <= 4", "1 < 2 and 3 <= 4"],
-  ["an upper-case tag", '<A HREF="https://app.repocket.com/dashboard/x">X</A>', "X (https://app.repocket.com/dashboard/x)"],
+  ["an upper-case tag", '<A HREF="https://idlepay.io/x">X</A>', "X (https://idlepay.io/x)"],
   ["a tag split by a newline", "a<b\nonclick=x>c", "ac"],
   ["an unclosed script", "a<script>alert(1)", "a"],
+  ["</scripts> does not close <script>", "a<script>x</scripts>y</script>z", "az"],
+  ["</script/ closes it", "a<script>x</script/>z", "az"],
   // "İ".toLowerCase() is two characters; a lower-cased copy would shift every offset after it.
   ["a character whose lower case is longer", "İstanbul <style>body{}</style> end", "İstanbul  end"],
   ["several of them before a script", "İİİİ<script>x</script>ok", "İİİİok"],
@@ -188,7 +194,7 @@ const markup = [
   ["a Kelvin sign after <", "a<\u212Aelvin>b</\u212Aelvin>c", "a<\u212Aelvin>bc"],
 ];
 for (const [name, input, expected] of markup) {
-  const out = stripHtml(input, repocket);
+  const out = stripHtml(input, plain);
   check(`markup "${name}": no tag survives`, !/<[a-zA-Z!/?]/.test(out), out);
   check(`markup "${name}": no handler survives`, !/\bon[a-z]+\s*=/i.test(out), out);
   check(`markup "${name}": no unsafe scheme shows`, !/javascript:|data:|https:\/\/evil/i.test(out), out);
@@ -215,6 +221,8 @@ const shapes = {
   "references in an href": '<a href="https://app.repocket.com/' + "&#38;".repeat(40000) + '">t</a>',
   "dotted text": "a.".repeat(100000),
   "one long word in a link": "<a href=\"javascript:x\">" + "a".repeat(200000) + "://</a>",
+  "dots then a letter in a link": '<a href="javascript:x">' + ".".repeat(200000) + "x</a>",
+  "a dotted host in a link": '<a href="javascript:x">' + "a.".repeat(100000) + "com</a>",
   "many words in a link": '<a href="https://app.repocket.com/dashboard/x">' + "x ".repeat(100000) + "</a>",
   "letters before a style": "İ".repeat(200000) + "<style>x</style>",
 };
@@ -230,7 +238,7 @@ for (const [name, input] of Object.entries(shapes)) {
 // fieldGuidance: a description that names an address is guidance, whatever its
 // length, so the address stays on screen while the user types.
 // ---------------------------------------------------------------------------
-const shortLink = stripHtml('Key from <a href="https://a.co/k">a.co</a>', plain);
+const shortLink = stripHtml('Key from <a href="https://a.co/k">a.co</a>', { website: "https://a.co", referral: { signupUrl: "", code: "" }, cashout: { dashboardUrl: "" } });
 check("a short description with an address is help, not a placeholder",
   fieldGuidance({ key: "K", label: "Key", description: shortLink }).help === shortLink, JSON.stringify(fieldGuidance({ key: "K", label: "Key", description: shortLink })));
 check("a short description with a URL is help too",
@@ -336,31 +344,60 @@ const bare = (value) => {
   } catch { return ""; }
 };
 
+/**
+ * The host a word names when it reads as an address, written here without the
+ * renderer's helpers: a word with "://", or a bare host[/path] whose last label is
+ * two letters or more. "" when it is not an address.
+ */
+function wordHost(word) {
+  const core = word.replace(/^[()[\]{}<>"'.,;:!?]+/, "").replace(/[()[\]{}<>"'.,;:!?]+$/, "");
+  if (core.includes("://")) {
+    try { return new URL(core).hostname.toLowerCase() || "?"; } catch { return "?"; }
+  }
+  const host = (core.match(/^[A-Za-z0-9.-]+/) || [""])[0].replace(/\.+$/, "").toLowerCase();
+  const labels = host.split(".");
+  if (labels.length < 2 || labels.some((label) => !/^[a-z0-9-]+$/.test(label))) return "";
+  return /^[a-z]{2,}$/.test(labels[labels.length - 1]) ? host : "";
+}
+
+/** The address inside a word: from its scheme to the first bracket or quote, or the word less its edge punctuation. */
+function addressPart(word) {
+  const url = word.match(/https?:\/\/[^\s()<>"']*/i);
+  // A bare address ends at the first character that is not printable ASCII: "link.x/y에서".
+  const bareWord = (word.replace(/^[("']+/, "").match(/^[\x21-\x7e]+/) || [""])[0];
+  return url ? url[0].replace(/[.,;:!?]+$/, "") : bareWord.replace(/[().,;:!?"']+$/g, "");
+}
+
 /** The rule invariants on one output, for a service from the catalog. */
 function invariants(where, out, service, input) {
   check(`${where}: no tag`, !/<[a-zA-Z!/?]/.test(out), out);
   check(`${where}: no handler`, !/\bon[a-z]+\s*=/i.test(out), out);
   const rule = oracle(service);
-  // The reader adds an address only as " (https://...)" after a link's text; an
-  // address the author wrote as plain words is theirs, and judged by no rule here.
+  const referral = rule.referral ? service.referral.signupUrl.trim() : "";
+  // The reader adds an address only as " (https://...)" after a link's text.
   for (const [, before, address] of out.matchAll(/(\S*) \((https:\/\/[^\s()]+)\)/g)) {
-    // The referral link itself, exactly as the catalog has it, is always allowed.
-    if (rule.referral && address === service.referral.signupUrl.trim()) { continue; }
+    if (rule.referral) {
+      check(`${where}: beside a referral link, the only address added is the referral URL, unchanged`, address === referral, `${address} | ${out}`);
+      continue;
+    }
     const url = parsed(address);
-    check(`${where}: ${address} parses, https, no user name`, url && url.protocol === "https:" && !url.username && !url.password, out);
+    check(`${where}: ${address} parses, https, no user name, no port`, url && url.protocol === "https:" && !url.username && !url.password && !url.port, out);
     if (!url) continue;
     check(`${where}: ${address} is on a host the YAML declares`, rule.hosts.has(url.hostname.toLowerCase()), `${[...rule.hosts]} | ${out}`);
-    if (rule.referral) {
-      const signup = rule.signup;
-      const underSignup = signup && url.hostname === signup.hostname
-        && (url.pathname.replace(/\/+$/, "") === signup.pathname.replace(/\/+$/, "") || url.pathname.startsWith(signup.pathname.replace(/\/+$/, "") + "/"));
-      check(`${where}: ${address} is not a variant of the signup link`, !underSignup && !(signup && url.hostname === signup.hostname
-        && url.pathname.replace(/\/[^/]*\/?$/, "") === signup.pathname.replace(/\/[^/]*\/?$/, "") && signup.pathname.replace(/\/[^/]*\/?$/, "") !== ""), out);
-      check(`${where}: ${address} is not a host root`, url.pathname.replace(/\/+$/, "") !== "", out);
-      check(`${where}: ${address} is on the declared dashboard host`, rule.dashboard && url.hostname === rule.dashboard.hostname, out);
-      check(`${where}: ${address} carries no query`, url.search === "" && url.hash === "", out);
-    }
     check(`${where}: ${address} does not repeat the word before it`, bare(before.replace(/[().,;:!?"']+$/, "")) !== bare(address), out);
+  }
+  // Every address-like word anywhere in the output, link text included. Words the
+  // author wrote outside any link are theirs; everything else must pass the rule.
+  const outside = input.replace(/<a\b[^>]*>[\s\S]*?<\/a\s*>/gi, " ");
+  const authorHosts = new Set(outside.split(/[\s<>"'=]+/).map(wordHost).filter(Boolean));
+  for (const word of out.split(/\s+/)) {
+    const host = wordHost(word);
+    if (!host || authorHosts.has(host)) continue;
+    if (rule.referral) {
+      check(`${where}: on a referral card, the only address in the text is the referral URL`, bare(addressPart(word)) === bare(referral), `${word} | ${out}`);
+    } else {
+      check(`${where}: ${word} in the text is on a host the YAML declares`, rule.hosts.has(host), `${[...rule.hosts]} | ${out}`);
+    }
   }
 }
 
@@ -449,7 +486,8 @@ for (let round = 0; round < 3000; round++) {
   parts.splice(Math.floor(random() * (parts.length + 1)), 0, link);
   // Sometimes end inside a construct: an unclosed tag, quote, comment or script.
   if (random() < 0.2) parts.push(pick(["<img src=x onerror=alert(1)", '<a href="', "<!-- x", "<script>x", "<b"]));
-  const input = parts.join("");
+  // Parts are joined with a space, so the oracle can tell an author word from a link word.
+  const input = parts.join(" ");
   const started = performance.now();
   const out = stripHtml(input, service);
   slowest = Math.max(slowest, performance.now() - started);

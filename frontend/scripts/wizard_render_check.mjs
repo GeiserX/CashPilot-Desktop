@@ -320,13 +320,13 @@ const guided = renderWizardServiceSetup(service({
   cashout: { dashboardUrl: "https://app.repocket.com/dashboard/wallet" },
   docker: { env: [envVar("RP_API_KEY", {
     label: "API Key", secret: true,
-    description: 'Sign in to Repocket, open Bandwidth sharing and copy the key from <a href="https://app.repocket.com/dashboard/bandwidth">repocket.com</a>',
+    description: 'Sign in to Repocket, open Bandwidth sharing and copy the key. No account? Sign up with <a href="https://link.repocket.com/b1zM">this link</a>',
   })] },
 }), null, "devbox");
 const guidedKey = inputs(guided).find((input) => input.env === "RP_API_KEY");
 check("long guidance is shown as text under the input", helpOf(guided, "RP_API_KEY").includes("open Bandwidth sharing"), guided);
-check("the guidance shows the dashboard address the link pointed to",
-  helpOf(guided, "RP_API_KEY").includes("repocket.com (https://app.repocket.com/dashboard/bandwidth)"), guided);
+check("the guidance shows the referral address the link pointed to, unchanged",
+  helpOf(guided, "RP_API_KEY").includes("this link (https://link.repocket.com/b1zM)"), guided);
 check("long guidance is not the placeholder, which typing would hide", guidedKey?.placeholder === "", guidedKey?.tag);
 check("the guidance sits outside the input, so typing leaves it in place",
   !(guidedKey?.tag || "").includes("Bandwidth sharing"), guidedKey?.tag);

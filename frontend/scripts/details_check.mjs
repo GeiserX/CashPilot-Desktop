@@ -165,7 +165,12 @@ const hint = credentialHint(honeygain);
 
 check(
   "the hint's words reach the card",
-  hint.includes("Use your account email and password") && hint.includes("dashboard.honeygain.com"),
+  hint.includes("Use your account email and password"),
+  hint,
+);
+check(
+  "beside a referral link, the hint drops a plain link to the provider, text included",
+  !hint.includes("honeygain.com"),
   hint,
 );
 
@@ -183,11 +188,19 @@ const repocketLike = {...honeygain, slug: "repocket", website: "https://repocket
   referral: {...honeygain.referral, signupUrl: "https://link.repocket.com/b1zM", code: "b1zM"},
   cashout: {...honeygain.cashout, dashboardUrl: "https://app.repocket.com/dashboard/wallet"}};
 const dashboardHint = credentialHint({...repocketLike, collector: {credentialHint:
-  'Copy the key from <a href="https://app.repocket.com/dashboard/bandwidth" onclick="alert(1)">repocket.com</a> or <a href="javascript:alert(2)">"here"</a>.'}});
+  'Sign up with <a href="https://link.repocket.com/b1zM" onclick="alert(1)">this link</a> or <a href="javascript:alert(2)">"here"</a>.'}});
 check(
-  "a hint shows the dashboard address its link pointed to",
-  dashboardHint.includes("repocket.com (https://app.repocket.com/dashboard/bandwidth)"),
+  "a hint shows the referral link, unchanged, beside its text",
+  dashboardHint.includes("this link (https://link.repocket.com/b1zM)"),
   dashboardHint,
+);
+const bitpingHint = credentialHint({...honeygain, slug: "bitping", website: "https://bitping.com",
+  referral: {signupUrl: "https://app.bitping.com", code: ""}, cashout: {dashboardUrl: "https://nodes.bitping.com/dashboard"},
+  collector: {credentialHint: 'Copy it from <a href="https://nodes.bitping.com/dashboard/keys">the dashboard</a>.'}});
+check(
+  "without a referral link, a hint shows an address on a declared host",
+  bitpingHint.includes("the dashboard (https://nodes.bitping.com/dashboard/keys)"),
+  bitpingHint,
 );
 check(
   "a hint shows no address off the provider's own domain",
