@@ -13,7 +13,7 @@
 //      new user sign up without the code.
 //   4. Link text is the catalog author's prose and shows as written; only the href
 //      decides what address shows. A referral link never vanishes, even with no
-//      words. scripts/catalog_referral_lint.mjs keeps addresses out of the text.
+//      words. scripts/referral_text_lint.py keeps addresses out of the text.
 //
 // The catalog part checks every link in the real catalog (the service files and
 // every translation in services/_i18n) against an oracle computed here from the
@@ -307,6 +307,8 @@ check("a short description with an address is help, not a placeholder",
   fieldGuidance({ key: "K", label: "Key", description: shortLink }).help === shortLink, JSON.stringify(fieldGuidance({ key: "K", label: "Key", description: shortLink })));
 check("a short description with a URL is help too",
   fieldGuidance({ key: "K", label: "Key", description: "From https://x.io/k" }).placeholder === "");
+check("a short description with a dotless local URL is help too",
+  fieldGuidance({ key: "K", label: "Key", description: "From http://localhost:4449" }).placeholder === "");
 check("a short plain hint stays a placeholder",
   fieldGuidance({ key: "K", label: "Key", description: "Your account email" }).placeholder === "Your account email");
 

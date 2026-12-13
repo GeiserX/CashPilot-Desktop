@@ -449,7 +449,10 @@ func fetchOnce(client *http.Client, url string) (map[string][]byte, map[string][
 			continue
 		}
 		rel := parts[1]
-		isSingle := rel == webProcnet || rel == webSources
+		isSingle := false
+		for _, s := range singles() {
+			isSingle = isSingle || rel == s.web
+		}
 		if !isSingle && (!strings.HasPrefix(rel, "services/") || !strings.HasSuffix(rel, ".yml")) {
 			continue
 		}

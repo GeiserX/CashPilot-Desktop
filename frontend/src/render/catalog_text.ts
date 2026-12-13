@@ -18,7 +18,7 @@
 //     provider shows plain https addresses on the exact hosts it declares. The
 //     href is matched on the raw string, never after a URL parser has normalised
 //     it. Link text is the catalog's own prose and shows as written; the catalog
-//     lint (scripts/catalog_referral_lint.mjs) keeps addresses out of it.
+//     lint (scripts/referral_text_lint.py) keeps addresses out of it.
 //
 // Why not the browser's DOMParser: render/ must run in Node for the checks
 // (CLAUDE.md), and a DOM shim there would test a different parser from the one the
