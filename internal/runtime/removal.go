@@ -58,7 +58,17 @@ type RemoveOptions struct {
 	// gone answers not found. "" goes by the service's name, as the Remove
 	// button does. The native runtime has no container to name, and ignores it.
 	ContainerID string
+	// Owns, when set, is asked about the container a removal by name would
+	// take, from its labels, before anything is stopped: a container it
+	// refuses, a newer deploy's copy 1 under the name, is left running and
+	// Remove answers ErrNotOwned. A removal by ContainerID needs no such check:
+	// an ID names one container for good.
+	Owns Owns
 }
+
+// ErrNotOwned is a removal by name that found, under the service's name, a
+// container its RemoveOptions.Owns refused. Nothing was stopped or removed.
+var ErrNotOwned = errors.New("the container under the service's name was made by another deploy")
 
 // DataMount is one place a deployed service keeps data on this machine.
 type DataMount struct {

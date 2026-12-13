@@ -2,7 +2,9 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
@@ -188,5 +190,39 @@ func TestAProxiedCopyCarriesItsGeneration(t *testing.T) {
 	removed, err := removeAllProxied(ctx, f, "earner", owns("g1"))
 	if err != nil || !slices.Equal(removed, []string{"cashpilot-earner-p3", "cashpilot-tunnel-earner-p3"}) {
 		t.Fatalf("the owning removal took %v, %v", removed, err)
+	}
+}
+
+// A removal by name with Owns asks it about what it would take, before it
+// stops anything: the container under the name, or the one set aside under
+// it when only that is left. One Owns refuses stays running, and Remove
+// answers ErrNotOwned. One it accepts goes.
+func TestRemoveByNameAsksOwns(t *testing.T) {
+	refuse := func(map[string]string) bool { return false }
+	accept := func(map[string]string) bool { return true }
+	for _, name := range []string{"cashpilot-x", "cashpilot-x" + setAsideSuffix} {
+		t.Run(name, func(t *testing.T) {
+			docker := startHarnessDocker(t)
+			p := NewDockerProvider()
+			id := docker.Seed(desktopUnit(name, "x", map[string]string{LabelGeneration: "g-newer"}))
+			err := p.Remove(context.Background(), "x", RemoveOptions{Owns: refuse})
+			if !errors.Is(err, ErrNotOwned) {
+				t.Fatalf("Remove = %v, want ErrNotOwned", err)
+			}
+			if c, ok := docker.Container(name); !ok || c.ID != id || c.State != "running" {
+				t.Fatalf("it went: %+v, %v", c, ok)
+			}
+			for _, call := range docker.Calls() {
+				if strings.HasPrefix(call, "POST") || strings.HasPrefix(call, "DELETE") {
+					t.Fatalf("Remove sent %s", call)
+				}
+			}
+			if err := p.Remove(context.Background(), "x", RemoveOptions{Owns: accept}); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := docker.Container(name); ok {
+				t.Fatal("an owned container stayed")
+			}
+		})
 	}
 }

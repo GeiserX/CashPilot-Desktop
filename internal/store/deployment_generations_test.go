@@ -205,3 +205,81 @@ func TestDeploymentGenerationsMigrate(t *testing.T) {
 		t.Fatalf("records %+v left", copies)
 	}
 }
+
+// generationRows is how many generations the slug's set holds.
+func generationRows(t *testing.T, s *Store, slug string) int {
+	t.Helper()
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM deployment_generations WHERE slug = ?`, slug).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// A removal that commits takes the slug's generations with the row, so the
+// set never outlives the rows it was kept for. Another slug's stay.
+func TestARemovalClearsItsGenerations(t *testing.T) {
+	s := openStore(t)
+	for _, g := range []string{"g0", "g1"} {
+		if err := s.RecordDeployment(Deployment{Slug: "repocket", ContainerID: "c-" + g, Generation: g}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.RecordDeployment(Deployment{Slug: "other", ContainerID: "o1", Generation: "o1"}); err != nil {
+		t.Fatal(err)
+	}
+	_, rev, gens, _, err := s.DeploymentSnapshot("repocket")
+	if err != nil || generationRows(t, s, "repocket") != 2 {
+		t.Fatalf("control: %d generations, %v", generationRows(t, s, "repocket"), err)
+	}
+	if ok, err := s.RemoveDeploymentGenerationAt("repocket", "g1", rev, gens); !ok || err != nil {
+		t.Fatalf("%v, %v", ok, err)
+	}
+	if n := generationRows(t, s, "repocket"); n != 0 {
+		t.Fatalf("%d generations left after the removal", n)
+	}
+	if n := generationRows(t, s, "other"); n != 1 {
+		t.Fatalf("another slug's generations: %d", n)
+	}
+}
+
+// A deploy that records after the removal's snapshot moves the revision, so
+// the removal's transaction does not run, and every generation stays: the
+// new one and the ones the removal read.
+func TestARedeployAfterTheSnapshotKeepsTheGenerations(t *testing.T) {
+	s := openStore(t)
+	if err := s.RecordDeployment(Deployment{Slug: "repocket", ContainerID: "c1", Generation: "g1"}); err != nil {
+		t.Fatal(err)
+	}
+	_, rev, gens, _, err := s.DeploymentSnapshot("repocket")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordDeployment(Deployment{Slug: "repocket", ContainerID: "c2", Generation: "g2"}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.RemoveDeploymentGenerationAt("repocket", "g1", rev, gens); ok || err != nil {
+		t.Fatalf("%v, %v", ok, err)
+	}
+	if n := generationRows(t, s, "repocket"); n != 2 {
+		t.Fatalf("%d generations, want g1 and g2", n)
+	}
+	if gen(t, s, "repocket") != "g2" {
+		t.Fatal("the redeploy's row went")
+	}
+}
+
+// The Remove button deletes the row whatever its generation, and the slug's
+// generations with it, in the same transaction.
+func TestDeleteDeploymentClearsTheGenerations(t *testing.T) {
+	s := openStore(t)
+	if err := s.RecordDeployment(Deployment{Slug: "repocket", ContainerID: "c1", Generation: "g1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteDeployment("repocket"); err != nil {
+		t.Fatal(err)
+	}
+	if n := generationRows(t, s, "repocket"); n != 0 {
+		t.Fatalf("%d generations left", n)
+	}
+}

@@ -995,6 +995,12 @@ func (p *DockerProvider) removeWith(ctx context.Context, cli *client.Client, slu
 	if opts.ContainerID != "" {
 		ref = opts.ContainerID
 	}
+	if opts.ContainerID == "" && opts.Owns != nil {
+		// The container under the name now may be a newer deploy's.
+		if got, err := cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{}); err == nil && got.Container.Config != nil && !opts.Owns(got.Container.Config.Labels) {
+			return ErrNotOwned
+		}
+	}
 	mounts, err := managedContainerMounts(ctx, cli, ref)
 	// A roll-back that could not rename the old container back leaves only it, set
 	// aside: it is the service, and goes with the same data choices.
@@ -1003,6 +1009,9 @@ func (p *DockerProvider) removeWith(ctx context.Context, cli *client.Client, slu
 		left, ok, aerr := onlySetAside(ctx, cli, name, slug, 1)
 		if aerr != nil {
 			return aerr
+		}
+		if ok && opts.Owns != nil && left.Config != nil && !opts.Owns(left.Config.Labels) {
+			return ErrNotOwned
 		}
 		if ok {
 			mounts, err, asideOnly = left.Mounts, nil, true

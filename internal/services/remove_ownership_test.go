@@ -375,3 +375,61 @@ func TestDeployProxiedCarriesTheRowsGeneration(t *testing.T) {
 		t.Fatalf("a refused copy was recorded: %+v", records)
 	}
 }
+
+// A row with no container ID takes copy 1 by its name. Copy 1 goes only when
+// the removal owns it: labelled with a generation its row had, or with no
+// label while the row still names the generation read. A newer deploy's
+// copy 1 under the name, labelled with a generation the removal never read,
+// is left running, and so are the row and the service: the removal answers
+// ErrDeploymentSuperseded.
+func TestRemoveOnEngineTakesCopyOneByNameOnlyWhenItOwnsIt(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		label func(g1 string) string
+		owned bool
+	}{
+		{"a newer deploy's copy 1", func(string) string { return "g-newer" }, false},
+		{"its own copy 1", func(g1 string) string { return g1 }, true},
+		{"an unlabelled copy 1", func(string) string { return "" }, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newOnEngineRig(t)
+			// A row that names no container.
+			if err := r.st.RecordDeployment(store.Deployment{Slug: "example", Name: "cashpilot-example"}); err != nil {
+				t.Fatal(err)
+			}
+			g1 := r.gen(t)
+			id := r.a.Seed(unit("cashpilot-example", c.label(g1), nil))
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			err := r.m.RemoveOnEngine(ctx, "example", r.refA, g1)
+			now, there := r.a.Container("cashpilot-example")
+			if !c.owned {
+				if !errors.Is(err, ErrDeploymentSuperseded) {
+					t.Errorf("RemoveOnEngine = %v, want ErrDeploymentSuperseded", err)
+				}
+				if !there || now.ID != id || now.State != "running" {
+					t.Errorf("the newer copy 1: %+v, %v", now, there)
+				}
+				for _, call := range r.a.Calls() {
+					if call == "DELETE /containers/"+id || call == "POST /containers/"+id+"/stop" || strings.HasPrefix(call, "DELETE /containers/cashpilot-example") || strings.HasPrefix(call, "POST /containers/cashpilot-example/stop") {
+						t.Errorf("the removal touched it: %s", call)
+					}
+				}
+				if !r.row(t) || r.gen(t) != g1 || r.removed(t) {
+					t.Errorf("row %v %q, marked %v", r.row(t), r.gen(t), r.removed(t))
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if there {
+				t.Errorf("copy 1 stayed: %+v", now)
+			}
+			if r.row(t) || !r.removed(t) {
+				t.Errorf("row %v, marked %v", r.row(t), r.removed(t))
+			}
+		})
+	}
+}

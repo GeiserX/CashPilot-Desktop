@@ -35,7 +35,11 @@ import (
 // removal read, checked right before it goes: that window closes once every
 // container is labelled, at the service's next deploy.
 //
-// The set only grows, by one row per generation the slug ever had.
+// The set grows by one row per deploy, and goes with the row when a removal
+// takes it: RemoveDeploymentGenerationAt and the Remove button's
+// DeleteDeployment clear it in the transaction of the delete. A refresh that
+// drops a row whose container is gone (DeleteDeploymentAt) keeps it, so a
+// later removal still owns the copies such a deploy left.
 const deploymentGenerationsDDL = `
 	CREATE TABLE IF NOT EXISTS deployment_generations (
 		slug TEXT NOT NULL,
@@ -95,8 +99,8 @@ func (s *Store) DeploymentSnapshot(slug string) (Deployment, int64, map[string]b
 // RemoveDeploymentGenerationAt is RemoveDeploymentGeneration while slug's
 // revision is still rev, the one DeploymentSnapshot read with gens. With the
 // row it deletes the records of slug's proxied copies added under one of
-// gens, or before records carried a generation, and marks slug removed, all
-// in one transaction. A row changed since, or a proxied copy recorded since,
+// gens, or before records carried a generation, and slug's generations, and
+// marks slug removed, all in one transaction. A row changed since, or a proxied copy recorded since,
 // keeps everything as it is, and it reports false.
 func (s *Store) RemoveDeploymentGenerationAt(slug, gen string, rev int64, gens map[string]bool) (bool, error) {
 	var deleted bool
@@ -117,6 +121,11 @@ func (s *Store) RemoveDeploymentGenerationAt(slug, gen string, rev int64, gens m
 			owned = append(owned, g)
 		}
 		if _, err := tx.Exec(`DELETE FROM proxied_copies WHERE slug = ? AND generation IN (?`+strings.Repeat(", ?", len(owned)-2)+`)`, owned...); err != nil {
+			return err
+		}
+		// At the snapshot's revision the set is the snapshot's: a generation
+		// recorded since would have moved the revision. It goes with the row.
+		if _, err := tx.Exec(`DELETE FROM deployment_generations WHERE slug = ?`, slug); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(bumpRevisionSQL, slug); err != nil {

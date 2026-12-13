@@ -103,6 +103,13 @@ func (s *Store) deleteDeployment(slug string, at *int64) (bool, error) {
 				return err
 			}
 		}
+		// The Remove button takes everything of the slug, its generations
+		// too. A refresh's delete keeps them (deployment_generations.go).
+		if at == nil {
+			if _, err := tx.Exec(`DELETE FROM deployment_generations WHERE slug = ?`, slug); err != nil {
+				return err
+			}
+		}
 		deleted = n > 0
 		return nil
 	})

@@ -806,7 +806,10 @@ var ErrDeploymentSuperseded = errors.New("the deployment was removed, or deploye
 //
 //   - The service's own container goes by the ID the row names, not by its
 //     name, so a container a later deploy made under the same name is never
-//     the one removed; a row with no ID goes by name.
+//     the one removed. A row with no ID goes by name, and only while the
+//     removal owns what holds the name, by the rule below: a newer deploy's
+//     copy 1 there stays running, and the removal stops with
+//     ErrDeploymentSuperseded (runtime.ErrNotOwned).
 //   - Copies 2 and up go by the IDs a list right after the row read gave, and
 //     each only while its generation label (runtime.LabelGeneration) is one
 //     the snapshot holds. A deploy labels its containers with the generation
@@ -818,8 +821,9 @@ var ErrDeploymentSuperseded = errors.New("the deployment was removed, or deploye
 //   - A container with no generation label, made by an older Desktop, is taken
 //     only while the row still names gen, read right before it goes.
 //   - The row goes only while the slug's revision is the snapshot's, with the
-//     proxied copies' records of the snapshot's generations and the removal
-//     mark, in one transaction (store.RemoveDeploymentGenerationAt). A proxied
+//     proxied copies' records of the snapshot's generations, the slug's
+//     generations and the removal mark, in one transaction
+//     (store.RemoveDeploymentGenerationAt). A proxied
 //     copy added beside gen after the snapshot moves the revision when it
 //     records, so the row and its record stay with it.
 //
@@ -943,6 +947,8 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 		Critical:      m.criticalTargets(slug),
 		StopTimeout:   m.stopTimeout(slug),
 		ContainerID:   containerID,
+		// Copy 1 by name, for a row with no ID, only while the removal owns it.
+		Owns: owns,
 	}
 	provider := m.providerForSlug(slug)
 	// remover, copier and removeProxied send the removal's steps: to the
@@ -1062,6 +1068,10 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 		return withVolumesLeft(superseded, volumesLeft)
 	}
 	if err := remover.Remove(ctx, slug, opts); err != nil {
+		if errors.Is(err, runtime.ErrNotOwned) {
+			// A newer deploy's copy 1 holds the name: it stays, with its row.
+			return withVolumesLeft(superseded, volumesLeft)
+		}
 		if !cerrdefs.IsNotFound(err) {
 			m.store.RecordEvent(slug, "remove_error", err.Error())
 			return withVolumesLeft(err, volumesLeft)
