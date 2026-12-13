@@ -14,25 +14,24 @@ func accountSelector(slug string, creds map[string]string) string {
 		return hash
 	}
 	switch slug {
-	case "anyone-protocol", "storj":
-		raw := firstCredential(creds, "ANYONE_FINGERPRINTS", "fingerprints")
-		if slug == "storj" {
-			raw = firstCredential(creds, "STORJ_API_URL", "api_url")
-			if raw == "" {
-				raw = "http://localhost:14002"
+	case "anyone-protocol":
+		items := splitCSV(firstCredential(creds, "ANYONE_FINGERPRINTS", "fingerprints"))
+		slices.Sort(items)
+		return strings.Join(items, ",")
+	case "storj":
+		// The same node list collectStorj reads: trailing "/" trimmed, empty
+		// entries dropped, and localhost when nothing is left.
+		var items []string
+		for _, item := range splitCSV(firstCredential(creds, "STORJ_API_URL", "api_url")) {
+			if item = strings.TrimRight(item, "/"); item != "" {
+				items = append(items, item)
 			}
 		}
-		items := splitCSV(raw)
-		if slug == "storj" {
-			for i := range items {
-				items[i] = strings.TrimRight(items[i], "/")
-			}
+		if len(items) == 0 {
+			items = []string{"http://localhost:14002"}
 		}
 		slices.Sort(items)
-		if slug == "storj" {
-			items = slices.Compact(items)
-		}
-		return strings.Join(items, ",")
+		return strings.Join(slices.Compact(items), ",")
 	default:
 		return firstCredential(creds, accountFields[slug]...)
 	}

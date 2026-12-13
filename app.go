@@ -652,6 +652,8 @@ type AccountBalance struct {
 	Day       string  `json:"day"`
 	Balance   float64 `json:"balance"`
 	Currency  string  `json:"currency"`
+	// Pool is true for a mining pool reading, which keeps the pool's precision.
+	Pool bool `json:"pool"`
 }
 
 // ServiceEarning is one service's latest balance, both native and converted to
@@ -1059,17 +1061,16 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 	// Build per-account day -> cumulative balance maps, the account's currency,
 	// and a sorted list of the days it was actually collected.
 	type series struct{ platform, account string }
-	latestAccounts := map[string]map[string]AccountBalance{}
+	// Platforms with an account reading inside the window, for the unassigned
+	// close check below.
+	windowAccounts := map[string]bool{}
 	perPlat := map[series]map[string]store.DailyBalance{}
 	perCur := map[series]string{}
 	daysByPlat := map[series][]string{}
 	for _, b := range a.store.ListDailyBalances(daysBack) {
 		key := series{b.Platform, b.AccountID}
 		if b.AccountID != "" {
-			if latestAccounts[b.Platform] == nil {
-				latestAccounts[b.Platform] = map[string]AccountBalance{}
-			}
-			latestAccounts[b.Platform][b.AccountID] = AccountBalance{Platform: b.Platform, AccountID: b.AccountID, Day: b.Day, Balance: b.Balance, Currency: b.Currency}
+			windowAccounts[b.Platform] = true
 		}
 		if perPlat[key] == nil {
 			perPlat[key] = map[string]store.DailyBalance{}
@@ -1080,10 +1081,11 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 		perPlat[key][b.Day] = b
 		perCur[key] = b.Currency
 	}
-	for _, accounts := range latestAccounts {
-		for _, account := range accounts {
-			summary.Accounts = append(summary.Accounts, account)
-		}
+	// Account references come from each account's latest reading however old,
+	// not from the accrual window above: a joined machine pauses collection, and
+	// the owner still needs the ID to compare with the server preview.
+	for _, b := range a.store.ListLatestAccountBalances() {
+		summary.Accounts = append(summary.Accounts, AccountBalance{Platform: b.Platform, AccountID: b.AccountID, Day: b.Day, Balance: b.Balance, Currency: b.Currency, Pool: b.PoolAddressHash != ""})
 	}
 	sort.Slice(summary.Accounts, func(i, j int) bool {
 		x, y := summary.Accounts[i], summary.Accounts[j]
@@ -1194,7 +1196,7 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 				continue
 			}
 			cur, bal = active.Currency, active.Balance
-		} else if plat.account == "" && len(latestAccounts[plat.platform]) > 0 {
+		} else if plat.account == "" && windowAccounts[plat.platform] {
 			// An unassigned close is not evidence of another current account.
 			continue
 		}

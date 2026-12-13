@@ -18,6 +18,8 @@ func TestAccountSelectorMatchesCollectors(t *testing.T) {
 		{"proxyrack", map[string]string{"API_KEY": "a", "UUID": "device1"}, map[string]string{"PROXYRACK_API_KEY": "a", "UUID": "device2"}, true},
 		{"grass", map[string]string{"GRASS_ACCESS_TOKEN": "a"}, map[string]string{"access_token": "b"}, false},
 		{"storj", map[string]string{"STORJ_API_URL": "https://a/, https://b"}, map[string]string{"api_url": "https://b,https://a"}, true},
+		{"storj", map[string]string{"STORJ_API_URL": "http://localhost:14002"}, map[string]string{"STORJ_API_URL": "http://localhost:14002,/"}, true},
+		{"storj", map[string]string{"STORJ_API_URL": ","}, map[string]string{}, true},
 		{"unmineable", map[string]string{unMineableAddressKey: "addr", unMineableCoinKey: "BTC"}, map[string]string{unMineableAddressKey: "addr", unMineableCoinKey: "XMR"}, false},
 	} {
 		a, b := accountSelector(tc.slug, tc.a), accountSelector(tc.slug, tc.b)

@@ -182,7 +182,7 @@ func TestRemindersNeedACompleteCredentialSet(t *testing.T) {
 
 func inUse(t *testing.T, app *App, slug string) bool {
 	t.Helper()
-	facts, err := app.reminderFacts()
+	facts, _, err := app.reminderFacts()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,9 +390,76 @@ func TestRemindersReadTheEarningsHistory(t *testing.T) {
 	if view.Items[0].Occurrence != start {
 		t.Fatalf("the clock starts at the last increase %s, got %s", start, view.Items[0].Occurrence)
 	}
-	rows, err := app.store.ListObligationState()
+	rows, err := app.store.ListObligationAnchors()
 	if err != nil || len(rows) != 1 || rows[0].Rule != "keep-active-6-months" || rows[0].AnchorAt != start {
 		t.Fatalf("the clock start was not stored: %+v, %v", rows, err)
+	}
+}
+
+// An account switched to starts its own clock, and the account switched away
+// from keeps its own when it comes back.
+func TestReminderAnchorsBelongToTheAccount(t *testing.T) {
+	app := newPayloadTestApp(t, nil)
+	now := time.Now()
+	day := func(n int) string { return now.UTC().AddDate(0, 0, -n).Format(time.RFC3339) }
+	save := func(account string, balance float64, n int) {
+		t.Helper()
+		if _, err := app.store.SaveEarnings(store.EarningsRecord{Platform: "honeygain", AccountID: account, Balance: balance, Currency: "USD", CreatedAt: day(n)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	anchorOf := func(account string) string {
+		t.Helper()
+		rows, err := app.store.ListObligationAnchors()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			if r.Slug == "honeygain" && r.Rule == "keep-active-6-months" && r.AccountID == account {
+				return r.AnchorAt
+			}
+		}
+		return ""
+	}
+	pinReminderDay(t, now)
+	startA := now.UTC().AddDate(0, 0, -120).Format("2006-01-02")
+
+	save("A", 1, 150)
+	save("A", 11, 120)
+	save("A", 11, 1)
+	if _, err := app.GetReminders(); err != nil {
+		t.Fatal(err)
+	}
+	if got := anchorOf("A"); got != startA {
+		t.Fatalf("account A's clock start = %q, want %s", got, startA)
+	}
+
+	save("B", 100, 0)
+	view, err := app.GetReminders()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range view.Items {
+		if item.Rule == "keep-active-6-months" {
+			t.Fatalf("account B inherited account A's clock: %+v", item)
+		}
+	}
+	if got := anchorOf("B"); got == startA {
+		t.Fatalf("account B's clock start is account A's %s", got)
+	}
+	if got := anchorOf("A"); got != startA {
+		t.Fatalf("switching to B changed account A's clock start to %q", got)
+	}
+
+	if _, err := app.store.SaveEarnings(store.EarningsRecord{Platform: "honeygain", AccountID: "A", Balance: 11, Currency: "USD", CreatedAt: now.UTC().Format(time.RFC3339Nano)}); err != nil {
+		t.Fatal(err)
+	}
+	view, err = app.GetReminders()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Items) != 1 || view.Items[0].Occurrence != startA {
+		t.Fatalf("account A did not get its own clock back: %+v", view.Items)
 	}
 }
 

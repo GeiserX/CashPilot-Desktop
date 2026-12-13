@@ -856,6 +856,8 @@ export interface AccountBalance {
   day: string;
   balance: number;
   currency: string;
+  /** A mining pool reading, shown with the pool's precision. */
+  pool?: boolean;
 }
 
 export interface EarningsSummary {

@@ -122,15 +122,40 @@ func (a *App) evaluateReminders(now time.Time) (obligations.Evaluation, map[obli
 			DoneAt: r.DoneAt, SnoozedUntil: r.SnoozedUntil, Muted: r.Muted,
 		}
 	}
-	facts, err := a.reminderFacts()
+	facts, accounts, err := a.reminderFacts()
 	if err != nil {
 		return obligations.Evaluation{}, nil, err
+	}
+	// Anchors belong to the account whose readings started the clock. A (service,
+	// rule) with no account anchor yet keeps the pre-account value above; once any
+	// account has one, an account without its own starts with none.
+	anchors, err := a.store.ListObligationAnchors()
+	if err != nil {
+		return obligations.Evaluation{}, nil, err
+	}
+	scoped := map[obligations.Key]bool{}
+	for _, an := range anchors {
+		scoped[obligations.Key{Slug: an.Slug, Rule: an.Rule}] = true
+	}
+	for key := range scoped {
+		st := state[key]
+		st.AnchorAt, st.AnchorCensored = "", false
+		state[key] = st
+	}
+	for _, an := range anchors {
+		if an.AccountID != accounts[an.Slug] {
+			continue
+		}
+		key := obligations.Key{Slug: an.Slug, Rule: an.Rule}
+		st := state[key]
+		st.AnchorAt, st.AnchorCensored = an.AnchorAt, an.AnchorCensored
+		state[key] = st
 	}
 	// The rules' ids and dates are the same in every language; only their title,
 	// loss and how-to text are translated, and the panel shows those.
 	ev := obligations.Evaluate(a.catalog.Localized(a.catalog.List(), i18n.Current()), facts, state, now)
 	for _, anchor := range ev.Anchors {
-		if err := a.store.SetObligationAnchor(anchor.Slug, anchor.Rule, anchor.At, anchor.Censored); err != nil {
+		if err := a.store.SetObligationAccountAnchor(anchor.Slug, anchor.Rule, accounts[anchor.Slug], anchor.At, anchor.Censored); err != nil {
 			return obligations.Evaluation{}, nil, err
 		}
 	}
@@ -178,29 +203,29 @@ func deadlineNotifications(view RemindersView) []Notification {
 // computer and is online, with saved credentials (a service collected without
 // being deployed here) unless the user removed it since, or holding a balance
 // above 0, even after it was removed, because an inactivity clock starts when it
-// stops.
-func (a *App) reminderFacts() (map[string]obligations.Facts, error) {
+// stops. It also returns the account of each service's latest reading.
+func (a *App) reminderFacts() (map[string]obligations.Facts, map[string]string, error) {
 	// The strict reads: a failed read is "could not check", never "nothing due".
 	deployments, err := a.store.Deployments()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	devices, err := a.store.FleetDevices()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	balances, err := a.store.DailyBalances(a.retentionDays() + 1)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	withCredentials, err := a.store.CredentialSlugs()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// A removal keeps the credentials, so they alone do not make it in use.
 	removed, err := a.store.RemovedSlugs()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	inUse := map[string]bool{}
@@ -213,7 +238,7 @@ func (a *App) reminderFacts() (map[string]obligations.Facts, error) {
 		}
 		credentials, err := a.store.GetCredentials(slug)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		// As on the web, only a complete credential set counts. A saved row whose
 		// required fields are blank or missing is not a service in use.
@@ -248,6 +273,8 @@ func (a *App) reminderFacts() (map[string]obligations.Facts, error) {
 	sort.Strings(slugs)
 
 	out := map[string]obligations.Facts{}
+	// The account of each service's latest reading, which owns its reminder anchors.
+	accounts := map[string]string{}
 	for _, slug := range slugs {
 		svc, ok := a.catalog.Get(slug)
 		if !ok || !obligations.InUse(svc) {
@@ -256,6 +283,7 @@ func (a *App) reminderFacts() (map[string]obligations.Facts, error) {
 		f := obligations.Facts{Collected: a.collectors != nil && a.collectors.Supports(slug)}
 		if days := byPlatform[slug]; len(days) > 0 {
 			latest := days[len(days)-1]
+			accounts[slug] = latest.AccountID
 			balance, currency := latest.Balance, strings.ToUpper(latest.Currency)
 			f.Balance, f.Currency = &balance, currency
 			f.BalanceUSD = a.toUSD(balance, currency)
@@ -272,7 +300,7 @@ func (a *App) reminderFacts() (map[string]obligations.Facts, error) {
 			if hasClock(svc) {
 				payouts, err := a.store.ListPayouts(slug)
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 				for _, p := range payouts {
 					if day, ok := obligations.ParseDay(p.PaidOn); ok {
@@ -283,7 +311,7 @@ func (a *App) reminderFacts() (map[string]obligations.Facts, error) {
 		}
 		out[slug] = f
 	}
-	return out, nil
+	return out, accounts, nil
 }
 
 func hasClock(svc catalog.Service) bool {

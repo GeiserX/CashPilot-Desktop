@@ -53,6 +53,17 @@ function view(overrides = {}) {
   check("equal balances keep two account IDs", html.includes("first") && html.includes("second"));
   check("the panel names the owner and escapes the provider", html.includes("Only the owner") && !html.includes("<script>"));
   check("no local total is added to the server amount", !html.includes("24.00"));
+  const usdt = renderAccountIDs([{ platform: "unmineable", day: "2026-12-10", balance: 0.000123, currency: "USDT", accountId: "pool", pool: true }]);
+  check("a pool reading keeps its precision", usdt.includes("0.000123"), usdt);
+  const fiat = renderAccountIDs([{ platform: "honeygain", day: "2026-12-10", balance: 0.000123, currency: "USDT", accountId: "acct", pool: false }]);
+  check("a non-pool reading keeps fiat rounding", !fiat.includes("0.000123"), fiat);
+}
+
+{
+  const html = renderFleetSection(
+    view({ platforms: [{ slug: "honeygain", usd: 5, shared: true }], totalUsd: 5 }),
+  );
+  check("the shared badge explains the shared balance", html.includes("provider reports one balance"), html);
 }
 
 // ---------------------------------------------------------------------------

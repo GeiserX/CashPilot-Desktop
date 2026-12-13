@@ -36,6 +36,63 @@ const obligationStateDDL = `
 	);
 `
 
+// obligationAnchorsDDL holds each account's clock start of one (service, rule),
+// so an account switched to does not inherit the previous account's deadline
+// and an account switched back to keeps its own. The anchor columns of
+// obligation_state stay as the pre-account value, used only while a (service,
+// rule) has no row here yet. PurgeOldData never reaches it.
+const obligationAnchorsDDL = `
+	CREATE TABLE IF NOT EXISTS obligation_anchors (
+		slug TEXT NOT NULL,
+		rule TEXT NOT NULL,
+		account_id TEXT NOT NULL,
+		anchor_at TEXT,
+		anchor_censored INTEGER NOT NULL DEFAULT 0,
+		updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+		PRIMARY KEY (slug, rule, account_id)
+	);
+`
+
+// ObligationAnchor is one account's clock start of one (service, rule).
+type ObligationAnchor struct {
+	Slug, Rule, AccountID string
+	AnchorAt              string
+	AnchorCensored        bool
+}
+
+// ListObligationAnchors returns every account's anchor. Like ListObligationState
+// it returns its error.
+func (s *Store) ListObligationAnchors() ([]ObligationAnchor, error) {
+	rows, err := s.db.Query(`
+		SELECT slug, rule, account_id, COALESCE(anchor_at, ''), anchor_censored
+		FROM obligation_anchors ORDER BY slug, rule, account_id
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ObligationAnchor{}
+	for rows.Next() {
+		var r ObligationAnchor
+		if err := rows.Scan(&r.Slug, &r.Rule, &r.AccountID, &r.AnchorAt, &r.AnchorCensored); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// SetObligationAccountAnchor stores one account's clock start of one (service,
+// rule), or clears it when anchorAt is "".
+func (s *Store) SetObligationAccountAnchor(slug, rule, accountID, anchorAt string, censored bool) error {
+	_, err := s.execWrite(`
+		INSERT INTO obligation_anchors(slug, rule, account_id, anchor_at, anchor_censored) VALUES(?, ?, ?, ?, ?)
+		ON CONFLICT(slug, rule, account_id) DO UPDATE SET anchor_at = excluded.anchor_at,
+			anchor_censored = excluded.anchor_censored, updated_at = datetime('now')
+	`, slug, rule, accountID, nullable(&anchorAt), censored)
+	return err
+}
+
 // ListObligationState returns every row. Unlike the earnings reads it returns its
 // error: state that could not be read is unknown, and an empty list would bring
 // back every reminder the user closed.
