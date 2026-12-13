@@ -39,9 +39,69 @@ export function fieldMark(field: ServiceField): string {
   return field.required && field.earnings ? ` ${t("fields.forEarnings")}` : "";
 }
 
-/** Strip HTML tags from a catalog description before it goes into a placeholder. */
+// A tag, with quoted attribute values allowed to hold ">": `<a title="a>b">`.
+const TAG = /<\/?[a-zA-Z][^>"']*(?:(?:"[^"]*"|'[^']*')[^>"']*)*>/g;
+// A link and its text. The text may hold other tags; they are stripped below.
+const LINK = /<a\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/a\s*>/gi;
+const HREF = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i;
+
+/**
+ * The address a link points to, as plain text, or "" when it is not a plain
+ * https address. Only https: a javascript:, data: or any other scheme is never
+ * shown, so nothing in a description can pass for a link the user should follow.
+ */
+function linkAddress(attributes: string): string {
+  const match = HREF.exec(attributes);
+  const href = (match?.[1] ?? match?.[2] ?? match?.[3] ?? "").replaceAll("&amp;", "&").trim();
+  if (!href) return "";
+  try {
+    const url = new URL(href);
+    return url.protocol === "https:" && url.hostname ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+/** A link's text and address compared without the scheme, "www." or a final slash. */
+function sameAddress(text: string, address: string): boolean {
+  const bare = (value: string) => value.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "");
+  return bare(text) === bare(address);
+}
+
+/**
+ * Turn a catalog description into plain text. The result is never markup: every
+ * caller escapes it before it reaches the page.
+ *
+ * A link keeps its address as visible text, "text (https://...)", because the
+ * address is often the point: Repocket's hint names the dashboard the API key is
+ * on. When the text already is the address, it shows once. A link whose href is not
+ * https keeps only its text.
+ */
 export function stripHtml(value: string): string {
-  return value.replace(/<[^>]+>/g, "");
+  const linked = value.replace(LINK, (_, attributes: string, inner: string) => {
+    const text = inner.replace(TAG, "").replace(/<[^>]+>/g, "").trim();
+    const address = linkAddress(attributes);
+    if (!address) return text;
+    if (!text || sameAddress(text, address)) return text || address;
+    return `${text} (${address})`;
+  });
+  return linked.replace(TAG, "").replace(/<[^>]+>/g, "");
+}
+
+// Up to this many characters a description is a short hint and fits in the
+// input's placeholder. A longer one is guidance the user needs while typing, and a
+// placeholder disappears at the first keystroke.
+const SHORT_HINT = 40;
+
+/**
+ * Where a field's description goes: `placeholder` for a short hint, `help` for
+ * guidance shown as text under the input that stays while the user types. A
+ * description that only repeats the key or the label is neither.
+ */
+export function fieldGuidance(field: Pick<ServiceField, "key" | "label" | "description">): { placeholder: string; help: string } {
+  const description = (field.description || "").trim();
+  if (!description || description === field.key || description === field.label) return { placeholder: "", help: "" };
+  return description.length <= SHORT_HINT ? { placeholder: description, help: "" } : { placeholder: "", help: description };
 }
 
 /**

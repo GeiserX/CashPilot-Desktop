@@ -300,7 +300,55 @@ check(
 // unstripped one breaks out of the attribute it is interpolated into.
 // ---------------------------------------------------------------------------
 const apiKey = inputs(rp).find((input) => input.env === "RP_API_KEY");
-check("a catalog link is stripped out of the placeholder", apiKey?.placeholder.includes("app.repocket.com"), rp);
+check("a catalog link's markup never reaches the placeholder", !/[<>]/.test(apiKey?.placeholder ?? "<"), rp);
+
+// ---------------------------------------------------------------------------
+// Guidance stays on screen. A placeholder disappears at the first keystroke, so
+// a description that tells the user where to find the value is text under the
+// input, not its placeholder. Only a short hint stays a placeholder.
+// ---------------------------------------------------------------------------
+/** The text of the field-help line under the input with this key, "" when none. */
+function helpOf(html, key) {
+  const after = html.split(`data-wizard-env="${key}"`)[1] || "";
+  const label = after.split("</label>")[0];
+  return (label.match(/<small class="field-help">([^<]*)<\/small>/) || [])[1] || "";
+}
+const guided = renderWizardServiceSetup(service({
+  slug: "repocket",
+  docker: { env: [envVar("RP_API_KEY", {
+    label: "API Key", secret: true,
+    description: 'Sign in to Repocket, open Bandwidth sharing and copy the key from <a href="https://app.repocket.com/dashboard/bandwidth">repocket.com</a>',
+  })] },
+}), null, "devbox");
+const guidedKey = inputs(guided).find((input) => input.env === "RP_API_KEY");
+check("long guidance is shown as text under the input", helpOf(guided, "RP_API_KEY").includes("open Bandwidth sharing"), guided);
+check("the guidance shows the dashboard address the link pointed to",
+  helpOf(guided, "RP_API_KEY").includes("repocket.com (https://app.repocket.com/dashboard/bandwidth)"), guided);
+check("long guidance is not the placeholder, which typing would hide", guidedKey?.placeholder === "", guidedKey?.tag);
+check("the guidance sits outside the input, so typing leaves it in place",
+  !(guidedKey?.tag || "").includes("Bandwidth sharing"), guidedKey?.tag);
+check("the secret hint still shows beside the guidance", guided.split('data-wizard-env="RP_API_KEY"')[1].split("</label>")[0].includes('class="muted"'), guided);
+const email = inputs(rp).find((input) => input.env === "RP_EMAIL");
+check("a short hint stays a placeholder", email?.placeholder === "Your Repocket account email", email?.tag);
+check("and draws no help line", helpOf(rp, "RP_EMAIL") === "", rp);
+check("the collector's long password note is guidance too",
+  helpOf(rp, "REPOCKET_PASSWORD") === "Account password for app.repocket.com — NOT the API key", rp);
+const bare = renderWizardServiceSetup(service({ docker: { env: [envVar("TOKEN")] } }), null, "devbox");
+check("a description that only repeats the key adds nothing", !bare.includes("field-help") && inputs(bare)[0]?.placeholder === "", bare);
+
+// Hostile guidance: whatever the catalog writes, the help line is escaped text.
+const hostileHelp = renderWizardServiceSetup(service({
+  docker: { env: [envVar("K", {
+    label: "Key",
+    description: 'Go to <a href="javascript:alert(1)" onclick="alert(2)">the <b>dashboard</b></a>, then <a href="data:text/html,<script>alert(3)</script>">here</a> and <a href="https://ok.example/?q=&quot;><img src=x onerror=alert(4)>">"quoted" <i>page</i></a> <script>alert(5)</script>',
+  })] },
+}), null, "devbox");
+const hostileLine = hostileHelp.split('data-wizard-env="K"')[1].split("</label>")[0];
+check("hostile guidance renders as one help line", /<small class="field-help">[^<]*<\/small>/.test(hostileLine), hostileLine);
+check("no tag from the guidance reaches the card",
+  !/<(a|b|i|img|script)\b/i.test(hostileHelp) && !/\bon(click|error)=/i.test(hostileHelp), hostileHelp);
+check("no unsafe scheme is shown", !/javascript:|data:text/i.test(hostileHelp), hostileHelp);
+check("the safe https address is shown", helpOf(hostileHelp, "K").includes("https://ok.example/?q="), hostileLine);
 check("and no anchor tag survives into the card", !rp.includes("<a "), rp);
 check("nor a stray href attribute", !rp.includes("href="), rp);
 

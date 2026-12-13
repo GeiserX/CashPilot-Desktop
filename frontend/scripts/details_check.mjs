@@ -177,6 +177,21 @@ check(
 
 check("a service with no hint renders nothing", credentialHint({...honeygain, collector: {credentialHint: ""}}) === "");
 
+// A hint whose link text is not its address: the address is what the user needs,
+// so it shows as escaped text, and only when it is https.
+const dashboardHint = credentialHint({...honeygain, collector: {credentialHint:
+  'Copy the key from <a href="https://app.repocket.com/dashboard/bandwidth" onclick="alert(1)">repocket.com</a> or <a href="javascript:alert(2)">"here"</a>.'}});
+check(
+  "a hint shows the dashboard address its link pointed to",
+  dashboardHint.includes("repocket.com (https://app.repocket.com/dashboard/bandwidth)"),
+  dashboardHint,
+);
+check(
+  "a hint never carries the link's markup, handler or unsafe scheme",
+  !/<a\b|href=|onclick|javascript:/i.test(dashboardHint) && dashboardHint.includes("&quot;here&quot;"),
+  dashboardHint,
+);
+
 // ---------------------------------------------------------------------------
 // Getting paid.
 // ---------------------------------------------------------------------------

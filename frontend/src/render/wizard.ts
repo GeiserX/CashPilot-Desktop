@@ -21,7 +21,7 @@ import { credentialCheckControl } from "./credential_check.js";
 import type { CollectorField, RouteState, ScalingLimit, Service, ServiceEarning, SessionConsent, WorkerTarget } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht } from "./i18n.js";
-import { fieldMark, serviceFormFields } from "./fields.js";
+import { fieldGuidance, fieldMark, serviceFormFields } from "./fields.js";
 import { composeExportControl, credentialHint, hasReferralLink, referralNote, serviceFacts, signupButton } from "./details.js";
 import { ratingBlock } from "./rating.js";
 import { imageChoiceSection } from "./image.js";
@@ -136,13 +136,18 @@ export function renderWizardServiceSetup(
         : service.manualOnly && !externalMiner ? `<p class="tip">${ht("wizard.manualTip")}</p>` : ""}
       ${credentialHint(service)}
       <div class="credential-grid">
-        ${fields.map((item) => `
+        ${fields.map((item) => {
+          // Guidance stays on screen under the input; only a short hint is a placeholder.
+          const guidance = fieldGuidance(item);
+          return `
           <label>
             <span>${escapeHtml(item.label)}${escapeHtml(fieldMark(item))}</span>
-            <input data-wizard-env="${escapeHtml(item.key)}" type="${item.secret ? "password" : "text"}"${item.secret ? ' autocomplete="new-password"' : ""}${item.pattern ? ` pattern="${escapeHtml(item.pattern)}"` : ""} placeholder="${escapeHtml(item.description)}" value="${item.secret ? "" : escapeHtml((item.default || "").replaceAll("{hostname}", hostname || "desktop"))}" />
+            <input data-wizard-env="${escapeHtml(item.key)}" type="${item.secret ? "password" : "text"}"${item.secret ? ' autocomplete="new-password"' : ""}${item.pattern ? ` pattern="${escapeHtml(item.pattern)}"` : ""} placeholder="${escapeHtml(guidance.placeholder)}" value="${item.secret ? "" : escapeHtml((item.default || "").replaceAll("{hostname}", hostname || "desktop"))}" />
+            ${guidance.help ? `<small class="field-help">${escapeHtml(guidance.help)}</small>` : ""}
             ${item.secret ? `<small class="muted">${ht("wizard.secretHint")}</small>` : ""}
           </label>
-        `).join("") || `<p class="muted">${ht("wizard.noCredentials")}</p>`}
+        `;
+        }).join("") || `<p class="muted">${ht("wizard.noCredentials")}</p>`}
       </div>
       ${fields.length ? credentialCheckControl(service.slug, service.name, credentialChecks) : ""}
       ${walletChoiceSection(service, Boolean(deployed))}
