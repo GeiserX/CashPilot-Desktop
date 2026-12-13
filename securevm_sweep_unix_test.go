@@ -307,3 +307,93 @@ func TestSweepRowContainerOnAnotherEngine(t *testing.T) {
 		t.Fatalf("settled %+v, owed %+v, removed %q", run.settled, run.owed, run.removed)
 	}
 }
+
+// An owed entry the first try could not settle goes, after the second list,
+// to the manager with the ref that list read: the engine's new socket file,
+// not the one the entry names. Repocket is owed on engine-a's socket file.
+// After the run's first list the engine stops, so the first try fails. It
+// starts again, with the same ID and a new socket file at its path, before
+// the second list. The retry hands the production manager that list's ref,
+// and the original generation settles.
+func TestSweepOwedSlugRetriesWithTheSocketFileTheSecondListRead(t *testing.T) {
+	sock := sweepSocketEnv(t)
+	a := sweepSocketEngine(t, sock, "engine-a")
+	st, m := sweepSocketStore(t)
+	if err := st.RecordDeployment(store.Deployment{Slug: "repocket", Name: "cashpilot-repocket", ContainerID: "gone1", Status: "running", Runtime: "existing-docker"}); err != nil {
+		t.Fatal(err)
+	}
+	dep, ok, err := st.GetDeployment("repocket")
+	if err != nil || !ok {
+		t.Fatalf("row %v, %v", ok, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	scan, err := runtime.ListHostCopies(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(scan.Read) != 1 || scan.Read[0].Daemon != "engine-a" || scan.Read[0].Socket == (allow.SocketID{}) {
+		t.Fatalf("read %+v", scan.Read)
+	}
+	ref := scan.Read[0]
+	owed := store.SweepOwed{Slug: "repocket", Addr: ref.Addr, Socket: ref.Socket, Daemon: ref.Daemon, Gen: dep.Generation}
+	// A second name holds engine-a's socket file, so the new one at the path
+	// is another socket file whatever the file system does.
+	if err := os.Link(sock, sock+".first"); err != nil {
+		t.Fatal(err)
+	}
+	var b *harness.Docker
+	var second allow.Scan
+	lists := 0
+	list := func(ctx context.Context) (allow.Scan, error) {
+		lists++
+		if lists == 2 {
+			b = sweepSocketEngine(t, sock, "engine-a")
+		}
+		got, err := runtime.ListHostCopies(ctx)
+		switch lists {
+		case 1:
+			a.Close()
+			if err := os.Remove(sock); err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Error(err)
+			}
+		case 2:
+			second = got
+		}
+		return got, err
+	}
+	// refs are the refs the sweep handed the production manager, in order.
+	var refs []allow.EngineRef
+	remove := func(ctx context.Context, slug string, ref allow.EngineRef, gen string) error {
+		refs = append(refs, ref)
+		return m.RemoveOnEngine(ctx, slug, ref, gen)
+	}
+	s := newHostCopySweeper(list, remove, runtime.RemoveHostCopy, st)
+	s.resolved = runtime.ResolvedEngine
+	s.canon = runtime.CanonicalEngine
+	run, err := s.removeOurs(ctx, nil, nil, []store.SweepOwed{owed})
+	if lists != 2 || len(second.Read) != 1 {
+		t.Fatalf("control: %d lists, the second read %+v", lists, second.Read)
+	}
+	fresh := second.Read[0]
+	if fresh.Daemon != "engine-a" || fresh.Socket == owed.Socket || fresh.Socket == (allow.SocketID{}) {
+		t.Fatalf("control: the second list read %+v, want engine-a on a new socket file", fresh)
+	}
+	if len(refs) == 0 || refs[len(refs)-1] != fresh {
+		t.Fatalf("the manager was handed %+v, last want %+v", refs, fresh)
+	}
+	marks, merr := st.RemovedSlugs()
+	if merr != nil {
+		t.Fatal(merr)
+	}
+	_, row, gerr := st.GetDeployment("repocket")
+	if gerr != nil {
+		t.Fatal(gerr)
+	}
+	if err != nil || !slices.Equal(run.settled, []store.SweepOwed{owed}) || len(run.owed) != 0 || row || !marks["repocket"] {
+		t.Fatalf("err %v, settled %+v, owed %+v, row %v, marked %v", err, run.settled, run.owed, row, marks["repocket"])
+	}
+	if !slices.Contains(b.Calls(), "GET /containers/gone1/json") {
+		t.Fatalf("the engine that started again was asked %q, want the inspect of the row's container", b.Calls())
+	}
+}
