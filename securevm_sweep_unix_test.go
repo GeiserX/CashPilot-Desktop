@@ -379,8 +379,10 @@ func TestSweepOwedSlugRetriesWithTheSocketFileTheSecondListRead(t *testing.T) {
 	if fresh.Daemon != "engine-a" || fresh.Socket == owed.Socket || fresh.Socket == (allow.SocketID{}) {
 		t.Fatalf("control: the second list read %+v, want engine-a on a new socket file", fresh)
 	}
-	if len(refs) == 0 || refs[len(refs)-1] != fresh {
-		t.Fatalf("the manager was handed %+v, last want %+v", refs, fresh)
+	// The owed ref first, which the socket check refuses, then the one the
+	// second list read, and nothing else.
+	if !slices.Equal(refs, []allow.EngineRef{ref, fresh}) {
+		t.Fatalf("the manager was handed %+v, want %+v then %+v", refs, ref, fresh)
 	}
 	marks, merr := st.RemovedSlugs()
 	if merr != nil {
