@@ -49,6 +49,6 @@ func (b Bound) RemoveCopyByID(ctx context.Context, slug string, n int, id string
 }
 
 // RemoveAllProxied is DockerProvider.RemoveAllProxied on the bound client.
-func (b Bound) RemoveAllProxied(ctx context.Context, slug string) ([]string, error) {
-	return removeAllProxied(ctx, liveTunnelDocker{cli: b.cli, fence: &b.p.fence}, slug)
+func (b Bound) RemoveAllProxied(ctx context.Context, slug string, owns Owns) ([]string, error) {
+	return removeAllProxied(ctx, liveTunnelDocker{cli: b.cli, fence: &b.p.fence}, slug, owns)
 }

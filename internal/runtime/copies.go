@@ -135,10 +135,13 @@ func copiesWith(ctx context.Context, cli *client.Client, slug string) ([]int, er
 	return copies, nil
 }
 
-// CopyID is copy N of a service and the ID of the container that is it.
+// CopyID is copy N of a service, the ID of the container that is it, and
+// the generation of the deploy that made it (LabelGeneration), "" when an
+// older Desktop made it.
 type CopyID struct {
-	N  int
-	ID string
+	N          int
+	ID         string
+	Generation string
 }
 
 // CopyIDs is Copies with the ID of each copy's container, so a removal can
@@ -165,9 +168,10 @@ func copyIDsWith(ctx context.Context, cli *client.Client, slug string) ([]CopyID
 	var copies []CopyID
 	for _, c := range withoutSetAside(list.Items) {
 		// The daemon filtered by label already; checked again so a runtime that
-		// ignores a filter cannot hand back another service's copies.
-		if n := instanceOf(c.Labels); n > 1 && c.Labels[LabelService] == slug && !IsProxied(c.Labels) {
-			copies = append(copies, CopyID{N: n, ID: c.ID})
+		// ignores a filter cannot hand back another service's copies, or the
+		// web worker's containers of the same service.
+		if n := instanceOf(c.Labels); n > 1 && IsDesktopContainer(c.Labels) && c.Labels[LabelService] == slug && !IsProxied(c.Labels) {
+			copies = append(copies, CopyID{N: n, ID: c.ID, Generation: c.Labels[LabelGeneration]})
 		}
 	}
 	sort.SliceStable(copies, func(i, j int) bool { return copies[i].N < copies[j].N })
@@ -279,7 +283,8 @@ func (p *DockerProvider) RemoveCopy(ctx context.Context, slug string, n, stopTim
 // copy n of slug (CopyIDs): it is checked to be that copy, stopped and
 // removed, with those of volumes it mounts. Whatever holds copy n's name now
 // is left alone, and so is a container set aside under it. A container of
-// that ID that is gone is no failure: there is nothing left to take.
+// that ID that is gone is no failure, before its stop or after: there is
+// nothing left to take. Its volumes still go then.
 func (p *DockerProvider) RemoveCopyByID(ctx context.Context, slug string, n int, id string, stopTimeoutSeconds int, volumes []string) error {
 	cli, err := dockerClient()
 	if err != nil {
@@ -303,7 +308,9 @@ func (p *DockerProvider) removeCopyByIDWith(ctx context.Context, cli *client.Cli
 	own := ownCopyVolumes(mounts, volumes)
 	timeout := stopTimeoutForContainer(ctx, cli, id, stopTimeoutSeconds)
 	_, _ = cli.ContainerStop(ctx, id, client.ContainerStopOptions{Timeout: &timeout})
-	if _, err := cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true}); err != nil {
+	// The stop can take the copy's whole grace period, and the container can
+	// go in it, by its own --rm or another removal.
+	if _, err := cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true}); err != nil && !cerrdefs.IsNotFound(err) {
 		return err
 	}
 	return removeCopyVolumes(ctx, cli, name, own)

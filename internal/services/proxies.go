@@ -422,6 +422,10 @@ func refuseNonDocker(svc catalog.Service, dep store.Deployment) error {
 	return nil
 }
 
+// afterDeploymentRead runs right after DeployProxied reads the service's row;
+// a seam for tests.
+var afterDeploymentRead = func(string) {}
+
 // DeployProxied runs a copy of slug through proxy id. The service must already be
 // deployed here: the copy runs with its image and credentials, under its own device
 // names. It holds the service's deploy lock, so a removal never lands between the
@@ -450,6 +454,7 @@ func (m *Manager) DeployProxied(ctx context.Context, slug string, id int64, ackn
 	if !deployed {
 		return ProxiedResult{}, errors.New(i18n.T("go.services.proxy.deployFirst", "name", svc.Name))
 	}
+	afterDeploymentRead(slug)
 	if err := refuseNonDocker(svc, dep); err != nil {
 		return ProxiedResult{}, err
 	}
@@ -471,12 +476,17 @@ func (m *Manager) DeployProxied(ctx context.Context, slug string, id int64, ackn
 			svc.Docker.ImageByArch = nil
 		}
 	}
-	return m.runProxied(ctx, slug, id, svc, credentials, false, acknowledged)
+	return m.runProxied(ctx, slug, id, svc, credentials, false, acknowledged, dep.Generation)
 }
 
 // runProxied starts slug through proxy id: a copy beside the service, or with routed
-// the service itself (DeployRouted), under its own device names.
-func (m *Manager) runProxied(ctx context.Context, slug string, id int64, svc catalog.Service, credentials map[string]string, routed bool, acknowledged []string) (ProxiedResult, error) {
+// the service itself (DeployRouted), under its own device names. gen is the
+// generation of the service's row a copy beside it is added to: its containers
+// are labelled with it, and its record is saved only while the row is still
+// that generation (store.SaveProxiedCopyAt), so a removal of the service by
+// another process never leaves it running with no record and no row. A routed
+// copy has no row beside it and passes "".
+func (m *Manager) runProxied(ctx context.Context, slug string, id int64, svc catalog.Service, credentials map[string]string, routed bool, acknowledged []string, gen string) (ProxiedResult, error) {
 	if why := proxies.Refusal(svc); why != "" {
 		return ProxiedResult{}, errors.New(why)
 	}
@@ -513,7 +523,11 @@ func (m *Manager) runProxied(ctx context.Context, slug string, id int64, svc cat
 			for _, r := range records {
 				hadRecord = hadRecord || r.Slug == slug
 			}
-			err = m.store.SaveProxiedCopy(id, slug, proxies.Acknowledgements(svc))
+			if gen == "" {
+				err = m.store.SaveProxiedCopy(id, slug, proxies.Acknowledgements(svc))
+			} else if err = m.store.SaveProxiedCopyAt(id, slug, proxies.Acknowledgements(svc), gen); errors.Is(err, store.ErrRowMoved) {
+				err = fmt.Errorf("%s: %w", slug, ErrDeploymentSuperseded)
+			}
 		}
 	}
 	m.proxy.proxyMu.Unlock()
@@ -523,7 +537,7 @@ func (m *Manager) runProxied(ctx context.Context, slug string, id int64, svc cat
 	m.store.RecordEvent(slug, "proxied_deploy_start", fmt.Sprintf("proxy %d", id))
 	exit, err := p.DeployProxied(ctx, runtime.ProxiedDeploy{
 		Slug: slug, ProxyID: id, Service: svc, Env: credentials, Proxy: specOf(d), OwnIP: ownIP, Routed: routed,
-		Acknowledged: proxies.Acknowledgements(svc),
+		Acknowledged: proxies.Acknowledgements(svc), Generation: gen,
 	})
 	if err != nil {
 		msg := maskSecrets(err.Error(), d)
@@ -661,16 +675,32 @@ func (m *Manager) removeProxied(ctx context.Context, slug string, id int64) erro
 	return m.store.DeleteProxiedCopy(id, slug)
 }
 
-// removeAllProxied removes every proxied copy of slug, when the service goes.
-func (m *Manager) removeAllProxied(ctx context.Context, slug string) error {
+// removeAllProxied removes every proxied copy of slug and their records, when
+// the service goes. With owns, a removal of one generation, it takes only the
+// copies owns accepts and no record: those go with the row
+// (store.RemoveDeploymentGenerationAt).
+func (m *Manager) removeAllProxied(ctx context.Context, slug string, owns runtime.Owns) error {
 	p, err := m.proxier()
 	if err != nil {
 		return nil // no Docker, no proxied copies
 	}
-	if _, err := p.RemoveAllProxied(ctx, slug); err != nil {
+	return removeProxiedOf(ctx, m.store, p, slug, owns)
+}
+
+// proxiedRemover is the part of a proxy provider removeProxiedOf uses.
+type proxiedRemover interface {
+	RemoveAllProxied(ctx context.Context, slug string, owns runtime.Owns) ([]string, error)
+}
+
+// removeProxiedOf is removeAllProxied through p.
+func removeProxiedOf(ctx context.Context, st *store.Store, p proxiedRemover, slug string, owns runtime.Owns) error {
+	if _, err := p.RemoveAllProxied(ctx, slug, owns); err != nil {
 		return err
 	}
-	return m.store.DeleteProxiedCopiesOf(slug)
+	if owns != nil {
+		return nil
+	}
+	return st.DeleteProxiedCopiesOf(slug)
 }
 
 // ResetProxy starts a new traffic period by hand and starts the copies the cap

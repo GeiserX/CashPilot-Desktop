@@ -38,6 +38,11 @@ const (
 	LabelService = "cashpilot.service"
 	LabelVersion = "cashpilot.version"
 	LabelRuntime = "cashpilot.runtime"
+	// LabelGeneration is the generation of the deploy that made a container
+	// (DeploySpec.Generation, ProxiedDeploy.Generation): a removal of one
+	// generation takes only containers its deploys made (store
+	// deployment_generations.go). A container from an older Desktop has none.
+	LabelGeneration = "cashpilot.generation"
 )
 
 type Provider interface {
@@ -132,6 +137,9 @@ type DeploySpec struct {
 	// moved to another build since is refused before anything changes, so the
 	// build that is watched, undone and held is the one the check named.
 	ExpectImage string
+	// Generation, when set, labels the container (LabelGeneration): the
+	// generation the deploy records its row with (store.NewGeneration).
+	Generation string
 }
 
 type ContainerInfo struct {
@@ -389,7 +397,7 @@ func (p *DockerProvider) Deploy(ctx context.Context, spec DeploySpec, progress f
 		// The grace period travels with the container, so stopping it later does not
 		// need the catalog to find it again.
 		StopTimeout: &stopTimeout,
-		Labels:      gatedLabels(containerLabels(spec.Slug, spec.Instance), svc),
+		Labels:      withGeneration(gatedLabels(containerLabels(spec.Slug, spec.Instance), svc), spec.Generation),
 		Hostname:    name,
 	}
 	if svc.Docker.Command != "" {
@@ -1539,6 +1547,14 @@ func containerLabels(slug string, instance int) map[string]string {
 	}
 	if catalog.IsCustomSlug(slug) {
 		labels[LabelCustom] = "true"
+	}
+	return labels
+}
+
+// withGeneration adds gen to labels as LabelGeneration, when it is set.
+func withGeneration(labels map[string]string, gen string) map[string]string {
+	if gen != "" {
+		labels[LabelGeneration] = gen
 	}
 	return labels
 }

@@ -554,7 +554,11 @@ func (m *Manager) DeployWallet(ctx context.Context, slug string, credentials map
 		}
 	}
 	m.store.RecordEvent(slug, "pull_start", deploySource(ctx, provider, svc, runtimeKind))
-	info, err := provider.Deploy(ctx, runtime.DeploySpec{Slug: slug, Service: svc, Env: credentials, Wallet: wallet, AdminApproval: opts.AdminApproval, ExpectedContainer: opts.ExpectedContainer, FollowTag: opts.FollowTag, SettleSeconds: opts.SettleSeconds, ExpectImage: opts.ExpectImage}, func(message string) {
+	// Every container this deploy makes carries its generation, and the row is
+	// recorded with it before copy 2 is made: a removal of an older generation
+	// never takes them, whenever it lands (RemoveOnEngine).
+	generation := store.NewGeneration()
+	info, err := provider.Deploy(ctx, runtime.DeploySpec{Slug: slug, Service: svc, Env: credentials, Wallet: wallet, AdminApproval: opts.AdminApproval, ExpectedContainer: opts.ExpectedContainer, FollowTag: opts.FollowTag, SettleSeconds: opts.SettleSeconds, ExpectImage: opts.ExpectImage, Generation: generation}, func(message string) {
 		m.store.RecordEvent(slug, "runtime_progress", message)
 	})
 	if err != nil {
@@ -578,6 +582,7 @@ func (m *Manager) DeployWallet(ctx context.Context, slug string, credentials map
 		Runtime:     runtimeKind,
 		CPUPercent:  info.CPUPercent,
 		MemoryMB:    info.MemoryMB,
+		Generation:  generation,
 	}
 	if err := m.store.RecordDeployment(deployment); err != nil {
 		return deployment, nil, err
@@ -608,7 +613,7 @@ func (m *Manager) DeployWallet(ctx context.Context, slug string, credentials map
 
 	var copies []runtime.ContainerInfo
 	for n := 2; n <= instances; n++ {
-		copyInfo, err := provider.Deploy(ctx, runtime.DeploySpec{Slug: slug, Service: svc, Env: credentials, Instance: n}, func(message string) {
+		copyInfo, err := provider.Deploy(ctx, runtime.DeploySpec{Slug: slug, Service: svc, Env: credentials, Instance: n, Generation: generation}, func(message string) {
 			m.store.RecordEvent(slug, "runtime_progress", message)
 		})
 		if err != nil {
@@ -780,33 +785,49 @@ func (m *Manager) Remove(ctx context.Context, slug string, deleteData, allowCrit
 }
 
 // ErrDeploymentSuperseded is a removal of a deployment row that is gone, or
-// replaced by a later deploy of the slug, since the caller read it. The
-// removal leaves the row as it is: there is nothing left of the row it read.
+// replaced by a later deploy of the slug, or given a proxied copy, since the
+// caller read it. The removal leaves the row and the proxied records as they
+// are. Containers of the generations it read may already be gone by then;
+// what a later deploy made never is (RemoveOnEngine).
 var ErrDeploymentSuperseded = errors.New("the deployment was removed, or deployed again, since it was read")
 
 // RemoveOnEngine is Remove with the data kept, of the deployment row whose
 // Generation is gen, on the Docker engine ref names: its address, the socket
 // file a list read there and the ID it gave.
 //
-// Under the service's deploy lock it reads the row again. With no row, or a
-// row of another generation, it returns ErrDeploymentSuperseded and touches
-// nothing: no container, no event, no removal mark. Otherwise it removes as
-// Remove does, with two differences. The service's own container goes by
-// the ID the row names, not by its name, so a container a later deploy made
-// under the same name is never the one removed; a row with no ID goes by
-// name. Copies 2 and up go by the IDs a list right after the row read gave,
-// so copies a deploy in another process makes later under their names stay.
-// Proxied copies still go by their names, as Remove takes them: such a deploy,
-// between the row read and that step, can lose its proxied copies. The deploy
-// lock holds only within this process. And the row goes only while it is still
-// generation gen, with the removal mark in the same transaction, and no mark
-// once a row of the slug is there again (store.RemoveDeploymentGeneration).
-// Every deploy gives the row a new generation (store.RecordDeployment), and
-// so does a refresh that writes another container's ID into the row
-// (store.UpsertDeployment), so when another process removed it, or deployed
-// again, in between, the new row stays, and the removal returns ErrDeploymentSuperseded with no event
-// and no mark. An empty gen reads no row and deletes the row whatever it
-// is, as Remove does.
+// Under the service's deploy lock it reads the row again, with its revision
+// and every generation the row has had (store.DeploymentSnapshot). With no
+// row, or a row of another generation, it returns ErrDeploymentSuperseded and
+// touches nothing: no container, no event, no removal mark. Otherwise it
+// removes as Remove does, but takes only what it owns. The deploy lock holds
+// only within this process, and another Desktop process can deploy the
+// service again at any point of the removal; what that deploy makes must
+// stay, so ownership never depends on when it lands:
+//
+//   - The service's own container goes by the ID the row names, not by its
+//     name, so a container a later deploy made under the same name is never
+//     the one removed; a row with no ID goes by name.
+//   - Copies 2 and up go by the IDs a list right after the row read gave, and
+//     each only while its generation label (runtime.LabelGeneration) is one
+//     the snapshot holds. A deploy labels its containers with the generation
+//     it records its row with, and records the row before it makes copy 2,
+//     so a deploy that records after the snapshot has a generation the
+//     snapshot does not hold, and its copies stay whenever they are made.
+//   - Proxied copies, earner and tunnel, go by the same label rule. A tunnel's
+//     gate goes with the tunnel, by the tag the tunnel names.
+//   - A container with no generation label, made by an older Desktop, is taken
+//     only while the row still names gen, read right before it goes.
+//   - The row goes only while the slug's revision is the snapshot's, with the
+//     proxied copies' records of the snapshot's generations and the removal
+//     mark, in one transaction (store.RemoveDeploymentGenerationAt). A proxied
+//     copy added beside gen after the snapshot moves the revision when it
+//     records, so the row and its record stay with it.
+//
+// The revision is read again before each step too, so a removal that a change
+// of the row overtook stops there with ErrDeploymentSuperseded: a shortcut,
+// not what keeps a later deploy's containers. A new row stays, with no event
+// and no mark. An empty gen reads no row and deletes the row whatever it is,
+// as Remove does.
 //
 // With an address in ref, the removal runs on one session on the engine
 // Desktop resolves (runtime.OpenEngine), opened after the row read: every
@@ -836,9 +857,37 @@ var ErrNotOnEngine = fmt.Errorf("the service has no container of its own on a Do
 // bound to a session's client (runtime.Bound).
 type engineRemover interface {
 	Remove(ctx context.Context, slug string, opts runtime.RemoveOptions) error
-	Copies(ctx context.Context, slug string) ([]int, error)
-	RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int, volumes []string) error
-	RemoveAllProxied(ctx context.Context, slug string) ([]string, error)
+	copyLister
+	copyIDLister
+	proxiedRemover
+}
+
+// recheckRevision is whether a removal of one generation reads the revision
+// again before each step; a seam for tests, which turn it off to show the
+// label rule alone keeps a later deploy's containers.
+var recheckRevision = true
+
+// rowMoved reports whether slug's revision is no longer rev: the row was
+// deployed again, removed, or given a proxied copy since rev was read.
+func (m *Manager) rowMoved(slug string, rev int64) bool {
+	if !recheckRevision {
+		return false
+	}
+	now, err := m.store.DeploymentRevision(slug)
+	return err == nil && now != rev
+}
+
+// ownedBy is what a removal of generation gen takes: a container labelled
+// with one of gens, the generations the row had when the removal read it, and
+// a container with no generation label while the row is still gen.
+func (m *Manager) ownedBy(slug, gen string, gens map[string]bool) runtime.Owns {
+	return func(labels map[string]string) bool {
+		if g := labels[runtime.LabelGeneration]; g != "" {
+			return gens[g]
+		}
+		dep, ok, err := m.store.GetDeployment(slug)
+		return err == nil && ok && dep.Generation == gen
+	}
 }
 
 // remove is Remove, and RemoveOnEngine when gen is set. With on, the
@@ -849,15 +898,22 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 	// finishes, then reports them, so the owner knows what stayed on disk.
 	var volumesLeft []error
 	containerID := ""
+	// With gen: what the removal owns (ownedBy), and the revision the row and
+	// the proxied records go at.
+	var owns runtime.Owns
+	var rev int64
+	var gens map[string]bool
+	superseded := fmt.Errorf("%s: %w", slug, ErrDeploymentSuperseded)
 	if gen != "" {
-		dep, ok, err := m.store.GetDeployment(slug)
+		dep, r, g, ok, err := m.store.DeploymentSnapshot(slug)
 		if err != nil {
 			return err
 		}
 		if !ok || dep.Generation != gen {
-			return fmt.Errorf("%s: %w", slug, ErrDeploymentSuperseded)
+			return superseded
 		}
-		containerID = dep.ContainerID
+		containerID, rev, gens = dep.ContainerID, r, g
+		owns = m.ownedBy(slug, gen, gens)
 	}
 	var bound engineRemover
 	if on != nil {
@@ -898,21 +954,18 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 	if cp, ok := provider.(runtime.CopyProvider); ok {
 		copier = cp
 	}
-	removeProxied := m.removeAllProxied
+	removeProxied := func(ctx context.Context, slug string) error { return m.removeAllProxied(ctx, slug, owns) }
+	byID, _ := copier.(copyIDLister)
 	if bound != nil {
-		remover, copier = bound, bound
+		remover, copier, byID = bound, bound, bound
 		removeProxied = func(ctx context.Context, slug string) error {
-			if _, err := bound.RemoveAllProxied(ctx, slug); err != nil {
-				return err
-			}
-			return m.store.DeleteProxiedCopiesOf(slug)
+			return removeProxiedOf(ctx, m.store, bound, slug, owns)
 		}
 	}
 	// A removal of generation gen takes copies 2 and up by the IDs they have
-	// now, read right after the row: a deploy of the slug in another process,
-	// later in the removal, can put new copies under the same names, and those
-	// stay. The deploy lock holds only within this process.
-	byID, _ := copier.(copyIDLister)
+	// now, read right after the row, and only those it owns: a deploy of the
+	// slug in another process, later in the removal, can put new copies under
+	// the same names, and those stay.
 	pinned := gen != "" && byID != nil
 	var copyIDs []runtime.CopyID
 	if pinned {
@@ -941,6 +994,9 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 	// running for a service the app no longer shows. Their own volumes stay, even
 	// with deleteData: the plan above names the service's volumes only, and a copy
 	// added again keeps its identity (docs/proxies.md).
+	if gen != "" && m.rowMoved(slug, rev) {
+		return superseded
+	}
 	if err := removeProxied(ctx, slug); err != nil {
 		m.store.RecordEvent(slug, "remove_error", "proxied copies: "+err.Error())
 		return err
@@ -963,8 +1019,16 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 				copies = append(copies, runtime.CopyID{N: n})
 			}
 		}
+		if gen != "" && m.rowMoved(slug, rev) {
+			return withVolumesLeft(superseded, volumesLeft)
+		}
 		for _, c := range copies {
 			n := c.N
+			if pinned && !owns(map[string]string{runtime.LabelGeneration: c.Generation}) {
+				// A later deploy's copy, or one from an older Desktop while the
+				// row names another generation now.
+				continue
+			}
 			var left *runtime.VolumesLeftError
 			volumes := m.copyVolumesToDelete(slug, n, deleteData)
 			var err error
@@ -994,6 +1058,9 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 	// (securevm_linuxdeps.go). An engine that cannot be reached is no answer:
 	// that error still stops here and keeps the row.
 	gone := false
+	if gen != "" && m.rowMoved(slug, rev) {
+		return withVolumesLeft(superseded, volumesLeft)
+	}
 	if err := remover.Remove(ctx, slug, opts); err != nil {
 		if !cerrdefs.IsNotFound(err) {
 			m.store.RecordEvent(slug, "remove_error", err.Error())
@@ -1006,11 +1073,11 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 		if err := m.store.DeleteDeployment(slug); err != nil {
 			return withVolumesLeft(err, volumesLeft)
 		}
-	} else if deleted, err := m.store.RemoveDeploymentGeneration(slug, gen); err != nil {
+	} else if deleted, err := m.store.RemoveDeploymentGenerationAt(slug, gen, rev, gens); err != nil {
 		m.store.RecordEvent(slug, "remove_error", err.Error())
 		return withVolumesLeft(err, volumesLeft)
 	} else if !deleted {
-		return withVolumesLeft(fmt.Errorf("%s: %w", slug, ErrDeploymentSuperseded), volumesLeft)
+		return withVolumesLeft(superseded, volumesLeft)
 	}
 	detail := "container removed, stored data kept"
 	switch {
@@ -1022,7 +1089,7 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 	m.store.RecordEvent(slug, "removed", detail)
 	left := errors.Join(volumesLeft...)
 	if gen != "" {
-		// RemoveDeploymentGeneration wrote the mark with the delete.
+		// RemoveDeploymentGenerationAt wrote the mark with the delete.
 		return left
 	}
 	if err := m.markRemoved(slug); err != nil {

@@ -234,7 +234,7 @@ func (m *Manager) DeployRouted(ctx context.Context, slug string, credentials map
 	if _, _, err := m.store.SetRoute(slug, id); err != nil {
 		return ProxiedResult{}, fmt.Errorf("%s: %w", i18n.T("go.services.route.notRecorded", "name", svc.Name), err)
 	}
-	result, err := m.runProxied(ctx, slug, id, svc, credentials, true, acknowledged)
+	result, err := m.runProxied(ctx, slug, id, svc, credentials, true, acknowledged, "")
 	if err != nil {
 		if had {
 			_, _, _ = m.store.SetRoute(slug, before)

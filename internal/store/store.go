@@ -441,7 +441,9 @@ func (s *Store) UpsertDeployment(dep Deployment) error {
 // RecordDeployment writes the row of a container a deploy or a restore just
 // made. It always gives the row a new generation, over a row that is there
 // too: a removal that read the row before this deploy removes nothing of it
-// (RemoveDeploymentGeneration).
+// (RemoveDeploymentGeneration). The generation is dep.Generation when the
+// deploy set it, the one it labelled its containers with (NewGeneration),
+// and a new one otherwise.
 func (s *Store) RecordDeployment(dep Deployment) error {
 	_, err := s.writeDeployment(dep, true, nil)
 	return err
@@ -461,6 +463,12 @@ func (s *Store) writeDeployment(dep Deployment, renew bool, at *int64) (bool, er
 	generation := "CASE WHEN container_id = excluded.container_id THEN generation ELSE excluded.generation END"
 	if renew {
 		generation = "excluded.generation"
+	}
+	// A deploy names the generation its containers are labelled with
+	// (NewGeneration); every other new generation is made here.
+	fresh := newGeneration()
+	if renew && dep.Generation != "" {
+		fresh = dep.Generation
 	}
 	var wrote bool
 	err := s.inTx(func(tx *sql.Tx) error {
@@ -490,11 +498,14 @@ func (s *Store) writeDeployment(dep Deployment, renew bool, at *int64) (bool, er
 				updated_at=excluded.updated_at,
 				generation=`+generation+`
 			RETURNING generation
-		`, dep.Slug, dep.ContainerID, dep.Name, dep.Image, dep.Status, dep.Runtime, dep.CPUPercent, dep.MemoryMB, dep.CreatedAt, dep.UpdatedAt, newGeneration()).Scan(&after); err != nil {
+		`, dep.Slug, dep.ContainerID, dep.Name, dep.Image, dep.Status, dep.Runtime, dep.CPUPercent, dep.MemoryMB, dep.CreatedAt, dep.UpdatedAt, fresh).Scan(&after); err != nil {
 			return err
 		}
 		if after != before {
 			if _, err := tx.Exec(bumpRevisionSQL, dep.Slug); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(recordGenerationSQL, dep.Slug, after); err != nil {
 				return err
 			}
 		}
@@ -503,6 +514,10 @@ func (s *Store) writeDeployment(dep Deployment, renew bool, at *int64) (bool, er
 	})
 	return wrote, err
 }
+
+// NewGeneration is a new Deployment.Generation, for a deploy that labels its
+// containers with it before it records the row (RecordDeployment).
+func NewGeneration() string { return newGeneration() }
 
 // newGeneration is a new Deployment.Generation.
 func newGeneration() string {
@@ -1491,6 +1506,14 @@ func (s *Store) migrate() error {
 	if _, err = s.execWrite(deploymentRevisionsDDL); err != nil {
 		return err
 	}
+	if _, err = s.execWrite(deploymentGenerationsDDL); err != nil {
+		return err
+	}
+	// Every row's generation is one its slug has had, the rows from before this
+	// table included.
+	if _, err = s.execWrite(`INSERT OR IGNORE INTO deployment_generations(slug, generation) SELECT slug, generation FROM deployments`); err != nil {
+		return err
+	}
 	if _, err = s.execWrite(stateBackupsDDL); err != nil {
 		return err
 	}
@@ -1514,6 +1537,9 @@ func (s *Store) migrate() error {
 		// unless-stopped, which keeps the owner's stop itself (runtime sidecarCreate).
 		{"stopped_by_owner", `ALTER TABLE proxied_copies ADD COLUMN stopped_by_owner INTEGER NOT NULL DEFAULT 0`},
 		{"tripped", `ALTER TABLE proxied_copies ADD COLUMN tripped INTEGER NOT NULL DEFAULT 0`},
+		// The service's generation the copy was added under
+		// (deployment_generations.go). A copy recorded before it has "".
+		{"generation", `ALTER TABLE proxied_copies ADD COLUMN generation TEXT NOT NULL DEFAULT ''`},
 	} {
 		if err := s.addColumnIfMissing("proxied_copies", col.name, col.ddl); err != nil {
 			return err

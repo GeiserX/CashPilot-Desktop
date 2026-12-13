@@ -58,6 +58,16 @@ func (s *Store) DeploymentRevisions() (map[string]int64, error) {
 	return out, rows.Err()
 }
 
+// DeploymentRevision is slug's revision.
+func (s *Store) DeploymentRevision(slug string) (int64, error) {
+	var rev int64
+	err := s.db.QueryRow(`SELECT revision FROM deployment_revisions WHERE slug = ?`, slug).Scan(&rev)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return rev, err
+}
+
 // UpsertDeploymentAt is UpsertDeployment while slug's revision is still rev,
 // and reports whether it wrote. A row changed since rev was read stays as it is.
 func (s *Store) UpsertDeploymentAt(dep Deployment, rev int64) (bool, error) {

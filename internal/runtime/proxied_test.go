@@ -754,7 +754,7 @@ func TestStopStartRemoveTouchOnlyTheirOwnPair(t *testing.T) {
 	if slices.Index(calls, "start cashpilot-tunnel-earner-p3") > lastIndex(calls, "start cashpilot-earner-p3") {
 		t.Fatalf("the tunnel starts first: %v", calls)
 	}
-	removed, err := removeAllProxied(ctx, f, "earner")
+	removed, err := removeAllProxied(ctx, f, "earner", nil)
 	if err != nil || len(removed) != 2 || removed[0] != "cashpilot-earner-p3" {
 		t.Fatalf("remove all: %v %v", removed, err)
 	}
