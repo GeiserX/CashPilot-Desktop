@@ -20,6 +20,8 @@ func TestAccountSelectorMatchesCollectors(t *testing.T) {
 		{"storj", map[string]string{"STORJ_API_URL": "https://a/, https://b"}, map[string]string{"api_url": "https://b,https://a"}, true},
 		{"storj", map[string]string{"STORJ_API_URL": "http://localhost:14002"}, map[string]string{"STORJ_API_URL": "http://localhost:14002,/"}, true},
 		{"storj", map[string]string{"STORJ_API_URL": ","}, map[string]string{}, true},
+		{"anyone-protocol", map[string]string{"ANYONE_FINGERPRINTS": "B, A"}, map[string]string{"fingerprints": "A,B"}, true},
+		{"anyone-protocol", map[string]string{"ANYONE_FINGERPRINTS": "A"}, map[string]string{"fingerprints": "B"}, false},
 		{"unmineable", map[string]string{unMineableAddressKey: "addr", unMineableCoinKey: "BTC"}, map[string]string{unMineableAddressKey: "addr", unMineableCoinKey: "XMR"}, false},
 	} {
 		a, b := accountSelector(tc.slug, tc.a), accountSelector(tc.slug, tc.b)
