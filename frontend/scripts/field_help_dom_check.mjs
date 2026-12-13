@@ -24,7 +24,7 @@ function scenario() {
     config: { firstRunComplete: true, displayCurrency: "USD" }, deployments: [], notifications: [],
     runtime: { available: true, nativeAvailable: false, message: "" },
     services: [{ slug: "repocket", name: "Repocket", category: "bandwidth", status: "active",
-      website: "https://repocket.com", referral: { signupUrl: "https://link.repocket.com/b1zM", code: "b1zM" },
+      website: "https://repocket.com", referral: { signupUrl: "https://link.repocket.com/b1zM", code: "b1zM" }, cashout: { dashboardUrl: "https://app.repocket.com/dashboard/wallet" },
       docker: { image: "repocket/repocket:1.2.0", env: [
         { key: "RP_API_KEY", label: "API Key (UUIDv4, not your password)", required: true, secret: true, description },
       ] } }],

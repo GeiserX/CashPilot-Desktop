@@ -317,6 +317,7 @@ const guided = renderWizardServiceSetup(service({
   slug: "repocket",
   website: "https://repocket.com",
   referral: { signupUrl: "https://link.repocket.com/b1zM", code: "b1zM" },
+  cashout: { dashboardUrl: "https://app.repocket.com/dashboard/wallet" },
   docker: { env: [envVar("RP_API_KEY", {
     label: "API Key", secret: true,
     description: 'Sign in to Repocket, open Bandwidth sharing and copy the key from <a href="https://app.repocket.com/dashboard/bandwidth">repocket.com</a>',
