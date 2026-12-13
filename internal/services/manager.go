@@ -1215,7 +1215,21 @@ func (m *Manager) List(ctx context.Context) ([]runtime.ContainerInfo, error) {
 	return union, nil
 }
 
+// Refresh writes each row from what the providers list, and drops the rows
+// of services they list nothing of. It holds no deploy lock, and another
+// Desktop process may deploy or remove meanwhile, so it reads every slug's
+// revision before it lists, and writes or drops a row only while its slug's
+// revision is still that one (store.UpsertDeploymentAt,
+// store.DeleteDeploymentAt). A deploy, a removal, a sweep's removal or a
+// removal mark after the listing moves the revision, so the listing, older
+// than the change, never overwrites it, never drops a row the deploy made and
+// never brings back a row the removal took. The next refresh lists after the
+// change and writes what it finds, another container too.
 func (m *Manager) Refresh(ctx context.Context) ([]store.Deployment, error) {
+	revisions, err := m.store.DeploymentRevisions()
+	if err != nil {
+		return nil, err
+	}
 	listings, listed, err := m.collectListings(ctx)
 	if !listed && err != nil {
 		return nil, err
@@ -1244,7 +1258,7 @@ func (m *Manager) Refresh(ctx context.Context) ([]store.Deployment, error) {
 			}
 			if dep.Slug != "" {
 				active[dep.Slug] = true
-				_ = m.store.UpsertDeployment(dep)
+				_, _ = m.store.UpsertDeploymentAt(dep, revisions[dep.Slug])
 			}
 		}
 	}
@@ -1261,8 +1275,9 @@ func (m *Manager) Refresh(ctx context.Context) ([]store.Deployment, error) {
 	if total > 0 {
 		for _, dep := range m.store.ListDeployments() {
 			if !active[dep.Slug] {
-				_ = m.store.DeleteDeployment(dep.Slug)
-				m.store.RecordEvent(dep.Slug, "missing_from_runtime", "removed stale deployment record")
+				if deleted, err := m.store.DeleteDeploymentAt(dep.Slug, revisions[dep.Slug]); err == nil && deleted {
+					m.store.RecordEvent(dep.Slug, "missing_from_runtime", "removed stale deployment record")
+				}
 			}
 		}
 	}
