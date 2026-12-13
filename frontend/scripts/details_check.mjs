@@ -208,7 +208,8 @@ check(
 );
 check(
   "a hint never carries the link's markup, handler or unsafe scheme",
-  !/<a\b|href=|onclick|javascript:/i.test(dashboardHint) && dashboardHint.includes("&quot;here&quot;"),
+  // The second link's text holds quotes, which link text may not, and its address is refused, so it draws nothing.
+  !/<a\b|href=|onclick|javascript:|here/i.test(dashboardHint) && dashboardHint.includes("this link (https://link.repocket.com/b1zM) or."),
   dashboardHint,
 );
 

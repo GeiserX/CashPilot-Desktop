@@ -188,6 +188,22 @@ const withReferral = catalog.filter(hasReferral);
 check("the catalog has referral links to check", withReferral.length >= 20, `${withReferral.length} with a referral link`);
 catalog.forEach(checkService);
 
+// A referral link in a field's help text (render/catalog_text.ts shownAddress) shows
+// exactly as the catalog has it. Its code often sits in a query ("?ref=") and a URL
+// may hold "%", which a plain-address pattern refuses, so a stricter check there
+// would drop the referral link and its earnings without a sound.
+const escapeText = (value) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+const queryOrPercent = withReferral.filter((service) => /[?%]/.test(service.referral.signupUrl.trim()));
+check("some catalog referral URLs hold a ? or %, so the field-help check below can fail", queryOrPercent.length > 0, `${queryOrPercent.length}`);
+console.log(`referral URLs with a ? or %: ${queryOrPercent.length} of ${withReferral.length}`);
+for (const service of withReferral) {
+  const signup = service.referral.signupUrl.trim();
+  const withField = { ...service, docker: { ...service.docker, image: service.docker.image || "example@sha256:abc",
+    env: [{ key: "REF_KEY", label: "Key", required: true, secret: false, description: `Sign up with <a href="${escapeText(signup)}">this link</a> to get the key.` }] } };
+  const html = setupCard(withField);
+  check(`field help: ${service.slug} shows its referral link unchanged`, html.includes(escapeText(`this link (${signup})`)), signup);
+}
+
 // --- what the catalog has no entry for today ---------------------------------------
 
 const base = {

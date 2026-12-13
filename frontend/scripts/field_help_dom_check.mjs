@@ -5,7 +5,7 @@
 // A field's guidance is text under its input (render/fields.ts fieldGuidance), so
 // it stays on screen while the user types. Draw the real wizard in Chromium at the
 // app's default and minimum window sizes (window_fit.go), type into the field, and
-// measure: the guidance is still shown, shows the dashboard address of its link,
+// measure: the guidance is still shown, shows the referral address of its link,
 // stays inside its card, does not overflow, and overlaps neither the input nor the
 // secret hint under it. A catalog link in it never becomes an element.
 import assert from "node:assert/strict";
