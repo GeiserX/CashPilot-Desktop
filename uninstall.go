@@ -16,6 +16,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/setupresume"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/winvm"
 )
 
@@ -133,13 +134,19 @@ func runUninstall(ctx context.Context, s uninstallSteps, removeEarners, deleteDa
 		say(i18n.T("go.app.uninstall.containersKept"))
 	}
 
+	// nativeLeft is set when a native earner could not be removed, for example
+	// because the app still held its lock. Its files, its registry entry and the
+	// name of its firewall rule live in the data folder, so the folder stays for a
+	// later run to finish the removal.
+	var nativeLeft error
 	if removeEarners || deleteData {
 		names, err := s.removeNative(ctx)
 		if len(names) > 0 {
 			say(i18n.T("go.app.uninstall.nativeRemoved", "n", len(names), "names", strings.Join(names, ", ")))
 		}
 		if err != nil {
-			fail(i18n.T("go.app.uninstall.nativeFailed", "error", err))
+			nativeLeft = errors.New(i18n.T("go.app.uninstall.nativeFailed", "error", err))
+			fail(nativeLeft.Error())
 		}
 	}
 
@@ -149,7 +156,10 @@ func runUninstall(ctx context.Context, s uninstallSteps, removeEarners, deleteDa
 		} else {
 			say(i18n.T("go.app.uninstall.secretsRemoved"))
 		}
-		if err := safeDataDir(s.appDir); err != nil {
+		if nativeLeft != nil {
+			fail(i18n.T("go.app.uninstall.dataRefused", "error", nativeLeft))
+			say(i18n.T("go.app.uninstall.dataKept", "path", s.appDir))
+		} else if err := safeDataDir(s.appDir); err != nil {
 			fail(i18n.T("go.app.uninstall.dataRefused", "error", err))
 		} else if err := s.removeAll(s.appDir); err != nil {
 			fail(i18n.T("go.app.uninstall.dataFailed", "path", s.appDir, "error", err))
@@ -193,21 +203,32 @@ func safeDataDir(dir string) error {
 // removeNativeEarners stops every native earner in the registry and removes it
 // the way the app's Remove button does: the process, its folder under
 // native\<slug>, and its Windows Firewall rule (one admin prompt when a rule
-// exists).
+// exists). Each removal holds the service's lock, the one the app takes, so
+// it never runs beside a change the app is still making.
 func removeNativeEarners(ctx context.Context, appDir string) ([]string, error) {
 	native := runtime.NewNativeProcessProvider(appDir)
 	infos, err := native.List(ctx)
 	if err != nil {
 		return nil, err
 	}
+	locks := slughold.ForDataDir(filepath.Join(appDir, "data"))
 	var removed []string
 	var errs []error
 	for _, info := range infos {
-		if err := native.Remove(ctx, info.Slug, runtime.RemoveOptions{}); err != nil {
+		if err := removeNativeEarner(ctx, native, locks, info.Slug); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", info.Slug, err))
 			continue
 		}
 		removed = append(removed, info.Slug)
 	}
 	return removed, errors.Join(errs...)
+}
+
+func removeNativeEarner(ctx context.Context, native *runtime.NativeProcessProvider, locks *slughold.Locker, slug string) error {
+	h, release, err := locks.Lock(ctx, slug)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return native.Remove(ctx, h, slug, runtime.RemoveOptions{})
 }

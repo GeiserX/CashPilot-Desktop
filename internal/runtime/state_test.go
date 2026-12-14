@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
@@ -219,7 +220,7 @@ func TestReadStateHoldsTheContainerLockUntilTheArchiveIsRead(t *testing.T) {
 		Slug:   "keeper",
 		Docker: catalog.DockerConfig{Image: "example/keeper:1.0", Volumes: []string{"keeper-data:/data"}},
 	}
-	if _, err := p.Deploy(t.Context(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(t.Context(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatal(err)
 	}
 	name := containerName(svc.Slug)

@@ -11,6 +11,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/proxies"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // TestIsolatedCopyFailsClosedLive drives a real Docker daemon: an isolated copy of an
@@ -58,7 +59,7 @@ func TestIsolatedCopyFailsClosedLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	cleanup := func() {
-		_, _ = p.RemoveProxied(context.Background(), slug, pid, 2)
+		_, _ = p.RemoveProxied(context.Background(), slughold.MintForTest(slug), slug, pid, 2)
 		if labels, found, _ := liveLabels(dk, gost); found && labels[liveTestLabel] == slug {
 			_, _ = dk("rm", "-f", gost)
 		}
@@ -94,10 +95,10 @@ func TestIsolatedCopyFailsClosedLive(t *testing.T) {
 		}
 		return b.String()
 	}
-	if _, err := p.DeployProxied(ctx, ProxiedDeploy{Slug: slug, ProxyID: pid, Service: svc, Proxy: spec}); err == nil {
+	if _, err := p.DeployProxied(ctx, slughold.MintForTest(slug), ProxiedDeploy{Slug: slug, ProxyID: pid, Service: svc, Proxy: spec}); err == nil {
 		t.Fatal("an earner with NET_ADMIN and NET_RAW was deployed without its ticks")
 	}
-	exit, err := p.DeployProxied(ctx, ProxiedDeploy{Slug: slug, ProxyID: pid, Service: svc, Proxy: spec, Acknowledged: proxies.Acknowledgements(svc)})
+	exit, err := p.DeployProxied(ctx, slughold.MintForTest(slug), ProxiedDeploy{Slug: slug, ProxyID: pid, Service: svc, Proxy: spec, Acknowledged: proxies.Acknowledgements(svc)})
 	if err != nil {
 		t.Fatalf("DeployProxied: %v\n%s", err, logs())
 	}
@@ -213,10 +214,10 @@ func TestIsolatedCopyFailsClosedLive(t *testing.T) {
 	if out, err := dk("exec", earner, "wget", "-qO-", "-T", "5", "https://api.ipify.org"); err == nil {
 		t.Fatalf("with its gate tripped the earner still reached the internet: %s", out)
 	}
-	if _, err := p.StartProxied(ctx, slug, pid, 2, spec, "", true); !IsTunnelTripped(err) {
+	if _, err := p.StartProxied(ctx, slughold.MintForTest(slug), slug, pid, 2, spec, "", true); !IsTunnelTripped(err) {
 		t.Fatalf("the app's start ran a tripped copy: %v", err)
 	}
-	if _, err := p.StartProxied(ctx, slug, pid, 2, spec, "", false); err != nil {
+	if _, err := p.StartProxied(ctx, slughold.MintForTest(slug), slug, pid, 2, spec, "", false); err != nil {
 		t.Fatalf("the owner's start: %v\n%s", err, logs())
 	}
 	// The gate keeps its name (the tag is the inner's) and is a new container.
@@ -238,7 +239,7 @@ func TestIsolatedCopyFailsClosedLive(t *testing.T) {
 	}
 
 	last := gateOf(t, dk, tunnel)
-	if removed, err := p.RemoveProxied(ctx, slug, pid, 2); err != nil || len(removed) != 2 {
+	if removed, err := p.RemoveProxied(ctx, slughold.MintForTest(slug), slug, pid, 2); err != nil || len(removed) != 2 {
 		t.Fatalf("remove: %v %v", removed, err)
 	}
 	if _, err := dk("inspect", last); err == nil {

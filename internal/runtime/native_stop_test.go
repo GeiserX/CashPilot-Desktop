@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // errNoSignal is what os.Process.Signal returns on Windows for anything but Kill.
@@ -76,7 +78,7 @@ func TestNativeStopKillsOrphanAtOnceWhenNoSignalIsDelivered(t *testing.T) {
 
 	start := time.Now()
 	stopped := make(chan error, 1)
-	go func() { stopped <- p.Stop(context.Background(), "orphan", 0) }()
+	go func() { stopped <- p.Stop(context.Background(), slughold.MintForTest("orphan"), "orphan", 0) }()
 	select {
 	case err := <-stopped:
 		if err != nil {
@@ -104,7 +106,7 @@ func TestNativeStopOfARunningEarnerDoesNotWaitTheGrace(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "marker")
 	svc := nativeService("stubsvc", url, sha256hex(art), "tar.gz")
 
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: "stubsvc", Service: svc, Env: stubEnv(marker)}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest("stubsvc"), DeploySpec{Slug: "stubsvc", Service: svc, Env: stubEnv(marker)}, nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	if !waitFor(t, 10*time.Second, func() bool { return fileExists(marker) }) {
@@ -115,7 +117,10 @@ func TestNativeStopOfARunningEarnerDoesNotWaitTheGrace(t *testing.T) {
 	start := time.Now()
 	var stopErr error
 	stopped := make(chan struct{})
-	go func() { stopErr = p.Stop(context.Background(), "stubsvc", graceSeconds); close(stopped) }()
+	go func() {
+		stopErr = p.Stop(context.Background(), slughold.MintForTest("stubsvc"), "stubsvc", graceSeconds)
+		close(stopped)
+	}()
 	// On a failure the stop still ends the child; wait for it so no stub outlives the test.
 	t.Cleanup(func() { <-stopped })
 	select {

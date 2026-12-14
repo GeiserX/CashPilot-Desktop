@@ -143,7 +143,7 @@ func (m *Manager) stopCopy(ctx context.Context, h HeldSlug, slug string, n int) 
 	if err != nil {
 		return err
 	}
-	if err := copier.StopCopy(ctx, slug, n, m.stopTimeout(slug)); err != nil {
+	if err := copier.StopCopy(ctx, h, slug, n, m.stopTimeout(slug)); err != nil {
 		m.store.RecordEvent(slug, "stop_error", fmt.Sprintf("copy %d: %v", n, err))
 		return err
 	}
@@ -177,7 +177,7 @@ func (m *Manager) startCopy(ctx context.Context, h HeldSlug, slug string, n int)
 		m.store.RecordEvent(slug, "start_error", fmt.Sprintf("copy %d: %v", n, err))
 		return err
 	}
-	if err := copier.StartCopy(ctx, slug, n); err != nil {
+	if err := copier.StartCopy(ctx, h, slug, n); err != nil {
 		m.store.RecordEvent(slug, "start_error", fmt.Sprintf("copy %d: %v", n, err))
 		return err
 	}

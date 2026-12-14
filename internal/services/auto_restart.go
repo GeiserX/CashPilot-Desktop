@@ -147,12 +147,12 @@ type proxiedLogsMatcher interface {
 
 // copyRestarter is a provider that can restart copy n in place (Docker).
 type copyRestarter interface {
-	RestartCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int) error
+	RestartCopy(ctx context.Context, h HeldSlug, slug string, n, stopTimeoutSeconds int) error
 }
 
 // proxiedRestarter is a provider that can restart a proxied copy's earner in place (Docker).
 type proxiedRestarter interface {
-	RestartProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int) error
+	RestartProxied(ctx context.Context, h HeldSlug, slug string, proxyID int64, stopTimeoutSeconds int) error
 }
 
 // CopyLogsMatching is LogsMatching for one copy besides the service's first: copy
@@ -234,7 +234,7 @@ func (m *Manager) restartStuckCopy(ctx context.Context, h HeldSlug, slug string,
 		m.store.RecordEvent(slug, "restart_error", fmt.Sprintf("copy %d: %v", instance, err))
 		return err
 	}
-	if err := restarter.RestartCopy(ctx, slug, instance, m.stopTimeout(slug)); err != nil {
+	if err := restarter.RestartCopy(ctx, h, slug, instance, m.stopTimeout(slug)); err != nil {
 		m.store.RecordEvent(slug, "restart_error", fmt.Sprintf("copy %d: %v", instance, err))
 		return err
 	}
@@ -268,7 +268,7 @@ func (m *Manager) restartStuckProxied(ctx context.Context, h HeldSlug, slug stri
 	if !ok {
 		return fmt.Errorf("this runtime cannot restart a proxied copy in place")
 	}
-	if err := restarter.RestartProxied(ctx, slug, id, m.stopTimeout(slug)); err != nil {
+	if err := restarter.RestartProxied(ctx, h, slug, id, m.stopTimeout(slug)); err != nil {
 		// A refusal (the copy is down or its tunnel is stopped) is the runtime
 		// leaving the copy as it is, not a failed restart. Anything else is one.
 		var refused *runtime.ProxyError

@@ -14,6 +14,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // copyFake is a fakeProvider that can also run copies 2..N, keeping the set of copies
@@ -37,12 +38,12 @@ func newCopyFake() *copyFake {
 	}
 }
 
-func (f *copyFake) Deploy(ctx context.Context, spec runtime.DeploySpec, progress func(string)) (runtime.ContainerInfo, error) {
+func (f *copyFake) Deploy(ctx context.Context, _ slughold.HeldSlug, spec runtime.DeploySpec, progress func(string)) (runtime.ContainerInfo, error) {
 	if spec.Instance > 1 && f.copyDeployErr != nil {
 		f.deploySpecs = append(f.deploySpecs, spec)
 		return runtime.ContainerInfo{}, f.copyDeployErr
 	}
-	info, err := f.fakeProvider.Deploy(ctx, spec, progress)
+	info, err := f.fakeProvider.Deploy(ctx, slughold.MintForTest(spec.Slug), spec, progress)
 	if err == nil && spec.Instance > 1 {
 		f.running[spec.Instance] = true
 		info.Instance = spec.Instance
@@ -62,12 +63,12 @@ func (f *copyFake) Copies(context.Context, string) ([]int, error) {
 	return out, nil
 }
 
-func (f *copyFake) StopCopy(_ context.Context, _ string, n, _ int) error {
+func (f *copyFake) StopCopy(_ context.Context, _ slughold.HeldSlug, _ string, n, _ int) error {
 	f.calls = append(f.calls, "stop "+strconv.Itoa(n))
 	return f.copyErr
 }
 
-func (f *copyFake) StartCopy(_ context.Context, _ string, n int) error {
+func (f *copyFake) StartCopy(_ context.Context, _ slughold.HeldSlug, _ string, n int) error {
 	f.calls = append(f.calls, "start "+strconv.Itoa(n))
 	return f.copyErr
 }
@@ -77,7 +78,7 @@ func (f *copyFake) LogsCopy(_ context.Context, _ string, n, _ int) (string, erro
 	return "logs of copy " + strconv.Itoa(n), f.copyErr
 }
 
-func (f *copyFake) RemoveCopy(_ context.Context, _ string, n, _ int, _ []string) error {
+func (f *copyFake) RemoveCopy(_ context.Context, _ slughold.HeldSlug, _ string, n, _ int, _ []string) error {
 	f.calls = append(f.calls, "remove "+strconv.Itoa(n))
 	if f.copyErr != nil {
 		return f.copyErr
@@ -87,9 +88,9 @@ func (f *copyFake) RemoveCopy(_ context.Context, _ string, n, _ int, _ []string)
 	return nil
 }
 
-func (f *copyFake) Remove(ctx context.Context, slug string, opts runtime.RemoveOptions) error {
+func (f *copyFake) Remove(ctx context.Context, _ slughold.HeldSlug, slug string, opts runtime.RemoveOptions) error {
 	f.calls = append(f.calls, "remove 1")
-	return f.fakeProvider.Remove(ctx, slug, opts)
+	return f.fakeProvider.Remove(ctx, slughold.MintForTest(slug), slug, opts)
 }
 
 // One entry per reason the Instances box can be locked, and two that scale.

@@ -15,6 +15,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/statebackup"
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
@@ -114,12 +115,12 @@ type RestoreResult struct {
 type RestoreProvider interface {
 	// RestoreRefusal says why slug cannot be restored on this machine now, or "".
 	RestoreRefusal(ctx context.Context, slug string, svc catalog.Service) (string, error)
-	RestoreState(ctx context.Context, req RestoreRequest) (RestoreResult, error)
+	RestoreState(ctx context.Context, h slughold.HeldSlug, req RestoreRequest) (RestoreResult, error)
 	// DiscardRestore removes what a restore that did not finish left: the service's
 	// container, and each volume that still carries the label value the restore made
 	// it with. A volume under the name without that value is another program's and
 	// stays. It returns what could not be removed.
-	DiscardRestore(ctx context.Context, slug string, volumes map[string]string) ([]string, error)
+	DiscardRestore(ctx context.Context, h slughold.HeldSlug, slug string, volumes map[string]string) ([]string, error)
 }
 
 // restoreClient is the part of the Docker client a restore needs, so a test can stand
@@ -156,7 +157,10 @@ func (p *DockerProvider) RestoreRefusal(ctx context.Context, slug string, svc ca
 	return restoreRefusal(ctx, cli, slug, targets)
 }
 
-func (p *DockerProvider) RestoreState(ctx context.Context, req RestoreRequest) (RestoreResult, error) {
+func (p *DockerProvider) RestoreState(ctx context.Context, h slughold.HeldSlug, req RestoreRequest) (RestoreResult, error) {
+	if err := slughold.Verify(h, req.Spec.Slug); err != nil {
+		return RestoreResult{}, err
+	}
 	cli, err := dockerClient()
 	if err != nil {
 		return RestoreResult{}, fmt.Errorf("%s: %w", i18n.T("go.runtime.restore.nothingRestored"), err)
@@ -167,7 +171,7 @@ func (p *DockerProvider) RestoreState(ctx context.Context, req RestoreRequest) (
 		create: func(ctx context.Context) (ContainerInfo, error) {
 			spec := req.Spec
 			spec.CreateOnly, spec.Instance = true, 1
-			return p.Deploy(ctx, spec, req.Progress)
+			return p.Deploy(ctx, h, spec, req.Progress)
 		},
 		start: func(ctx context.Context) error {
 			return p.startGuarded(ctx, cli, name, func() error {
@@ -179,7 +183,10 @@ func (p *DockerProvider) RestoreState(ctx context.Context, req RestoreRequest) (
 	return p.restoreState(ctx, cli, req, steps)
 }
 
-func (p *DockerProvider) DiscardRestore(ctx context.Context, slug string, volumes map[string]string) ([]string, error) {
+func (p *DockerProvider) DiscardRestore(ctx context.Context, h slughold.HeldSlug, slug string, volumes map[string]string) ([]string, error) {
+	if err := slughold.Verify(h, slug); err != nil {
+		return nil, err
+	}
 	cli, err := dockerClient()
 	if err != nil {
 		return nil, err

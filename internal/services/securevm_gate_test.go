@@ -17,6 +17,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
@@ -96,7 +97,7 @@ func newServiceGate(t *testing.T) *serviceGate {
 		t.Fatal(err)
 	}
 	g.proxyID = view.ID
-	if err := st.SaveProxiedCopy(g.proxyID, "repocket", nil); err != nil {
+	if err := st.SaveProxiedCopy(slughold.MintForTest("repocket"), g.proxyID, "repocket", nil); err != nil {
 		t.Fatal(err)
 	}
 	pid := strconv.FormatInt(g.proxyID, 10)

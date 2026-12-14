@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // TestMain lets the compiled test binary double as the deterministic "downloaded
@@ -271,7 +272,7 @@ func TestNativeDeployTarGzExecAndStop(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "marker")
 	svc := nativeService("stubsvc", url, sha256hex(art), "tar.gz")
 
-	info, err := p.Deploy(context.Background(), DeploySpec{Slug: "stubsvc", Service: svc, Env: stubEnv(marker)}, nil)
+	info, err := p.Deploy(context.Background(), slughold.MintForTest("stubsvc"), DeploySpec{Slug: "stubsvc", Service: svc, Env: stubEnv(marker)}, nil)
 	if err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
@@ -310,7 +311,7 @@ func TestNativeDeployTarGzExecAndStop(t *testing.T) {
 		t.Fatalf("captured logs missing stub output: %q", logs)
 	}
 
-	if err := p.Stop(context.Background(), "stubsvc", 0); err != nil {
+	if err := p.Stop(context.Background(), slughold.MintForTest("stubsvc"), "stubsvc", 0); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
 	if !waitFor(t, 5*time.Second, func() bool {
@@ -329,10 +330,10 @@ func TestNativeDeployRawBinary(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "marker")
 	svc := nativeService("rawsvc", url, sha256hex(art), "none")
 
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: "rawsvc", Service: svc, Env: stubEnv(marker)}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest("rawsvc"), DeploySpec{Slug: "rawsvc", Service: svc, Env: stubEnv(marker)}, nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	t.Cleanup(func() { _ = p.Remove(context.Background(), "rawsvc", RemoveOptions{}) })
+	t.Cleanup(func() { _ = p.Remove(context.Background(), slughold.MintForTest("rawsvc"), "rawsvc", RemoveOptions{}) })
 
 	if !waitFor(t, 5*time.Second, func() bool {
 		ci, ok := listEntry(t, p, "rawsvc")
@@ -350,10 +351,10 @@ func TestNativeDeployZipArchive(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "marker")
 	svc := nativeService("zipsvc", url, sha256hex(art), "zip")
 
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: "zipsvc", Service: svc, Env: stubEnv(marker)}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest("zipsvc"), DeploySpec{Slug: "zipsvc", Service: svc, Env: stubEnv(marker)}, nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	t.Cleanup(func() { _ = p.Remove(context.Background(), "zipsvc", RemoveOptions{}) })
+	t.Cleanup(func() { _ = p.Remove(context.Background(), slughold.MintForTest("zipsvc"), "zipsvc", RemoveOptions{}) })
 
 	if !waitFor(t, 5*time.Second, func() bool {
 		ci, ok := listEntry(t, p, "zipsvc")
@@ -374,7 +375,7 @@ func TestNativeDeployRejectsChecksumMismatch(t *testing.T) {
 	// format gate and fails only on the real content comparison.
 	svc := nativeService("badsvc", url, strings.Repeat("a", 64), "none")
 
-	_, err := p.Deploy(context.Background(), DeploySpec{Slug: "badsvc", Service: svc, Env: stubEnv(marker)}, nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest("badsvc"), DeploySpec{Slug: "badsvc", Service: svc, Env: stubEnv(marker)}, nil)
 	if err == nil || !strings.Contains(err.Error(), "SHA-256") {
 		t.Fatalf("expected SHA-256 verification error, got %v", err)
 	}
@@ -415,7 +416,7 @@ func TestNativeDeploySelectsBinaryByOSArch(t *testing.T) {
 	svc := catalog.Service{Name: "sel", Slug: "sel", Native: catalog.NativeConfig{Binaries: []catalog.NativeBinary{
 		{OS: "plan9", Arch: "mips", URL: url, SHA256: sha256hex(art), Archive: "none", Bin: "stub"},
 	}}}
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: "sel", Service: svc}, nil); err == nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest("sel"), DeploySpec{Slug: "sel", Service: svc}, nil); err == nil {
 		t.Fatal("expected a no-native-binary error for an unmatched os/arch")
 	}
 
@@ -424,10 +425,10 @@ func TestNativeDeploySelectsBinaryByOSArch(t *testing.T) {
 	svc.Native.Binaries = append(svc.Native.Binaries, catalog.NativeBinary{
 		OS: goruntime.GOOS, Arch: goruntime.GOARCH, URL: url, SHA256: sha256hex(art), Archive: "none", Bin: stubBinName(),
 	})
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: "sel", Service: svc, Env: stubEnv(marker)}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest("sel"), DeploySpec{Slug: "sel", Service: svc, Env: stubEnv(marker)}, nil); err != nil {
 		t.Fatalf("Deploy with matching arch: %v", err)
 	}
-	t.Cleanup(func() { _ = p.Remove(context.Background(), "sel", RemoveOptions{}) })
+	t.Cleanup(func() { _ = p.Remove(context.Background(), slughold.MintForTest("sel"), "sel", RemoveOptions{}) })
 	if !waitFor(t, 5*time.Second, func() bool {
 		ci, ok := listEntry(t, p, "sel")
 		return ok && ci.Status == "running"
@@ -455,10 +456,12 @@ func TestNativeRegistryPersistsAcrossInstances(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "marker")
 	svc := nativeService("persist", url, sha256hex(art), "tar.gz")
 
-	if _, err := a.Deploy(context.Background(), DeploySpec{Slug: "persist", Service: svc, Env: stubEnv(marker)}, nil); err != nil {
+	if _, err := a.Deploy(context.Background(), slughold.MintForTest("persist"), DeploySpec{Slug: "persist", Service: svc, Env: stubEnv(marker)}, nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	t.Cleanup(func() { _ = a.Remove(context.Background(), "persist", RemoveOptions{}) })
+	t.Cleanup(func() {
+		_ = a.Remove(context.Background(), slughold.MintForTest("persist"), "persist", RemoveOptions{})
+	})
 	if !waitFor(t, 5*time.Second, func() bool {
 		ci, ok := listEntry(t, a, "persist")
 		return ok && ci.Status == "running"
@@ -488,10 +491,10 @@ func TestNativeSupervisorRespawnsKilledStub(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "marker")
 	svc := nativeService("resp", url, sha256hex(art), "none")
 
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: "resp", Service: svc, Env: stubEnv(marker)}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest("resp"), DeploySpec{Slug: "resp", Service: svc, Env: stubEnv(marker)}, nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	t.Cleanup(func() { _ = p.Remove(context.Background(), "resp", RemoveOptions{}) })
+	t.Cleanup(func() { _ = p.Remove(context.Background(), slughold.MintForTest("resp"), "resp", RemoveOptions{}) })
 
 	var pid1 int
 	if !waitFor(t, 5*time.Second, func() bool {
@@ -588,7 +591,7 @@ func TestNativeStopSignalsOrphanFromRegistry(t *testing.T) {
 	if ci, ok := listEntry(t, p, "orphan"); !ok || ci.Status != "running" {
 		t.Fatalf("orphan not reported running: ok=%v", ok)
 	}
-	if err := p.Stop(context.Background(), "orphan", 0); err != nil {
+	if err := p.Stop(context.Background(), slughold.MintForTest("orphan"), "orphan", 0); err != nil {
 		t.Fatalf("Stop orphan: %v", err)
 	}
 	if !waitFor(t, 5*time.Second, func() bool {
@@ -820,7 +823,7 @@ func TestNativeDeployRejectsCorruptArchives(t *testing.T) {
 		garbage := []byte("this is definitely not a valid " + archive + " archive payload")
 		url := serveArtifact(t, p, garbage)
 		svc := nativeService("corrupt", url, sha256hex(garbage), archive)
-		if _, err := p.Deploy(context.Background(), DeploySpec{Slug: "corrupt", Service: svc}, nil); err == nil {
+		if _, err := p.Deploy(context.Background(), slughold.MintForTest("corrupt"), DeploySpec{Slug: "corrupt", Service: svc}, nil); err == nil {
 			t.Fatalf("archive %q: expected a corrupt-archive error, got nil", archive)
 		}
 	}
@@ -926,7 +929,7 @@ func TestNativeDeployMissingDeclaredBin(t *testing.T) {
 	art := tarGzArtifact(t, "someother", stubBinaryBytes(t)) // archive lacks the "stub" bin
 	url := serveArtifact(t, p, art)
 	svc := nativeService("nobin", url, sha256hex(art), "tar.gz")
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: "nobin", Service: svc}, nil); err == nil ||
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest("nobin"), DeploySpec{Slug: "nobin", Service: svc}, nil); err == nil ||
 		!strings.Contains(err.Error(), "not found after extracting") {
 		t.Fatalf("expected a missing-bin error, got %v", err)
 	}
@@ -996,7 +999,7 @@ func TestNativeListToleratesCorruptRegistry(t *testing.T) {
 // and of an already-stopped entry (no-op success, never signals).
 func TestNativeStopUnknownAndAlreadyStopped(t *testing.T) {
 	p := newTestNativeProvider(t)
-	if err := p.Stop(context.Background(), "nope", 0); err == nil || !strings.Contains(err.Error(), "not running") {
+	if err := p.Stop(context.Background(), slughold.MintForTest("nope"), "nope", 0); err == nil || !strings.Contains(err.Error(), "not running") {
 		t.Fatalf("Stop unknown: got %v", err)
 	}
 	if err := p.mutateRegistry(func(reg *nativeRegistry) {
@@ -1004,7 +1007,7 @@ func TestNativeStopUnknownAndAlreadyStopped(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Stop(context.Background(), "done", 0); err != nil {
+	if err := p.Stop(context.Background(), slughold.MintForTest("done"), "done", 0); err != nil {
 		t.Fatalf("Stop already-stopped: %v", err)
 	}
 }
@@ -1012,7 +1015,7 @@ func TestNativeStopUnknownAndAlreadyStopped(t *testing.T) {
 // TestNativeRemoveUnknownIsNoError proves Remove of an unknown slug is a clean no-op.
 func TestNativeRemoveUnknownIsNoError(t *testing.T) {
 	p := newTestNativeProvider(t)
-	if err := p.Remove(context.Background(), "ghost", RemoveOptions{}); err != nil {
+	if err := p.Remove(context.Background(), slughold.MintForTest("ghost"), "ghost", RemoveOptions{}); err != nil {
 		t.Fatalf("Remove unknown: %v", err)
 	}
 }
@@ -1021,7 +1024,7 @@ func TestNativeRemoveUnknownIsNoError(t *testing.T) {
 // errors and its no-op for a still-recognised (identity-matching) orphan.
 func TestNativeStartErrorsAndOrphanNoop(t *testing.T) {
 	p := newTestNativeProvider(t)
-	if err := p.Start(context.Background(), "nope"); err == nil || !strings.Contains(err.Error(), "not deployed") {
+	if err := p.Start(context.Background(), slughold.MintForTest("nope"), "nope"); err == nil || !strings.Contains(err.Error(), "not deployed") {
 		t.Fatalf("Start not-deployed: %v", err)
 	}
 	if err := p.mutateRegistry(func(reg *nativeRegistry) {
@@ -1029,7 +1032,7 @@ func TestNativeStartErrorsAndOrphanNoop(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Start(context.Background(), "gone"); err == nil || !strings.Contains(err.Error(), "missing") {
+	if err := p.Start(context.Background(), slughold.MintForTest("gone"), "gone"); err == nil || !strings.Contains(err.Error(), "missing") {
 		t.Fatalf("Start missing-binary: %v", err)
 	}
 
@@ -1044,7 +1047,7 @@ func TestNativeStartErrorsAndOrphanNoop(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Start(context.Background(), "orph"); err != nil {
+	if err := p.Start(context.Background(), slughold.MintForTest("orph"), "orph"); err != nil {
 		t.Fatalf("Start recognised-orphan (want no-op): %v", err)
 	}
 	p.mu.Lock()
@@ -1068,10 +1071,10 @@ func TestNativeSupervisorStopsAfterMaxRestarts(t *testing.T) {
 	svc := nativeService("flap", url, sha256hex(art), "none")
 	env := map[string]string{"CASHPILOT_NATIVE_STUB": "1", "CASHPILOT_STUB_EXIT": "1", "CASHPILOT_STUB_RUNS": runs}
 
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: "flap", Service: svc, Env: env}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest("flap"), DeploySpec{Slug: "flap", Service: svc, Env: env}, nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	t.Cleanup(func() { _ = p.Remove(context.Background(), "flap", RemoveOptions{}) })
+	t.Cleanup(func() { _ = p.Remove(context.Background(), slughold.MintForTest("flap"), "flap", RemoveOptions{}) })
 
 	p.mu.Lock()
 	mp := p.procs["flap"]
@@ -1127,10 +1130,10 @@ func TestNativeSupervisorRecordsCrashAndRestartEvents(t *testing.T) {
 	svc := nativeService("flap", url, sha256hex(art), "none")
 	env := map[string]string{"CASHPILOT_NATIVE_STUB": "1", "CASHPILOT_STUB_EXIT": "1", "CASHPILOT_STUB_RUNS": runs}
 
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: "flap", Service: svc, Env: env}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest("flap"), DeploySpec{Slug: "flap", Service: svc, Env: env}, nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	t.Cleanup(func() { _ = p.Remove(context.Background(), "flap", RemoveOptions{}) })
+	t.Cleanup(func() { _ = p.Remove(context.Background(), slughold.MintForTest("flap"), "flap", RemoveOptions{}) })
 
 	p.mu.Lock()
 	mp := p.procs["flap"]
@@ -1197,10 +1200,10 @@ func TestNativeStatsReportsLiveCPU(t *testing.T) {
 	svc := nativeService("spin", url, sha256hex(art), "none")
 	env := map[string]string{"CASHPILOT_NATIVE_STUB": "1", "CASHPILOT_STUB_SPIN": "1"}
 
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: "spin", Service: svc, Env: env}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest("spin"), DeploySpec{Slug: "spin", Service: svc, Env: env}, nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	t.Cleanup(func() { _ = p.Remove(context.Background(), "spin", RemoveOptions{}) })
+	t.Cleanup(func() { _ = p.Remove(context.Background(), slughold.MintForTest("spin"), "spin", RemoveOptions{}) })
 
 	var cpu float64
 	if !waitFor(t, 8*time.Second, func() bool {
@@ -1257,7 +1260,7 @@ func TestNativeMismatchedPIDNotSignalled(t *testing.T) {
 	if ci, _ := listEntry(t, p, "reused"); ci.Status != "stopped" {
 		t.Fatalf("mismatched pid reported %q, want stopped", ci.Status)
 	}
-	if err := p.Stop(context.Background(), "reused", 0); err != nil {
+	if err := p.Stop(context.Background(), slughold.MintForTest("reused"), "reused", 0); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -1281,7 +1284,7 @@ func TestNativeRejectsBinEscapingSlugDir(t *testing.T) {
 	svc := nativeService("esc", url, sha256hex(art), "none")
 	svc.Native.Binaries[0].Bin = "../../evil" // escapes <base>/esc
 
-	_, err := p.Deploy(context.Background(), DeploySpec{Slug: "esc", Service: svc, Env: stubEnv(marker)}, nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest("esc"), DeploySpec{Slug: "esc", Service: svc, Env: stubEnv(marker)}, nil)
 	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "service directory") {
 		t.Fatalf("expected a containment error, got %v", err)
 	}
@@ -1347,10 +1350,10 @@ func TestNativeStartNoopWhenManagedChildAlive(t *testing.T) {
 	url := serveArtifact(t, p, art)
 	marker := filepath.Join(t.TempDir(), "marker")
 	svc := nativeService("noop", url, sha256hex(art), "none")
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: "noop", Service: svc, Env: stubEnv(marker)}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest("noop"), DeploySpec{Slug: "noop", Service: svc, Env: stubEnv(marker)}, nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	t.Cleanup(func() { _ = p.Remove(context.Background(), "noop", RemoveOptions{}) })
+	t.Cleanup(func() { _ = p.Remove(context.Background(), slughold.MintForTest("noop"), "noop", RemoveOptions{}) })
 	var pid1 string
 	if !waitFor(t, 5*time.Second, func() bool {
 		ci, ok := listEntry(t, p, "noop")
@@ -1362,7 +1365,7 @@ func TestNativeStartNoopWhenManagedChildAlive(t *testing.T) {
 	}) {
 		t.Fatal("service not running")
 	}
-	if err := p.Start(context.Background(), "noop"); err != nil {
+	if err := p.Start(context.Background(), slughold.MintForTest("noop"), "noop"); err != nil {
 		t.Fatalf("Start (no-op expected): %v", err)
 	}
 	ci, _ := listEntry(t, p, "noop")
@@ -1378,17 +1381,17 @@ func TestNativeRestartStopsThenStarts(t *testing.T) {
 	url := serveArtifact(t, p, art)
 	marker := filepath.Join(t.TempDir(), "marker")
 	svc := nativeService("rst", url, sha256hex(art), "none")
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: "rst", Service: svc, Env: stubEnv(marker)}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest("rst"), DeploySpec{Slug: "rst", Service: svc, Env: stubEnv(marker)}, nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	t.Cleanup(func() { _ = p.Remove(context.Background(), "rst", RemoveOptions{}) })
+	t.Cleanup(func() { _ = p.Remove(context.Background(), slughold.MintForTest("rst"), "rst", RemoveOptions{}) })
 	if !waitFor(t, 5*time.Second, func() bool {
 		ci, ok := listEntry(t, p, "rst")
 		return ok && ci.Status == "running"
 	}) {
 		t.Fatal("not running before restart")
 	}
-	if err := p.Restart(context.Background(), "rst", 0); err != nil {
+	if err := p.Restart(context.Background(), slughold.MintForTest("rst"), "rst", 0); err != nil {
 		t.Fatalf("Restart: %v", err)
 	}
 	if !waitFor(t, 5*time.Second, func() bool {
@@ -1426,7 +1429,7 @@ func TestNativeRemoveForceKillsOrphan(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Remove(context.Background(), "orphrm", RemoveOptions{}); err != nil {
+	if err := p.Remove(context.Background(), slughold.MintForTest("orphrm"), "orphrm", RemoveOptions{}); err != nil {
 		t.Fatalf("Remove orphan: %v", err)
 	}
 	if !waitFor(t, 5*time.Second, func() bool { _, _, alive := p.statFn(pid); return !alive }) {

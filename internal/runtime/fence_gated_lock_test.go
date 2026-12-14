@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/network"
 )
@@ -24,7 +25,7 @@ func TestAFenceGatedStartWaitsForAReconcile(t *testing.T) {
 
 	p := NewDockerProvider()
 	svc := mysteriumShaped()
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: "mysterium", Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest("mysterium"), DeploySpec{Slug: "mysterium", Service: svc}, nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	docker.SetState("cashpilot-mysterium", "exited")
@@ -32,7 +33,7 @@ func TestAFenceGatedStartWaitsForAReconcile(t *testing.T) {
 	p.fence.reconcileMu.Lock() // a reconcile in progress
 	docker.ResetCalls()
 	done := make(chan error, 1)
-	go func() { done <- p.Start(context.Background(), "mysterium") }()
+	go func() { done <- p.Start(context.Background(), slughold.MintForTest("mysterium"), "mysterium") }()
 	// The inspect just before the lock, so the check below cannot pass only
 	// because the goroutine had not got that far yet.
 	waitForCall(t, docker, "GET /containers/cashpilot-mysterium/json")
@@ -68,14 +69,14 @@ func TestAnOrdinaryStartDoesNotWaitForAReconcile(t *testing.T) {
 	svc := mysteriumShaped()
 	svc.Slug, svc.Docker.FenceGated, svc.Docker.Runtime = "plain", false, ""
 	svc.Docker.CapAdd, svc.Docker.Devices = nil, nil
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: "plain", Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest("plain"), DeploySpec{Slug: "plain", Service: svc}, nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	docker.SetState("cashpilot-plain", "exited")
 	p.fence.reconcileMu.Lock()
 	defer p.fence.reconcileMu.Unlock()
 	done := make(chan error, 1)
-	go func() { done <- p.Start(context.Background(), "plain") }()
+	go func() { done <- p.Start(context.Background(), slughold.MintForTest("plain"), "plain") }()
 	select {
 	case err := <-done:
 		if err != nil {
@@ -126,7 +127,7 @@ func TestAFenceGatedDeployWaitsForAReconcile(t *testing.T) {
 	p.fence.reconcileMu.Lock()
 	done := make(chan error, 1)
 	go func() {
-		_, err := p.Deploy(context.Background(), DeploySpec{Slug: "mysterium", Service: mysteriumShaped()}, nil)
+		_, err := p.Deploy(context.Background(), slughold.MintForTest("mysterium"), DeploySpec{Slug: "mysterium", Service: mysteriumShaped()}, nil)
 		done <- err
 	}()
 	// The image inspect comes just before the lock.

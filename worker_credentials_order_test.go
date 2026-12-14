@@ -11,6 +11,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/services"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	_ "modernc.org/sqlite"
 )
 
@@ -21,7 +22,7 @@ type heldDeployProvider struct {
 	release chan struct{}
 }
 
-func (p *heldDeployProvider) Deploy(_ context.Context, spec runtime.DeploySpec, _ func(string)) (runtime.ContainerInfo, error) {
+func (p *heldDeployProvider) Deploy(_ context.Context, _ slughold.HeldSlug, spec runtime.DeploySpec, _ func(string)) (runtime.ContainerInfo, error) {
 	p.used <- spec.Env[deployOrderTokenKey]
 	<-p.release
 	return runtime.ContainerInfo{Slug: spec.Slug, Name: "cashpilot-" + spec.Slug, Status: "running"}, nil

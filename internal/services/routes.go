@@ -167,7 +167,7 @@ func (m *Manager) holdDirect(ctx context.Context, h HeldSlug, slug string, n int
 			return err
 		}
 	} else {
-		if err := m.providerForSlug(slug).Stop(ctx, slug, m.stopTimeout(slug)); err != nil {
+		if err := m.providerForSlug(slug).Stop(ctx, h, slug, m.stopTimeout(slug)); err != nil {
 			return err
 		}
 		if dep, ok, err := m.store.GetDeployment(slug); err == nil && ok {

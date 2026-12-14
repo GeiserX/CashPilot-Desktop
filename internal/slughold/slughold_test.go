@@ -235,3 +235,70 @@ func TestPathKeepsTwoSlugsApart(t *testing.T) {
 		}
 	}
 }
+
+func TestMintForTestAndForDataDir(t *testing.T) {
+	h := MintForTest("example")
+	if h.Slug() != "example" {
+		t.Fatalf("MintForTest.Slug = %q, want example", h.Slug())
+	}
+	if err := Verify(h, "example"); err != nil {
+		t.Fatalf("Verify(MintForTest) = %v, want nil", err)
+	}
+	var verifyOtherErr error
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				verifyOtherErr = r.(error)
+			}
+		}()
+		verifyOtherErr = Verify(h, "other")
+	}()
+	if !errors.Is(verifyOtherErr, ErrNotHeld) || !strings.Contains(verifyOtherErr.Error(), "example's") {
+		t.Fatalf("Verify(MintForTest(example), other) = %v, want ErrNotHeld naming example", verifyOtherErr)
+	}
+	// Check requires a token minted by its own Locker, never MintForTest.
+	dataDir := t.TempDir()
+	l := ForDataDir(dataDir)
+	wantPath := filepath.Join(dataDir, "locks", "example.lock")
+	if got := l.Path("example"); got != wantPath {
+		t.Fatalf("ForDataDir.Path = %q, want %q", got, wantPath)
+	}
+	if err := checkErr(l, h, "example"); !errors.Is(err, ErrNotHeld) || !strings.Contains(err.Error(), "another Locker") {
+		t.Fatalf("Locker.Check(MintForTest) = %v, want ErrNotHeld from another Locker", err)
+	}
+	// Two ForDataDir lockers on the same dataDir share the lock file.
+	_, release := mustLock(t, l, "example")
+	defer release()
+	if _, _, err := ForDataDir(dataDir).TryLock("example"); !Busy(err) {
+		t.Fatalf("second ForDataDir TryLock while held = %v, want ErrBusy", err)
+	}
+}
+
+// A test that misuses a token still panics: only a test that asks for it gets
+// the refusal back as an error, and only until it ends.
+func TestARefusalPanicsUnlessTheTestAsksForTheError(t *testing.T) {
+	h := MintForTest("example")
+	panics := func() (err error, panicked bool) {
+		defer func() {
+			if r := recover(); r != nil {
+				err, panicked = r.(error), true
+			}
+		}()
+		return Verify(h, "other"), false
+	}
+	if err, panicked := panics(); !panicked || !errors.Is(err, ErrNotHeld) {
+		t.Fatalf("Verify with another service's token = %v, panicked %v; want an ErrNotHeld panic", err, panicked)
+	}
+	t.Run("asked", func(t *testing.T) {
+		ReturnRefusalsForTest(t)
+		if err, panicked := panics(); panicked || !errors.Is(err, ErrNotHeld) {
+			t.Fatalf("Verify after ReturnRefusalsForTest = %v, panicked %v; want the ErrNotHeld returned", err, panicked)
+		}
+		if err := ForDataDir(t.TempDir()).Check(h, "example"); !errors.Is(err, ErrNotHeld) {
+			t.Fatalf("Check after ReturnRefusalsForTest = %v, want ErrNotHeld", err)
+		}
+	})
+	if err, panicked := panics(); !panicked || !errors.Is(err, ErrNotHeld) {
+		t.Fatalf("Verify after the asking test ended = %v, panicked %v; want the panic back", err, panicked)
+	}
+}

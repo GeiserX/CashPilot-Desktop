@@ -12,6 +12,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/config"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/services"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
@@ -26,7 +27,7 @@ func (d *deployRecorder) Status(context.Context) runtime.Status {
 	return runtime.Status{Available: true, Reason: runtime.ReasonRunning}
 }
 
-func (d *deployRecorder) Deploy(_ context.Context, spec runtime.DeploySpec, _ func(string)) (runtime.ContainerInfo, error) {
+func (d *deployRecorder) Deploy(_ context.Context, _ slughold.HeldSlug, spec runtime.DeploySpec, _ func(string)) (runtime.ContainerInfo, error) {
 	d.specs = append(d.specs, spec)
 	return runtime.ContainerInfo{Slug: spec.Slug, ContainerID: "c1", Name: "cashpilot-" + spec.Slug, Status: "running", Image: spec.Service.Docker.Image}, nil
 }
