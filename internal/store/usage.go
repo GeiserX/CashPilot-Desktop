@@ -87,7 +87,7 @@ func (s *Store) migrateUsage() error {
 // the same traffic again. The window and the background daemon can both sample
 // the same database, so the read has to be inside the write lock.
 func (s *Store) RecordUsage(fold func(map[string]UsageBaseline) ([]UsageHour, map[string]UsageBaseline)) error {
-	return retryBusy(func() error {
+	return s.retryBusy(func() error {
 		tx, err := s.db.Begin()
 		if err != nil {
 			return err

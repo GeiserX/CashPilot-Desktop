@@ -2265,7 +2265,11 @@ func (a *App) collectAll(ctx context.Context) {
 	// cheap and idempotent — so no extra timer is needed. A purge failure must not
 	// abort the cycle: log it and carry on, the next cycle simply retries.
 	if _, err := a.store.PurgeOldData(a.retentionDays()); err != nil {
-		a.emitError("store", err)
+		if errors.Is(err, store.ErrRetentionDeferred) {
+			log.Printf("store: data retention deferred: %v", err)
+		} else {
+			a.emitError("store", err)
+		}
 	}
 
 	// Age silent fleet devices out of the online set and reap long-dead ones so

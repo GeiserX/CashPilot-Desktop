@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hmac"
@@ -19,6 +20,7 @@ import (
 	mrand "math/rand/v2"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/config"
@@ -32,6 +34,16 @@ type Store struct {
 	accountKey []byte
 	// dir is the data folder the store was opened in (Dir).
 	dir string
+
+	purgeRunMu       sync.Mutex
+	purgeMu          sync.Mutex
+	purgeDone        chan struct{}
+	retentionWarning string
+
+	// Test-only overrides (zero values use production defaults).
+	purgeBudget          time.Duration
+	writeRetryBudget     time.Duration
+	purgeAfterDeleteHook func(ctx context.Context, conn *sql.Conn) error
 }
 
 type Deployment struct {
@@ -166,7 +178,7 @@ const writeRetryPause = 50 * time.Millisecond
 // reports the database busy. See busyTimeoutDSN for why the retry lives here.
 func (s *Store) execWrite(query string, args ...any) (sql.Result, error) {
 	var res sql.Result
-	err := retryBusy(func() error {
+	err := s.retryBusy(func() error {
 		var err error
 		res, err = s.db.Exec(query, args...)
 		return err
@@ -178,18 +190,33 @@ func (s *Store) execWrite(query string, args ...any) (sql.Result, error) {
 // (INSERT ... RETURNING). It scans into dest under the same retry, so a fresh
 // fleet device cannot be lost to a busy lock any more than an earnings row can.
 func (s *Store) scanWrite(query string, args []any, dest ...any) error {
-	return retryBusy(func() error {
+	return s.retryBusy(func() error {
 		return s.db.QueryRow(query, args...).Scan(dest...)
 	})
 }
 
 // retryBusy runs op until it returns anything other than SQLITE_BUSY or the
 // retry budget is spent, pausing a random slice of writeRetryPause in between.
-func retryBusy(op func() error) error {
-	deadline := time.Now().Add(writeRetryBudget)
+// Writers wait on an active retention purge gate before starting (and when
+// retried on SQLITE_BUSY during a purge) so they wait instead of failing.
+func (s *Store) retryBusy(op func() error) error {
+	budget := s.writeRetryBudget
+	if budget <= 0 {
+		budget = writeRetryBudget
+	}
+	s.waitPurge()
+	deadline := time.Now().Add(budget)
 	for {
 		err := op()
-		if !isBusy(err) || time.Now().After(deadline) {
+		if !isBusy(err) {
+			return err
+		}
+		if s.isPurgeHeld() {
+			s.waitPurge()
+			deadline = time.Now().Add(budget)
+			continue
+		}
+		if time.Now().After(deadline) {
 			return err
 		}
 		time.Sleep(time.Duration(mrand.Int64N(int64(writeRetryPause))))
@@ -266,7 +293,7 @@ func (s *Store) DeleteCredentials(slug string) error {
 }
 
 func (s *Store) writeCredentials(slug string, values map[string]string, encrypted string) error {
-	return retryBusy(func() error {
+	return s.retryBusy(func() error {
 		tx, err := s.db.Begin()
 		if err != nil {
 			return err
@@ -523,7 +550,7 @@ func (s *Store) DeleteDeployment(slug string) error {
 // lands right after the delete keeps no removal mark.
 func (s *Store) RemoveDeploymentGeneration(slug, gen string) (bool, error) {
 	var deleted bool
-	err := retryBusy(func() error {
+	err := s.retryBusy(func() error {
 		tx, err := s.db.Begin()
 		if err != nil {
 			return err
@@ -627,7 +654,7 @@ func (s *Store) SaveEarnings(record EarningsRecord) (EarningsRecord, error) {
 func (s *Store) SaveEarningsIfCredentialsMatch(record EarningsRecord, selector string, matches func(map[string]string) bool) (EarningsRecord, bool, error) {
 	var saved EarningsRecord
 	matched := false
-	err := retryBusy(func() error {
+	err := s.retryBusy(func() error {
 		tx, err := s.db.Begin()
 		if err != nil {
 			return err
@@ -989,48 +1016,6 @@ func clampScore(v int) int {
 // deliberately uses the full-precision percentage, not this rounded value.
 func round1(v float64) float64 {
 	return math.Round(v*10) / 10
-}
-
-// PurgeOldData deletes earnings and runtime_events rows older than the cutoff,
-// but NEVER the most-recent earnings row per platform and account (so ListLatestEarnings and
-// the dashboard breakdown keep working for a service that hasn't updated in a
-// long time). Returns the number of rows deleted. A retentionDays <= 0 is a no-op
-// (retention disabled).
-func (s *Store) PurgeOldData(retentionDays int) (int64, error) {
-	if retentionDays <= 0 {
-		return 0, nil
-	}
-	// created_at is stored as RFC3339Nano (see SaveEarnings); format the cutoff the
-	// same way so the string comparison below is apples-to-apples.
-	cutoff := time.Now().UTC().AddDate(0, 0, -retentionDays).Format(time.RFC3339Nano)
-
-	// Keep the most-recent row per platform and account regardless of age: a
-	// service, or an account the owner switched away from, that has not reported
-	// in longer than the retention window must keep its last-known balance for
-	// ListLatestEarnings, the dashboard breakdown and the account references.
-	earningsRes, err := s.execWrite(`
-		DELETE FROM earnings
-		WHERE created_at < ? AND id NOT IN (SELECT MAX(id) FROM earnings GROUP BY platform, account_id)
-	`, cutoff)
-	if err != nil {
-		return 0, err
-	}
-	deleted, _ := earningsRes.RowsAffected()
-
-	// runtime_events.created_at is written as datetime('now') ("YYYY-MM-DD HH:MM:SS",
-	// UTC) — NOT the RFC3339Nano the earnings cutoff above uses — so its cutoff must be
-	// computed with SQLite datetime() in that same format (mirroring HealthScores).
-	// Comparing it against the RFC3339Nano `cutoff` mis-sorts same-day rows (a space
-	// sorts below the 'T' separator), purging up to ~a day of in-window events early.
-	eventsRes, err := s.execWrite(
-		`DELETE FROM runtime_events WHERE created_at < datetime('now', ?)`,
-		fmt.Sprintf("-%d days", retentionDays),
-	)
-	if err != nil {
-		return deleted, err
-	}
-	events, _ := eventsRes.RowsAffected()
-	return deleted + events, nil
 }
 
 func (s *Store) UpsertFleetDevice(device FleetDevice) (FleetDevice, error) {

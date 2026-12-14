@@ -98,7 +98,7 @@ func (s *Store) InsertProxies(items []NewProxy) ([]int64, error) {
 		rows = append(rows, row{encrypted, state})
 	}
 	var ids []int64
-	err := retryBusy(func() error {
+	err := s.retryBusy(func() error {
 		ids = ids[:0]
 		tx, err := s.db.Begin()
 		if err != nil {

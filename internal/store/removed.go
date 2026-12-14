@@ -29,7 +29,7 @@ var seedRemovedServicesSQL = `
 // The check, the create and the seed are one transaction: a seed that fails or
 // is cut off leaves no table behind, so the next start seeds again.
 func (s *Store) migrateRemovedServices() error {
-	return retryBusy(func() error {
+	return s.retryBusy(func() error {
 		tx, err := s.db.Begin()
 		if err != nil {
 			return err

@@ -119,7 +119,7 @@ func activityHour(windowEnd int64) int64 { return (windowEnd - 1) / 3600 * 3600 
 // withSecureDelete runs fn on the store's one connection with secure_delete on,
 // so a deleted address is overwritten on disk and not left in a free page.
 func (s *Store) withSecureDelete(fn func(c *sql.Conn) error) error {
-	return retryBusy(func() error {
+	return s.retryBusy(func() error {
 		ctx := context.Background()
 		c, err := s.db.Conn(ctx)
 		if err != nil {
