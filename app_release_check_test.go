@@ -20,6 +20,7 @@ type githubStub struct {
 	requests    []*http.Request
 	status      int
 	tag         string
+	assets      string
 	beforeReply func()
 }
 
@@ -34,11 +35,15 @@ func (g *githubStub) hits() int {
 func releaseCheckUnderTest(t *testing.T, tag string) (*appUnderTest, *githubStub, *time.Time) {
 	t.Helper()
 	app := newAppUnderTest(t)
-	stub := &githubStub{status: http.StatusOK, tag: tag}
+	stub := &githubStub{
+		status: http.StatusOK,
+		tag:    tag,
+		assets: `[{"name":"CashPilot-Desktop-darwin-arm64.zip"}]`,
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		stub.mu.Lock()
 		stub.requests = append(stub.requests, r.Clone(context.Background()))
-		status, tag := stub.status, stub.tag
+		status, tag, assets := stub.status, stub.tag, stub.assets
 		hook := stub.beforeReply
 		stub.beforeReply = nil
 		stub.mu.Unlock()
@@ -47,7 +52,7 @@ func releaseCheckUnderTest(t *testing.T, tag string) (*appUnderTest, *githubStub
 		}
 		w.WriteHeader(status)
 		if status == http.StatusOK {
-			_, _ = w.Write([]byte(`{"tag_name":"` + tag + `","html_url":"https://github.com/GeiserX/CashPilot-Desktop/releases/tag/` + tag + `"}`))
+			_, _ = w.Write([]byte(`{"tag_name":"` + tag + `","html_url":"https://github.com/GeiserX/CashPilot/releases/tag/` + tag + `","assets":` + assets + `}`))
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -56,7 +61,7 @@ func releaseCheckUnderTest(t *testing.T, tag string) (*appUnderTest, *githubStub
 	t.Cleanup(func() {
 		releaseCheckURL, releaseHTTP, releaseNow, appVersion, announceRelease = oldURL, oldHTTP, oldNow, oldVersion, oldAnnounce
 	})
-	releaseCheckURL = srv.URL + "/repos/GeiserX/CashPilot-Desktop/releases/latest"
+	releaseCheckURL = srv.URL + "/repos/GeiserX/CashPilot/releases/latest"
 	releaseHTTP = srv.Client()
 	releaseNow = func() time.Time { return now }
 	appVersion = "v2.3.0"
@@ -140,7 +145,7 @@ func TestNoticeShowsOnlyWhenNewerAndNotDismissed(t *testing.T) {
 	app, stub, now := releaseCheckUnderTest(t, "v2.4.0")
 	app.runReleaseCheck(context.Background())
 	n := notice(t, app)
-	if n == nil || n.Version != "2.4.0" || n.URL != "https://github.com/GeiserX/CashPilot-Desktop/releases/tag/v2.4.0" {
+	if n == nil || n.Version != "2.4.0" || n.URL != "https://github.com/GeiserX/CashPilot/releases/tag/v2.4.0" {
 		t.Fatalf("notice %+v; want 2.4.0 with its release page", n)
 	}
 	if err := app.DismissReleaseNotice(n.Version); err != nil {
@@ -274,5 +279,35 @@ func TestReleaseSaveRetriesWithoutRefetch(t *testing.T) {
 	}
 	if n := releaseNotice(disk.Config()); n == nil || n.Version != "2.4.0" || events != 1 || stub.hits() != 1 {
 		t.Fatalf("after retry: notice=%+v events=%d requests=%d", n, events, stub.hits())
+	}
+}
+
+func TestServerOnlyReleaseShowsNoNotice(t *testing.T) {
+	app, stub, now := releaseCheckUnderTest(t, "v3.7.0")
+	stub.assets = `[{"name":"CashPilot-server-linux-amd64.tar.gz"}]`
+	events := 0
+	announceRelease = func(*App) { events++ }
+
+	app.runReleaseCheck(context.Background())
+	if n := notice(t, app); n != nil {
+		t.Fatalf("server-only release showed notice %+v", n)
+	}
+	if events != 0 {
+		t.Fatalf("server-only release fired %d announce events; want 0", events)
+	}
+
+	stub.mu.Lock()
+	stub.tag = "v4.0.0"
+	stub.assets = `[{"name":"CashPilot-Desktop-darwin-arm64.zip"}]`
+	stub.mu.Unlock()
+	*now = now.Add(25 * time.Hour)
+	app.runReleaseCheck(context.Background())
+
+	n := notice(t, app)
+	if n == nil || n.Version != "4.0.0" || n.URL != "https://github.com/GeiserX/CashPilot/releases/tag/v4.0.0" {
+		t.Fatalf("v4.0.0 with Desktop asset showed %+v; want 4.0.0 on GeiserX/CashPilot", n)
+	}
+	if events != 1 {
+		t.Fatalf("v4.0.0 fired %d announce events; want 1", events)
 	}
 }

@@ -27,6 +27,8 @@ var keptOldName = map[string]keptName{
 	"internal/config/config.go": {exact: []string{`CashPilot Desktop`}},
 	// The User-Agent that providers' servers already see.
 	"internal/collectors/collectors.go": {exact: []string{`CashPilot Desktop`}},
+	// The release asset prefix on GeiserX/CashPilot releases that carry Desktop builds.
+	"internal/releasecheck/releasecheck.go": {exact: []string{`CashPilot-Desktop-`}},
 	// The Linux binary's file name (wails.json outputfilename).
 	"cmd/releasenotes/main.go": {within: []string{`./"CashPilot Desktop"`}},
 	// Folder names: the CashPilot server's checkout, the tool cache.

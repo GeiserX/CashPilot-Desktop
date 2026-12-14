@@ -20,12 +20,18 @@ import (
 	"time"
 )
 
-// LatestURL is GitHub's latest-release endpoint for this repository. It leaves
-// out drafts and pre-releases.
-const LatestURL = "https://api.github.com/repos/GeiserX/CashPilot-Desktop/releases/latest"
+// LatestURL is GitHub's latest-release endpoint for GeiserX/CashPilot, where
+// Desktop builds ship alongside server releases from v4.0.0 on. It leaves out
+// drafts and pre-releases.
+const LatestURL = "https://api.github.com/repos/GeiserX/CashPilot/releases/latest"
 
 // ReleasesPrefix is the only place a "what's new" link may point to.
-const ReleasesPrefix = "https://github.com/GeiserX/CashPilot-Desktop/releases/"
+const ReleasesPrefix = "https://github.com/GeiserX/CashPilot/releases/"
+
+// DesktopAssetPrefix marks a release asset as a CashPilotClub Desktop build.
+// Server-only releases on GeiserX/CashPilot carry no asset with this prefix
+// and are ignored by the Desktop update check.
+const DesktopAssetPrefix = "CashPilot-Desktop-"
 
 // UserAgent is the whole User-Agent the request sends. It carries no version.
 const UserAgent = "CashPilotClub-Desktop"
@@ -48,15 +54,19 @@ type Release struct {
 }
 
 // Parse reads GitHub's answer. It refuses a draft, a pre-release and any tag
-// that is not a plain vX.Y.Z. A release page outside this repository's
-// releases is replaced by the tag's own page, because the window opens the
-// link as it is.
+// that is not a plain vX.Y.Z. A published release with no CashPilot-Desktop-*
+// asset is treated as no Desktop update (empty Release, nil error). A release
+// page outside GeiserX/CashPilot's releases is replaced by the tag's own page,
+// because the window opens the link as it is.
 func Parse(body []byte) (Release, error) {
 	var raw struct {
 		TagName    string `json:"tag_name"`
 		HTMLURL    string `json:"html_url"`
 		Draft      bool   `json:"draft"`
 		Prerelease bool   `json:"prerelease"`
+		Assets     []struct {
+			Name string `json:"name"`
+		} `json:"assets"`
 	}
 	if err := json.Unmarshal(body, &raw); err != nil {
 		return Release{}, fmt.Errorf("releasecheck: read answer: %w", err)
@@ -67,11 +77,21 @@ func Parse(body []byte) (Release, error) {
 	if !tagPattern.MatchString(raw.TagName) {
 		return Release{}, fmt.Errorf("releasecheck: %q is not a release tag", raw.TagName)
 	}
+	hasDesktop := false
+	for _, asset := range raw.Assets {
+		if strings.HasPrefix(asset.Name, DesktopAssetPrefix) {
+			hasDesktop = true
+			break
+		}
+	}
+	if !hasDesktop {
+		return Release{}, nil
+	}
 	return Release{Tag: raw.TagName, URL: PageURL(raw.TagName, raw.HTMLURL)}, nil
 }
 
-// PageURL is htmlURL when it is a page of this repository's releases, else the
-// tag's own release page.
+// PageURL is htmlURL when it is a page of GeiserX/CashPilot's releases, else
+// the tag's own release page.
 func PageURL(tag, htmlURL string) string {
 	if strings.HasPrefix(htmlURL, ReleasesPrefix) && !strings.ContainsAny(htmlURL, " \t\r\n\"'<>") {
 		return htmlURL
