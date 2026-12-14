@@ -11,6 +11,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/proxies"
+	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
@@ -76,6 +77,18 @@ func TestControlADownTunnelWithARestartPolicyIsLeftToDocker(t *testing.T) {
 	}
 	if len(p.starts) != 0 {
 		t.Fatalf("the app started a tunnel Docker restarts: %v", p.starts)
+	}
+}
+
+func TestStartDownCopyNotesTripWhenStartProxiedTrips(t *testing.T) {
+	m, p, st, id, k := tripSetup(t, "")
+	p.running[k] = false
+	p.startErr = runtime.TunnelTripped()
+	if _, err := m.ProxyTick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if r := record(t, st, id); !r.Tripped {
+		t.Fatalf("expected trip recorded when StartProxied returns TunnelTripped: %+v", r)
 	}
 }
 

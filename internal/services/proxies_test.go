@@ -32,9 +32,10 @@ type fakeProxyProvider struct {
 	// startFails makes that many StartProxied calls fail before they succeed again.
 	startFails int
 	// earnerDown reports that copy's earner stopped while its tunnel runs.
-	earnerDown map[string]bool
-	startErr   error  // every start fails with it while set
-	stopFn     func() // runs inside a stop, before it returns
+	earnerDown   map[string]bool
+	startErr     error  // every start fails with it while set
+	removeAllErr error  // RemoveAllProxied fails with it while set
+	stopFn       func() // runs inside a stop, before it returns
 	// tripped are the copies whose tunnel watchdog stopped them: a start that asks
 	// unlessTripped is refused, an owner's start runs them again.
 	tripped map[string]bool
@@ -94,6 +95,9 @@ func (f *fakeProxyProvider) RemoveProxied(_ context.Context, _ slughold.HeldSlug
 }
 func (f *fakeProxyProvider) RemoveAllProxied(_ context.Context, _ slughold.HeldSlug, slug string) ([]string, error) {
 	f.allGone = append(f.allGone, slug)
+	if f.removeAllErr != nil {
+		return nil, f.removeAllErr
+	}
 	return nil, nil
 }
 func (f *fakeProxyProvider) ProxiedStatus(context.Context) ([]runtime.ProxiedCopy, error) {
@@ -686,5 +690,27 @@ func TestACopyWhoseStartBackFailedMidStopIsRetried(t *testing.T) {
 	}
 	if !p.running[k] {
 		t.Fatal("the next pass starts the copy the failed start back left stopped")
+	}
+}
+
+func TestRemoveKeepsProxiedRecordsWhenRuntimeRemoveAllFails(t *testing.T) {
+	m, p, st := newProxyManager(t)
+	ctx := context.Background()
+	deployExample(t, st)
+	view, err := m.SaveProxy(ctx, 0, map[string]string{"name": "Gate", "kind": "socks5", "host": "203.0.113.50", "port": "7000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.DeployProxied(ctx, "example", view.ID); err != nil {
+		t.Fatal(err)
+	}
+	p.removeAllErr = errors.New("docker down")
+	err = m.Remove(ctx, "example", false, false)
+	if err == nil || !errors.Is(err, p.removeAllErr) {
+		t.Fatalf("Remove = %v, want %v", err, p.removeAllErr)
+	}
+	copies, listErr := st.ListProxiedCopies(view.ID)
+	if listErr != nil || len(copies) != 1 || copies[0].Slug != "example" {
+		t.Fatalf("proxied_copies after failed RemoveAllProxied = %+v, %v; want record kept", copies, listErr)
 	}
 }
