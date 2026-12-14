@@ -5,7 +5,7 @@
 // A field's guidance is text under its input (render/fields.ts fieldGuidance), so
 // it stays on screen while the user types. Draw the real wizard in Chromium at the
 // app's default and minimum window sizes (window_fit.go), type into the field, and
-// measure: the guidance is still shown, shows the referral address of its link,
+// measure: the guidance is still shown, keeps its links' words with no address,
 // stays inside its card, does not overflow, and overlaps neither the input nor the
 // secret hint under it. A catalog link in it never becomes an element.
 import assert from "node:assert/strict";
@@ -65,9 +65,11 @@ function scenario() {
       typed: field.value.length > 0,
       placeholderEmpty: field.placeholder === "",
       shown: getComputedStyle(help).display !== "none" && getComputedStyle(help).visibility !== "hidden" && h.height > 0 && h.width > 0,
-      // Beside a referral link only that link's address shows, unchanged; the plain link keeps its words and adds no address.
-      address: help.textContent.includes("this link (https://link.repocket.com/r/b1zMxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx)")
-        && help.textContent.includes("on the dashboard;") && !help.textContent.includes("app.repocket.com"),
+      // Field help shows in every state, in use too, so no address of the provider
+      // shows in it: each link keeps its words only. The referral signup is the signup
+      // strip's job, before use only.
+      noAddress: help.textContent.includes("sign up with this link") && help.textContent.includes("on the dashboard;")
+        && !help.textContent.includes("repocket.com"),
       belowInput: h.top >= i.bottom - 0.5,
       aboveSecretHint: h.bottom <= s.top + 0.5,
       insideCard: h.left >= c.left - 0.5 && h.right <= c.right + 0.5,
@@ -108,7 +110,7 @@ for (const [width, height] of sizes) {
     const got = JSON.parse(html.match(/<pre id="result">(.*?)<\/pre>/s)?.[1] || "{}");
     const { viewport, help, ...flags } = got;
     assert.deepEqual(flags, {
-      typed: true, placeholderEmpty: true, shown: true, address: true, belowInput: true,
+      typed: true, placeholderEmpty: true, shown: true, noAddress: true, belowInput: true,
       aboveSecretHint: true, insideCard: true, noOverflow: true, pageFits: true, noLinkOrScript: true,
     });
     console.log(`field help DOM: ${width}x${height} passed (viewport ${viewport.join("x")}, help ${help.width}x${help.height})`);
