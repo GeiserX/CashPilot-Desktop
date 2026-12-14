@@ -30,6 +30,10 @@ import { stripHtml, fieldGuidance } from "../.harness-build/render/fields.js";
 let failures = 0;
 let checks = 0;
 
+// An href's character references, decoded in one pass: "&amp;lt;" is "&lt;", never "<".
+const ENTITIES = { "&amp;": "&", "&quot;": '"', "&#39;": "'", "&apos;": "'", "&lt;": "<", "&gt;": ">" };
+const decode = (value) => value.replace(/&(?:amp|quot|#39|apos|lt|gt);/g, (entity) => ENTITIES[entity]);
+
 function check(name, condition, detail = "") {
   checks++;
   if (condition) return;
@@ -412,6 +416,9 @@ const bare = (value) => {
   } catch { return ""; }
 };
 
+check("an href decodes in one pass: &amp;lt; is &lt;", decode("&amp;lt;") === "&lt;", decode("&amp;lt;"));
+check("an href's references decode", decode("a&amp;b&quot;&#39;&apos;&lt;&gt;") === "a&b\"''<>", decode("a&amp;b&quot;&#39;&apos;&lt;&gt;"));
+
 /** The rule invariants on one output, for a service from the catalog. */
 function invariants(where, out, service, input) {
   check(`${where}: no tag`, !/<[a-zA-Z!/?]/.test(out), out);
@@ -422,7 +429,6 @@ function invariants(where, out, service, input) {
   // the link text when that text is the URL without "https://". A reader that drops
   // a referral address loses the referral without a sound.
   if (rule.referral) {
-    const decode = (value) => value.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
     const hrefs = [...input.matchAll(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)].map((m) => decode(m[1] ?? m[2]));
     const expected = hrefs.filter((href) => href === referral).length;
     const schemeless = referral.slice("https://".length);

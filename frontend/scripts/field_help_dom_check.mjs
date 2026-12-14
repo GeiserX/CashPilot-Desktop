@@ -36,6 +36,9 @@ function scenario() {
   }, { get: (app, name) => async (...args) => app[name]?.(...args) ?? null }) } };
 
   const q = (selector) => document.querySelector(selector);
+  // Whether text names host or a subdomain of it as a word, wherever it sits.
+  const namesHost = (text, host) => String(text).toLowerCase().split(/[^a-z0-9.-]+/)
+    .some((word) => word === host || word.endsWith("." + host));
   async function until(predicate, label, tries = 200) {
     for (let i = 0; i < tries; i++) {
       if (predicate()) return;
@@ -69,7 +72,8 @@ function scenario() {
       // shows in it: each link keeps its words only. The referral signup is the signup
       // strip's job, before use only.
       noAddress: help.textContent.includes("sign up with this link") && help.textContent.includes("on the dashboard;")
-        && !help.textContent.includes("repocket.com"),
+        && !namesHost(help.textContent, "repocket.com"),
+      namesHostControl: namesHost("https://evil.example/?link.repocket.com", "repocket.com"),
       belowInput: h.top >= i.bottom - 0.5,
       aboveSecretHint: h.bottom <= s.top + 0.5,
       insideCard: h.left >= c.left - 0.5 && h.right <= c.right + 0.5,
@@ -112,6 +116,7 @@ for (const [width, height] of sizes) {
     assert.deepEqual(flags, {
       typed: true, placeholderEmpty: true, shown: true, noAddress: true, belowInput: true,
       aboveSecretHint: true, insideCard: true, noOverflow: true, pageFits: true, noLinkOrScript: true,
+      namesHostControl: true,
     });
     console.log(`field help DOM: ${width}x${height} passed (viewport ${viewport.join("x")}, help ${help.width}x${help.height})`);
   } catch (error) {

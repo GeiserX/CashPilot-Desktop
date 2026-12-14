@@ -28,6 +28,16 @@ function check(name, condition, detail = "") {
   console.error(`FAIL  ${name}${detail ? `\n      ${detail}` : ""}`);
 }
 
+// Whether text names host or one of its subdomains as a word, wherever it sits: in
+// an address, a query or plain prose. Stricter than an href's hostname, which is
+// the point: field help must not name the provider's address at all.
+const namesHost = (text, host) => String(text).toLowerCase().split(/[^a-z0-9.-]+/)
+  .some((word) => word === host || word.endsWith("." + host));
+check("namesHost sees a host hidden in another address's query", namesHost("https://evil.example/?link.repocket.com", "link.repocket.com"));
+check("namesHost sees a subdomain", namesHost("see https://link.repocket.com/b1zM", "repocket.com"));
+check("namesHost does not see a longer host", !namesHost("https://notrepocket.com", "repocket.com"));
+
+
 function service(slug, env) {
   return { slug, docker: { env } };
 }
@@ -149,7 +159,7 @@ check(
   const referral = { ...service("repocket", [envVar("RP_API_KEY", { description: text })]),
     referral: { code: "b1zM", signupUrl: signup }, website: "https://repocket.com" };
   const [help] = serviceFormFields(referral, {});
-  check("a referral provider's field help shows no signup address", !help.description.includes("link.repocket.com"), help.description);
+  check("a referral provider's field help shows no signup address", !namesHost(help.description, "link.repocket.com"), help.description);
   check("its field help keeps the words", help.description.includes("Repocket"), help.description);
   const plain = { ...service("plain", [envVar("K", { description: 'Copy it from <a href="https://plain.example/keys">plain.example/keys</a>' })]),
     website: "https://plain.example" };
