@@ -759,6 +759,7 @@ func (m *Manager) releaseCapped(ctx context.Context, id int64, d proxies.Definit
 	}
 	ownIP := detectOwnIP(ctx)
 	var started []string
+	var lockErrs []error
 	for _, c := range copies {
 		if !c.StoppedByCap || c.Tripped {
 			continue
@@ -768,7 +769,9 @@ func (m *Manager) releaseCapped(ctx context.Context, id int64, d proxies.Definit
 			continue
 		}
 		if lockErr != nil {
+			// The copy keeps its mark, and the caller hears it did not start.
 			m.store.RecordEvent(c.Slug, "proxied_start_error", lockErr.Error())
+			lockErrs = append(lockErrs, fmt.Errorf("%s: %w", c.Slug, lockErr))
 			continue
 		}
 		err := m.releaseCappedCopy(hctx, h, p, id, c.Slug, ownIP)
@@ -782,7 +785,7 @@ func (m *Manager) releaseCapped(ctx context.Context, id int64, d proxies.Definit
 		}
 		started = append(started, c.Slug)
 	}
-	return started, nil
+	return started, errors.Join(lockErrs...)
 }
 
 // errNotCapStopped is a copy that, read again under its lock, is no longer
@@ -1151,7 +1154,7 @@ func (m *Manager) clearCapMark(ctx context.Context, h HeldSlug, p runtime.ProxyP
 }
 
 // noteTrip records that a copy's tunnel watchdog stopped it, once, under
-// slug's lock.
+// slug's lock, which h holds.
 func (m *Manager) noteTrip(h HeldSlug, id int64, slug string) {
 	if m.held(h, slug) != nil {
 		return

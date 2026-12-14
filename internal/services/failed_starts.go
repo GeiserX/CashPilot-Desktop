@@ -94,7 +94,6 @@ func (m *Manager) StartFailedStarts(ctx context.Context) []string {
 		if last, ok := m.failedStarts.triedAt[f.ID]; ok && now.Sub(last) < StartRetry {
 			continue
 		}
-		m.failedStarts.triedAt[f.ID] = now
 		due = append(due, f)
 	}
 	for id := range m.failedStarts.triedAt {
@@ -106,16 +105,20 @@ func (m *Manager) StartFailedStarts(ctx context.Context) []string {
 
 	var started []string
 	for _, f := range due {
-		// The interval counts from the try itself, not from the start of the pass:
-		// a Start before this one may have waited on a deploy.
-		m.failedStarts.mu.Lock()
-		m.failedStarts.triedAt[f.ID] = startRetryNow()
-		m.failedStarts.mu.Unlock()
+		// The interval counts from the start itself, not from the start of the
+		// pass: a Start before this one may have waited on a deploy. A pass that
+		// never reached the start (no lock, a failed re-read) uses up no
+		// interval, and the next pass tries again.
+		tried := func() {
+			m.failedStarts.mu.Lock()
+			m.failedStarts.triedAt[f.ID] = startRetryNow()
+			m.failedStarts.mu.Unlock()
+		}
 		hctx, h, release, err := m.lockWithin(ctx, f.Slug)
 		if err != nil {
 			continue
 		}
-		err = m.retryFailedStart(hctx, h, f, reporter[f.ID])
+		err = m.retryFailedStart(hctx, h, f, reporter[f.ID], tried)
 		release()
 		// A refusal or a second failure is already recorded as start_error.
 		if err != nil {
@@ -135,8 +138,9 @@ var errNoLongerFailed = errors.New("no longer a failed start")
 
 // retryFailedStart is one start of StartFailedStarts, of the container f that
 // provider listed, under f's service's lock, which h holds. Everything the
-// pass decided from its list is read again here first.
-func (m *Manager) retryFailedStart(ctx context.Context, h HeldSlug, f runtime.FailedStart, provider runtime.Provider) error {
+// pass decided from its list is read again here first. tried runs right
+// before the start is made, and only then.
+func (m *Manager) retryFailedStart(ctx context.Context, h HeldSlug, f runtime.FailedStart, provider runtime.Provider, tried func()) error {
 	if err := m.held(h, f.Slug); err != nil {
 		return err
 	}
@@ -162,6 +166,7 @@ func (m *Manager) retryFailedStart(ctx context.Context, h HeldSlug, f runtime.Fa
 	if !slices.ContainsFunc(now, func(g runtime.FailedStart) bool { return g.ID == f.ID }) {
 		return errNoLongerFailed
 	}
+	tried()
 	if f.Instance > 1 {
 		return m.startCopy(ctx, h, f.Slug, f.Instance)
 	}

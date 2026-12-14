@@ -566,8 +566,8 @@ func (f *fence) reattach(ctx context.Context, cli fenceAPI, netID string, earner
 		if e.Running || !staleEndpoint(e, netID) {
 			continue
 		}
-		hctx, h, release, ok := f.tryHold(ctx, "reattach", e.Slug)
-		if !ok {
+		hctx, h, release, herr := f.tryHold(ctx, "reattach", e.Slug)
+		if herr != nil {
 			continue
 		}
 		done, err := f.reattachHeld(hctx, h, cli, netID, e.Slug, e.ID)
@@ -1194,8 +1194,8 @@ func (f *fence) stopGated(ctx context.Context, cli fenceAPI, keep func(fenceEarn
 		}
 		name := strings.TrimPrefix(firstName(c.Names), "/")
 		slug := c.Labels[LabelService]
-		hctx, h, release, ok := f.tryHold(ctx, "stop", slug)
-		if !ok {
+		hctx, h, release, herr := f.tryHold(ctx, "stop", slug)
+		if herr != nil {
 			failed = append(failed, name)
 			continue
 		}

@@ -308,10 +308,16 @@ func (f *fence) startGated(ctx context.Context, cli fenceAPI) error {
 		}
 		// Only tried: the caller holds reconcileMu, which a deploy holding the
 		// service's lock may wait for. A service whose lock is taken is being
-		// changed, and the next reconcile looks at it again.
+		// changed, and the next reconcile looks at it again. A lock that fails
+		// is no holder: the node is not started and the failure is reported.
 		slug := c.Labels[LabelService]
-		hctx, h, release, ok := f.tryHold(ctx, "start", slug)
-		if !ok {
+		hctx, h, release, err := f.tryHold(ctx, "start", slug)
+		if slughold.Busy(err) {
+			continue
+		}
+		if err != nil {
+			failed = append(failed, fmt.Sprintf("%s (%v)", containerLabel(c), err))
+			refused[containerLabel(c)] = true
 			continue
 		}
 		err = f.startWaiting(hctx, h, cli, slug, c.ID)
@@ -379,17 +385,13 @@ func HeldChangeBound() time.Duration { return heldChangeBound }
 
 // tryHold takes slug's lock for change, one the provider makes on its own,
 // only if nobody holds it now. The fence runs under reconcileMu, which a
-// deploy that holds the lock may wait for, so it never waits for one; a lock
-// that cannot be taken at all is left as one a holder keeps. The change runs
+// deploy that holds the lock may wait for, so it never waits for one. Its
+// error tells a holder (slughold.Busy) from a lock that fails. The change runs
 // with the context it returns, which ends heldChangeBound after the lock was
 // taken, and at release.
-func (f *fence) tryHold(ctx context.Context, change, slug string) (context.Context, slughold.HeldSlug, func(), bool) {
+func (f *fence) tryHold(ctx context.Context, change, slug string) (context.Context, slughold.HeldSlug, func(), error) {
 	ownChangeBeforeHold(change, slug)
-	hctx, h, release, err := f.slugs.get().TryLockWithin(ctx, slug, heldChangeBound)
-	if err != nil {
-		return ctx, h, nil, false
-	}
-	return hctx, h, release, true
+	return f.slugs.get().TryLockWithin(ctx, slug, heldChangeBound)
 }
 
 // managedNow is container id of slug as the engine lists it now, read under
@@ -467,8 +469,8 @@ func (f *fence) pinGatedRestart(ctx context.Context, cli fenceAPI) error {
 		}
 		name := containerLabel(c)
 		slug := c.Labels[LabelService]
-		hctx, h, release, ok := f.tryHold(ctx, "pin", slug)
-		if !ok {
+		hctx, h, release, herr := f.tryHold(ctx, "pin", slug)
+		if herr != nil {
 			continue
 		}
 		err := f.pinHeld(hctx, h, cli, slug, c.ID, name)

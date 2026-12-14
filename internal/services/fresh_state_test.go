@@ -245,8 +245,8 @@ func TestAStopWaitsForACheckedUpdateOnlyUntilItsDeadline(t *testing.T) {
 
 // B2 item 6. A refresh where Docker's list fails (it timed out) and the
 // native runtime lists one service must not take Docker's rows for gone: the
-// failed list says nothing about them. The native runtime's own rows are
-// still reconciled.
+// failed list says nothing about them. Since #564 a failed list aborts the
+// whole refresh, so every row stays and the failure is reported.
 func TestARefreshKeepsTheRowsOfARuntimeWhoseListFailed(t *testing.T) {
 	st := newTestStore(t)
 	docker := &fakeProvider{listErr: errors.New("the Docker read timed out")}
@@ -262,10 +262,10 @@ func TestARefreshKeepsTheRowsOfARuntimeWhoseListFailed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := m.Refresh(context.Background()); err != nil {
-		t.Fatal(err)
+	if _, err := m.Refresh(context.Background()); err == nil {
+		t.Fatal("Refresh must report the failed Docker list")
 	}
-	for slug, want := range map[string]bool{"example": true, "native-one": true, "native-gone": false} {
+	for slug, want := range map[string]bool{"example": true, "native-one": true, "native-gone": true} {
 		if _, ok, err := st.GetDeployment(slug); err != nil || ok != want {
 			t.Errorf("%s: row kept = %v (err %v), want %v", slug, ok, err, want)
 		}

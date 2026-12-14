@@ -253,3 +253,42 @@ func TestAUDPEarnerGoesOnlyThroughAnExitNode(t *testing.T) {
 		}
 	}
 }
+
+// A trip the status read sees is recorded only under the service's lock: while
+// another change of the service holds it, the tick leaves the record, and the
+// next tick after the lock is free writes it.
+func TestATripIsRecordedOnlyUnderTheServiceLock(t *testing.T) {
+	m, p, st, id, k := tripSetup(t, "")
+	ctx := context.Background()
+	p.running[k] = false
+	p.tripped = map[string]bool{k: true}
+	_, release, err := m.Locks().TryLock("example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = m.noteTripsOnly(ctx)
+	if r := record(t, st, id); r.Tripped {
+		release()
+		t.Fatalf("the trip was written while the service's lock was held: %+v", r)
+	}
+	release()
+	_, _ = m.noteTripsOnly(ctx)
+	if r := record(t, st, id); !r.Tripped {
+		t.Fatalf("the trip was not recorded once the lock was free: %+v", r)
+	}
+}
+
+// noteTripsOnly runs ProxyTick's status read and its trip records alone, so a
+// test can hold a service's lock without the rest of the tick waiting on it.
+func (m *Manager) noteTripsOnly(ctx context.Context) ([]CapNotice, error) {
+	p, err := m.proxier()
+	if err != nil {
+		return nil, err
+	}
+	status, err := p.ProxiedStatus(ctx)
+	if err != nil {
+		return nil, err
+	}
+	m.noteTrips(ctx, p, status)
+	return nil, nil
+}

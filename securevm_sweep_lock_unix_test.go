@@ -162,7 +162,20 @@ func TestASweepEndsAtItsDeadlineWhileALockIsHeld(t *testing.T) {
 		now:        time.Now,
 	}
 	sweepHold(s, m)
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	// The sweep's context ends only once the sweep is seen waiting for
+	// repocket, after it took honeygain (locks go in sorted order), so the
+	// test always exercises the release of a lock already taken.
+	waiting := make(chan struct{}, 1)
+	t.Cleanup(services.SetLockWaitedForTest(func(slug string) {
+		if slug != "repocket" {
+			return
+		}
+		select {
+		case waiting <- struct{}{}:
+		default:
+		}
+	}))
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
@@ -170,19 +183,28 @@ func TestASweepEndsAtItsDeadlineWhileALockIsHeld(t *testing.T) {
 		done <- err
 	}()
 	select {
+	case <-waiting:
 	case err := <-done:
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("the sweep = %v, want its deadline", err)
-		}
-	case <-time.After(5 * time.Second):
+		t.Fatalf("the sweep returned (%v) before it waited for repocket", err)
+	case <-time.After(5 * time.Second): // a watchdog only
 		release()
 		<-done
-		t.Fatal("the sweep waited past its deadline")
+		t.Fatal("the sweep never waited for repocket")
 	}
-	// Bounded: a lock the sweep leaked fails here instead of hanging the run.
-	held, stop := context.WithTimeout(context.Background(), 5*time.Second)
-	defer stop()
-	_, free, err := m.HoldSlugs(held, []string{"honeygain"})
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("the sweep = %v, want its context's end", err)
+		}
+	case <-time.After(5 * time.Second): // a watchdog only
+		release()
+		<-done
+		t.Fatal("the sweep waited past the end of its context")
+	}
+	freeCtx, freeCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer freeCancel()
+	_, free, err := m.HoldSlugs(freeCtx, []string{"honeygain"})
 	if err != nil {
 		t.Fatalf("honeygain stayed held: %v", err)
 	}
