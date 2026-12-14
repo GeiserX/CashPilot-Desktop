@@ -460,8 +460,10 @@ type sweepRun struct {
 // entry to the next process. A first write that fails stops removeOurs
 // before any removal; a second one keeps that copy.
 //
-// A copy of Desktop's goes by the service it belongs to (allow.HostCopy.
-// Service), whose lock guards it, not by the earner its image is of. late
+// A copy of Desktop's goes by the service it belongs to, whose lock guards
+// it and whose deployment row it is, not by the earner its image is of:
+// every list here is keyed by service (byService), so each Slug below, of a
+// copy, an entry or a lock, is a service. late
 // are services an earlier run left a copy of: the run takes their locks too,
 // and once its second list ran, the ones it held and left no copy of are
 // cleared. The services it leaves a copy of are late again.
@@ -543,14 +545,14 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 	// A lock that cannot be taken fails the run before any removal.
 	held := func(string) bool { return true }
 	if s.hold != nil {
-		names, err := s.list(ctx)
+		names, err := s.listByService(ctx)
 		if err != nil {
 			return finish(err)
 		}
 		var slugs []string
 		for _, c := range names.Copies {
-			if c.Ours && c.Service() != "" {
-				slugs = append(slugs, c.Service())
+			if c.Ours && c.Slug != "" {
+				slugs = append(slugs, c.Slug)
 			}
 		}
 		for _, o := range todo {
@@ -565,7 +567,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		defer release()
 		held = func(slug string) bool { return slices.Contains(slugs, slug) }
 	}
-	scan, err := s.list(ctx)
+	scan, err := s.listByService(ctx)
 	if err != nil {
 		return finish(err)
 	}
@@ -575,7 +577,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 	saw(scan)
 	at := map[string]allow.EngineRef{}
 	for _, c := range scan.Copies {
-		if c.Ours && c.Engine == "" && held(c.Service()) {
+		if c.Ours && c.Engine == "" && held(c.Slug) {
 			at[c.Slug] = c.Ref()
 			first = append(first, c)
 		}
@@ -702,7 +704,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 			return finish(err)
 		}
 	}
-	second, err := s.list(ctx)
+	second, err := s.listByService(ctx)
 	if err != nil {
 		return finish(errors.Join(append(orderedErrs(failed), err)...))
 	}
@@ -723,11 +725,11 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		if gone() {
 			return finish(errSweepInstallGone)
 		}
-		if !held(c.Service()) {
+		if !held(c.Slug) {
 			// Made after the run took its locks: the next run takes it.
 			errs = append(errs, fmt.Errorf("%s: %w", c.Name, errSweepCopyLate))
 			stays[c.Slug] = true
-			left[c.Service()] = true
+			left[c.Slug] = true
 			continue
 		}
 		ref := c.Ref()
@@ -748,7 +750,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 			if err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", c.Name, err))
 				stays[c.Slug] = true
-				left[c.Service()] = true
+				left[c.Slug] = true
 				continue
 			}
 			if owe {
@@ -757,7 +759,7 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		}
 		if err := s.removeID(ctx, c); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", c.Name, err))
-			left[c.Service()] = true
+			left[c.Slug] = true
 			kept = append(kept, place{c.Slug, ref})
 			if c.Engine == "" {
 				stays[c.Slug] = true
@@ -830,6 +832,28 @@ func (s *hostCopySweeper) removeOurs(ctx context.Context, keep func() bool, ahea
 		}
 	}
 	return finish(errors.Join(append(orderedErrs(failed), errs...)...))
+}
+
+// listByService is s.list with each copy's Slug made the service it belongs
+// to (byService).
+func (s *hostCopySweeper) listByService(ctx context.Context) (allow.Scan, error) {
+	scan, err := s.list(ctx)
+	return byService(scan), err
+}
+
+// byService keys scan by service: a copy of Desktop's gets the service its
+// cashpilot.service label names as its Slug (allow.HostCopy.Service), in
+// place of the earner the allowlist classed it as. A custom service that
+// runs an earner's image is then the custom service: its lock, its row and
+// its removal through the services. Other copies keep their earner.
+func byService(scan allow.Scan) allow.Scan {
+	copies := make([]allow.HostCopy, len(scan.Copies))
+	for i, c := range scan.Copies {
+		c.Slug, c.Owner = c.Service(), ""
+		copies[i] = c
+	}
+	scan.Copies = copies
+	return scan
 }
 
 // orderedErrs are the manager's errors, in the order of their entries.

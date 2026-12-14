@@ -641,17 +641,20 @@ func (m *Manager) Stop(ctx context.Context, slug string) error {
 	// Before the stop, under the lock an automatic restart takes: a restart in
 	// flight finishes first, and one that comes after sees this Stop.
 	defer m.stops.lock(slug)()
-	m.stops.record(slug)
 	if id, ok := m.Route(slug); ok {
+		m.stops.record(slug)
 		return m.StopProxied(ctx, slug, id)
 	}
 	// As Start: the stop and the status it writes are one change of the
-	// service, so a deploy or a removal never lands between them.
+	// service, so a deploy or a removal never lands between them. A stop the
+	// lock refuses is not recorded: the service still runs, so a restart or
+	// an update checked before it goes on.
 	releaseLock, lockErr := m.lockDeploy(slug)
 	if lockErr != nil {
 		return lockErr
 	}
 	defer releaseLock()
+	m.stops.record(slug)
 	if err := m.providerForSlug(slug).Stop(ctx, slug, m.stopTimeout(slug)); err != nil {
 		m.store.RecordEvent(slug, "stop_error", err.Error())
 		return err

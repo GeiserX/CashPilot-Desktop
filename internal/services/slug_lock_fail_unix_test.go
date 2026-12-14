@@ -144,3 +144,49 @@ func TestHoldSlugsThatCannotTakeALockHoldsNone(t *testing.T) {
 		release()
 	}
 }
+
+// breakLocks makes the lock folder a plain file, so no lock can be taken,
+// and returns the undo.
+func breakLocks(t *testing.T, p *twoProcesses) (undo func()) {
+	t.Helper()
+	locks := filepath.Join(p.dir, "locks")
+	if err := os.RemoveAll(locks); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(locks, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := os.Remove(locks); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A stop the lock refuses is not a stop: it records none, so an update or a
+// restart checked before it goes on as if it never came.
+func TestARefusedStopRecordsNoStop(t *testing.T) {
+	p := newTwoProcesses(t)
+	p.deploy(t, p.a, 2)
+	checked := time.Now()
+	undo := breakLocks(t, p)
+	if err := p.a.Stop(timeout(t), "example"); !errors.Is(err, ErrSlugLock) {
+		t.Fatalf("Stop = %v, want ErrSlugLock", err)
+	}
+	if err := p.a.StopCopy(timeout(t), "example", 2); !errors.Is(err, ErrSlugLock) {
+		t.Fatalf("StopCopy = %v, want ErrSlugLock", err)
+	}
+	for _, key := range []string{"example", copyStopKey("example", 2)} {
+		if p.a.stops.since(key, checked) {
+			t.Errorf("a refused stop recorded a stop of %s", key)
+		}
+	}
+	undo()
+	before := p.gen(t)
+	if _, _, err := p.a.DeployWallet(timeout(t), "example", map[string]string{"TOKEN": "sample-value"}, DeployOptions{CheckedAt: checked}); err != nil {
+		t.Fatalf("the update checked before the refused stop: %v", err)
+	}
+	if p.gen(t) == before {
+		t.Fatal("the update did not deploy")
+	}
+}
