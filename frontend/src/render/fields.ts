@@ -18,6 +18,7 @@
 import type { CollectorField, Service } from "../wails";
 import { t } from "./i18n.js"; // .js so the emitted ESM resolves in Node
 import { catalogText, mentionsAddress, type TextOwner } from "./catalog_text.js";
+import { hasReferralLink } from "./domain.js";
 
 /**
  * earnings marks a field only the earnings collector reads. The deploy never
@@ -90,7 +91,9 @@ export function serviceFormFields(
   const env = (service.docker?.env || []).filter((item) => !item.seedFile).map((item) => ({
     key: item.key,
     label: item.label || item.key,
-    description: stripHtml(item.description || item.key, service),
+    // Field help shows in every state, so a referral provider's shows no address:
+    // its signup is drawn by the signup section, and only while not in use.
+    description: stripHtml(item.description || item.key, hasReferralLink(service) ? null : service),
     secret: item.secret || extraSecrets.has(item.key),
     required: item.required,
     default: item.default,

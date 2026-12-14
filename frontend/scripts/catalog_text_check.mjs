@@ -387,7 +387,9 @@ const texts = [
 ];
 const anchors = (text) => (text.match(/<a\b/gi) || []).length;
 const i18nAnchors = translated.reduce((sum, item) => sum + anchors(item.text), 0);
-check("every translated link was read (180 on 2026-12-13)", i18nAnchors >= 180, `${i18nAnchors} links`);
+// 180 until 2026-12-14, when the six referral signups left the field help
+// (6 fields x 20 languages): field help shows in every state.
+check("every translated link was read (60 on 2026-12-14)", i18nAnchors >= 60, `${i18nAnchors} links`);
 
 /** The oracle: the exact hosts the YAML declares for a service, read here with URL. */
 function parsed(raw) {
@@ -457,7 +459,7 @@ for (const variant of ["as written", "link text replaced"]) {
     invariants(`${variant}: ${item.where}`, out, service, input);
   }
 }
-check("the catalog loop read every link, twice", linksSeen >= 2 * (180 + 9), `${linksSeen} links`);
+check("the catalog loop read every link, twice", linksSeen >= 2 * (60 + 3), `${linksSeen} links`);
 
 // ---------------------------------------------------------------------------
 // Every catalog referral link: the exact URL is the referral link and shows

@@ -325,8 +325,12 @@ const guided = renderWizardServiceSetup(service({
 }), null, "devbox");
 const guidedKey = inputs(guided).find((input) => input.env === "RP_API_KEY");
 check("long guidance is shown as text under the input", helpOf(guided, "RP_API_KEY").includes("open Bandwidth sharing"), guided);
-check("the guidance shows the referral address the link pointed to, unchanged",
-  helpOf(guided, "RP_API_KEY").includes("this link (https://link.repocket.com/b1zM)"), guided);
+// Field help shows in every state, in use too: a referral provider's shows the
+// link's words and no signup address. The signup section draws the referral link,
+// and only while the service is not in use.
+check("the guidance shows no referral address: field help shows in every state",
+  !helpOf(guided, "RP_API_KEY").includes("link.repocket.com"), guided);
+check("the guidance keeps the link's words", helpOf(guided, "RP_API_KEY").includes("this link"), guided);
 check("long guidance is not the placeholder, which typing would hide", guidedKey?.placeholder === "", guidedKey?.tag);
 check("the guidance sits outside the input, so typing leaves it in place",
   !(guidedKey?.tag || "").includes("Bandwidth sharing"), guidedKey?.tag);

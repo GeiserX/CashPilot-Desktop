@@ -139,5 +139,23 @@ check(
   serviceFormFields(service("s", [envVar("K")]), {})[0].pattern === undefined,
 );
 
+// Field help shows in every state, before and after the service is in use. A
+// referral provider's signup address in it would show beside its account links
+// once in use, so its field help shows the words of a link and no address. A
+// provider without a referral link keeps an address on its own host.
+{
+  const signup = "https://link.repocket.com/b1zM";
+  const text = `Your API key. Need an account? Sign up with <a href="${signup}">Repocket</a>`;
+  const referral = { ...service("repocket", [envVar("RP_API_KEY", { description: text })]),
+    referral: { code: "b1zM", signupUrl: signup }, website: "https://repocket.com" };
+  const [help] = serviceFormFields(referral, {});
+  check("a referral provider's field help shows no signup address", !help.description.includes("link.repocket.com"), help.description);
+  check("its field help keeps the words", help.description.includes("Repocket"), help.description);
+  const plain = { ...service("plain", [envVar("K", { description: 'Copy it from <a href="https://plain.example/keys">plain.example/keys</a>' })]),
+    website: "https://plain.example" };
+  const [own] = serviceFormFields(plain, {});
+  check("a provider without a referral link keeps its own address", own.description.includes("plain.example/keys"), own.description);
+}
+
 console.log(`${checks - failures}/${checks} checks passed`);
 if (failures > 0) process.exit(1);
