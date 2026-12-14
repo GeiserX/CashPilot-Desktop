@@ -232,25 +232,40 @@ type managedProcess struct {
 	mu       sync.Mutex // guards cmd/stopping/recorded
 	cmd      *exec.Cmd
 	stopping bool
-	// recorded is the pid this supervisor last wrote to the registry. A
-	// registry pid that differs is a process another change started, which
-	// this supervisor must not replace.
-	recorded int
+	// recorded is the process this supervisor's registry entry names: the
+	// one it last wrote, or, when its first write failed, the one the entry
+	// still named. An entry that names another is a process another change
+	// started, which this supervisor must not replace.
+	recorded procIdentity
 
 	stopOnce sync.Once
 	stopCh   chan struct{} // closed on deliberate stop (wakes the backoff sleep)
 	doneCh   chan struct{} // closed when the supervisor goroutine exits
 }
 
-func (mp *managedProcess) recordedPID() int {
+// procIdentity is a process as the registry names it: its pid and its
+// creation time. A pid alone is reused, on Windows often.
+type procIdentity struct {
+	pid     int
+	created int64
+}
+
+func identityOf(e *nativeRegistryEntry) procIdentity {
+	if e == nil {
+		return procIdentity{}
+	}
+	return procIdentity{pid: e.PID, created: e.CreateTime}
+}
+
+func (mp *managedProcess) recordedIdentity() procIdentity {
 	mp.mu.Lock()
 	defer mp.mu.Unlock()
 	return mp.recorded
 }
 
-func (mp *managedProcess) setRecorded(pid int) {
+func (mp *managedProcess) setRecorded(id procIdentity) {
 	mp.mu.Lock()
-	mp.recorded = pid
+	mp.recorded = id
 	mp.mu.Unlock()
 }
 
@@ -704,7 +719,9 @@ func (p *NativeProcessProvider) respawn(mp *managedProcess) (bool, error) {
 		case <-ctx.Done():
 		}
 	}()
-	h, release, err := p.slugs.get().Lock(ctx, mp.slug)
+	// The respawn makes no runtime call that could hang, but it still takes
+	// the lock the bounded way every change the app makes on its own does.
+	_, h, release, err := p.slugs.get().LockWithin(ctx, mp.slug, heldChangeBound)
 	if err != nil {
 		return false, err
 	}
@@ -714,7 +731,8 @@ func (p *NativeProcessProvider) respawn(mp *managedProcess) (bool, error) {
 
 // respawnHeld is respawn under mp's service's lock, which h holds. It starts
 // nothing unless mp still owns the service: this provider still supervises
-// mp, and the registry wants it running with the pid mp last recorded. A
+// mp, and the registry wants it running as the process mp last recorded
+// (pid and creation time). A
 // Restart, Deploy or Start since the exit, in this process or another one,
 // has its own process running and recorded; starting another would run two.
 func (p *NativeProcessProvider) respawnHeld(h slughold.HeldSlug, mp *managedProcess) (bool, error) {
@@ -728,7 +746,7 @@ func (p *NativeProcessProvider) respawnHeld(h slughold.HeldSlug, mp *managedProc
 		return false, nil
 	}
 	e, ok := p.readRegistry().Entries[mp.slug]
-	if !ok || e.Desired == "stopped" || e.PID != mp.recordedPID() {
+	if !ok || e.Desired == "stopped" || identityOf(e) != mp.recordedIdentity() {
 		return false, nil
 	}
 	if err := p.startOnce(mp); err != nil {
@@ -1448,9 +1466,15 @@ func (p *NativeProcessProvider) persistRunning(mp *managedProcess, desc registry
 		pid = cmd.Process.Pid
 	}
 	exePath, createTime := p.processIdentity(pid)
+	// The entry as it is before this write: what it still names if the
+	// write fails, so the supervisor keeps owning the service and respawns
+	// its child after a crash, while a change elsewhere is still told apart.
+	prior := identityOf(p.readRegistry().Entries[mp.slug])
 	defer func() {
 		if err == nil {
-			mp.setRecorded(pid)
+			mp.setRecorded(procIdentity{pid: pid, created: createTime})
+		} else {
+			mp.setRecorded(prior)
 		}
 	}()
 	return p.mutateRegistry(func(reg *nativeRegistry) {
@@ -1491,7 +1515,7 @@ func (p *NativeProcessProvider) updatePID(mp *managedProcess) {
 			e.Desired = "running"
 		}
 	}); err == nil {
-		mp.setRecorded(pid)
+		mp.setRecorded(procIdentity{pid: pid, created: createTime})
 	} else {
 		// Non-fatal: the process IS running. Note it in the service's own log so the
 		// respawn still succeeds; List will re-derive liveness from the pid next tick.

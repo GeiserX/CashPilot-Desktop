@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
-	"strconv"
 	"testing"
 	"time"
 
@@ -22,18 +21,18 @@ func supervisedEarner(t *testing.T, p *NativeProcessProvider, slug string) (*man
 	if _, err := p.Deploy(context.Background(), slughold.MintForTest(slug), DeploySpec{Slug: slug, Service: svc, Env: stubEnv(filepath.Join(t.TempDir(), "marker"))}, nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	var pid int
+	// Read from the provider itself, not List: a test may make the registry
+	// unwritable, and List reads the registry.
+	var mp *managedProcess
 	if !waitFor(t, 5*time.Second, func() bool {
-		ci, ok := listEntry(t, p, slug)
-		pid, _ = strconv.Atoi(ci.ContainerID)
-		return ok && ci.Status == "running" && pid > 0
+		p.mu.Lock()
+		mp = p.procs[slug]
+		p.mu.Unlock()
+		return mp != nil && p.procAlive(mp)
 	}) {
 		t.Fatal("the earner never ran")
 	}
-	p.mu.Lock()
-	mp := p.procs[slug]
-	p.mu.Unlock()
-	return mp, pid
+	return mp, mp.getCmd().Process.Pid
 }
 
 func waitSupervisorEnd(t *testing.T, mp *managedProcess, what string) {
@@ -146,5 +145,91 @@ func TestTheSupervisorDoesNotDuplicateAStartInItsOwnProcess(t *testing.T) {
 	}
 	if e := p.readRegistry().Entries["held"]; e == nil || e.PID != started.getCmd().Process.Pid {
 		t.Fatalf("registry entry %+v, want the Start's pid %d", e, started.getCmd().Process.Pid)
+	}
+}
+
+// Another Desktop process restarted the service and the OS gave its new child
+// the old child's pid. The registry names that pid with the new process's
+// creation time, so the supervisor still sees a process it did not start,
+// and starts no second copy.
+func TestTheSupervisorTellsAReusedPidApart(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("the child is killed by Unix signal")
+	}
+	p := NewNativeProcessProvider(t.TempDir())
+	p.backoffMin = 10 * time.Millisecond
+	p.backoffMax = 40 * time.Millisecond
+	p.stopTimeout = 3 * time.Second
+	p.SetSlugLocks(slughold.New(filepath.Join(t.TempDir(), "locks")))
+	supervised, pid := supervisedEarner(t, p, "held")
+	t.Cleanup(func() { _ = p.Remove(context.Background(), slughold.MintForTest("held"), "held", RemoveOptions{}) })
+
+	_, release, err := p.slugs.get().Lock(context.Background(), "held")
+	if err != nil {
+		t.Fatal(err)
+	}
+	proc, err := os.FindProcess(pid)
+	if err != nil {
+		release()
+		t.Fatal(err)
+	}
+	_ = proc.Kill()
+	if !waitFor(t, 5*time.Second, func() bool { return !p.procAlive(supervised) }) {
+		release()
+		t.Fatal("the killed child still runs")
+	}
+	// The other process's write: the same pid, another process.
+	if err := p.mutateRegistry(func(reg *nativeRegistry) {
+		e := reg.Entries["held"]
+		e.CreateTime++
+		e.Desired = "running"
+	}); err != nil {
+		release()
+		t.Fatal(err)
+	}
+	release()
+
+	waitSupervisorEnd(t, supervised, "another process's restart under a reused pid")
+	if p.procAlive(supervised) {
+		t.Fatalf("the old supervisor runs a second copy (pid %d)", supervised.getCmd().Process.Pid)
+	}
+}
+
+// A redeploy whose registry write fails leaves the entry naming the child it
+// replaced. The new child is still this supervisor's: after a crash it is
+// respawned, not retired.
+func TestARedeployWhoseRegistryWriteFailedIsStillRespawned(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("the child is killed by Unix signal")
+	}
+	p := NewNativeProcessProvider(t.TempDir())
+	p.backoffMin = 10 * time.Millisecond
+	p.backoffMax = 40 * time.Millisecond
+	p.stopTimeout = 3 * time.Second
+	p.SetSlugLocks(slughold.New(filepath.Join(t.TempDir(), "locks")))
+	supervisedEarner(t, p, "held")
+	t.Cleanup(func() { _ = p.Remove(context.Background(), slughold.MintForTest("held"), "held", RemoveOptions{}) })
+
+	// Every registry write fails from here: its temp file is a folder.
+	if err := os.Mkdir(p.statePath+".tmp", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(p.statePath + ".tmp") })
+	mp, pid := supervisedEarner(t, p, "held")
+	proc, err := os.FindProcess(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = proc.Kill()
+	if !waitFor(t, 10*time.Second, func() bool {
+		c := mp.getCmd()
+		return c != nil && c.Process != nil && c.Process.Pid != pid && p.procAlive(mp)
+	}) {
+		select {
+		case <-mp.doneCh:
+			t.Fatal("the supervisor retired a child it started, because its registry write had failed")
+		default:
+			t.Fatal("the supervisor never respawned its child")
+		}
 	}
 }
