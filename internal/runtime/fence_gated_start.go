@@ -309,10 +309,16 @@ func (f *fence) startGated(ctx context.Context, cli fenceAPI) error {
 		}
 		// Only tried: the caller holds reconcileMu, which a deploy holding the
 		// service's lock may wait for. A service whose lock is taken is being
-		// changed, and the next reconcile looks at it again.
+		// changed, and the next reconcile looks at it again. A lock that fails
+		// is no holder: the node is not started and the failure is reported.
 		slug := c.Labels[LabelService]
 		h, release, err := locks.TryLock(slug)
+		if slughold.Busy(err) {
+			continue
+		}
 		if err != nil {
+			failed = append(failed, fmt.Sprintf("%s (%v)", containerLabel(c), err))
+			refused[containerLabel(c)] = true
 			continue
 		}
 		err = f.startWaiting(ctx, h, cli, slug, c.ID)

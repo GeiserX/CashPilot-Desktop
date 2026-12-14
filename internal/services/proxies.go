@@ -759,6 +759,7 @@ func (m *Manager) releaseCapped(ctx context.Context, id int64, d proxies.Definit
 	}
 	ownIP := detectOwnIP(ctx)
 	var started []string
+	var lockErrs []error
 	for _, c := range copies {
 		if !c.StoppedByCap || c.Tripped {
 			continue
@@ -768,7 +769,9 @@ func (m *Manager) releaseCapped(ctx context.Context, id int64, d proxies.Definit
 			continue
 		}
 		if lockErr != nil {
+			// The copy keeps its mark, and the caller hears it did not start.
 			m.store.RecordEvent(c.Slug, "proxied_start_error", lockErr.Error())
+			lockErrs = append(lockErrs, fmt.Errorf("%s: %w", c.Slug, lockErr))
 			continue
 		}
 		err := m.releaseCappedCopy(ctx, h, p, id, c.Slug, ownIP)
@@ -782,7 +785,7 @@ func (m *Manager) releaseCapped(ctx context.Context, id int64, d proxies.Definit
 		}
 		started = append(started, c.Slug)
 	}
-	return started, nil
+	return started, errors.Join(lockErrs...)
 }
 
 // errNotCapStopped is a copy that, read again under its lock, is no longer
@@ -1042,7 +1045,7 @@ func (m *Manager) clearCapMark(h HeldSlug, id int64, slug string) {
 }
 
 // noteTrip records that a copy's tunnel watchdog stopped it, once, under
-// slug's lock.
+// slug's lock, which h holds.
 func (m *Manager) noteTrip(h HeldSlug, id int64, slug string) {
 	if m.held(h, slug) != nil {
 		return
@@ -1069,14 +1072,23 @@ func (m *Manager) noteTrips(status []runtime.ProxiedCopy) {
 		}
 		for _, r := range records {
 			if r.ProxyID == c.ProxyID && r.Slug == c.Slug && !r.Tripped {
-				// A tick never waits for a lock: a busy service's trip is
-				// noted by the next status read.
-				if h, release, ok := m.tryLockSlug(c.Slug); ok {
-					m.noteTrip(h, c.ProxyID, c.Slug)
-					release()
-				}
+				m.noteTripLocked(c.ProxyID, c.Slug)
 			}
 		}
+	}
+}
+
+// noteTripLocked records a trip the status read saw under slug's lock, taken
+// only if nobody holds it now, with the copy's record read again there. A
+// busy service is recorded by the next tick.
+func (m *Manager) noteTripLocked(id int64, slug string) {
+	h, release, ok := m.tryLockSlug(slug)
+	if !ok {
+		return
+	}
+	defer release()
+	if r, found, err := m.copyRecord(id, slug); err == nil && found && !r.Tripped {
+		m.noteTrip(h, id, slug)
 	}
 }
 
