@@ -1304,8 +1304,11 @@ func (m *Manager) Refresh(ctx context.Context) ([]store.Deployment, error) {
 	}
 	readCtx, cancel := context.WithTimeout(ctx, refreshTimeout)
 	defer cancel()
-	listings, listed, err := m.collectListings(readCtx)
-	if !listed && err != nil {
+	// Any provider whose list failed or timed out aborts the refresh before a
+	// row is touched: a unit missing from a failed read is not a unit gone, so a
+	// partial listing must never reach dropMissing.
+	listings, _, err := m.collectListings(readCtx)
+	if err != nil {
 		return nil, err
 	}
 	again := false
@@ -1318,7 +1321,7 @@ func (m *Manager) Refresh(ctx context.Context) ([]store.Deployment, error) {
 		}
 	}
 	if again {
-		if listings, listed, err = m.collectListings(readCtx); !listed && err != nil {
+		if listings, _, err = m.collectListings(readCtx); err != nil {
 			return nil, err
 		}
 	}
