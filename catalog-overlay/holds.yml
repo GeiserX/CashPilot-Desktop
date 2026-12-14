@@ -1,0 +1,35 @@
+# Web files Desktop keeps at its own reviewed version until the web fix merges.
+# The held bytes live in hold/<path>. web_sha256 is the sha256 of the web file each
+# hold answers; when the web file changes, the sync stops. Then either the web fix
+# merged (drop the hold) or the web changed something else (rebuild the held file
+# on the new web file and update web_sha256). See README.md, "Holds".
+holds:
+  services/bandwidth/repocket.yml:
+    web_sha256: b11a86b42b27b2773e2fc966ed77b95dd2f29f2344e521298df02528f928ff96
+    pr: https://github.com/GeiserX/CashPilot/pull/1319
+    why: >
+      The pinned repocket/repocket 1.2.0 image reads RP_API_KEY alone. With only
+      RP_API_KEY set it starts its SDK and tries to register with that key; with
+      nothing set it exits with "RP_API_KEY is missing."; its binary has no
+      RP_EMAIL or "email" string; its Docker Hub page says it reads a single
+      credential. The web catalog still requires RP_EMAIL, added in CashPilot
+      d7816be1 (#83) for the older client of issue #82.
+  app/importers/sources.yml:
+    web_sha256: ba9f330264c0ff300202fea0c68c4eff9ae3c84bc2234324670bc0c22f042a84
+    pr: https://github.com/GeiserX/CashPilot/pull/1319
+    why: >
+      The import mapping must not map RP_EMAIL while the Repocket entry has no
+      such field. The old email is read as other_env, so an import ignores it.
+  services/bandwidth/bitping.yml:
+    web_sha256: 8a4c780be598e89e7c7a4f088630e7a14a983d53e087b5141d051b8a32b4855a
+    pr: https://github.com/GeiserX/CashPilot/pull/1321
+    why: >
+      bitpingd keeps its session in /root/.bitpingd, as Bitping's install guide
+      mounts it. The web catalog mounts /root/.bitping, so the session is lost on
+      every container recreate.
+  services/bandwidth/honeygain.yml:
+    web_sha256: e561161d4af2b16d4b164d263903d8b3f22bb4274d5af1897fe841721df76a09
+    pr: https://github.com/GeiserX/CashPilot/pull/1321
+    why: >
+      Honeygain pays PayPal and gift cards, not crypto. JumpTask turned its JMPT
+      token into fixed-rate credits on 2026-08-10. Everything else is the web file.
