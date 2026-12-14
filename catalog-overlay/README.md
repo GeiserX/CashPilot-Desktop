@@ -96,9 +96,6 @@ compares it, so an LF and a CRLF checkout give the same value. A plain
 | `guest.macos:` blocks on wipter, grass, teneo and theta-edge | `append/depin/*.yml` | How each app installs and signs in inside the macOS Secure VM (`docs/design/secure-macos-vm.md`). |
 | `guest.refused:` on honeygain, uprock, spide and noderr | `append/bandwidth/honeygain.yml`, `append/depin/uprock.yml`, `append/bandwidth/spide.yml`, `append/depin/noderr.yml` | Keeps an app out of every Secure VM: Honeygain and UpRock by their terms, Spide and Noderr because their apps are unsigned. |
 | `native:` and `guest:` schema documentation | `append/_schema.yml` | Documents the fields above. |
-| Repocket deploys with `RP_API_KEY` alone, and the import mapping reads no `RP_EMAIL` | `hold/services/bandwidth/repocket.yml`, `hold/app/importers/sources.yml` | The pinned 1.2.0 image reads `RP_API_KEY` alone. The web catalog still requires `RP_EMAIL`. Web fix: CashPilot #1319. |
-| Bitping mounts its volume at `/root/.bitpingd` | `hold/services/bandwidth/bitping.yml` | bitpingd keeps its session there. The web catalog mounts `/root/.bitping`, so a recreate loses the session. Web fix: CashPilot #1321. |
-| Honeygain pays PayPal and gift cards, not crypto | `hold/services/bandwidth/honeygain.yml` | JumpTask ended JMPT payouts on 2026-08-10. Web fix: CashPilot #1321. |
 
 ## Fields Desktop reads differently
 
