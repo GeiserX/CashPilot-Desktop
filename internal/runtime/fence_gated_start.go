@@ -362,12 +362,20 @@ func (f *fence) pinHeld(ctx context.Context, h slughold.HeldSlug, cli fenceAPI, 
 // change there.
 var ownChangeBeforeHold = func(change, slug string) {}
 
+// MaxStopGrace is the longest stop grace a catalog service may ask for
+// (stop_timeout). A test of the catalog holds every entry to it.
+const MaxStopGrace = 10 * time.Minute
+
 // heldChangeBound bounds a change the provider makes on its own under a
-// service's lock: the fence's and the staged sweep's. The Docker client has
-// no deadline of its own, and every change of the service in every Desktop
-// process waits for that lock, so a daemon that stops answering must not
-// keep it. It is longer than any stop grace period a node asks for.
-var heldChangeBound = 5 * time.Minute
+// service's lock: the fence's, the status read's and the sweeps'. The Docker
+// client has no deadline of its own, and every change of the service in every
+// Desktop process waits for that lock, so a daemon that stops answering must
+// not keep it. A stop may take the service's whole grace, so the bound is two
+// minutes beyond the longest one.
+var heldChangeBound = 2*time.Minute + MaxStopGrace
+
+// HeldChangeBound is heldChangeBound, for the catalog's test.
+func HeldChangeBound() time.Duration { return heldChangeBound }
 
 // tryHold takes slug's lock for change, one the provider makes on its own,
 // only if nobody holds it now. The fence runs under reconcileMu, which a
