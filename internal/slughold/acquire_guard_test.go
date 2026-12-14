@@ -85,7 +85,8 @@ func (sc *scanner) bareLocks(t *testing.T, path string, files []*ast.File, cgo b
 			return false
 		}
 		first := sig.Results().At(0).Type()
-		if m, ok := first.(*types.Map); ok {
+		// A map of tokens (LockAll), also behind an alias of the map type.
+		if m, ok := types.Unalias(first).(*types.Map); ok {
 			first = m.Elem()
 		}
 		return isHeldSlug(first)
@@ -264,7 +265,11 @@ func bounded(ctx context.Context) {
 func TestTheLockScanFindsALockThroughAnotherPackage(t *testing.T) {
 	const lib = `package plantedlib
 
-import "github.com/GeiserX/CashPilot-Desktop/internal/slughold"
+import (
+	"context"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
+)
 
 type ExportedLocker interface {
 	TryLock(slug string) (slughold.HeldSlug, func(), error)
@@ -275,10 +280,22 @@ type Token = slughold.HeldSlug
 type AliasLocker interface {
 	TryLock(slug string) (Token, func(), error)
 }
+
+type TokenMap = map[string]slughold.HeldSlug
+
+type AliasMapLocker interface {
+	LockAll(ctx context.Context, slugs []string) (TokenMap, func(), error)
+}
 `
 	const src = `package plantedcross
 
-import "example.com/plantedlib"
+import (
+	"context"
+
+	"example.com/plantedlib"
+)
+
+func viaAliasMap(ctx context.Context, x plantedlib.AliasMapLocker) { _, release, _ := x.LockAll(ctx, nil); release() }
 
 func viaOtherPackage(x plantedlib.ExportedLocker) { _, release, _ := x.TryLock("a"); release() }
 
@@ -290,12 +307,12 @@ func viaOtherAlias(x plantedlib.AliasLocker) { _, release, _ := x.TryLock("a"); 
 		t.Fatal(err)
 	}
 	found := sc.bareLocks(t, "example.com/plantedcross", []*ast.File{f}, false)
-	for _, w := range []string{"example.com/plantedcross.viaOtherPackage", "example.com/plantedcross.viaOtherAlias"} {
+	for _, w := range []string{"example.com/plantedcross.viaOtherPackage", "example.com/plantedcross.viaOtherAlias", "example.com/plantedcross.viaAliasMap"} {
 		if len(found[w]) != 1 {
 			t.Errorf("the scan found %d bare locks in %s, want 1: %v", len(found[w]), w, found)
 		}
 	}
-	if len(found) != 2 {
-		t.Errorf("the scan found bare locks in %d functions, want 2: %v", len(found), found)
+	if len(found) != 3 {
+		t.Errorf("the scan found bare locks in %d functions, want 3: %v", len(found), found)
 	}
 }
