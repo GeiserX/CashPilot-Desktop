@@ -86,6 +86,9 @@ type NativeProcessProvider struct {
 	baseDir   string
 	statePath string
 
+	// slugs is the Locker the supervisor's respawn takes (SetSlugLocks).
+	slugs slugLocks
+
 	// httpClient downloads binaries; overridable in tests. The HTTPS scheme is
 	// enforced before any request regardless of the client.
 	httpClient *http.Client
@@ -647,7 +650,8 @@ func (p *NativeProcessProvider) supervise(mp *managedProcess) {
 		} else {
 			backoff = p.backoffMax
 		}
-		if err := p.startOnce(mp); err != nil {
+		respawned, err := p.respawn(mp)
+		if err != nil {
 			if mp.isStopping() {
 				return
 			}
@@ -656,12 +660,73 @@ func (p *NativeProcessProvider) supervise(mp *managedProcess) {
 			mp.setCmd(nil)
 			continue
 		}
-		p.updatePID(mp)
+		if !respawned {
+			p.retire(mp)
+			return
+		}
 		// The earner is running again after an unexpected exit — a native respawn,
 		// recorded as "restarted" (the same event Manager.Restart uses) so it lands in
 		// the restart tally that feeds HealthScores and the health badge.
 		p.emit(mp.slug, "restarted", "native supervisor respawn")
 	}
+}
+
+// respawn starts mp again after an exit nobody asked for, under its service's
+// lock: the lock every change of the service takes, in this Desktop process
+// and in another one on the same data folder. The registry is read again
+// there first. Another process's Stop of this service signals the child and
+// records it stopped under that lock, and the child's exit is no crash then:
+// respawn starts nothing, and reports false. The wait for the lock ends when
+// this process stops the child itself (stopCh).
+func (p *NativeProcessProvider) respawn(mp *managedProcess) (bool, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		select {
+		case <-mp.stopCh:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	h, release, err := p.slugs.get().Lock(ctx, mp.slug)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	return p.respawnHeld(h, mp)
+}
+
+// respawnHeld is respawn under mp's service's lock, which h holds.
+func (p *NativeProcessProvider) respawnHeld(h slughold.HeldSlug, mp *managedProcess) (bool, error) {
+	if err := slughold.Verify(h, mp.slug); err != nil {
+		return false, err
+	}
+	if e, ok := p.readRegistry().Entries[mp.slug]; !ok || e.Desired == "stopped" {
+		return false, nil
+	}
+	if err := p.startOnce(mp); err != nil {
+		return false, err
+	}
+	p.updatePID(mp)
+	return true, nil
+}
+
+// retire ends mp's supervision when its service was stopped or removed
+// elsewhere: its log is closed, and it leaves the processes this provider
+// owns, so a later Start launches a fresh one.
+func (p *NativeProcessProvider) retire(mp *managedProcess) {
+	p.mu.Lock()
+	if p.procs[mp.slug] == mp {
+		delete(p.procs, mp.slug)
+	}
+	p.mu.Unlock()
+	_ = mp.log.Close()
+}
+
+// SetSlugLocks makes the supervisor's respawns take the services' locks of l.
+// services.Manager.Register calls it with its own Locker.
+func (p *NativeProcessProvider) SetSlugLocks(l *slughold.Locker) {
+	p.slugs.l.Store(l)
 }
 
 // graceFor is how long a native child gets between SIGTERM and SIGKILL: the grace
