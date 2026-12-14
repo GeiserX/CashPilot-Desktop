@@ -1,6 +1,7 @@
 # Web files Desktop keeps at its own reviewed version until the web fix merges.
 # The held bytes live in hold/<path>. web_sha256 is the sha256 of the web file each
-# hold answers; when the web file changes, the sync stops. Then either the web fix
+# hold answers, with CRLF read as LF (go run ./cmd/catalogsync -hold-sha <file>);
+# when the web file changes, the sync stops. Then either the web fix
 # merged (drop the hold) or the web changed something else (rebuild the held file
 # on the new web file and update web_sha256). See README.md, "Holds".
 holds:

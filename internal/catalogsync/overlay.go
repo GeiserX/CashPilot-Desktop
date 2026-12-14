@@ -180,6 +180,14 @@ func loadHolds(dir string, ov *Overlay) error {
 	return nil
 }
 
+// HoldSHA256 is the web_sha256 a hold records for a web file: the sha256 of its bytes
+// with CRLF turned into LF, as ApplyHolds compares it. An LF checkout and a CRLF
+// checkout of the same file give the same hash.
+func HoldSHA256(body []byte) string {
+	sum := sha256.Sum256(NormaliseEOL(body))
+	return hex.EncodeToString(sum[:])
+}
+
 // ApplyHolds swaps each held web file for Desktop's version, in place. web is keyed
 // by the path in the web repository. It fails, naming every hold at fault, when:
 //
@@ -202,8 +210,7 @@ func ApplyHolds(web map[string][]byte, holds map[string]Hold) error {
 			continue
 		}
 		body = NormaliseEOL(body)
-		sum := sha256.Sum256(body)
-		if got := hex.EncodeToString(sum[:]); got != strings.ToLower(h.WebSHA256) {
+		if got := HoldSHA256(body); got != strings.ToLower(h.WebSHA256) {
 			problems = append(problems, fmt.Sprintf("%s: the web file changed since the hold (sha256 %s, hold answers %s). If %s merged, drop the hold; otherwise rebuild the held file on the new web file and update web_sha256", p, got, h.WebSHA256, h.PR))
 			continue
 		}

@@ -536,3 +536,26 @@ func TestLoadOverlayRefusesAHoldWithoutItsOtherHalf(t *testing.T) {
 		t.Errorf("a hold without a full sha256: got %v", err)
 	}
 }
+
+// THE RULE: web_sha256 is the hash of the web file with CRLF read as LF, so a hold
+// recorded from a CRLF checkout (core.autocrlf=true) and one recorded from an LF
+// checkout are the same hold, and both pass against either checkout.
+func TestHoldHashIgnoresLineEndings(t *testing.T) {
+	const path = "services/bandwidth/example.yml"
+	lf := liveEntry
+	crlf := strings.ReplaceAll(liveEntry, "\n", "\r\n")
+	if HoldSHA256([]byte(lf)) != HoldSHA256([]byte(crlf)) {
+		t.Fatalf("LF and CRLF copies hash differently: %s vs %s", HoldSHA256([]byte(lf)), HoldSHA256([]byte(crlf)))
+	}
+	for recordedFrom, body := range map[string]string{"LF": lf, "CRLF": crlf} {
+		ov, err := LoadOverlay(holdOverlay(t, path, HoldSHA256([]byte(body)), liveEntry+"notes: held\n"))
+		if err != nil {
+			t.Fatalf("LoadOverlay: %v", err)
+		}
+		for checkout, web := range map[string]string{"LF": lf, "CRLF": crlf} {
+			if err := ApplyHolds(map[string][]byte{path: []byte(web)}, ov.Holds); err != nil {
+				t.Errorf("hold recorded from %s, %s checkout: %v", recordedFrom, checkout, err)
+			}
+		}
+	}
+}

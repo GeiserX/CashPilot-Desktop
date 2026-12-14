@@ -441,3 +441,38 @@ func TestHoldsApplyToEntriesAndSingles(t *testing.T) {
 		t.Fatalf("a hold on a changed web file passed: %v", err)
 	}
 }
+
+// THE RULE: turning a single off (-sources "") turns its hold off too. A hold only
+// answers a file the sync vendors; an enabled single whose web file is missing is
+// still refused.
+func TestHoldOnADisabledSingleIsLeftOut(t *testing.T) {
+	const mapping = "tools: {money4band: {}}\n"
+	shaOf := func(s string) string {
+		sum := sha256.Sum256([]byte(s))
+		return hex.EncodeToString(sum[:])
+	}
+	overlay := writeCatalog(t, t.TempDir(), map[string]string{
+		"holds.yml":                      "holds:\n  app/importers/sources.yml: {web_sha256: " + shaOf(mapping) + ", pr: p1}\n",
+		"hold/app/importers/sources.yml": "tools: {money4band: {held: true}}\n",
+	})
+	src := webCheckout(t, upstreamEntry)
+	writeCatalog(t, src, map[string]string{"app/importers/sources.yml": mapping})
+	out := t.TempDir()
+	oldP, oldS := procnetPath, sourcesPath
+	defer func() { procnetPath, sourcesPath = oldP, oldS }()
+
+	procnetPath, sourcesPath = "", ""
+	if err := run(src, "main", out, overlay, false); err != nil {
+		t.Fatalf("sync with -sources \"\": %v", err)
+	}
+	if err := run(src, "main", out, overlay, true); err != nil {
+		t.Fatalf("-check with -sources \"\": %v", err)
+	}
+
+	sourcesPath = filepath.Join(t.TempDir(), "sources.yml")
+	bare := webCheckout(t, upstreamEntry) // no app/importers/sources.yml
+	err := run(bare, "main", out, overlay, true)
+	if err == nil || !strings.Contains(err.Error(), "no such file") {
+		t.Fatalf("an enabled single with no web file: got %v; want the missing-file refusal", err)
+	}
+}

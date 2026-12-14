@@ -82,7 +82,10 @@ web file it answers. The sync fails when:
 - the web file is gone, or a held file and its declaration do not match.
 
 To rebuild a hold, start from the web file, re-apply the fix, and take
-`shasum -a 256 <web checkout>/<path>` as the new `web_sha256`.
+`go run ./cmd/catalogsync -hold-sha <web checkout>/<path>` as the new `web_sha256`.
+The hash is over the file with CRLF line endings turned into LF, as the sync
+compares it, so an LF and a CRLF checkout give the same value. A plain
+`shasum -a 256` of a CRLF checkout gives a value the sync rejects.
 
 ## Declared deltas, today
 
