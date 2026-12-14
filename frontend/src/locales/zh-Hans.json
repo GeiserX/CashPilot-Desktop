@@ -1163,6 +1163,7 @@
   "go.runtime.native.notDeployed": "原生服务 {slug} 未部署",
   "go.runtime.native.binaryMissing": "{slug} 的原生程序缺失；请重新部署",
   "go.runtime.native.notRunning": "原生服务 {slug} 未在运行",
+  "go.runtime.native.registryUnreadable": "CashPilotClub Desktop 无法读取其程序列表 {path}（{error}）。请退出 CashPilotClub Desktop，将该文件移到别处，然后重新打开应用并重新部署你的程序。",
   "go.runtime.drift.missingCaps": "缺少目录现在授予的 {caps}；创建容器时没有包含{n, plural, other {它们}}",
   "go.runtime.drift.extraCaps": "仍拥有目录不再授予的 {caps}",
   "go.runtime.drift.missingDevice": "缺少目录现在传入的设备 {devices}",
