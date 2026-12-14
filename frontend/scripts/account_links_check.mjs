@@ -146,10 +146,14 @@ const states = [
 
 for (const { label, inUse, snapshot, expectRef } of states) {
   const ref = renderAll(referralProvider, inUse, snapshot(referralProvider.slug));
-  const refDeviceUrl = "https://fixture-ref.example.com/device/DEV42";
+  // The device link must be exactly the fixture's address: parsed, not matched as text.
+  const isRefDeviceUrl = (raw) => {
+    const url = new URL(raw);
+    return url.protocol === "https:" && url.hostname === "fixture-ref.example.com" && url.pathname === "/device/DEV42" && url.search === "" && url.hash === "";
+  };
   check(`referral (${label}) wizard dashboardUrl`, ref.setupHtml.includes(`data-url="${referralProvider.cashout.dashboardUrl}"`) === expectRef, ref.setupHtml.slice(0, 200));
   check(`referral (${label}) dailyReward url`, ref.rewardHtml.includes(`data-url="${referralProvider.dailyReward.url}"`) === expectRef, ref.rewardHtml.slice(0, 200));
-  check(`referral (${label}) deviceLink url`, (ref.deviceText.match(/https?:\/\/[^\s"'<>]+/g) ?? []).includes(refDeviceUrl) === expectRef, ref.deviceText);
+  check(`referral (${label}) deviceLink url`, (ref.deviceText.match(/https?:\/\/[^\s"'<>]+/g) ?? []).some(isRefDeviceUrl) === expectRef, ref.deviceText);
   check(`referral (${label}) attention supportUrl`, ref.attentionHtml.includes(`data-url="${referralProvider.supportUrl}"`) === expectRef, ref.attentionHtml.slice(0, 200));
   check(`referral (${label}) reminders item url`, ref.remindersHtml.includes(`data-url="${referralProvider.cashout.dashboardUrl}"`) === expectRef, ref.remindersHtml.slice(0, 200));
 
