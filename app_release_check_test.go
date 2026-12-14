@@ -311,3 +311,32 @@ func TestServerOnlyReleaseShowsNoNotice(t *testing.T) {
 		t.Fatalf("v4.0.0 fired %d announce events; want 1", events)
 	}
 }
+
+// A server-only release published after a Desktop one is unknown, not "nothing
+// new": the Desktop release the user was told about stays on screen.
+func TestServerOnlyReleaseKeepsTheDesktopNotice(t *testing.T) {
+	app, stub, now := releaseCheckUnderTest(t, "v4.0.0")
+	stub.assets = `[{"name":"CashPilot-Desktop-darwin-arm64.zip"}]`
+	events := 0
+	announceRelease = func(*App) { events++ }
+
+	app.runReleaseCheck(context.Background())
+	if n := notice(t, app); n == nil || n.Version != "4.0.0" {
+		t.Fatalf("v4.0.0 with a Desktop asset showed %+v; want 4.0.0", n)
+	}
+
+	stub.mu.Lock()
+	stub.tag = "v4.0.1"
+	stub.assets = `[{"name":"CashPilot-server-linux-amd64.tar.gz"}]`
+	stub.mu.Unlock()
+	*now = now.Add(25 * time.Hour)
+	app.runReleaseCheck(context.Background())
+
+	n := notice(t, app)
+	if n == nil || n.Version != "4.0.0" || n.URL != "https://github.com/GeiserX/CashPilot/releases/tag/v4.0.0" {
+		t.Fatalf("server-only v4.0.1 after v4.0.0 showed %+v; want the 4.0.0 notice kept", n)
+	}
+	if events != 1 {
+		t.Fatalf("server-only v4.0.1 fired %d announce events in total; want 1", events)
+	}
+}

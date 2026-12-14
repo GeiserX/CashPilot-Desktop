@@ -11,6 +11,7 @@ package releasecheck
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -46,6 +47,11 @@ const maxBody = 1 << 20
 // no suffix. A pre-release tag such as v2.4.0-rc1 never matches.
 var tagPattern = regexp.MustCompile(`^v(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$`)
 
+// ErrNoDesktopBuild is returned for a published release that carries no
+// CashPilot-Desktop-* asset, such as a server-only release. It means "unknown",
+// not "nothing new": the caller keeps the release it saw before.
+var ErrNoDesktopBuild = errors.New("releasecheck: release carries no Desktop build")
+
 // Release is the newest published release: its tag and the page that says
 // what changed.
 type Release struct {
@@ -55,7 +61,8 @@ type Release struct {
 
 // Parse reads GitHub's answer. It refuses a draft, a pre-release and any tag
 // that is not a plain vX.Y.Z. A published release with no CashPilot-Desktop-*
-// asset is treated as no Desktop update (empty Release, nil error). A release
+// asset returns ErrNoDesktopBuild, so a server-only release never replaces a
+// Desktop release the user was already told about. A release
 // page outside GeiserX/CashPilot's releases is replaced by the tag's own page,
 // because the window opens the link as it is.
 func Parse(body []byte) (Release, error) {
@@ -85,7 +92,7 @@ func Parse(body []byte) (Release, error) {
 		}
 	}
 	if !hasDesktop {
-		return Release{}, nil
+		return Release{}, ErrNoDesktopBuild
 	}
 	return Release{Tag: raw.TagName, URL: PageURL(raw.TagName, raw.HTMLURL)}, nil
 }

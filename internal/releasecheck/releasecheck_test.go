@@ -2,6 +2,7 @@ package releasecheck
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -184,31 +185,30 @@ func TestFetchUpdateDetection(t *testing.T) {
 		status      int
 		body        string
 		wantErr     bool
+		wantNoBuild bool
 		wantUpdate  bool
 		wantRelease Release
 	}{
 		{
-			name:    "server-only v3.7.0 without desktop assets reports no update",
+			name:    "server-only v3.7.0 without desktop assets is unknown, not an update",
 			current: "2.3.0",
 			status:  http.StatusOK,
 			body: `{"tag_name":"v3.7.0","html_url":"https://github.com/GeiserX/CashPilot/releases/tag/v3.7.0",` +
 				`"assets":[{"name":"CashPilot-server-linux-amd64.tar.gz"},{"name":"SHA256SUMS"}]}`,
-			wantUpdate:  false,
-			wantRelease: Release{},
+			wantNoBuild: true,
 		},
 		{
-			name:    "server-only v3.7.0 with empty assets reports no update",
-			current: "2.3.0",
-			status:  http.StatusOK,
-			body:    `{"tag_name":"v3.7.0","html_url":"https://github.com/GeiserX/CashPilot/releases/tag/v3.7.0","assets":[]}`,
-			wantUpdate:  false,
-			wantRelease: Release{},
+			name:        "server-only v3.7.0 with empty assets is unknown, not an update",
+			current:     "2.3.0",
+			status:      http.StatusOK,
+			body:        `{"tag_name":"v3.7.0","html_url":"https://github.com/GeiserX/CashPilot/releases/tag/v3.7.0","assets":[]}`,
+			wantNoBuild: true,
 		},
 		{
-			name:    "v4.0.0 with desktop assets for all platforms detects update",
-			current: "2.3.0",
-			status:  http.StatusOK,
-			body:    `{"tag_name":"v4.0.0","html_url":"https://github.com/GeiserX/CashPilot/releases/tag/v4.0.0","assets":` + allPlatformAssets + `}`,
+			name:       "v4.0.0 with desktop assets for all platforms detects update",
+			current:    "2.3.0",
+			status:     http.StatusOK,
+			body:       `{"tag_name":"v4.0.0","html_url":"https://github.com/GeiserX/CashPilot/releases/tag/v4.0.0","assets":` + allPlatformAssets + `}`,
 			wantUpdate: true,
 			wantRelease: Release{
 				Tag: "v4.0.0",
@@ -216,10 +216,10 @@ func TestFetchUpdateDetection(t *testing.T) {
 			},
 		},
 		{
-			name:    "v4.0.0 with desktop asset only for another platform opens release page",
-			current: "2.3.0",
-			status:  http.StatusOK,
-			body:    `{"tag_name":"v4.0.0","html_url":"https://github.com/GeiserX/CashPilot/releases/tag/v4.0.0","assets":` + otherPlatformAsset + `}`,
+			name:       "v4.0.0 with desktop asset only for another platform opens release page",
+			current:    "2.3.0",
+			status:     http.StatusOK,
+			body:       `{"tag_name":"v4.0.0","html_url":"https://github.com/GeiserX/CashPilot/releases/tag/v4.0.0","assets":` + otherPlatformAsset + `}`,
 			wantUpdate: true,
 			wantRelease: Release{
 				Tag: "v4.0.0",
@@ -227,10 +227,10 @@ func TestFetchUpdateDetection(t *testing.T) {
 			},
 		},
 		{
-			name:    "same version with desktop assets reports no update",
-			current: "2.3.0",
-			status:  http.StatusOK,
-			body:    `{"tag_name":"v2.3.0","html_url":"https://github.com/GeiserX/CashPilot/releases/tag/v2.3.0","assets":` + allPlatformAssets + `}`,
+			name:       "same version with desktop assets reports no update",
+			current:    "2.3.0",
+			status:     http.StatusOK,
+			body:       `{"tag_name":"v2.3.0","html_url":"https://github.com/GeiserX/CashPilot/releases/tag/v2.3.0","assets":` + allPlatformAssets + `}`,
 			wantUpdate: false,
 			wantRelease: Release{
 				Tag: "v2.3.0",
@@ -238,10 +238,10 @@ func TestFetchUpdateDetection(t *testing.T) {
 			},
 		},
 		{
-			name:    "older version with desktop assets reports no update",
-			current: "2.3.0",
-			status:  http.StatusOK,
-			body:    `{"tag_name":"v2.2.0","html_url":"https://github.com/GeiserX/CashPilot/releases/tag/v2.2.0","assets":` + allPlatformAssets + `}`,
+			name:       "older version with desktop assets reports no update",
+			current:    "2.3.0",
+			status:     http.StatusOK,
+			body:       `{"tag_name":"v2.2.0","html_url":"https://github.com/GeiserX/CashPilot/releases/tag/v2.2.0","assets":` + allPlatformAssets + `}`,
 			wantUpdate: false,
 			wantRelease: Release{
 				Tag: "v2.2.0",
@@ -274,6 +274,12 @@ func TestFetchUpdateDetection(t *testing.T) {
 			defer srv.Close()
 
 			got, err := Fetch(context.Background(), srv.Client(), srv.URL)
+			if c.wantNoBuild {
+				if !errors.Is(err, ErrNoDesktopBuild) {
+					t.Fatalf("Fetch = %+v, %v; want ErrNoDesktopBuild", got, err)
+				}
+				return
+			}
 			if c.wantErr {
 				if err == nil {
 					t.Fatalf("Fetch = %+v, nil; want error", got)
