@@ -37,7 +37,7 @@ func TestALockThatCannotBeTakenRefusesTheChange(t *testing.T) {
 			if os.Geteuid() == 0 {
 				t.Skip("root opens any file")
 			}
-			path := p.a.slugLockPath("example")
+			path := p.a.Locks().Path("example")
 			if err := os.WriteFile(path, nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -137,7 +137,7 @@ func TestHoldSlugsThatCannotTakeALockHoldsNone(t *testing.T) {
 	}
 	restore()
 	for _, m := range []*Manager{p.a, p.b} {
-		release, err := m.lockSlug("example", false)
+		_, release, err := m.Locks().TryLock("example")
 		if err != nil {
 			t.Fatalf("example stayed held: %v", err)
 		}

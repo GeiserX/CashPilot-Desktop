@@ -60,6 +60,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/proxies"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
@@ -1700,33 +1701,30 @@ func proxiedStatus(ctx context.Context, d tunnelDocker) ([]ProxiedCopy, error) {
 	return readProxied(ctx, d, true)
 }
 
-// readProxied lists the proxied copies. With act it also sweeps stale test tunnels
-// and starts or restarts an earner whose tunnel is ready (earnerAction); without
-// it, it only reads.
+// readProxied is readProxiedUnder with locks of this process alone.
 func readProxied(ctx context.Context, d tunnelDocker, act bool) ([]ProxiedCopy, error) {
-	if act {
-		sweepTestTunnels(ctx, d, time.Now())
-	}
-	proxiedSwap.Lock()
-	defer proxiedSwap.Unlock()
-	found, err := d.list(ctx, LabelManaged+"=true", LabelRuntime+"="+desktopRuntime, LabelProxy)
-	if err != nil {
-		return nil, err
-	}
-	type key struct {
-		slug string
-		id   int64
-	}
-	pairs := map[key]map[string]container.Summary{}
+	return readProxiedUnder(ctx, d, act, slughold.New(""))
+}
+
+// copyKey names one proxied copy: its service and its proxy.
+type copyKey struct {
+	slug string
+	id   int64
+}
+
+// proxiedPairs groups the containers of proxied copies by copy, as "earner"
+// and "tunnel". A staged tunnel is not part of a copy until it is promoted.
+func proxiedPairs(found []container.Summary) map[copyKey]map[string]container.Summary {
+	pairs := map[copyKey]map[string]container.Summary{}
 	for _, c := range found {
 		if !IsDesktopContainer(c.Labels) || strings.HasSuffix(summaryName(c), stagedSuffix) {
-			continue // a staged tunnel is not part of a copy until it is promoted
+			continue
 		}
 		id, err := strconv.ParseInt(c.Labels[LabelProxy], 10, 64)
 		if err != nil {
 			continue
 		}
-		k := key{c.Labels[LabelService], id}
+		k := copyKey{c.Labels[LabelService], id}
 		role := "earner"
 		if c.Labels[LabelRole] == RoleTunnel {
 			role = "tunnel"
@@ -1736,7 +1734,30 @@ func readProxied(ctx context.Context, d tunnelDocker, act bool) ([]ProxiedCopy, 
 		}
 		pairs[k][role] = c
 	}
-	keys := make([]key, 0, len(pairs))
+	return pairs
+}
+
+// readProxiedUnder lists the proxied copies. With act it also sweeps stale test tunnels
+// and starts or restarts an earner whose tunnel is ready (earnerAction), and stops
+// a copy whose gate is down; without it, it only reads.
+//
+// Each of those changes runs under the copy's service's lock, taken from locks
+// only if nobody holds it now: a change of the service in this Desktop process
+// or another one may be stopping, replacing or removing the copy, and its pair
+// is read again under the lock before anything is done. A copy whose lock is
+// taken is only read, and the next pass acts on it.
+func readProxiedUnder(ctx context.Context, d tunnelDocker, act bool, locks *slughold.Locker) ([]ProxiedCopy, error) {
+	if act {
+		sweepTestTunnels(ctx, d, time.Now())
+	}
+	proxiedSwap.Lock()
+	defer proxiedSwap.Unlock()
+	found, err := d.list(ctx, LabelManaged+"=true", LabelRuntime+"="+desktopRuntime, LabelProxy)
+	if err != nil {
+		return nil, err
+	}
+	pairs := proxiedPairs(found)
+	keys := make([]copyKey, 0, len(pairs))
 	for k := range pairs {
 		keys = append(keys, k)
 	}
@@ -1748,24 +1769,69 @@ func readProxied(ctx context.Context, d tunnelDocker, act bool) ([]ProxiedCopy, 
 	})
 	out := make([]ProxiedCopy, 0, len(keys))
 	for _, k := range keys {
-		pair := pairs[k]
-		cp := ProxiedCopy{Slug: k.slug, ProxyID: k.id, Name: proxiedName(k.slug, k.id), Status: "missing", TunnelStatus: "missing"}
-		earner, hasEarner := pair["earner"]
-		tunnel, hasTunnel := pair["tunnel"]
-		var tunnelIns, earnerIns container.InspectResponse
-		if hasTunnel {
-			cp.TunnelStatus = string(tunnel.State)
-			cp.TunnelContainerID = tunnel.ID
-			if ins, ok, err := d.inspect(ctx, tunnel.ID); err == nil && ok {
-				tunnelIns = ins
-				cp.TunnelStartedAt = startedAt(ins)
-				cp.AppStarts = ins.HostConfig == nil || ins.HostConfig.RestartPolicy.Name == "" || ins.HostConfig.RestartPolicy.Name == "no"
-				cp.Isolated = gateTag(&ins) != ""
-				cp.Tripped = tunnelTripped(ctx, d, &ins)
-				// An inner whose gate is down has no way out and its ready file stays:
-				// it is stopped, with its earner, and the app's next pass starts both
-				// on a new gate. A gate that tripped holds them instead.
-				if act && cp.Isolated && cp.TunnelStatus == "running" && !gateRunning(ctx, d, gateTag(&ins)) {
+		cp, wants := readCopy(ctx, d, k, pairs[k], act)
+		if act && wants {
+			if h, release, err := locks.TryLock(k.slug); err == nil {
+				if acted, ok := actOnCopy(ctx, h, locks, d, k); ok {
+					cp = acted
+				}
+				release()
+			}
+		}
+		out = append(out, cp)
+	}
+	return out, nil
+}
+
+// actOnCopy reads copy k again under its service's lock, which h holds, and
+// makes the change the read calls for (readProxiedUnder). ok is false when the
+// copy is gone or cannot be read now.
+func actOnCopy(ctx context.Context, h slughold.HeldSlug, locks *slughold.Locker, d tunnelDocker, k copyKey) (ProxiedCopy, bool) {
+	if locks.Check(h, k.slug) != nil {
+		return ProxiedCopy{}, false
+	}
+	found, err := d.list(ctx, LabelManaged+"=true", LabelRuntime+"="+desktopRuntime, LabelProxy+"="+strconv.FormatInt(k.id, 10), LabelService+"="+k.slug)
+	if err != nil {
+		return ProxiedCopy{}, false
+	}
+	pair, ok := proxiedPairs(found)[k]
+	if !ok {
+		return ProxiedCopy{}, false
+	}
+	cp, _ := copyStatus(ctx, d, k, pair, true, true)
+	return cp, true
+}
+
+// readCopy is copyStatus without its changes, and whether it would make one.
+// With status it reads as the status pass does (ProxiedStatus).
+func readCopy(ctx context.Context, d tunnelDocker, k copyKey, pair map[string]container.Summary, status bool) (ProxiedCopy, bool) {
+	return copyStatus(ctx, d, k, pair, status, false)
+}
+
+// copyStatus is the status of copy k from its pair, and whether the status
+// calls for a change. With status it reads as the status pass does: an
+// isolated earner whose tunnel is down counts as stopped. With act it also
+// makes the change: the caller holds the service's lock.
+func copyStatus(ctx context.Context, d tunnelDocker, k copyKey, pair map[string]container.Summary, status, act bool) (cp ProxiedCopy, wants bool) {
+	cp = ProxiedCopy{Slug: k.slug, ProxyID: k.id, Name: proxiedName(k.slug, k.id), Status: "missing", TunnelStatus: "missing"}
+	earner, hasEarner := pair["earner"]
+	tunnel, hasTunnel := pair["tunnel"]
+	var tunnelIns, earnerIns container.InspectResponse
+	if hasTunnel {
+		cp.TunnelStatus = string(tunnel.State)
+		cp.TunnelContainerID = tunnel.ID
+		if ins, ok, err := d.inspect(ctx, tunnel.ID); err == nil && ok {
+			tunnelIns = ins
+			cp.TunnelStartedAt = startedAt(ins)
+			cp.AppStarts = ins.HostConfig == nil || ins.HostConfig.RestartPolicy.Name == "" || ins.HostConfig.RestartPolicy.Name == "no"
+			cp.Isolated = gateTag(&ins) != ""
+			cp.Tripped = tunnelTripped(ctx, d, &ins)
+			// An inner whose gate is down has no way out and its ready file stays:
+			// it is stopped, with its earner, and the app's next pass starts both
+			// on a new gate. A gate that tripped holds them instead.
+			if cp.Isolated && cp.TunnelStatus == "running" && !gateRunning(ctx, d, gateTag(&ins)) {
+				wants = true
+				if act {
 					if hasEarner {
 						_ = d.stop(ctx, earner.ID, stopTimeoutOr(nil, 0))
 					}
@@ -1774,45 +1840,45 @@ func readProxied(ctx context.Context, d tunnelDocker, act bool) ([]ProxiedCopy, 
 					}
 				}
 			}
-			if cp.TunnelStatus == "running" {
-				if out, err := d.readFile(ctx, tunnel.ID, tunnelReadyFile); err == nil {
-					if e, ok := parseReady(out); ok {
-						cp.ExitIP, cp.ExitCountry = e.IP, e.Country
-					}
+		}
+		if cp.TunnelStatus == "running" {
+			if out, err := d.readFile(ctx, tunnel.ID, tunnelReadyFile); err == nil {
+				if e, ok := parseReady(out); ok {
+					cp.ExitIP, cp.ExitCountry = e.IP, e.Country
 				}
-				// Traffic is the sidecar's: the earner has no interface of its own, so
-				// every byte it moves crosses the sidecar's eth0.
-				cp.NetRxBytes, cp.NetTxBytes = d.netCounters(ctx, tunnel.ID)
 			}
+			// Traffic is the sidecar's: the earner has no interface of its own, so
+			// every byte it moves crosses the sidecar's eth0.
+			cp.NetRxBytes, cp.NetTxBytes = d.netCounters(ctx, tunnel.ID)
 		}
-		if hasEarner {
-			cp.Name = summaryName(earner)
-			cp.Status = string(earner.State)
-			if act && cp.Isolated && cp.TunnelStatus != "running" && cp.Status == "running" {
-				cp.Status = "exited"
-			}
-			cp.ContainerID = earner.ID
-			if ins, ok, err := d.inspect(ctx, earner.ID); err == nil && ok {
-				earnerIns = ins
-			}
-			action := ""
-			if act {
-				action = earnerAction(cp.Status, startedAt(earnerIns), cp.TunnelStatus, startedAt(tunnelIns), cp.ExitIP != "")
-			}
-			var actErr error
-			switch action {
-			case "restart":
-				actErr = d.restart(ctx, earner.ID, stopTimeoutOr(&earnerIns, 0))
-			case "start":
-				actErr = d.start(ctx, earner.ID)
-			}
-			if action != "" && actErr == nil {
-				cp.Status = "running"
-			}
-		}
-		out = append(out, cp)
 	}
-	return out, nil
+	if hasEarner {
+		cp.Name = summaryName(earner)
+		cp.Status = string(earner.State)
+		if status && cp.Isolated && cp.TunnelStatus != "running" && cp.Status == "running" {
+			cp.Status = "exited"
+		}
+		cp.ContainerID = earner.ID
+		if ins, ok, err := d.inspect(ctx, earner.ID); err == nil && ok {
+			earnerIns = ins
+		}
+		action := earnerAction(cp.Status, startedAt(earnerIns), cp.TunnelStatus, startedAt(tunnelIns), cp.ExitIP != "")
+		wants = wants || action != ""
+		if !act {
+			action = ""
+		}
+		var actErr error
+		switch action {
+		case "restart":
+			actErr = d.restart(ctx, earner.ID, stopTimeoutOr(&earnerIns, 0))
+		case "start":
+			actErr = d.start(ctx, earner.ID)
+		}
+		if action != "" && actErr == nil {
+			cp.Status = "running"
+		}
+	}
+	return cp, wants
 }
 
 func testProxy(ctx context.Context, d tunnelDocker, spec ProxySpec, ownIP string) (Exit, error) {
@@ -1888,7 +1954,9 @@ func (p *DockerProvider) RemoveAllProxied(ctx context.Context, slug string) ([]s
 // ProxiedStatus is one entry per proxied copy on this machine, and it starts an
 // earner whose tunnel is ready but which is not running in it (see earnerAction).
 func (p *DockerProvider) ProxiedStatus(ctx context.Context) ([]ProxiedCopy, error) {
-	return withTunnelDocker(&p.fence, func(d tunnelDocker) ([]ProxiedCopy, error) { return proxiedStatus(ctx, d) })
+	return withTunnelDocker(&p.fence, func(d tunnelDocker) ([]ProxiedCopy, error) {
+		return readProxiedUnder(ctx, d, true, p.fence.slugs.get())
+	})
 }
 
 // ReadProxied is ProxiedStatus without its actions: it only reads.

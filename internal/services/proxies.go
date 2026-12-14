@@ -51,11 +51,6 @@ var detectOwnIP = func(ctx context.Context) string {
 // write that one column, and two that overlap would lose one write.
 type proxyState struct {
 	proxyMu sync.Mutex
-	// copyMu holds one mutex per copy ("id/slug"). It orders an owner's Start or Stop,
-	// a reset's start and the tick's retry of the same copy, so a stop that returned
-	// is never undone by a retry that read the mark before it, and two starts never
-	// overlap. Other copies never wait on it.
-	copyMu sync.Map
 	// exitScores is the local IP quality engine's answer for a set of exit IPs
 	// (internal/ipquality), nil for no scores. Set once by SetExitScorer.
 	exitScores func(ips []string) map[string]ipscore.Score
@@ -280,7 +275,7 @@ func (m *Manager) SaveProxy(ctx context.Context, id int64, values map[string]str
 		return proxies.View{}, err
 	}
 	if release {
-		if _, err := m.releaseCapped(ctx, id, d); err != nil {
+		if _, err := m.releaseCapped(ctx, id, d, true); err != nil {
 			return proxies.View{}, err
 		}
 	}
@@ -309,14 +304,14 @@ func (m *Manager) DeleteProxy(id int64) error {
 	if _, _, err := m.loadProxy(id); err != nil {
 		return err
 	}
-	copies, err := m.store.ListProxiedCopies(id)
-	if err != nil {
+	// The check and the delete are one statement, so a copy another Desktop
+	// process records meanwhile is either seen here or finds the proxy gone.
+	if err := m.store.DeleteProxy(id); errors.Is(err, store.ErrProxyInUse) {
+		return errors.New(i18n.T("go.services.proxy.removeCopiesFirst"))
+	} else if err != nil {
 		return err
 	}
-	if len(copies) > 0 {
-		return errors.New(i18n.T("go.services.proxy.removeCopiesFirst"))
-	}
-	return m.store.DeleteProxy(id)
+	return nil
 }
 
 func specOf(d proxies.Definition) runtime.ProxySpec {
@@ -428,11 +423,19 @@ func refuseNonDocker(svc catalog.Service, dep store.Deployment) error {
 // copy's record and its start. acknowledged are the owner's ticks
 // (proxies.Acknowledgements): the copy is refused without each one it needs.
 func (m *Manager) DeployProxied(ctx context.Context, slug string, id int64, acknowledged ...string) (ProxiedResult, error) {
-	releaseLock, lockErr := m.lockDeploy(slug)
+	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
 	if lockErr != nil {
 		return ProxiedResult{}, lockErr
 	}
 	defer releaseLock()
+	return m.deployProxied(ctx, h, slug, id, acknowledged)
+}
+
+// deployProxied is DeployProxied under slug's lock.
+func (m *Manager) deployProxied(ctx context.Context, h HeldSlug, slug string, id int64, acknowledged []string) (ProxiedResult, error) {
+	if err := m.held(h, slug); err != nil {
+		return ProxiedResult{}, err
+	}
 	_, s, err := m.loadProxy(id)
 	if err != nil {
 		return ProxiedResult{}, err
@@ -475,12 +478,16 @@ func (m *Manager) DeployProxied(ctx context.Context, slug string, id int64, ackn
 			svc.Docker.ImageByArch = nil
 		}
 	}
-	return m.runProxied(ctx, slug, id, svc, credentials, false, acknowledged)
+	return m.runProxied(ctx, h, slug, id, svc, credentials, false, acknowledged)
 }
 
 // runProxied starts slug through proxy id: a copy beside the service, or with routed
-// the service itself (DeployRouted), under its own device names.
-func (m *Manager) runProxied(ctx context.Context, slug string, id int64, svc catalog.Service, credentials map[string]string, routed bool, acknowledged []string) (ProxiedResult, error) {
+// the service itself (DeployRouted), under its own device names, under slug's
+// lock.
+func (m *Manager) runProxied(ctx context.Context, h HeldSlug, slug string, id int64, svc catalog.Service, credentials map[string]string, routed bool, acknowledged []string) (ProxiedResult, error) {
+	if err := m.held(h, slug); err != nil {
+		return ProxiedResult{}, err
+	}
 	if why := proxies.Refusal(svc); why != "" {
 		return ProxiedResult{}, errors.New(why)
 	}
@@ -517,7 +524,7 @@ func (m *Manager) runProxied(ctx context.Context, slug string, id int64, svc cat
 			for _, r := range records {
 				hadRecord = hadRecord || r.Slug == slug
 			}
-			err = m.store.SaveProxiedCopy(id, slug, proxies.Acknowledgements(svc))
+			err = m.store.AddProxiedCopy(id, slug, proxies.Acknowledgements(svc))
 		}
 	}
 	m.proxy.proxyMu.Unlock()
@@ -592,9 +599,19 @@ func (m *Manager) otherExits(self int64) []proxies.Exit {
 // StopProxied stops a proxied copy. A stop by hand is the owner's decision, so a
 // later cap reset does not start it again.
 func (m *Manager) StopProxied(ctx context.Context, slug string, id int64) error {
-	mu := m.copyLock(id, slug)
-	mu.Lock()
-	defer mu.Unlock()
+	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
+	return m.stopProxied(ctx, h, slug, id)
+}
+
+// stopProxied is StopProxied under slug's lock.
+func (m *Manager) stopProxied(ctx context.Context, h HeldSlug, slug string, id int64) error {
+	if err := m.held(h, slug); err != nil {
+		return err
+	}
 	p, err := m.proxier()
 	if err != nil {
 		return err
@@ -617,9 +634,20 @@ func (m *Manager) StopProxied(ctx context.Context, slug string, id int64) error 
 
 // StartProxied starts a proxied copy, refused while its proxy is capped.
 func (m *Manager) StartProxied(ctx context.Context, slug string, id int64) error {
-	mu := m.copyLock(id, slug)
-	mu.Lock()
-	defer mu.Unlock()
+	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
+	return m.startProxied(ctx, h, slug, id)
+}
+
+// startProxied is StartProxied under slug's lock: the proxy and the copy's
+// record are read there.
+func (m *Manager) startProxied(ctx context.Context, h HeldSlug, slug string, id int64) error {
+	if err := m.held(h, slug); err != nil {
+		return err
+	}
 	d, s, err := m.loadProxy(id)
 	if err != nil {
 		return err
@@ -645,19 +673,22 @@ func (m *Manager) StartProxied(ctx context.Context, slug string, id int64) error
 	return nil
 }
 
-// RemoveProxied removes a proxied copy and its record. It holds the service's deploy
+// RemoveProxied removes a proxied copy and its record. It holds the service's
 // lock, so it never lands between a deploy's copy record and the copy's start.
 func (m *Manager) RemoveProxied(ctx context.Context, slug string, id int64) error {
-	releaseLock, lockErr := m.lockDeploy(slug)
+	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
 	if lockErr != nil {
 		return lockErr
 	}
 	defer releaseLock()
-	return m.removeProxied(ctx, slug, id)
+	return m.removeProxied(ctx, h, slug, id)
 }
 
-// removeProxied is RemoveProxied for a caller that already holds slug's deploy lock.
-func (m *Manager) removeProxied(ctx context.Context, slug string, id int64) error {
+// removeProxied is RemoveProxied under slug's lock.
+func (m *Manager) removeProxied(ctx context.Context, h HeldSlug, slug string, id int64) error {
+	if err := m.held(h, slug); err != nil {
+		return err
+	}
 	p, err := m.proxier()
 	if err != nil {
 		return err
@@ -669,8 +700,12 @@ func (m *Manager) removeProxied(ctx context.Context, slug string, id int64) erro
 	return m.store.DeleteProxiedCopy(id, slug)
 }
 
-// removeAllProxied removes every proxied copy of slug, when the service goes.
-func (m *Manager) removeAllProxied(ctx context.Context, slug string) error {
+// removeAllProxied removes every proxied copy of slug, when the service goes,
+// under slug's lock.
+func (m *Manager) removeAllProxied(ctx context.Context, h HeldSlug, slug string) error {
+	if err := m.held(h, slug); err != nil {
+		return err
+	}
 	p, err := m.proxier()
 	if err != nil {
 		return nil // no Docker, no proxied copies
@@ -693,13 +728,17 @@ func (m *Manager) ResetProxy(ctx context.Context, id int64) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return m.releaseCapped(ctx, id, d)
+	return m.releaseCapped(ctx, id, d, true)
 }
 
 // releaseCapped starts the copies the cap stopped. A copy the owner stopped stays
 // stopped. An error means the copies could not even be listed or reached; a copy
-// that failed to start is recorded as an event and keeps its flag.
-func (m *Manager) releaseCapped(ctx context.Context, id int64, d proxies.Definition) ([]string, error) {
+// that failed to start is recorded as an event and keeps its flag. Each start
+// runs under the copy's service's lock, with the copy's record and the proxy
+// read again there. With wait it waits for that lock (ResetProxy, the owner's);
+// without, a service whose lock is taken keeps its mark, and the tick's next
+// pass starts it (restartCapStoppedDown).
+func (m *Manager) releaseCapped(ctx context.Context, id int64, d proxies.Definition, wait bool) ([]string, error) {
 	m.proxy.lastMu.Lock()
 	delete(m.proxy.unstopped, id)
 	m.proxy.lastMu.Unlock()
@@ -724,26 +763,85 @@ func (m *Manager) releaseCapped(ctx context.Context, id int64, d proxies.Definit
 		if !c.StoppedByCap || c.Tripped {
 			continue
 		}
-		if err := m.tickRefusal(c); err != nil {
-			m.store.RecordEvent(c.Slug, "proxied_start_error", err.Error())
+		var (
+			h       HeldSlug
+			release func()
+		)
+		if wait {
+			var lockErr error
+			if h, release, lockErr = m.lockSlug(ctx, c.Slug); lockErr != nil {
+				m.store.RecordEvent(c.Slug, "proxied_start_error", lockErr.Error())
+				continue
+			}
+		} else {
+			var ok bool
+			if h, release, ok = m.tryLockSlug(c.Slug); !ok {
+				continue
+			}
+		}
+		err := m.releaseCappedCopy(ctx, h, p, id, c.Slug, ownIP)
+		release()
+		if errors.Is(err, errNotCapStopped) {
 			continue
 		}
-		mu := m.copyLock(id, c.Slug)
-		mu.Lock()
-		_, err := p.StartProxied(ctx, c.Slug, id, m.stopTimeout(c.Slug), specOf(d), ownIP, true)
-		if err == nil {
-			_ = m.store.SetProxiedCopyCapped(id, c.Slug, false)
-		} else if runtime.IsTunnelTripped(err) {
-			m.noteTrip(id, c.Slug)
-		}
-		mu.Unlock()
 		if err != nil {
-			m.store.RecordEvent(c.Slug, "proxied_start_error", maskSecrets(err.Error(), d))
+			m.store.RecordEvent(c.Slug, "proxied_start_error", err.Error())
 			continue
 		}
 		started = append(started, c.Slug)
 	}
 	return started, nil
+}
+
+// errNotCapStopped is a copy that, read again under its lock, is no longer
+// one the cap stopped and may start: its owner stopped or started it, its
+// tunnel tripped, the cap came back, or the copy is gone.
+var errNotCapStopped = errors.New("no longer stopped by the cap")
+
+// releaseCappedCopy is one start of releaseCapped, under slug's lock.
+func (m *Manager) releaseCappedCopy(ctx context.Context, h HeldSlug, p runtime.ProxyProvider, id int64, slug, ownIP string) error {
+	if err := m.held(h, slug); err != nil {
+		return err
+	}
+	d, s, err := m.loadProxy(id)
+	if err != nil {
+		return err
+	}
+	if s.CappedAt != "" {
+		return errNotCapStopped
+	}
+	r, ok, err := m.copyRecord(id, slug)
+	if err != nil {
+		return err
+	}
+	if !ok || !r.StoppedByCap || r.Tripped {
+		return errNotCapStopped
+	}
+	if err := m.tickRefusal(r); err != nil {
+		return err
+	}
+	if _, err := p.StartProxied(ctx, slug, id, m.stopTimeout(slug), specOf(d), ownIP, true); err != nil {
+		if runtime.IsTunnelTripped(err) {
+			m.noteTrip(id, slug)
+		}
+		return errors.New(maskSecrets(err.Error(), d))
+	}
+	_ = m.store.SetProxiedCopyCapped(id, slug, false)
+	return nil
+}
+
+// copyRecord is the record of slug's copy through proxy id.
+func (m *Manager) copyRecord(id int64, slug string) (store.ProxiedCopy, bool, error) {
+	records, err := m.store.ListProxiedCopies(id)
+	if err != nil {
+		return store.ProxiedCopy{}, false, err
+	}
+	for _, r := range records {
+		if r.Slug == slug {
+			return r, true, nil
+		}
+	}
+	return store.ProxiedCopy{}, false, nil
 }
 
 // ProxiedCopies is the latest status read of the proxied copies on this machine.
@@ -864,7 +962,7 @@ func (m *Manager) ProxyTick(ctx context.Context) ([]CapNotice, error) {
 			continue
 		}
 		if reset && next.CappedAt == "" {
-			_, _ = m.releaseCapped(ctx, id, d)
+			_, _ = m.releaseCapped(ctx, id, d, false)
 		} else if next.CappedAt == "" {
 			// A reset whose start failed leaves the copy marked as the cap's and down;
 			// while the proxy stays uncapped, every pass tries again.
@@ -923,8 +1021,9 @@ func (m *Manager) restartCapStoppedDown(ctx context.Context, p runtime.ProxyProv
 		if running[r.Slug] {
 			// Started, but clearing its mark failed: clear it now, or a later crash
 			// of the copy would be read as the cap's stop.
-			if err := m.store.SetProxiedCopyCapped(id, r.Slug, false); err != nil {
-				m.store.RecordEvent(r.Slug, "proxied_mark_error", err.Error())
+			if h, release, ok := m.tryLockSlug(r.Slug); ok {
+				m.clearCapMark(h, id, r.Slug)
+				release()
 			}
 			continue
 		}
@@ -932,6 +1031,21 @@ func (m *Manager) restartCapStoppedDown(ctx context.Context, p runtime.ProxyProv
 			ownIP, detected = detectOwnIP(ctx), true
 		}
 		m.retryCapStart(ctx, p, id, r.Slug, ownIP)
+	}
+}
+
+// clearCapMark clears the cap's mark of slug's copy through proxy id, which
+// the status read saw running, under slug's lock: only while the proxy is not
+// capped, as a cap that came back keeps the mark.
+func (m *Manager) clearCapMark(h HeldSlug, id int64, slug string) {
+	if m.held(h, slug) != nil {
+		return
+	}
+	if _, s, err := m.loadProxy(id); err != nil || s.CappedAt != "" {
+		return
+	}
+	if err := m.store.SetProxiedCopyCapped(id, slug, false); err != nil {
+		m.store.RecordEvent(slug, "proxied_mark_error", err.Error())
 	}
 }
 
@@ -986,13 +1100,24 @@ func (m *Manager) startDownCopies(ctx context.Context, p runtime.ProxyProvider, 
 	}
 }
 
-// startDownCopy is one start of startDownCopies, under the copy's lock, with its
-// record and its proxy read again there: an owner's Stop or the cap that got to it
-// first wins.
+// startDownCopy is one start of startDownCopies, under the service's lock, with
+// its record and its proxy read again there: an owner's Stop or the cap that got
+// to it first wins, in this Desktop process or another one. A service whose lock
+// is taken is left to the next pass.
 func (m *Manager) startDownCopy(ctx context.Context, p runtime.ProxyProvider, id int64, slug, ownIP string) {
-	mu := m.copyLock(id, slug)
-	mu.Lock()
-	defer mu.Unlock()
+	h, release, ok := m.tryLockSlug(slug)
+	if !ok {
+		return
+	}
+	defer release()
+	m.startDownCopyHeld(ctx, h, p, id, slug, ownIP)
+}
+
+// startDownCopyHeld is startDownCopy under slug's lock.
+func (m *Manager) startDownCopyHeld(ctx context.Context, h HeldSlug, p runtime.ProxyProvider, id int64, slug, ownIP string) {
+	if m.held(h, slug) != nil {
+		return
+	}
 	d, s, err := m.loadProxy(id)
 	if err != nil || s.CappedAt != "" {
 		return
@@ -1048,19 +1173,24 @@ func (m *Manager) copyTickRefusal(id int64, slug string) (refused, err error) {
 	return nil, nil
 }
 
-// copyLock is the mutex of one copy; see proxyState.copyMu.
-func (m *Manager) copyLock(id int64, slug string) *sync.Mutex {
-	mu, _ := m.proxy.copyMu.LoadOrStore(fmt.Sprintf("%d/%s", id, slug), &sync.Mutex{})
-	return mu.(*sync.Mutex)
+// retryCapStart starts one cap-stopped copy, unless an owner's Start or Stop, or a
+// reset, got to it first: the mark is read again under the service's lock, which
+// those hold for their whole run. A service whose lock is taken is left to the
+// next pass. It reports whether the copy was started.
+func (m *Manager) retryCapStart(ctx context.Context, p runtime.ProxyProvider, id int64, slug, ownIP string) bool {
+	h, release, ok := m.tryLockSlug(slug)
+	if !ok {
+		return false
+	}
+	defer release()
+	return m.retryCapStartHeld(ctx, h, p, id, slug, ownIP)
 }
 
-// retryCapStart starts one cap-stopped copy, unless an owner's Start or Stop, or a
-// reset, got to it first: the mark is read again under the copy's lock, which those
-// hold for their whole run. It reports whether the copy was started.
-func (m *Manager) retryCapStart(ctx context.Context, p runtime.ProxyProvider, id int64, slug, ownIP string) bool {
-	mu := m.copyLock(id, slug)
-	mu.Lock()
-	defer mu.Unlock()
+// retryCapStartHeld is retryCapStart under slug's lock.
+func (m *Manager) retryCapStartHeld(ctx context.Context, h HeldSlug, p runtime.ProxyProvider, id int64, slug, ownIP string) bool {
+	if m.held(h, slug) != nil {
+		return false
+	}
 	// The proxy as stored now: an edit while the retry waited reaches the copy, and a
 	// cap that came back stops the retry.
 	d, s, err := m.loadProxy(id)
@@ -1089,7 +1219,7 @@ func (m *Manager) retryCapStart(ctx context.Context, p runtime.ProxyProvider, id
 		// failure, retries run every minute, and events feed the health score.
 		return false
 	}
-	// Cleared inside the copy's lock, which stopCapped also takes, and only while the
+	// Cleared inside the service's lock, which stopCapped also takes, and only while the
 	// cap is still lifted: a cap that came back during the start keeps the mark, so
 	// the next stop and reset still treat the copy as the cap's.
 	m.proxy.proxyMu.Lock()
@@ -1115,12 +1245,32 @@ func (m *Manager) stopCapped(ctx context.Context, p runtime.ProxyProvider, id in
 	}
 }
 
-// stopCappedCopy stops one copy at the cap under that copy's lock, so a retry's
-// start and mark clear never interleave with the stop and its mark.
+// stopCappedCopy stops one copy at the cap under its service's lock, so a
+// retry's start and mark clear never interleave with the stop and its mark. A
+// service whose lock is taken stays in the notice, and the next pass stops it.
 func (m *Manager) stopCappedCopy(ctx context.Context, p runtime.ProxyProvider, id int64, d proxies.Definition, slug string) {
-	mu := m.copyLock(id, slug)
-	mu.Lock()
-	defer mu.Unlock()
+	h, release, ok := m.tryLockSlug(slug)
+	if !ok {
+		m.proxy.lastMu.Lock()
+		if m.proxy.unstopped == nil {
+			m.proxy.unstopped = map[int64]map[string]string{}
+		}
+		if m.proxy.unstopped[id] == nil {
+			m.proxy.unstopped[id] = map[string]string{}
+		}
+		m.proxy.unstopped[id][slug] = "another change of the service is running"
+		m.proxy.lastMu.Unlock()
+		return
+	}
+	defer release()
+	m.stopCappedCopyHeld(ctx, h, p, id, d, slug)
+}
+
+// stopCappedCopyHeld is stopCappedCopy under slug's lock.
+func (m *Manager) stopCappedCopyHeld(ctx context.Context, h HeldSlug, p runtime.ProxyProvider, id int64, d proxies.Definition, slug string) {
+	if m.held(h, slug) != nil {
+		return
+	}
 	{
 		wasRunning, err := p.StopProxied(ctx, slug, id, m.stopTimeout(slug))
 		m.proxy.lastMu.Lock()

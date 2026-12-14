@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // A redeploy sets the running container aside instead of removing it: stopped, which
@@ -33,9 +35,20 @@ func setAsideBase(name string, labels map[string]string) (string, bool) {
 	return base, base == copyName(labels[LabelService], instanceOf(labels))
 }
 
+// setAsideWait bounds how long recovery waits for one service's lock. A change
+// of the service holds it, and that change settles what it set aside itself; a
+// recovery that cannot take it leaves the copy to the next deploy or app start.
+var setAsideWait = 30 * time.Second
+
 // RecoverSetAside puts back every container a deploy set aside and did not finish
 // with, because the app stopped in the middle. Run once at app start, before the
 // first fence check. Never fails; what it cannot settle, the next deploy does.
+//
+// Each copy is settled under its service's lock, the one a deploy holds in any
+// Desktop process from before it sets the old container aside to after the old
+// one goes (slug_locks.go). So a deploy another process is running is waited
+// for, and what it left is read again once it is done, instead of being taken
+// for a leftover.
 func (p *DockerProvider) RecoverSetAside(ctx context.Context) {
 	cli, err := dockerClient()
 	if err != nil {
@@ -46,17 +59,36 @@ func (p *DockerProvider) RecoverSetAside(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	// A fence-gated node put back must not race a check that starts nodes.
+	locks := p.fence.slugs.get()
+	for _, c := range res.Items {
+		base, ok := setAsideBase(firstName(c.Names), c.Labels)
+		if !ok {
+			continue
+		}
+		slug := c.Labels[LabelService]
+		wait, cancel := context.WithTimeout(ctx, setAsideWait)
+		h, release, err := locks.Lock(wait, slug)
+		cancel()
+		if err != nil {
+			continue
+		}
+		_, _ = p.settleSetAside(ctx, h, cli, slug, base)
+		release()
+	}
+}
+
+// settleSetAside is recoverSetAside of copy name of slug, under slug's lock,
+// which h holds. Then it takes the fence's reconcile lock, as a fence-gated
+// node put back must not race a check that starts nodes, and name's
+// replacement lock, in the order a deploy takes them.
+func (p *DockerProvider) settleSetAside(ctx context.Context, h slughold.HeldSlug, cli *client.Client, slug, name string) (string, error) {
+	if err := p.fence.slugs.get().Check(h, slug); err != nil {
+		return "", err
+	}
 	p.fence.reconcileMu.Lock()
 	defer p.fence.reconcileMu.Unlock()
-	for _, c := range res.Items {
-		if base, ok := setAsideBase(firstName(c.Names), c.Labels); ok {
-			// Not while a deploy of the same container runs (lockReplacing).
-			unlock := p.lockReplacing(base)
-			_, _ = p.recoverSetAside(ctx, cli, base)
-			unlock()
-		}
-	}
+	defer p.lockReplacing(name)()
+	return p.recoverSetAside(ctx, cli, name)
 }
 
 // recoverSetAside settles name's set-aside container, if a deploy that did not finish

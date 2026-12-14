@@ -222,8 +222,11 @@ type fence struct {
 	egressMu     sync.Mutex // egress and egressAt, so a heartbeat can read them during an apply
 	mu           sync.Mutex // the helper and the apply sequence
 	reconcileMu  sync.Mutex // whole reconciles, so one cannot overwrite a later one's status
-	stateMu      sync.Mutex // status
-	status       FenceStatus
+	// slugs takes the services' locks for the provider's own changes
+	// (slug_locks.go). Taken before reconcileMu, or only tried while it is held.
+	slugs   slugLocks
+	stateMu sync.Mutex // status
+	status  FenceStatus
 
 	// egressKnown is a copy of egress, with the time of the lookup that found
 	// it, that a reader takes without waiting on a lookup in flight

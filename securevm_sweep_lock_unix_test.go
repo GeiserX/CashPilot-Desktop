@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -120,4 +121,67 @@ func TestSweepLeavesACopyOfAServiceItDidNotLock(t *testing.T) {
 	if _, ok := d.Container("cashpilot-repocket"); ok {
 		t.Fatal("the locked service's copy stayed")
 	}
+}
+
+// Item 4. A sweep whose deadline comes while it waits for a service another
+// process holds ends then, holding none of the locks it took.
+func TestASweepEndsAtItsDeadlineWhileALockIsHeld(t *testing.T) {
+	dir := t.TempDir()
+	open := func() *services.Manager {
+		st, err := store.Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = st.Close() })
+		cat, err := catalog.LoadEmbedded(serviceFiles)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return services.NewManager(runtime.NewDockerProvider(), cat, st)
+	}
+	m, other := open(), open()
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	_, release, err := other.HoldSlugs(context.Background(), []string{"repocket"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release = sync.OnceFunc(release)
+	defer release()
+	s := &hostCopySweeper{
+		list: func(context.Context) (allow.Scan, error) {
+			return allow.Scan{Copies: []allow.HostCopy{{Ours: true, Owner: "repocket", Slug: "repocket", ID: "c1", Name: "cashpilot-repocket"}, {Ours: true, Owner: "honeygain", Slug: "honeygain", ID: "c2", Name: "cashpilot-honeygain"}}}, nil
+		},
+		// A sweep that outlives its deadline goes on to these: they remove nothing.
+		removeID:   func(context.Context, allow.HostCopy) error { return nil },
+		removeSlug: func(context.Context, string, allow.EngineRef, string) error { return nil },
+		store:      st,
+		now:        time.Now,
+	}
+	sweepHold(s, m)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := sweepOnce(ctx, s)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("the sweep = %v, want its deadline", err)
+		}
+	case <-time.After(5 * time.Second):
+		release()
+		<-done
+		t.Fatal("the sweep waited past its deadline")
+	}
+	_, free, err := m.HoldSlugs(context.Background(), []string{"honeygain"})
+	if err != nil {
+		t.Fatalf("honeygain stayed held: %v", err)
+	}
+	free()
 }
