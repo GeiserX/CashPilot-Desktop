@@ -1,24 +1,39 @@
 #!/usr/bin/env node
-// One rule, checked on the HTML the app renders: no plain link beside a referral link.
+// Every surface, every referral provider, both states: the links the app draws.
 //
-// Where a provider has a referral link (referral.code and referral.signup_url), every
-// surface that offers it shows ONLY that link to the provider. A second button to the
-// same provider (its website, its dashboard, a claim page) lets a new user sign up
-// without the code, and the referral quietly earns nothing. A provider with no
-// referral link keeps its plain link.
+// A provider with a referral link (referral.code and referral.signup_url) is in one
+// of two states that never mix, decided once by the backend (Go servicesInUse,
+// AppState.inUse):
 //
-// It runs over the real catalog (services/*/*.yml), every provider, on every surface
-// that renders provider links: the setup card (signup strip, facts, daily reward) and
-// the catalog row. A few fixtures add what the catalog has no entry for today.
+//   not in use: the only link to the provider is its referral signup, exactly;
+//   in use:     no referral signup, and every link to the provider is an account
+//               link from its catalog entry (cashout.dashboard_url,
+//               daily_reward.url, support_url, device_link.url). Those fields pass
+//               scripts/referral_text_lint.py in `make catalog-check`.
+//
+// It renders the real functions over the real catalog (services/*/*.yml), every
+// referral provider, on every surface that draws a provider link: the setup card
+// (signup strip, facts, daily reward), the catalog row, the first-run sign-up list,
+// the disabled-account card and the device step after a deploy. Every citation must
+// carry a class from citationLink()'s class map (render/citation.ts), and none may
+// be a primary button. It also walks providers through not in use, in use, removed
+// (with the disabled-account card cached from while it was in use) and not in use
+// again, and checks the exact links at each step. A provider without a referral
+// link keeps its plain link.
+//
+// The mutation controls at the end break the built renderers in the ways earlier
+// reviews found, and each must turn the matrix red.
 //
 //   node scripts/referral_links_check.mjs      # against ./.harness-build
 
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { renderWizardServiceSetup } from "../.harness-build/render/wizard.js";
-import { catalogRow } from "../.harness-build/render/catalog.js";
-import { registrableDomain } from "../.harness-build/render/details.js";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const BUILD = fileURLToPath(new URL("../.harness-build", import.meta.url));
+const CITATION_SRC = fileURLToPath(new URL("../src/render/citation.ts", import.meta.url));
+const PRIMARY = new Set(["primary", "btn-primary", "cta"]);
 
 let failures = 0;
 let checks = 0;
@@ -28,6 +43,14 @@ function check(name, condition, detail = "") {
   if (condition) return;
   failures++;
   console.error(`FAIL  ${name}${detail ? `\n      ${detail}` : ""}`);
+}
+
+async function load(dir) {
+  const at = (name) => import(pathToFileURL(join(dir, "render", name)).href);
+  const [wizard, catalog, details, providers, attention, domain] = await Promise.all(
+    ["wizard.js", "catalog.js", "details.js", "providers.js", "attention.js", "domain.js"].map(at),
+  );
+  return { ...wizard, ...catalog, ...details, ...providers, ...attention, ...domain };
 }
 
 // --- the real catalog -------------------------------------------------------------
@@ -48,13 +71,13 @@ function scalar(raw) {
 }
 
 /**
- * The few fields this check needs from one service file: top-level scalars and the
- * scalars one level under referral:, cashout:, docker:, daily_reward: and mining:. Lists, folded
- * text and deeper keys are not read.
+ * The fields this check needs from one service file: top-level scalars and the
+ * scalars one level under referral:, cashout:, docker:, daily_reward:, device_link:
+ * and mining:. Lists, folded text and deeper keys are not read.
  */
 function readService(text) {
   const top = {};
-  const nested = { referral: {}, cashout: {}, docker: {}, daily_reward: {}, mining: {} };
+  const nested = { referral: {}, cashout: {}, docker: {}, daily_reward: {}, device_link: {}, mining: {} };
   let block = "";
   for (const line of text.split("\n")) {
     if (/^\s*(#|$)/.test(line)) continue;
@@ -79,8 +102,8 @@ function yamlFiles(dir) {
 }
 
 /** A catalog entry in the shape ListServices() returns, from one service file. */
-function toService(file) {
-  const { top, referral, cashout, docker, daily_reward: reward, mining } = readService(readFileSync(file, "utf8"));
+function toService(file, registrableDomain) {
+  const { top, referral, cashout, docker, daily_reward: reward, device_link: device, mining } = readService(readFileSync(file, "utf8"));
   const account = referral.account === "false" ? false : null;
   return {
     name: top.name || "",
@@ -105,6 +128,7 @@ function toService(file) {
     dailyReward: reward.exists === "true"
       ? { exists: true, what: reward.what || "A reward", window: reward.window || "day", claim: reward.claim || "dashboard", url: reward.url || "", site: reward.site || registrableDomain(reward.url || "") }
       : undefined,
+    deviceLink: device.url ? { idEnv: device.id_env || "DEVICE_ID", url: device.url, steps: "Add it." } : undefined,
     // The miner fee card on the setup card links mining.dev_fee_source.
     mining: "mining" in top
       ? { devFeePercent: mining.dev_fee_percent ? Number(mining.dev_fee_percent) : null, devFeeSource: (mining.dev_fee_source || "").startsWith("https://") ? mining.dev_fee_source : "", poolFeeNote: "" }
@@ -114,8 +138,167 @@ function toService(file) {
   };
 }
 
+// --- reading what a surface draws -------------------------------------------------
+
+/** Every link in the markup, in any quoting: data-url, href, and https URLs in text. */
+function links(html) {
+  const out = [];
+  const tags = html.match(/<[a-z][^>]*>/gi) || [];
+  for (const tag of tags) {
+    const attr = /\b(data-url|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
+    if (!attr) continue;
+    const classAttr = /\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag);
+    out.push({
+      url: (attr[2] ?? attr[3] ?? attr[4] ?? "").replaceAll("&amp;", "&"),
+      citation: /\sdata-citation\b/i.test(tag),
+      classes: (classAttr ? classAttr[1] ?? classAttr[2] : "").split(/\s+/).filter(Boolean),
+    });
+  }
+  // Plain-text surfaces (the device step after a deploy) name their link in words.
+  if (!tags.length) for (const match of html.matchAll(/https:\/\/\S+/g)) out.push({ url: match[0], citation: false, classes: [] });
+  return out;
+}
+
+/** Our own guide pages, which are not the provider's. */
+const OWN_SITE = /^https:\/\/geiserx\.github\.io\/CashPilot\//;
+
+function hasReferral(service) {
+  return Boolean((service.referral?.code || "").trim() && (service.referral?.signupUrl || "").trim());
+}
+
+/** The account links of a provider: pages behind its sign-in. */
+function accountUrls(service) {
+  return new Set(
+    [service.cashout?.dashboardUrl, service.dailyReward?.url, service.supportUrl, deviceUrl(service)]
+      .map((url) => (url || "").trim())
+      .filter(Boolean),
+  );
+}
+
+function deviceUrl(service) {
+  return (service.deviceLink?.url || "").replace(/\$\{(\w+)\}/g, "X");
+}
+
+/** The non-citation links in the markup that open the provider's own site. */
+function providerLinks(m, service, html) {
+  const domains = new Set(
+    [service.website, service.referral?.signupUrl, ...accountUrls(service)]
+      .map((url) => m.registrableDomain((url || "").trim()))
+      .filter(Boolean),
+  );
+  return links(html).filter((link) => !link.citation && !OWN_SITE.test(link.url) && domains.has(m.registrableDomain(link.url)));
+}
+
+/** Every class set citationLink() can draw, read from its class map in citation.ts. */
+function citationClasses(source) {
+  const map = /const CLASSES[^=]*=\s*\{([^}]*)\}/.exec(source);
+  if (!map) return new Set();
+  return new Set([...map[1].matchAll(/:\s*"([^"]*)"/g)].map((match) => match[1].split(/\s+/).sort().join(" ")));
+}
+
+// --- the surfaces -----------------------------------------------------------------
+
+const runtimeOk = { available: true, nativeAvailable: true, message: "" };
+
+/** Every surface that can draw a link to the provider, in one state. */
+function surfaces(m, service, inUse, { disabled = false } = {}) {
+  const used = inUse ? [service.slug] : [];
+  const out = {
+    setup: m.renderWizardServiceSetup(service, {}, "desktop", null, null, null, null, null, null, {}, inUse, null, null, undefined, null, inUse),
+    catalog: m.catalogRow(service, undefined, false, inUse),
+    providers: m.renderProvidersStep([service], used),
+  };
+  // The disabled-account card: from a collection while the service ran, and it
+  // can outlive the service.
+  if (disabled) {
+    const items = m.attentionItems({
+      runtime: runtimeOk,
+      services: [service],
+      deployments: [],
+      earnings: [],
+      producerStates: { [service.slug]: { slug: service.slug, state: "account_disabled", reasons: ["disabled"] } },
+      inUse: used,
+    });
+    out.disabled = m.renderAttention(items, 0, 0);
+  }
+  // The device step shows right after a deploy, so only in use.
+  if (inUse && service.deviceLink) out.device = m.deviceLinkText(service, { [service.deviceLink.idEnv]: "X" });
+  return out;
+}
+
+/** Every violation of the two states, and of the citation rule, on one service's surfaces. */
+function violations(m, service, inUse, drawn, allowed) {
+  const problems = [];
+  const signup = (service.referral?.signupUrl || "").trim();
+  for (const [surface, html] of Object.entries(drawn)) {
+    const where = `${service.slug}|${surface}|${inUse ? "in use" : "not in use"}`;
+    for (const link of links(html).filter((l) => l.citation)) {
+      const set = [...link.classes].sort().join(" ");
+      if (!allowed.has(set) || link.classes.some((name) => PRIMARY.has(name))) problems.push(`${where}: a citation drawn with class "${set}"`);
+    }
+    if (!hasReferral(service)) continue;
+    const urls = providerLinks(m, service, html).map((link) => link.url);
+    if (inUse) {
+      for (const url of urls) {
+        if (url === signup) problems.push(`${where}: in use, but shows the referral signup ${url}`);
+        else if (!accountUrls(service).has(url)) problems.push(`${where}: in use, ${url} is not one of its account links`);
+      }
+    } else {
+      const stray = [...new Set(urls.filter((url) => url !== signup))];
+      if (stray.length) problems.push(`${where}: not in use, links beside the referral signup: ${stray.join(" , ")}`);
+      if (surface === "setup" && !urls.includes(signup)) problems.push(`${where}: not in use, the referral signup is missing`);
+    }
+  }
+  return problems;
+}
+
+// --- the matrix -------------------------------------------------------------------
+
+async function matrix(m, catalog, citationSource) {
+  const allowed = citationClasses(citationSource);
+  const problems = [];
+  if (!allowed.size) problems.push("citation.ts: no class map found, so no citation can be checked");
+  for (const service of catalog) {
+    for (const inUse of [false, true]) {
+      problems.push(...violations(m, service, inUse, surfaces(m, service, inUse, { disabled: true }), allowed));
+    }
+  }
+  return problems;
+}
+
+/** The exact provider links of each surface, per step: not in use, in use, removed, not in use. */
+function walk(m, service) {
+  const steps = [false, true, false, false];
+  // The disabled-account card is cached from the collection while the service ran:
+  // it is there from the in-use step on, also after the removal.
+  return steps.map((inUse, index) => {
+    const drawn = surfaces(m, service, inUse, { disabled: index >= 1 && index <= 2 });
+    return Object.fromEntries(Object.entries(drawn).map(([surface, html]) => [surface, [...new Set(providerLinks(m, service, html).map((l) => l.url))].sort()]));
+  });
+}
+
+function expectedWalk(service) {
+  const signup = [service.referral.signupUrl.trim()];
+  const listed = service.status === "active" || service.status === "beta";
+  // The catalog row offers the signup as Sign up or Visit; the first-run list only
+  // providers with an account to create.
+  const off = { setup: signup, catalog: signup, providers: listed && service.referral.account !== false ? signup : [] };
+  const on = {
+    setup: [...new Set([service.cashout.dashboardUrl, service.dailyReward?.url].filter(Boolean))].sort(),
+    catalog: [],
+    providers: [],
+    disabled: service.supportUrl ? [service.supportUrl] : [],
+  };
+  if (service.deviceLink) on.device = [deviceUrl(service)];
+  return [off, on, { ...off, disabled: [] }, off];
+}
+
+const { registrableDomain } = await import(pathToFileURL(join(BUILD, "render", "details.js")).href);
 const files = yamlFiles(servicesDir);
-const catalog = files.map(toService).filter((service) => service.slug && service.name);
+const catalog = files.map((file) => toService(file, registrableDomain)).filter((service) => service.slug && service.name);
+const withReferral = catalog.filter(hasReferral);
+const citationSource = readFileSync(CITATION_SRC, "utf8");
+const real = await load(BUILD);
 
 // The reader must have read the catalog, or every check below passes on nothing.
 check("the catalog was read", catalog.length >= 50 && catalog.length === files.length, `${catalog.length} services from ${files.length} files`);
@@ -125,75 +308,28 @@ check(
   honeygain?.referral.signupUrl === "https://dashboard.honeygain.com/ref/SERGIB4014" && honeygain?.referral.code === "SERGIB4014",
   JSON.stringify(honeygain?.referral),
 );
-
-// --- the rule ---------------------------------------------------------------------
-
-function hasReferral(service) {
-  return Boolean((service.referral?.code || "").trim() && (service.referral?.signupUrl || "").trim());
-}
-
-/** Our own guide pages, which are not the provider's. */
-const OWN_SITE = /^https:\/\/geiserx\.github\.io\/CashPilot\//;
-
-/** The provider's domains: its website, signup, dashboard, support and claim links. */
-function providerDomains(service) {
-  return new Set(
-    [service.website, service.referral?.signupUrl, service.cashout?.dashboardUrl, service.supportUrl, service.dailyReward?.url]
-      .map((url) => registrableDomain((url || "").trim()))
-      .filter(Boolean),
-  );
-}
-
-/** Every external link in the markup that opens the provider's own site. */
-function providerLinks(service, html) {
-  const domains = providerDomains(service);
-  return [...html.matchAll(/\bdata-url="([^"]*)"/g)]
-    .map((match) => match[1].replaceAll("&amp;", "&"))
-    .filter((url) => !OWN_SITE.test(url) && domains.has(registrableDomain(url)));
-}
-
-/**
- * A surface obeys the rule when, for a provider with a referral link, the only link
- * to the provider is that referral link (and it is there at all), and for a provider
- * without one, the plain link is there.
- */
-function checkSurface(surface, service, html, inUse = false) {
-  const links = providerLinks(service, html);
-  if (hasReferral(service)) {
-    const signup = service.referral.signupUrl.trim();
-    // Once the service is in use, its account links (behind the sign-in) may show.
-    const account = inUse ? accountUrls(service) : new Set();
-    const plain = links.filter((url) => url !== signup && !account.has(url));
-    check(
-      `${surface}: ${service.slug} shows no plain link beside its referral link`,
-      plain.length === 0,
-      `referral ${signup}; also offers ${[...new Set(plain)].join(" , ")}`,
-    );
-    check(`${surface}: ${service.slug} shows its referral link`, links.includes(signup), links.join(" , ") || "(no provider link)");
-  } else if ((service.website || service.referral?.signupUrl || "").trim()) {
-    check(`${surface}: ${service.slug} without a referral keeps a plain link`, links.length > 0, "(no provider link)");
-    check(`${surface}: ${service.slug} shows no provider link twice`, new Set(links).size === links.length, links.join(" , "));
-  }
-}
-
-/** The account links of a provider: pages behind its sign-in. */
-function accountUrls(service) {
-  return new Set([service.cashout?.dashboardUrl, service.dailyReward?.url, service.supportUrl].map((url) => (url || "").trim()).filter(Boolean));
-}
-
-function setupCard(service, deployed = false, breakdown = null) {
-  return renderWizardServiceSetup(service, {}, "desktop", breakdown, null, null, null, null, null, {}, deployed);
-}
-
-function checkService(service) {
-  checkSurface("setup card", service, setupCard(service));
-  checkSurface("setup card, deployed", service, setupCard(service, true), true);
-  checkSurface("catalog row", service, catalogRow(service, undefined, false));
-}
-
-const withReferral = catalog.filter(hasReferral);
 check("the catalog has referral links to check", withReferral.length >= 20, `${withReferral.length} with a referral link`);
-catalog.forEach(checkService);
+check("citation.ts has a class map", citationClasses(citationSource).size >= 2, [...citationClasses(citationSource)].join(" | "));
+
+const found = await matrix(real, catalog, citationSource);
+check("every surface of every provider keeps the two states apart", found.length === 0, found.slice(0, 40).join("\n      "));
+
+// A positive control: in use, the HTML does hold account links, so the rule can fail.
+const hgInUse = surfaces(real, honeygain, true, { disabled: true });
+check("in use, Honeygain's setup card shows its dashboard", providerLinks(real, honeygain, hgInUse.setup).some((l) => l.url === honeygain.cashout.dashboardUrl), hgInUse.setup.slice(0, 300));
+const iproyal = catalog.find((service) => service.slug === "iproyal");
+check("IPRoyal has a referral link and a support page, for the disabled card", hasReferral(iproyal) && Boolean(iproyal.supportUrl));
+const ipInUse = surfaces(real, iproyal, true, { disabled: true });
+check("the disabled card draws its contact while in use", providerLinks(real, iproyal, ipInUse.disabled).some((l) => l.url === iproyal.supportUrl), ipInUse.disabled.slice(0, 300));
+
+for (const slug of ["honeygain", "earnapp", "proxybase-xyz", "mysterium", "iproyal"]) {
+  const service = catalog.find((s) => s.slug === slug);
+  const seen = walk(real, service);
+  const want = expectedWalk(service);
+  ["not in use", "in use", "removed", "not in use again"].forEach((step, i) => {
+    check(`${slug} ${step}: exactly the expected links`, JSON.stringify(seen[i]) === JSON.stringify(want[i]), `got ${JSON.stringify(seen[i])}\n      want ${JSON.stringify(want[i])}`);
+  });
+}
 
 // Field help shows in every state, in use too, so a referral link in it shows its
 // words and no address (render/fields.ts). The signup section draws the referral
@@ -204,17 +340,21 @@ catalog.forEach(checkService);
 const escapeText = (value) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const queryOrPercent = withReferral.filter((service) => /[?%]/.test(service.referral.signupUrl.trim()));
 check("some catalog referral URLs hold a ? or %, so the field-help check below can fail", queryOrPercent.length > 0, `${queryOrPercent.length}`);
-console.log(`referral URLs with a ? or %: ${queryOrPercent.length} of ${withReferral.length}`);
 for (const service of withReferral) {
   const signup = service.referral.signupUrl.trim();
   const withField = { ...service, docker: { ...service.docker, image: service.docker.image || "example@sha256:abc",
     env: [{ key: "REF_KEY", label: "Key", required: true, secret: false, description: `Sign up with <a href="${escapeText(signup)}">this link</a> to get the key.` }] } };
-  const html = setupCard(withField);
-  check(`field help: ${service.slug} shows no referral address`, !html.includes(escapeText(`this link (${signup})`)) && html.includes("this link"), signup);
-  check(`signup: ${service.slug} keeps its referral link unchanged beside that field help`, providerLinks(withField, html).includes(signup), signup);
+  for (const inUse of [false, true]) {
+    const html = surfaces(real, withField, inUse).setup;
+    const state = inUse ? "in use" : "not in use";
+    check(`field help, ${state}: ${service.slug} shows no referral address`, !html.includes(signup.replace(/^https?:\/\//, "")) || !inUse && !html.includes(escapeText(`this link (${signup})`)), signup);
+    check(`field help, ${state}: ${service.slug} keeps the link's words`, html.includes("this link"), signup);
+  }
+  check(`signup: ${service.slug} keeps its referral link unchanged beside that field help`,
+    providerLinks(real, withField, surfaces(real, withField, false).setup).some((link) => link.url === signup), signup);
 }
 
-// --- what the catalog has no entry for today ---------------------------------------
+// --- providers without a referral link keep their plain link ------------------------
 
 const base = {
   category: "bandwidth",
@@ -225,42 +365,6 @@ const base = {
   requirements: { residentialIp: true },
   manualOnly: false,
 };
-
-// A referral link on its own domain, a dashboard and a daily reward with a claim page:
-// three more doors to the same provider.
-checkService({
-  ...base,
-  name: "Rewarded",
-  slug: "fixture-rewarded",
-  website: "https://www.rewarded.example.com",
-  referral: { signupUrl: "https://ref.rewarded.example.com/r/CODE1", code: "CODE1", program: true, bonus: { referrer: "", referee: "" } },
-  cashout: { method: "redirect", dashboardUrl: "https://dash.rewarded.example.com/", minAmount: 0, currency: "USD", notes: "" },
-  dailyReward: { exists: true, what: "A daily chest", window: "day", claim: "dashboard", url: "https://dash.rewarded.example.com/chest", site: "example.com" },
-});
-
-// Account links show only once the service is in use: deployed here, or holding a
-// balance. Before that, the referral link is the only door.
-const fixtureRewarded = {
-  ...base,
-  name: "Rewarded",
-  slug: "fixture-rewarded",
-  website: "https://www.rewarded.example.com",
-  referral: { signupUrl: "https://ref.rewarded.example.com/r/CODE1", code: "CODE1", program: true, bonus: { referrer: "", referee: "" } },
-  cashout: { method: "redirect", dashboardUrl: "https://dash.rewarded.example.com/home", minAmount: 0, currency: "USD", notes: "" },
-  dailyReward: { exists: true, what: "A daily chest", window: "day", claim: "dashboard", url: "https://dash.rewarded.example.com/chest", site: "example.com" },
-};
-const notInUse = setupCard(fixtureRewarded);
-check("not in use: no dashboard link beside the referral link", !notInUse.includes('data-url="https://dash.rewarded.example.com/home"'));
-check("not in use: no daily reward claim page beside the referral link", !notInUse.includes('data-url="https://dash.rewarded.example.com/chest"'));
-const deployedCard = setupCard(fixtureRewarded, true);
-check("deployed: the dashboard link shows", deployedCard.includes('data-url="https://dash.rewarded.example.com/home"'));
-check("deployed: the daily reward claim page shows", deployedCard.includes('data-url="https://dash.rewarded.example.com/chest"'));
-const withBalance = setupCard(fixtureRewarded, false, [{ platform: "fixture-rewarded", balance: 1.5, currency: "USD" }]);
-check("a balance above 0 is in use: the dashboard link shows", withBalance.includes('data-url="https://dash.rewarded.example.com/home"'));
-const zeroBalance = setupCard(fixtureRewarded, false, [{ platform: "fixture-rewarded", balance: 0, currency: "USD" }]);
-check("a zero balance is not in use", !zeroBalance.includes('data-url="https://dash.rewarded.example.com/home"'));
-
-// No referral: the website and the claim page stay.
 const plainRewarded = {
   ...base,
   name: "Plain rewarded",
@@ -270,21 +374,46 @@ const plainRewarded = {
   cashout: { method: "redirect", dashboardUrl: "", minAmount: 0, currency: "USD", notes: "" },
   dailyReward: { exists: true, what: "A daily chest", window: "day", claim: "dashboard", url: "https://www.plainrewarded.example.com/chest", site: "example.com" },
 };
-checkService(plainRewarded);
-check(
-  "no referral: the claim page is still offered",
-  setupCard(plainRewarded).includes('data-url="https://www.plainrewarded.example.com/chest"'),
-);
+for (const inUse of [false, true]) {
+  const setup = surfaces(real, plainRewarded, inUse).setup;
+  check(`no referral, ${inUse ? "in use" : "not in use"}: the website stays`, setup.includes('data-url="https://www.plainrewarded.example.com"'));
+  check(`no referral, ${inUse ? "in use" : "not in use"}: the claim page stays`, setup.includes('data-url="https://www.plainrewarded.example.com/chest"'));
+}
 
-// A code with no signup link is not a referral link: the website is the plain link.
-checkService({
-  ...base,
-  name: "Half",
-  slug: "fixture-half",
-  website: "https://www.half.example.com",
-  referral: { signupUrl: "", code: "HALF", program: true, bonus: { referrer: "", referee: "" } },
-  cashout: { method: "redirect", dashboardUrl: "https://www.half.example.com/dash", minAmount: 0, currency: "USD", notes: "" },
-});
+// --- mutation controls: each break of the renderers must turn the matrix red --------
+
+const MUTATIONS = {
+  "signup kept in use": ["domain.js", 'return inUse ? "" : service.referral.signupUrl.trim();', "return service.referral.signupUrl.trim();"],
+  "account link before use": ["domain.js", 'return service && hasReferralLink(service) && !inUse ? "" : link;', "return link;"],
+  "cached alert keeps its link": ["attention.js", "const inUse = (input.inUse || []).includes(slug);", "const inUse = true;"],
+  "website fallback": ["wizard.js", '(hasReferralLink(service) ? "" : service.website)', "service.website"],
+  "single-quoted account link": ["wizard.js", "${signupButton(service, used)}", "${signupButton(service, used)}<button data-url='${service.cashout?.dashboardUrl}'>Dashboard</button>"],
+  "aliased dashboard link": ["wizard.js", "const used = Boolean(inUse);", "const used = Boolean(inUse);\n    const url = service.cashout?.dashboardUrl;\n    const aliased = url ? `<button data-url=\"${url}\">Open</button>` : \"\";"],
+  "primary citation": ["citation.js", 'fee: "btn btn-ghost btn-sm"', 'fee: "btn btn-primary btn-sm"'],
+};
+// The alias needs a place on the card to land.
+const ALIAS_SITE = ["wizard.js", "${referralNote(service, used)}", "${referralNote(service, used)}${aliased}"];
+const sample = ["honeygain", "earnapp", "proxybase-xyz", "mysterium", "kryptex-xmr", "iproyal"].map((slug) => catalog.find((s) => s.slug === slug)).filter(Boolean);
+check("the controls have real providers to draw", sample.length === 6, sample.map((s) => s.slug).join(","));
+for (const [name, [file, old, replacement]] of Object.entries(MUTATIONS)) {
+  const dir = mkdtempSync(join(tmpdir(), "cp-matrix-"));
+  try {
+    cpSync(BUILD, dir, { recursive: true });
+    const path = join(dir, "render", file);
+    let source = readFileSync(path, "utf8");
+    check(`control "${name}" still applies`, source.split(old).length === 2, `${file}: ${old}`);
+    source = source.replace(old, replacement);
+    if (name === "aliased dashboard link") source = source.replace(ALIAS_SITE[1], ALIAS_SITE[2]);
+    writeFileSync(path, source);
+    let citation = citationSource;
+    if (file === "citation.js") citation = citation.replace(old, replacement);
+    const broken = await load(dir);
+    const red = await matrix(broken, sample, citation);
+    check(`control "${name}" turns the matrix red`, red.length > 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 console.log(`${checks - failures}/${checks} referral link checks passed (${catalog.length} catalog services, ${withReferral.length} with a referral link)`);
 if (failures) process.exit(1);

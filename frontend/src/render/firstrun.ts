@@ -20,6 +20,8 @@ export interface FirstRunView {
   platform: WindowPlatform;
   /** The catalog, for the sign-up step's list of providers. */
   services?: Service[] | null;
+  /** The services in use (AppState.inUse): a referral provider in use offers no signup. */
+  inUse?: string[] | null;
 }
 
 /** One first-run screen, as main.ts draws it. */
@@ -40,7 +42,7 @@ export function firstRunScreen(screen: FirstRunScreen, view: FirstRunView): stri
   if (screen === "providers") {
     return gatePage(view.bar, `
     ${steps}
-    ${renderProvidersStep(view.services)}
+    ${renderProvidersStep(view.services, view.inUse)}
   `, { wide: true, platform: view.platform });
   }
   return gatePage(view.bar, `

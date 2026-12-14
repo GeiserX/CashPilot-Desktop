@@ -491,6 +491,10 @@ type AppState struct {
 	// computed from starts and crashes and so scores a service that has earned nothing
 	// for a month at full marks. A service missing from this map has no verdict at all.
 	ProducerStates map[string]health.Report `json:"producerStates"`
+	// InUse lists the services this computer uses (servicesInUse), the one decision
+	// every renderer reads: a referral provider shows its signup only before use and
+	// its account links only after.
+	InUse []string `json:"inUse"`
 	// ServiceDetails carries each collector's optional per-service JSON detail blob
 	// keyed by slug (e.g. the MystNodes per-node earnings breakdown). The frontend
 	// parses the raw JSON per service; the backend stores and forwards it opaquely.
@@ -803,6 +807,7 @@ func (a *App) GetAppState() (AppState, error) {
 		Summary:          a.computeEarningsSummary(earnings),
 		Health:           a.store.HealthScores(7),
 		ProducerStates:   a.producerStates(deployments),
+		InUse:            a.inUseSlugs(),
 		ServiceDetails:   a.store.ListServiceDetails(),
 		Fleet:            a.fleetView(),
 		Pairing:          a.pairingStatus(),

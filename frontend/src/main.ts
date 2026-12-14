@@ -471,7 +471,7 @@ function renderModeStep() {
 // deploying. Skip and Continue both move on to the runtime; nothing is saved, so a
 // restart after the mode choice resumes at the runtime and never shows it again.
 function showProvidersStep(current: AppState) {
-  root.innerHTML = firstRunScreen("providers", {bar: gateBar(), path: firstRunPath, platform: chromePlatform, services: current.services});
+  root.innerHTML = firstRunScreen("providers", {bar: gateBar(), path: firstRunPath, platform: chromePlatform, services: current.services, inUse: current.inUse});
   wireChrome();
   wireShellNav(root);
   const next = () => {

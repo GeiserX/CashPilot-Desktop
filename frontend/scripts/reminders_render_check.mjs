@@ -77,7 +77,7 @@ check("Not for me is gone", !html.includes("Not for me"), html);
 check("the panel says who Done, Snooze and Mute apply to",
   html.includes('<p class="mw-scope" id="money-waiting-scope">Done, Snooze and Mute apply to everyone who uses this CashPilotClub.</p>'), html);
 check("the rules link names the rule, the site and the day it was checked",
-  html.includes('<button class="mw-rules" data-url="https://x.com/grassfdn/status/1">Claim rules on <span class="mw-host">x.com</span>, checked <span class="mw-date">24 Nov 2026</span><span aria-hidden="true"> ↗</span></button>'), html);
+  html.includes('<button class="mw-rules" data-citation data-url="https://x.com/grassfdn/status/1">Claim rules on <span class="mw-host">x.com</span>, checked <span class="mw-date">24 Nov 2026</span><span aria-hidden="true"> ↗</span></button>'), html);
 check("the old Source button is gone", !html.includes("Source"), html);
 check("an upcoming reminder is not drawn as urgent", html.includes("attn-row attn-ask"), html);
 

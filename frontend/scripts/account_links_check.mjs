@@ -9,8 +9,8 @@
 // render sources: every data-url or href built from an expression is either
 // accountLink() output (inline, or a const assigned from it), a citation drawn by
 // citationLink(), or one of the named non-account links below. A new link fails
-// until it is classified. The lead asked for this source scan on purpose: the
-// rendered-HTML checks see only the surfaces they draw.
+// until it is classified. It adds what referral_links_check.mjs cannot: that
+// render matrix sees only the surfaces it draws, this sees every renderer.
 //
 //   node scripts/account_links_check.mjs [render dir]
 
@@ -39,6 +39,9 @@ const ATTR = /(?:href|data-url)="\$\{(.*?)\}"/g;
 
 let failures = 0;
 let links = 0;
+// A positive control instead of a count: the setup card's dashboard button is a
+// known account link, so a scan that reads the wrong place cannot pass.
+let sawDashboard = false;
 for (const file of readdirSync(dir).filter((name) => name.endsWith(".ts")).sort()) {
   const src = readFileSync(join(dir, file), "utf8");
   const lines = src.split("\n");
@@ -49,6 +52,7 @@ for (const file of readdirSync(dir).filter((name) => name.endsWith(".ts")).sort(
       const inner = /^escapeHtml\((.*)\)$/.exec(expr);
       if (inner) expr = inner[1].trim();
       const head = expr.split(/[\s+(]/)[0];
+      if (file === "wizard.ts" && expr === "dashboardUrl") sawDashboard = true;
       if (expr.startsWith("accountLink(")) continue;
       // A const assigned from accountLink() earlier in the file.
       const before = [...lines.slice(0, index), line.slice(0, match.index)].join("\n");
@@ -64,9 +68,9 @@ for (const file of readdirSync(dir).filter((name) => name.endsWith(".ts")).sort(
     }
   });
 }
-if (links < 15) {
+if (!sawDashboard) {
   failures++;
-  console.error(`FAIL  found only ${links} links in ${dir}: the scan reads the wrong place`);
+  console.error(`FAIL  the setup card's dashboard link (wizard.ts dashboardUrl) was not found in ${dir}: the scan reads the wrong place`);
 }
 console.log(`${links} rendered links classified, ${failures} unclassified`);
 if (failures) process.exit(1);

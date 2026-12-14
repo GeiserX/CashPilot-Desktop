@@ -198,34 +198,35 @@ func deadlineNotifications(view RemindersView) []Notification {
 	return out
 }
 
-// reminderFacts is what the engine needs for every catalog service this computer
-// uses. In use: deployed here, run by a worker or phone that reports to this
-// computer and is online, with saved credentials (a service collected without
-// being deployed here) unless the user removed it since, or holding a balance
-// above 0, even after it was removed, because an inactivity clock starts when it
-// stops. It also returns the account of each service's latest reading.
-func (a *App) reminderFacts() (map[string]obligations.Facts, map[string]string, error) {
-	// The strict reads: a failed read is "could not check", never "nothing due".
+// servicesInUse is the one in-use decision every surface reads: the reminders
+// below, and every renderer through AppState.InUse, which shows a referral
+// provider's signup only before use and its account links only after. In use:
+// deployed here, run by a worker or phone that reports to this computer and is
+// online, with saved credentials (a service collected without being deployed
+// here) unless the user removed it since, or holding a balance above 0, even
+// after it was removed, because an inactivity clock starts when it stops.
+func (a *App) servicesInUse() (map[string]bool, error) {
+	// The strict reads: a failed read is "could not check", never "not in use".
 	deployments, err := a.store.Deployments()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	devices, err := a.store.FleetDevices()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	balances, err := a.store.DailyBalances(a.retentionDays() + 1)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	withCredentials, err := a.store.CredentialSlugs()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	// A removal keeps the credentials, so they alone do not make it in use.
 	removed, err := a.store.RemovedSlugs()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	inUse := map[string]bool{}
@@ -238,7 +239,7 @@ func (a *App) reminderFacts() (map[string]obligations.Facts, map[string]string, 
 		}
 		credentials, err := a.store.GetCredentials(slug)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		// As on the web, only a complete credential set counts. A saved row whose
 		// required fields are blank or missing is not a service in use.
@@ -254,16 +255,50 @@ func (a *App) reminderFacts() (map[string]obligations.Facts, map[string]string, 
 			inUse[slug] = true
 		}
 	}
+	// The latest reading of each account: DailyBalances is oldest first.
+	latest := map[string]float64{}
+	for _, b := range balances {
+		latest[b.Platform] = b.Balance
+	}
+	for slug, balance := range latest {
+		if balance > 0 {
+			inUse[slug] = true
+		}
+	}
+	return inUse, nil
+}
+
+// inUseSlugs is servicesInUse for AppState, sorted. A failed read leaves it
+// empty: every referral provider then shows its signup, never an account link.
+func (a *App) inUseSlugs() []string {
+	inUse, err := a.servicesInUse()
+	if err != nil {
+		return []string{}
+	}
+	out := make([]string, 0, len(inUse))
+	for slug := range inUse {
+		out = append(out, slug)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// reminderFacts is what the engine needs for every catalog service this computer
+// uses (servicesInUse). It also returns the account of each service's latest reading.
+func (a *App) reminderFacts() (map[string]obligations.Facts, map[string]string, error) {
+	inUse, err := a.servicesInUse()
+	if err != nil {
+		return nil, nil, err
+	}
+	balances, err := a.store.DailyBalances(a.retentionDays() + 1)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	// One reading per day per account, oldest first, from successful reads only.
 	byPlatform := map[string][]store.DailyBalance{}
 	for _, b := range balances {
 		byPlatform[b.Platform] = append(byPlatform[b.Platform], b)
-	}
-	for slug, days := range byPlatform {
-		if days[len(days)-1].Balance > 0 {
-			inUse[slug] = true
-		}
 	}
 
 	slugs := make([]string, 0, len(inUse))

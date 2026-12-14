@@ -487,3 +487,40 @@ func TestRemindersShowTheCatalogTextInTheUsersLanguage(t *testing.T) {
 		t.Fatalf("got %q / %q / %q, want %q / %q / %q", it.Title, it.Loss, it.How, want.Title, want.Loss, want.How)
 	}
 }
+
+// The renderers read the same decision as the reminders (AppState.InUse), so a
+// referral provider's card shows its signup again once the service is removed.
+func TestAppStateInUseFollowsDeployAndRemoval(t *testing.T) {
+	under := newAppUnderTest(t)
+	under.Providers.SetBalance("honeygain", 0)
+	app := under.App
+	shown := func() bool {
+		t.Helper()
+		state, err := app.GetAppState()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, slug := range state.InUse {
+			if slug == "honeygain" {
+				return true
+			}
+		}
+		return false
+	}
+	if shown() || inUse(t, app, "honeygain") {
+		t.Fatal("before the deploy: not in use")
+	}
+	creds := map[string]string{"HONEYGAIN_EMAIL": "someone@example.test", "HONEYGAIN_PASSWORD": "not-a-real-password"}
+	if _, err := app.DeployService("honeygain", creds, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !shown() || !inUse(t, app, "honeygain") {
+		t.Fatal("deployed: in use for the cards and the reminders")
+	}
+	if err := app.RemoveService("honeygain", false, false); err != nil {
+		t.Fatal(err)
+	}
+	if shown() || inUse(t, app, "honeygain") {
+		t.Fatal("removed with no balance: not in use for the cards and the reminders")
+	}
+}

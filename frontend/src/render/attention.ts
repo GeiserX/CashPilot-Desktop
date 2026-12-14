@@ -9,7 +9,7 @@
 // Pure: takes plain state, returns HTML.
 
 import { deployNotice, type DeployStatus } from "./deploy_consent.js";
-import type { FenceStatus, HealthScore, ProducerReport, ServiceCopy } from "../wails";
+import type { FenceStatus, HealthScore, ProducerReport, Service, ServiceCopy } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { accountLink } from "./domain.js";
 import { ht, t } from "./i18n.js";
@@ -17,7 +17,7 @@ import { dockerBlocked, dockerBlockedNote, runtimeAttention, type RuntimeInput }
 
 export interface AttentionInput {
   runtime: RuntimeInput;
-  services: { slug: string; name: string; supportUrl?: string }[];
+  services: { slug: string; name: string; supportUrl?: string; referral?: Service["referral"] }[];
   deployments: { slug: string; name: string; status: string; runtime?: string }[];
   copies?: Record<string, ServiceCopy[]> | null;
   earnings: { platform: string; error?: string; errorKind?: string }[];
@@ -27,6 +27,9 @@ export interface AttentionInput {
   drift?: Record<string, string[]> | null;
   driftDeploys?: Record<string, DeployStatus>;
   producerStates?: Record<string, ProducerReport> | null;
+  // The services in use (AppState.inUse). A cached disabled-account card of a
+  // referral provider no longer in use shows no account link.
+  inUse?: string[] | null;
   /** The LAN fence: which earners can reach the LAN, and whether the fence holds. */
   isolation?: FenceStatus | null;
 }
@@ -88,8 +91,10 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
   for (const slug of disabled) {
     const svc = input.services.find((s) => s.slug === slug);
     const name = nameOf(slug);
-    // A disabled account is an account: the service is in use.
-    const support = /^https:\/\//.test(svc?.supportUrl || "") ? accountLink(null, svc!.supportUrl, true) : "";
+    // The card can outlive the service: rechecked against the in-use decision here,
+    // so a removed referral provider gets no account link.
+    const inUse = (input.inUse || []).includes(slug);
+    const support = svc && /^https:\/\//.test(svc.supportUrl || "") ? accountLink({ referral: svc.referral } as Pick<Service, "referral">, svc.supportUrl, inUse) : "";
     items.push({
       level: "fail",
       tag: t("attention.tag.disabled"),

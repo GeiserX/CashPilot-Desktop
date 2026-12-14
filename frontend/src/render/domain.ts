@@ -17,14 +17,23 @@ export function hasReferralLink(service: Pick<Service, "referral">): boolean {
 }
 
 /**
- * An account link (cashout.dashboardUrl, dailyReward.url, deviceLink.url,
- * supportUrl, a reminder's page) opens a page behind the provider's sign-in. Built
- * on the referral gate above: a provider with a referral link shows it only once
- * the service is in use here (deployed, or holding a balance); before that its
- * card offers only the referral link. Every account link renders through this,
- * and scripts/referral_links_check.mjs checks that none renders past it. Callers
- * whose items exist only for services in use pass inUse = true.
+ * Which links to a provider a surface may show. A provider with a referral link is
+ * in one of two states that never mix, decided once by the backend (Go
+ * servicesInUse, AppState.inUse):
+ *   not in use: its referral signup link only (signupLink);
+ *   in use:     its account links only (accountLink: cashout.dashboardUrl,
+ *               dailyReward.url, deviceLink.url, supportUrl, a reminder's page),
+ *               and no signup.
+ * A provider without a referral link shows both. scripts/referral_links_check.mjs
+ * renders every surface in both states and checks the links. Callers whose items
+ * exist only for services in use pass inUse = true.
  */
+export function signupLink(service: Pick<Service, "referral" | "website">, inUse: boolean): string {
+  if (hasReferralLink(service)) return inUse ? "" : service.referral.signupUrl.trim();
+  return (service.referral?.signupUrl || "").trim() || (service.website || "").trim();
+}
+
+/** An account link, or "" for a referral provider not in use (see signupLink). */
 export function accountLink(service: Pick<Service, "referral"> | null | undefined, url: string | undefined | null, inUse: boolean): string {
   const link = String(url || "").trim();
   return service && hasReferralLink(service) && !inUse ? "" : link;

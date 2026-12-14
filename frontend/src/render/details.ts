@@ -28,7 +28,7 @@
 import type { Payout, Service } from "../wails";
 import { coinAmount, escapeHtml, miningBalancePrecision } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { stripHtml } from "./fields.js";
-import { accountLink, hasReferralLink, httpsHost, registrableDomain } from "./domain.js";
+import { accountLink, hasReferralLink, httpsHost, registrableDomain, signupLink } from "./domain.js";
 import { ht, t } from "./i18n.js";
 
 // Moved to domain.ts so the catalog text reader can use them without an import cycle.
@@ -164,8 +164,9 @@ function text(value: string | undefined | null, service: Service): string {
  * relay that needs only a wallet) gets "Visit site" instead: "Create account" sent
  * people looking for an account form that does not exist. The web app does the same.
  */
-export function signupButton(service: Service, label = t("details.createAccount")): string {
-  const url = (service.referral?.signupUrl || "").trim() || (service.website || "").trim();
+export function signupButton(service: Service, inUse: boolean, label = t("details.createAccount")): string {
+  // In use, a referral provider shows no signup at all (signupLink).
+  const url = signupLink(service, inUse);
   if (!url) return "";
   const text = hasAccount(service) ? label : t("details.visitSite");
   return `<button class="primary" data-url="${escapeHtml(url)}">${escapeHtml(text)}</button>`;
@@ -188,8 +189,9 @@ export function hasAccount(service: Pick<Service, "referral">): boolean {
  * referral.code_entry is then the code to type, shown first with a Copy button, so
  * a user who signs up from here still credits the referral.
  */
-export function referralNote(service: Service): string {
-  if (!hasReferralLink(service)) return "";
+export function referralNote(service: Service, inUse: boolean): string {
+  // The note goes with the signup button: none once the service is in use.
+  if (!hasReferralLink(service) || !signupLink(service, inUse)) return "";
   // The new user's bonus first, when the catalog records one: it is the reason to use the link.
   const referee = (service.referral.bonus?.referee || "").trim();
   const bonus = referee ? `${ht("details.bonus", { bonus: referee })} ` : "";

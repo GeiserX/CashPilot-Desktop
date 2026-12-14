@@ -19,7 +19,7 @@
 
 import { credentialCheckControl } from "./credential_check.js";
 import type { CollectorField, RouteState, ScalingLimit, Service, ServiceEarning, SessionConsent, WorkerTarget } from "../wails";
-import { accountLink } from "./domain.js";
+import { accountLink, signupLink } from "./domain.js";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht } from "./i18n.js";
 import { fieldGuidance, fieldMark, serviceFormFields } from "./fields.js";
@@ -96,21 +96,21 @@ export function renderWizardServiceSetup(
   whereDraft?: number | null,
   deployFeedback?: DeployFeedback,
   credentialChecks?: string[] | null,
+  inUse?: boolean,
 ): string {
   // A custom service runs its saved definition: no credentials, no Image box.
   if (service.custom) return renderCustomServiceCard(service, scaling, instances, deployFeedback);
-  // Before the service is in use, no other link to a referral provider beside its
-  // referral link: a dashboard or website button there lets a new user sign up
-  // without the code (accountLink). The dashboard never repeats the page Create
-  // account already opens.
+  // A referral provider shows its signup only before use and its account links
+  // only after (signupLink, accountLink); inUse is the backend's one decision
+  // (AppState.inUse). The dashboard never repeats the page Create account opens.
   const earning = breakdown?.find((item) => item.platform === service.slug);
   const balance = earning && !earning.error ? {amount: earning.balance, currency: earning.currency} : null;
-  const inUse = Boolean(deployed) || (balance?.amount ?? 0) > 0;
-  const signupUrl = (service.referral?.signupUrl || "").trim() || (service.website || "").trim();
+  const used = Boolean(inUse);
+  const signupUrl = signupLink(service, used);
   // The website is no account page: a referral provider without a dashboard URL
   // gets no second button, in use or not.
   const dashboard = (service.cashout?.dashboardUrl || (hasReferralLink(service) ? "" : service.website) || "").trim();
-  const dashboardUrl = dashboard === signupUrl ? "" : accountLink(service, dashboard, inUse);
+  const dashboardUrl = dashboard === signupUrl ? "" : accountLink(service, dashboard, used);
   const fields = serviceFormFields(service, collectorFields);
   const pool = service.collector?.accrual === "pool";
   const externalMiner = isExternalMiner(service);
@@ -129,11 +129,11 @@ export function renderWizardServiceSetup(
       </div>
       ${thirdPartyBadge(service)}
       <div class="signup-strip">
-        ${signupButton(service)}
+        ${signupButton(service, used)}
         ${dashboardUrl ? `<button class="secondary" data-url="${escapeHtml(dashboardUrl)}">${ht("wizard.providerDashboard")}</button>` : ""}
         ${gated ? "" : `<button class="secondary" data-url="https://geiserx.github.io/CashPilot/guides/${escapeHtml(service.slug)}/">${pool ? ht("wizard.webGuide") : ht("wizard.guide")}</button>`}
       </div>
-      ${referralNote(service)}
+      ${referralNote(service, used)}
       ${ratingBlock(service)}
       ${gated
         ? `<div data-session-slot="${escapeHtml(service.slug)}">${renderSessionSlot(service, consent)}</div>`
@@ -170,7 +170,7 @@ export function renderWizardServiceSetup(
       </div>`}
       ${renderDeployPanel(service.slug, deployFeedback)}
       ${composeExportControl(service)}
-      ${serviceFacts(service, balance, inUse)}
+      ${serviceFacts(service, balance, used)}
       <pre class="output wizard-output" data-output-slug="${escapeHtml(service.slug)}"></pre>
       <div data-wallet-panel="${escapeHtml(service.slug)}"></div>
     </article>
