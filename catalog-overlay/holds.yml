@@ -4,17 +4,4 @@
 # when the web file changes, the sync stops. Then either the web fix
 # merged (drop the hold) or the web changed something else (rebuild the held file
 # on the new web file and update web_sha256). See README.md, "Holds".
-holds:
-  services/bandwidth/bitping.yml:
-    web_sha256: 8a4c780be598e89e7c7a4f088630e7a14a983d53e087b5141d051b8a32b4855a
-    pr: https://github.com/GeiserX/CashPilot/pull/1321
-    why: >
-      bitpingd keeps its session in /root/.bitpingd, as Bitping's install guide
-      mounts it. The web catalog mounts /root/.bitping, so the session is lost on
-      every container recreate.
-  services/bandwidth/honeygain.yml:
-    web_sha256: e561161d4af2b16d4b164d263903d8b3f22bb4274d5af1897fe841721df76a09
-    pr: https://github.com/GeiserX/CashPilot/pull/1321
-    why: >
-      Honeygain pays PayPal and gift cards, not crypto. JumpTask turned its JMPT
-      token into fixed-rate credits on 2026-08-10. Everything else is the web file.
+holds: {}

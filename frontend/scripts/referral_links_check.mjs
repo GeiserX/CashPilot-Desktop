@@ -443,9 +443,6 @@ for (const slug of ["honeygain", "earnapp", "proxybase-xyz", "mysterium", "iproy
 
 // A deployed node with its account empty keeps the signup; the saved account swaps it.
 const mysterium = catalog.find((s) => s.slug === "mysterium");
-// The marker stays in Go (json:"-"): the frontend only ever sees AppState.inUse.
-const nodeFields = readService(readFileSync(files.find((file) => file.endsWith("/mysterium.yml")), "utf8")).referral.account_fields;
-check("MystNodes names its account fields", nodeFields === "[email, password]", nodeFields);
 const nodeSeen = nodeWalk(real, mysterium);
 const nodeWant = expectedNodeWalk(mysterium);
 ["not deployed", "deployed, account empty", "account saved", "removed", "not in use again"].forEach((step, i) => {

@@ -18,16 +18,16 @@ import (
 // and Quai on Kryptex Pool. #1163 changed only their rating blocks, not what they
 // run. #1294 changed only rating evidence sources on the six Kryptex files: a source
 // that was a Kryptex pool page, where a visitor could sign up without the referral,
-// is now another reference page or left out. If a web entry changes, vendor it with
-// catalogsync, check the tests below still describe it, and update its sum in the
-// same PR.
+// is now another reference page or left out. #1321 updated a rating source on
+// kryptex-quantus. If a web entry changes, vendor it with catalogsync, check the
+// tests below still describe it, and update its sum in the same PR.
 var gpuMinerWebSHA256 = map[string]string{
 	"srbminer-multi":    "01f077cee4391d7da51c6d9dfccc58a024d142aefbf26f454070f13a28694936",
-	"kryptex-pearl":     "ccd1977ece45c3b32959ed26bed28c3c07016993df6c10d54909ce8c87cfb38b",
-	"kryptex-quantus":   "bb8734b863e2346035d3badd72b1ac28a4a2541b51158c07ec857e752efcc342",
-	"kryptex-ravencoin": "5a691420aa3f821c0e4ad6071de2fab956f4837e2e2c8ce1b9da319c09033ef6",
-	"kryptex-ergo":      "102671a36734d57d9a247d458ca1efbdd6a7563636c19ab6a8d299315df39903",
-	"kryptex-xelis":     "c1b441ff542dd3fad545e2a00a7b9d6ffc3c9f775ea35c10848e9121669c64fc",
+	"kryptex-pearl":     "c5e9b77dad20ad5947c294e3416bace642965cbea884a87fb48266aa91cac251",
+	"kryptex-quantus":   "e740f957faf5d479dab8621b5632cfe30155943e128f3ffd8159234d5c5a50e2",
+	"kryptex-ravencoin": "2821a291ddaea60304a7d77d77a73a340d4c26efbae5225a2a42e8d39aab88e3",
+	"kryptex-ergo":      "fa67b578efd88ad7ff5bd10c1e0be8cb2ef97a510bc20a88e903d0df85fa0d85",
+	"kryptex-xelis":     "87d7ef03eae793782b568b3b8ab520bca34e03120c38135734880f6694b9117c",
 	"kryptex-quai":      "991a9f13e3c33edf5c4c9123402f6c443d987c7061c36548b5073ddd8aff3031",
 }
 

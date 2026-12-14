@@ -69,9 +69,10 @@ func newAppUnderTest(t *testing.T) *appUnderTest {
 		t.Fatalf("catalog.LoadEmbedded: %v", err)
 	}
 
+	ctx, cancel := context.WithCancel(context.Background())
 	dockerProvider := runtime.NewDockerProvider()
 	app := &App{
-		ctx:      context.Background(),
+		ctx:      ctx,
 		cfg:      cfg,
 		store:    st,
 		catalog:  cat,
@@ -84,6 +85,13 @@ func newAppUnderTest(t *testing.T) *appUnderTest {
 			exchange.WithHTTPClient(providers.Client()),
 		),
 	}
+	// Registered after t.TempDir and st.Close so LIFO cleanup cancels and drains
+	// any post-deploy collectOne goroutines before the store closes and the data
+	// directory is removed.
+	t.Cleanup(func() {
+		cancel()
+		app.stopPostDeploy()
+	})
 	return &appUnderTest{App: app, Docker: docker, Providers: providers}
 }
 

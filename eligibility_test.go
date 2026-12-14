@@ -1,12 +1,52 @@
 package main
 
 import (
+	"io/fs"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
+	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
+
+// withTestReferralCatalog overlays referral.account_fields and referral.account_group
+// onto a copy of the embedded main catalog for tests that exercise those optional
+// catalog mechanisms before CashPilot main declares them on individual services.
+func withTestReferralCatalog(t *testing.T, app *App) {
+	t.Helper()
+	mfs := fstest.MapFS{}
+	err := fs.WalkDir(serviceFiles, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(serviceFiles, path)
+		if err != nil {
+			return err
+		}
+		text := string(data)
+		switch path {
+		case "services/bandwidth/mysterium.yml":
+			text = strings.Replace(text, "\nreferral:\n", "\nreferral:\n  account_fields: [email, password]\n", 1)
+		case "services/mining/kryptex-xmr.yml",
+			"services/mining/kryptex-etc.yml",
+			"services/mining/kryptex-ravencoin.yml",
+			"services/mining/kryptex-xelis.yml":
+			text = strings.Replace(text, "\nreferral:\n", "\nreferral:\n  account_group: kryptex\n", 1)
+		}
+		mfs[path] = &fstest.MapFile{Data: []byte(text)}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := catalog.LoadEmbedded(mfs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.catalog = cat
+}
 
 // The in-use decision of one read (App.eligibility): what every link surface,
 // the reminders and the bell of one GetAppState read.
@@ -94,6 +134,7 @@ func TestAFailedReadIsUnknown(t *testing.T) {
 // One Kryptex account mines every Kryptex coin (referral.account_group).
 func TestAnAccountGroupIsInUseTogether(t *testing.T) {
 	app := newPayloadTestApp(t, []store.Deployment{{Slug: "kryptex-xmr", ContainerID: "c1", Name: "cashpilot-kryptex-xmr", Image: "img", Status: "running", Runtime: "existing-docker"}})
+	withTestReferralCatalog(t, app)
 	snap := app.eligibility()
 	for _, slug := range []string{"kryptex-xmr", "kryptex-etc", "kryptex-ravencoin"} {
 		if got := stateOf(t, snap, slug); got != "in use" {
@@ -116,6 +157,7 @@ func TestAnAccountGroupIsInUseTogether(t *testing.T) {
 // every account field is saved: an email alone is not enough.
 func TestANodeNeedsEveryAccountField(t *testing.T) {
 	app := newPayloadTestApp(t, []store.Deployment{{Slug: "mysterium", ContainerID: "c1", Name: "cashpilot-mysterium", Image: "img", Status: "running", Runtime: "existing-docker"}})
+	withTestReferralCatalog(t, app)
 	if got := stateOf(t, app.eligibility(), "mysterium"); got != "not in use" {
 		t.Fatalf("deployed, no account: want not in use, got %s", got)
 	}
@@ -307,6 +349,7 @@ func TestFullReadFailureExportsNoPositiveEligibility(t *testing.T) {
 // reminder still shows without a link.
 func TestClearedAccountFieldsKeepBalanceReminder(t *testing.T) {
 	app := newPayloadTestApp(t, nil)
+	withTestReferralCatalog(t, app)
 	pinReminderDay(t, grassWarnDay)
 	saveBalance(t, app, "mysterium", 5.0)
 	if err := app.store.SaveCredentials("mysterium", map[string]string{"MYSTNODES_EMAIL": "", "MYSTNODES_PASSWORD": "pw"}); err != nil {
@@ -335,6 +378,7 @@ func TestClearedAccountFieldsKeepBalanceReminder(t *testing.T) {
 // balance, while keeping its own balance reminders.
 func TestRemovedGroupMemberStaysNotInUseWithSiblingBalance(t *testing.T) {
 	app := newPayloadTestApp(t, nil)
+	withTestReferralCatalog(t, app)
 	saveBalance(t, app, "kryptex-xelis", 0.001)
 	saveBalance(t, app, "kryptex-etc", 0.002)
 	if err := app.store.MarkRemoved("kryptex-xelis"); err != nil {
@@ -361,6 +405,7 @@ func TestRemovedGroupMemberStaysNotInUseWithSiblingBalance(t *testing.T) {
 func TestRemovedCheckFailureHidesGroupDerivedMember(t *testing.T) {
 	run := func(dropRemoved bool) eligibility {
 		app := newAppUnderTest(t).App
+		withTestReferralCatalog(t, app)
 		if err := app.store.UpsertDeployment(store.Deployment{
 			Slug: "kryptex-xmr", ContainerID: "c1", Name: "cashpilot-kryptex-xmr",
 			Image: "img", Status: "running", Runtime: "existing-docker",

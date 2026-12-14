@@ -130,6 +130,15 @@ type App struct {
 	schedMu     sync.Mutex
 	schedCancel context.CancelFunc
 	schedDone   chan struct{}
+
+	// Post-deploy balance fetches (startPostDeployCollect). Tracked so Shutdown
+	// and tests can cancel and drain them before closing the store or removing
+	// the data directory.
+	postDeployMu      sync.Mutex
+	postDeployCtx     context.Context
+	postDeployCancel  context.CancelFunc
+	postDeployStopped bool
+	postDeployWG      sync.WaitGroup
 	// fleetMu serializes the per-worker-key state machine. handleWorkerHeartbeat's
 	// read(FleetDeviceKeyState) -> classify -> upsert -> set/confirm sequence is not
 	// a single DB transaction (each call is its own statement), so without this lock
@@ -459,9 +468,11 @@ func (a *App) Shutdown(_ context.Context) {
 	if a.stopPairingUpgrade != nil {
 		a.stopPairingUpgrade()
 	}
-	// Stop the collection loop before closing the store so no in-flight collect
-	// writes to a database that is about to close.
+	// Stop the collection loop and wait for any post-deploy balance fetch before
+	// closing the store so no in-flight collect writes to a database that is about
+	// to close.
 	a.stopScheduler()
+	a.stopPostDeploy()
 	a.stopUsageSampler()
 	a.stopProxyTicker()
 	a.stopDeviceLinkRetry()
@@ -1934,7 +1945,7 @@ func (a *App) deployVia(ctx context.Context, deploy func(context.Context, string
 	// services with a native collector are worth kicking; the rest would merely
 	// persist a "not ported yet" error row.
 	if a.collectors != nil && a.collectors.Supports(slug) {
-		go a.collectOne(a.ctx, slug)
+		a.startPostDeployCollect(slug)
 	}
 	if volumesLeft != nil {
 		a.emitError("deploy", volumesLeft)
@@ -2182,9 +2193,48 @@ func (a *App) CollectService(slug string) (store.EarningsRecord, error) {
 	return record, nil
 }
 
+// startPostDeployCollect kicks collectOne for slug under a cancellable context
+// tracked by postDeployWG so Shutdown and test cleanup can cancel and wait for
+// every in-flight fetch before closing the store.
+func (a *App) startPostDeployCollect(slug string) {
+	a.postDeployMu.Lock()
+	if a.postDeployStopped {
+		a.postDeployMu.Unlock()
+		return
+	}
+	if a.postDeployCtx == nil {
+		parent := a.ctx
+		if parent == nil {
+			parent = context.Background()
+		}
+		a.postDeployCtx, a.postDeployCancel = context.WithCancel(parent)
+	}
+	ctx := a.postDeployCtx
+	a.postDeployWG.Add(1)
+	a.postDeployMu.Unlock()
+
+	go func() {
+		defer a.postDeployWG.Done()
+		a.collectOne(ctx, slug)
+	}()
+}
+
+// stopPostDeploy cancels any in-flight post-deploy balance fetches and waits
+// for them to exit. Idempotent.
+func (a *App) stopPostDeploy() {
+	a.postDeployMu.Lock()
+	a.postDeployStopped = true
+	cancel := a.postDeployCancel
+	a.postDeployMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	a.postDeployWG.Wait()
+}
+
 // collectOne runs a single service's collector and emits earnings:changed. It is
-// the fire-and-forget variant of CollectService used for the post-deploy balance
-// fetch: a collector failure is already persisted as an error record (surfaced by
+// the variant of CollectService used for the post-deploy balance fetch, run in the
+// background by startPostDeployCollect and drained by stopPostDeploy: a collector failure is already persisted as an error record (surfaced by
 // notifications()), so only store/transport errors are reported here.
 func (a *App) collectOne(ctx context.Context, slug string) {
 	a.refreshConfig()
