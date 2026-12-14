@@ -28,7 +28,7 @@
 import type { Payout, Service } from "../wails";
 import { coinAmount, escapeHtml, miningBalancePrecision } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { stripHtml } from "./fields.js";
-import { hasReferralLink, httpsHost, registrableDomain } from "./domain.js";
+import { accountLink, hasReferralLink, httpsHost, registrableDomain } from "./domain.js";
 import { ht, t } from "./i18n.js";
 
 // Moved to domain.ts so the catalog text reader can use them without an import cycle.
@@ -225,7 +225,8 @@ export function deviceLinkText(service: Service | undefined, values: Record<stri
   if (!link || !id) return "";
   // The deploy added it through the provider's API (ProxyRack with its API key).
   if (addedId === id) return [t("details.addedToAccount"), id].join("\n");
-  const url = (link.url || "").replace(/\$\{(\w+)\}/g, (_, key: string) => encodeURIComponent((values[key] || "").trim()));
+  // Shown right after a deploy, so the service is in use.
+  const url = accountLink(service, link.url, true).replace(/\$\{(\w+)\}/g, (_, key: string) => encodeURIComponent((values[key] || "").trim()));
   // The provider did not know the new device yet; the app keeps trying to add it.
   const retrying = retryingId === id
     ? t("details.retryingLink")
@@ -290,7 +291,7 @@ function dailyRewardWhere(claim: string | undefined): string {
  * page. "" when the provider has none or nobody checked. Desktop has no claim
  * adapters: it never claims for the user, and says so.
  */
-export function dailyRewardBlock(service: Service): string {
+export function dailyRewardBlock(service: Service, inUse = false): string {
   const reward = service.dailyReward;
   const what = stripHtml(reward?.what || "", service).trim();
   if (!reward?.exists || !what) return "";
@@ -301,8 +302,9 @@ export function dailyRewardBlock(service: Service): string {
   if (where) facts.push({ label: t("details.dailyRewardWhere"), value: where });
   const how = stripHtml(reward.how || "", service).trim();
   if (how) facts.push({ label: t("details.dailyRewardHow"), value: how });
-  // A provider with a referral link offers only that link, so no claim page beside it.
-  const url = hasReferralLink(service) ? "" : dailyRewardUrl(service);
+  // Before the service is in use, a provider with a referral link offers only
+  // that link, so no claim page beside it (accountLink).
+  const url = accountLink(service, dailyRewardUrl(service), inUse);
   return `
     <div class="detail-block daily-reward" data-daily-reward="${escapeHtml(service.slug)}">
       ${factList(t("details.dailyReward"), facts, what)}
@@ -330,11 +332,11 @@ export function renderPayoutFacts(service: Service, balance?: Balance | null): s
 }
 
 /** Payout and disclosure together, as they appear under a service's setup card. */
-export function serviceFacts(service: Service, balance?: Balance | null): string {
+export function serviceFacts(service: Service, balance?: Balance | null, inUse = false): string {
   return `
     <div class="service-details">
       <div class="detail-block" data-payout-facts>${renderPayoutFacts(service, balance)}</div>
-      ${dailyRewardBlock(service)}
+      ${dailyRewardBlock(service, inUse)}
       <div class="detail-block">${factList(t("details.withYourMachine"), disclosureFacts(service))}</div>
       <div class="detail-block payout-ledger" data-payouts-slug="${escapeHtml(service.slug)}">${payoutLedger(service, undefined)}</div>
     </div>

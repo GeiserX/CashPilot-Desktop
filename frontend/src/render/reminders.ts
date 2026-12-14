@@ -13,6 +13,8 @@ import { citationLink } from "./citation.js";
 import type { NotificationItem, ReminderItem, RemindersView } from "../wails";
 import type { AttentionItem } from "./attention.js";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
+import { citationLink } from "./citation.js";
+import { accountLink } from "./domain.js";
 import { ht, intlLocale, raw, t } from "./i18n.js";
 
 /** A reminder action's tag, or "" for one this file does not know. */
@@ -145,7 +147,8 @@ function reminderRow(item: ReminderItem): string {
   const noSnooze = pastDue ? ht("reminders.tooLate") : ht("reminders.tooClose");
 
   const bar: string[] = [];
-  if (item.url) bar.push(`<span class="mw-c-open"><button class="btn btn-primary btn-sm" data-url="${escapeHtml(item.url)}">${ht("reminders.open", { name: item.name })}</button></span>`);
+  // A reminder exists only for a service in use (docs/reminders.md).
+  if (item.url) bar.push(`<span class="mw-c-open"><button class="btn btn-primary btn-sm" data-url="${escapeHtml(accountLink(null, item.url, true))}">${ht("reminders.open", { name: item.name })}</button></span>`);
   if (item.canDone) {
     const label = item.stage === "recheck" ? t("reminders.arrivedButton") : cash || item.action === "withdraw" ? t("reminders.requested") : t("reminders.done");
     bar.push(`<span class="mw-c-answer">${button("done", item, label, ` data-occurrence="${escapeHtml(item.occurrence)}"`)}</span>`);

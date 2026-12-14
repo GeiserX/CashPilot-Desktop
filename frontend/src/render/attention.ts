@@ -11,6 +11,7 @@
 import { deployNotice, type DeployStatus } from "./deploy_consent.js";
 import type { FenceStatus, HealthScore, ProducerReport, ServiceCopy } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
+import { accountLink } from "./domain.js";
 import { ht, t } from "./i18n.js";
 import { dockerBlocked, dockerBlockedNote, runtimeAttention, type RuntimeInput } from "./runtime_state.js";
 
@@ -87,7 +88,8 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
   for (const slug of disabled) {
     const svc = input.services.find((s) => s.slug === slug);
     const name = nameOf(slug);
-    const support = /^https:\/\//.test(svc?.supportUrl || "") ? svc!.supportUrl! : "";
+    // A disabled account is an account: the service is in use.
+    const support = /^https:\/\//.test(svc?.supportUrl || "") ? accountLink(null, svc!.supportUrl, true) : "";
     items.push({
       level: "fail",
       tag: t("attention.tag.disabled"),

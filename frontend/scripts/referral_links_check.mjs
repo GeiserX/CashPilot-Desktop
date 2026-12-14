@@ -157,11 +157,13 @@ function providerLinks(service, html) {
  * to the provider is that referral link (and it is there at all), and for a provider
  * without one, the plain link is there.
  */
-function checkSurface(surface, service, html) {
+function checkSurface(surface, service, html, inUse = false) {
   const links = providerLinks(service, html);
   if (hasReferral(service)) {
     const signup = service.referral.signupUrl.trim();
-    const plain = links.filter((url) => url !== signup);
+    // Once the service is in use, its account links (behind the sign-in) may show.
+    const account = inUse ? accountUrls(service) : new Set();
+    const plain = links.filter((url) => url !== signup && !account.has(url));
     check(
       `${surface}: ${service.slug} shows no plain link beside its referral link`,
       plain.length === 0,
@@ -174,13 +176,18 @@ function checkSurface(surface, service, html) {
   }
 }
 
-function setupCard(service, deployed = false) {
-  return renderWizardServiceSetup(service, {}, "desktop", null, null, null, null, null, null, {}, deployed);
+/** The account links of a provider: pages behind its sign-in. */
+function accountUrls(service) {
+  return new Set([service.cashout?.dashboardUrl, service.dailyReward?.url, service.supportUrl].map((url) => (url || "").trim()).filter(Boolean));
+}
+
+function setupCard(service, deployed = false, breakdown = null) {
+  return renderWizardServiceSetup(service, {}, "desktop", breakdown, null, null, null, null, null, {}, deployed);
 }
 
 function checkService(service) {
   checkSurface("setup card", service, setupCard(service));
-  checkSurface("setup card, deployed", service, setupCard(service, true));
+  checkSurface("setup card, deployed", service, setupCard(service, true), true);
   checkSurface("catalog row", service, catalogRow(service, undefined, false));
 }
 
@@ -230,6 +237,28 @@ checkService({
   cashout: { method: "redirect", dashboardUrl: "https://dash.rewarded.example.com/", minAmount: 0, currency: "USD", notes: "" },
   dailyReward: { exists: true, what: "A daily chest", window: "day", claim: "dashboard", url: "https://dash.rewarded.example.com/chest", site: "example.com" },
 });
+
+// Account links show only once the service is in use: deployed here, or holding a
+// balance. Before that, the referral link is the only door.
+const fixtureRewarded = {
+  ...base,
+  name: "Rewarded",
+  slug: "fixture-rewarded",
+  website: "https://www.rewarded.example.com",
+  referral: { signupUrl: "https://ref.rewarded.example.com/r/CODE1", code: "CODE1", program: true, bonus: { referrer: "", referee: "" } },
+  cashout: { method: "redirect", dashboardUrl: "https://dash.rewarded.example.com/home", minAmount: 0, currency: "USD", notes: "" },
+  dailyReward: { exists: true, what: "A daily chest", window: "day", claim: "dashboard", url: "https://dash.rewarded.example.com/chest", site: "example.com" },
+};
+const notInUse = setupCard(fixtureRewarded);
+check("not in use: no dashboard link beside the referral link", !notInUse.includes('data-url="https://dash.rewarded.example.com/home"'));
+check("not in use: no daily reward claim page beside the referral link", !notInUse.includes('data-url="https://dash.rewarded.example.com/chest"'));
+const deployedCard = setupCard(fixtureRewarded, true);
+check("deployed: the dashboard link shows", deployedCard.includes('data-url="https://dash.rewarded.example.com/home"'));
+check("deployed: the daily reward claim page shows", deployedCard.includes('data-url="https://dash.rewarded.example.com/chest"'));
+const withBalance = setupCard(fixtureRewarded, false, [{ platform: "fixture-rewarded", balance: 1.5, currency: "USD" }]);
+check("a balance above 0 is in use: the dashboard link shows", withBalance.includes('data-url="https://dash.rewarded.example.com/home"'));
+const zeroBalance = setupCard(fixtureRewarded, false, [{ platform: "fixture-rewarded", balance: 0, currency: "USD" }]);
+check("a zero balance is not in use", !zeroBalance.includes('data-url="https://dash.rewarded.example.com/home"'));
 
 // No referral: the website and the claim page stay.
 const plainRewarded = {

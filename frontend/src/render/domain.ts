@@ -16,6 +16,20 @@ export function hasReferralLink(service: Pick<Service, "referral">): boolean {
   return Boolean((service.referral?.code || "").trim() && (service.referral?.signupUrl || "").trim());
 }
 
+/**
+ * An account link (cashout.dashboardUrl, dailyReward.url, deviceLink.url,
+ * supportUrl, a reminder's page) opens a page behind the provider's sign-in. Built
+ * on the referral gate above: a provider with a referral link shows it only once
+ * the service is in use here (deployed, or holding a balance); before that its
+ * card offers only the referral link. Every account link renders through this,
+ * and scripts/referral_links_check.mjs checks that none renders past it. Callers
+ * whose items exist only for services in use pass inUse = true.
+ */
+export function accountLink(service: Pick<Service, "referral"> | null | undefined, url: string | undefined | null, inUse: boolean): string {
+  const link = String(url || "").trim();
+  return service && hasReferralLink(service) && !inUse ? "" : link;
+}
+
 /** The lower-case host of an https link, or "" when it is not https, has no host, or is an IP address. */
 export function httpsHost(raw: string | undefined | null): string {
   const link = String(raw || "");

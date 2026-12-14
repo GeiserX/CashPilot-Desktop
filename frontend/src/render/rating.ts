@@ -13,6 +13,7 @@
 import { citationLink } from "./citation.js";
 import type { RatingItem, RatingResult, Service } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
+import { citationLink } from "./citation.js";
 import { ht, t } from "./i18n.js";
 
 /** The published method, on the web docs. */

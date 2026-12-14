@@ -19,6 +19,7 @@
 import { citationLink } from "./citation.js";
 import type { PreflightReport, RuntimeStatus, Service } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
+import { citationLink } from "./citation.js";
 import { hasReferralLink, registrableDomain } from "./details.js";
 import { ht, t } from "./i18n.js";
 import { runtimeState, setupDockerButton } from "./runtime_state.js";
