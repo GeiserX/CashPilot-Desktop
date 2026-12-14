@@ -165,6 +165,9 @@ func run(src, ref, out, overlayDir string, check bool) error {
 	if err != nil {
 		return err
 	}
+	if err := applyHolds(upstream, extra, vendor, overlay.Holds); err != nil {
+		return err
+	}
 
 	want, err := catalogsync.Apply(upstream, overlay)
 	if err != nil {
@@ -188,8 +191,8 @@ func run(src, ref, out, overlayDir string, check bool) error {
 				return err
 			}
 		}
-		fmt.Printf("catalogsync: %s -> %s (%d files, %d overlay pins, %d overlay appends)\n",
-			origin, out, len(want), len(overlay.ImagePins), len(overlay.Appends))
+		fmt.Printf("catalogsync: %s -> %s (%d files, %d overlay pins, %d overlay appends, %d overlay holds)\n",
+			origin, out, len(want), len(overlay.ImagePins), len(overlay.Appends), len(overlay.Holds))
 		return nil
 	}
 
@@ -222,6 +225,32 @@ func run(src, ref, out, overlayDir string, check bool) error {
 	b.WriteString("web catalog, review the diff, and commit it. If a difference is deliberate,\n")
 	b.WriteString("declare it in catalog-overlay/ instead of editing services/ by hand.")
 	return &driftError{detail: b.String()}
+}
+
+// applyHolds swaps the held web files, catalog entries and vendored singles alike,
+// for Desktop's versions before anything else reads them. A hold is keyed by its
+// path in the web repository, so the catalog's entries are seen under services/.
+func applyHolds(upstream, extra map[string][]byte, vendor []single, holds map[string]catalogsync.Hold) error {
+	if len(holds) == 0 {
+		return nil
+	}
+	web := map[string][]byte{}
+	for rel, body := range upstream {
+		web["services/"+rel] = body
+	}
+	for _, f := range vendor {
+		web[f.web] = extra[f.web]
+	}
+	if err := catalogsync.ApplyHolds(web, holds); err != nil {
+		return err
+	}
+	for rel := range upstream {
+		upstream[rel] = web["services/"+rel]
+	}
+	for _, f := range vendor {
+		extra[f.web] = web[f.web]
+	}
+	return nil
 }
 
 // readDir reads every .yml file under root into a map keyed by slash-separated path

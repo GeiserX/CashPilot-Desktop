@@ -4,6 +4,8 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -391,5 +393,51 @@ func TestImportMappingIsVendoredAndChecked(t *testing.T) {
 	}
 	if err := run(src, "main", out, t.TempDir(), true); err != nil {
 		t.Fatalf("-check rejected the mapping the sync just wrote: %v", err)
+	}
+}
+
+// THE RULE: a hold reaches both kinds of vendored file, the catalog entries and the
+// singles, and -check then accepts the held copy and nothing else.
+func TestHoldsApplyToEntriesAndSingles(t *testing.T) {
+	const mapping = "tools: {money4band: {}}\n"
+	const heldMapping = "tools: {money4band: {held: true}}\n"
+	heldEntry := upstreamEntry + "notes: held\n"
+	src := webCheckout(t, upstreamEntry)
+	writeCatalog(t, src, map[string]string{"app/importers/sources.yml": mapping})
+
+	shaOf := func(s string) string {
+		sum := sha256.Sum256([]byte(s))
+		return hex.EncodeToString(sum[:])
+	}
+	overlay := writeCatalog(t, t.TempDir(), map[string]string{
+		"holds.yml": "holds:\n" +
+			"  services/bandwidth/example.yml: {web_sha256: " + shaOf(upstreamEntry) + ", pr: p1}\n" +
+			"  app/importers/sources.yml: {web_sha256: " + shaOf(mapping) + ", pr: p1}\n",
+		"hold/services/bandwidth/example.yml": heldEntry,
+		"hold/app/importers/sources.yml":      heldMapping,
+	})
+	out := t.TempDir()
+	oldP, oldS := procnetPath, sourcesPath
+	procnetPath, sourcesPath = "", filepath.Join(t.TempDir(), "sources.yml")
+	defer func() { procnetPath, sourcesPath = oldP, oldS }()
+
+	if err := run(src, "main", out, overlay, false); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(out, "bandwidth", "example.yml")); string(got) != heldEntry {
+		t.Errorf("entry = %q; want the held copy", got)
+	}
+	if got, _ := os.ReadFile(sourcesPath); string(got) != heldMapping {
+		t.Errorf("mapping = %q; want the held copy", got)
+	}
+	if err := run(src, "main", out, overlay, true); err != nil {
+		t.Fatalf("-check rejected the held copies: %v", err)
+	}
+
+	// The web fix lands: the web file changes, and the hold must stop the sync.
+	writeCatalog(t, src, map[string]string{"app/importers/sources.yml": heldMapping})
+	err := run(src, "main", out, overlay, true)
+	if err == nil || !strings.Contains(err.Error(), "app/importers/sources.yml") {
+		t.Fatalf("a hold on a changed web file passed: %v", err)
 	}
 }
