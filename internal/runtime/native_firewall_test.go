@@ -80,7 +80,7 @@ func TestNativeBinaryArgsComeFirstAndFirewallRuleFollowsTheService(t *testing.T)
 	if _, err := p.Deploy(context.Background(), slughold.MintForTest(approveNativeDeploy(t, p, DeploySpec{Slug: "fwsvc", Service: svc, Env: stubEnv(marker)}).Slug), approveNativeDeploy(t, p, DeploySpec{Slug: "fwsvc", Service: svc, Env: stubEnv(marker)}), nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	e := p.readRegistry().Entries["fwsvc"]
+	e := mustRegistry(t, p).Entries["fwsvc"]
 	if e == nil {
 		t.Fatal("no registry entry after deploy")
 	}
@@ -109,7 +109,7 @@ func TestNativeBinaryArgsComeFirstAndFirewallRuleFollowsTheService(t *testing.T)
 	if !slices.Equal(fw.removed, []string{"fwsvc " + e.BinPath}) {
 		t.Fatalf("firewall removals = %q, want the rule for %s", fw.removed, e.BinPath)
 	}
-	if _, ok := p.readRegistry().Entries["fwsvc"]; ok {
+	if _, ok := mustRegistry(t, p).Entries["fwsvc"]; ok {
 		t.Fatal("registry entry survived Remove")
 	}
 }
@@ -134,7 +134,7 @@ func TestNativeRefusesToStartWithoutItsFirewallRule(t *testing.T) {
 	if _, statErr := os.Stat(marker); statErr == nil {
 		t.Fatal("the binary ran without its firewall rule")
 	}
-	if _, ok := p.readRegistry().Entries["fwsvc"]; ok {
+	if _, ok := mustRegistry(t, p).Entries["fwsvc"]; ok {
 		t.Fatal("a refused launch was recorded as deployed")
 	}
 }
@@ -156,7 +156,7 @@ func TestNativeRemoveKeepsTheEntryWhileTheRuleStays(t *testing.T) {
 	if err := p.Remove(context.Background(), slughold.MintForTest("fwsvc"), "fwsvc", RemoveOptions{}); err == nil {
 		t.Fatal("Remove reported success with the rule still in place")
 	}
-	if _, ok := p.readRegistry().Entries["fwsvc"]; !ok {
+	if _, ok := mustRegistry(t, p).Entries["fwsvc"]; !ok {
 		t.Fatal("the registry forgot a rule that is still there")
 	}
 	fw.removeFn = nil
@@ -166,7 +166,7 @@ func TestNativeRemoveKeepsTheEntryWhileTheRuleStays(t *testing.T) {
 	if len(fw.removed) != 2 {
 		t.Fatalf("firewall removals = %q, want two attempts", fw.removed)
 	}
-	if _, ok := p.readRegistry().Entries["fwsvc"]; ok {
+	if _, ok := mustRegistry(t, p).Entries["fwsvc"]; ok {
 		t.Fatal("registry entry survived the second Remove")
 	}
 }
@@ -314,7 +314,7 @@ func TestNativeRedeployWithoutFirewallBlockDeletesTheOldRule(t *testing.T) {
 	if _, err := p.Deploy(context.Background(), slughold.MintForTest(approveNativeDeploy(t, p, spec).Slug), approveNativeDeploy(t, p, spec), nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	binPath := p.readRegistry().Entries["fwsvc"].BinPath
+	binPath := mustRegistry(t, p).Entries["fwsvc"].BinPath
 
 	// The same firewall_block again keeps the rule.
 	if _, err := p.Deploy(context.Background(), slughold.MintForTest(spec.Slug), spec, nil); err != nil {
@@ -325,7 +325,7 @@ func TestNativeRedeployWithoutFirewallBlockDeletesTheOldRule(t *testing.T) {
 	}
 
 	spec.Service.Native.Binaries[0].FirewallBlock = nil
-	running := p.readRegistry().Entries["fwsvc"].PID
+	running := mustRegistry(t, p).Entries["fwsvc"].PID
 	step, err := p.AdminStep(spec.Service, spec.Slug)
 	if err != nil || !step.Needed || step.RemoveRuleName != firewallRuleName(spec.Slug, binPath) || step.RuleName != "" {
 		t.Errorf("old firewall rule: AdminStep = %+v, %v, want approval for removal only", step, err)
@@ -333,7 +333,7 @@ func TestNativeRedeployWithoutFirewallBlockDeletesTheOldRule(t *testing.T) {
 	if _, err := p.Deploy(context.Background(), slughold.MintForTest(spec.Slug), spec, nil); !errors.As(err, new(*AdminApprovalNeeded)) {
 		t.Errorf("unapproved removal: err = %v, want AdminApprovalNeeded", err)
 	}
-	if entry := p.readRegistry().Entries["fwsvc"]; entry.PID != running || len(fw.removed) != 0 || !p.slugAlive("fwsvc") {
+	if entry := mustRegistry(t, p).Entries["fwsvc"]; entry.PID != running || len(fw.removed) != 0 || !p.slugAlive("fwsvc") {
 		t.Fatalf("unapproved removal reached the firewall or stopped the node: %+v, removed %v", entry, fw.removed)
 	}
 	spec.AdminApproval = &step
@@ -343,7 +343,7 @@ func TestNativeRedeployWithoutFirewallBlockDeletesTheOldRule(t *testing.T) {
 	if !slices.Equal(fw.removed, []string{"fwsvc " + binPath}) {
 		t.Fatalf("firewall removals = %q, want the old rule for %s", fw.removed, binPath)
 	}
-	if got := p.readRegistry().Entries["fwsvc"].FirewallBlock; len(got) != 0 {
+	if got := mustRegistry(t, p).Entries["fwsvc"].FirewallBlock; len(got) != 0 {
 		t.Fatalf("registry still records firewall_block %v", got)
 	}
 	_ = p.Remove(context.Background(), slughold.MintForTest("fwsvc"), "fwsvc", RemoveOptions{})

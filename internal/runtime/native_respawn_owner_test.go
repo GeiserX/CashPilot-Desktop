@@ -87,7 +87,7 @@ func TestTheSupervisorDoesNotDuplicateARestartFromAnotherProcess(t *testing.T) {
 	theirPID := theirs.getCmd().Process.Pid
 
 	waitSupervisorEnd(t, supervised, "another process's restart")
-	if e := window.readRegistry().Entries["held"]; e == nil || e.PID != theirPID || e.Desired != "running" {
+	if e := mustRegistry(t, window).Entries["held"]; e == nil || e.PID != theirPID || e.Desired != "running" {
 		t.Fatalf("registry entry %+v, want the helper's pid %d running (the window's was %d)", e, theirPID, pid)
 	}
 	window.mu.Lock()
@@ -144,7 +144,7 @@ func TestTheSupervisorDoesNotDuplicateAStartInItsOwnProcess(t *testing.T) {
 	if p.procAlive(supervised) {
 		t.Fatalf("the old supervisor runs a second copy (pid %d)", supervised.getCmd().Process.Pid)
 	}
-	if e := p.readRegistry().Entries["held"]; e == nil || e.PID != started.getCmd().Process.Pid {
+	if e := mustRegistry(t, p).Entries["held"]; e == nil || e.PID != started.getCmd().Process.Pid {
 		t.Fatalf("registry entry %+v, want the Start's pid %d", e, started.getCmd().Process.Pid)
 	}
 }
@@ -196,12 +196,12 @@ func TestTheSupervisorTellsAReusedPidApart(t *testing.T) {
 	}
 }
 
-// A redeploy whose registry write fails leaves the entry naming the child it
-// replaced. The new child is still this supervisor's: after a crash it is
-// respawned, not retired.
-func TestARedeployWhoseRegistryWriteFailedIsStillRespawned(t *testing.T) {
+// A redeploy whose registry write fails would run a child the registry does
+// not name, which nothing finds after the app restarts. The deploy fails, and
+// the child it launched goes with it.
+func TestARedeployWhoseRegistryWriteFailedLeavesNoChild(t *testing.T) {
 	if goruntime.GOOS == "windows" {
-		t.Skip("the child is killed by Unix signal")
+		t.Skip("pgrep finds the child")
 	}
 	p := NewNativeProcessProvider(t.TempDir())
 	p.backoffMin = 10 * time.Millisecond
@@ -210,28 +210,16 @@ func TestARedeployWhoseRegistryWriteFailedIsStillRespawned(t *testing.T) {
 	p.SetSlugLocks(slughold.New(filepath.Join(t.TempDir(), "locks")))
 	supervisedEarner(t, p, "held")
 	t.Cleanup(func() { _ = p.Remove(context.Background(), slughold.MintForTest("held"), "held", RemoveOptions{}) })
+	binPath := mustRegistry(t, p).Entries["held"].BinPath
 
-	// Every registry write fails from here: its temp file is a folder.
-	if err := os.Mkdir(p.statePath+".tmp", 0o700); err != nil {
-		t.Fatal(err)
+	failRegistryWrites(t, p)
+	art := tarGzArtifact(t, stubBinName(), stubBinaryBytes(t))
+	svc := nativeService("held", serveArtifact(t, p, art), sha256hex(art), "tar.gz")
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest("held"), DeploySpec{Slug: "held", Service: svc, Env: stubEnv(filepath.Join(t.TempDir(), "marker"))}, nil); err == nil {
+		t.Fatal("the redeploy succeeded, but the registry does not name its child")
 	}
-	t.Cleanup(func() { _ = os.Remove(p.statePath + ".tmp") })
-	mp, pid := supervisedEarner(t, p, "held")
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = proc.Kill()
-	if !waitFor(t, 10*time.Second, func() bool {
-		c := mp.getCmd()
-		return c != nil && c.Process != nil && c.Process.Pid != pid && p.procAlive(mp)
-	}) {
-		select {
-		case <-mp.doneCh:
-			t.Fatal("the supervisor retired a child it started, because its registry write had failed")
-		default:
-			t.Fatal("the supervisor never respawned its child")
-		}
+	if runningFrom(t, binPath) {
+		t.Fatal("a child the registry does not name still runs")
 	}
 }
 

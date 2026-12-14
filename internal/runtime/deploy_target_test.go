@@ -171,8 +171,8 @@ func TestNativeProgramWithNoRegistryEntryIsNotAFirstDeploy(t *testing.T) {
 		delete(p.procs, "prog")
 		p.mu.Unlock()
 	})
-	if len(p.readRegistry().Entries) != 0 {
-		t.Fatalf("registry has entries %v; want none", p.readRegistry().Entries)
+	if len(mustRegistry(t, p).Entries) != 0 {
+		t.Fatalf("registry has entries %v; want none", mustRegistry(t, p).Entries)
 	}
 
 	if got, err := p.DeployTarget(ctx, "prog"); !errors.Is(err, ErrNoDeployTarget) {

@@ -75,7 +75,7 @@ func TestTheSupervisorDoesNotUndoAStopFromAnotherProcess(t *testing.T) {
 	if mp != nil && window.procAlive(mp) {
 		t.Fatalf("the supervisor started the earner again after the helper's Stop (pid was %d)", pid)
 	}
-	if e := window.readRegistry().Entries["held"]; e == nil || e.Desired != "stopped" {
+	if e := mustRegistry(t, window).Entries["held"]; e == nil || e.Desired != "stopped" {
 		t.Fatalf("registry entry %+v, want it stopped", e)
 	}
 }
