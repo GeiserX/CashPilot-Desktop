@@ -50,6 +50,9 @@ var bareLock = map[string]bool{
 	"(*internal/slughold.Locker).LockAll":      true,
 	"(*internal/services.Manager).lockSlug":    true,
 	"(*internal/services.Manager).tryLockSlug": true,
+	// The fence's reconcile lock taken with no context, however it is reached:
+	// through its field, or a pointer to it held elsewhere.
+	"(*internal/runtime.ctxMutex).Lock": true,
 }
 
 // longHeldLock names, as "package.Type.field", each lock besides a service's
@@ -413,5 +416,38 @@ func short(p *provider) { p.fence.otherMu.Lock(); p.fence.otherMu.Unlock() }
 		if !sc.longHeldSeen[field] {
 			t.Errorf("the scan never saw %s", field)
 		}
+	}
+}
+
+// TestTheLockScanFindsABareLockThroughAnAlias plants a long-held lock of a
+// ctx-aware type and takes it bare through a pointer held in a variable,
+// where the field is out of sight: its bare Lock method is still a bare lock.
+func TestTheLockScanFindsABareLockThroughAnAlias(t *testing.T) {
+	const src = `package plantedalias
+
+import "context"
+
+type ctxMutex struct{ ch chan struct{} }
+
+func (m *ctxMutex) Lock()                             { m.ch <- struct{}{} }
+func (m *ctxMutex) LockCtx(ctx context.Context) error { return nil }
+func (m *ctxMutex) Unlock()                           { <-m.ch }
+
+type fence struct{ reconcileMu ctxMutex }
+
+func aliased(f *fence) { mu := &f.reconcileMu; mu.Lock(); mu.Unlock() }
+
+func bounded(ctx context.Context, f *fence) { mu := &f.reconcileMu; _ = mu.LockCtx(ctx); mu.Unlock() }
+`
+	bareLock["(*example.com/plantedalias.ctxMutex).Lock"] = true
+	t.Cleanup(func() { delete(bareLock, "(*example.com/plantedalias.ctxMutex).Lock") })
+	sc := newScanner(t, "")
+	f, err := parser.ParseFile(sc.fset, "plantedalias.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := sc.bareLocks(t, "example.com/plantedalias", []*ast.File{f}, false)
+	if len(found["example.com/plantedalias.aliased"]) != 1 || len(found) != 1 {
+		t.Errorf("the scan found %v, want one bare lock, in aliased", found)
 	}
 }
