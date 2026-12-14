@@ -167,28 +167,25 @@ type earningsKey struct {
 	id        int64
 	platform  string
 	accountID string
-	createdAt string
 }
 
 func (s *Store) purgeInTx(ctx context.Context, conn *sql.Conn, retentionDays int) (int64, error) {
 	cutoff := time.Now().UTC().AddDate(0, 0, -retentionDays).Format(time.RFC3339Nano)
 
-	keys, err := snapshotEarningsKeys(ctx, conn)
+	// Snapshot only rows belonging to platforms silent for the whole window so
+	// the common hourly purge (all platforms active) loads zero rows.
+	keys, err := snapshotExpiredEarningsKeys(ctx, conn, cutoff)
 	if err != nil {
 		return 0, err
 	}
-	keptPlatforms := make(map[string]bool)
 	type accountKey struct{ platform, accountID string }
 	latestByAccount := make(map[accountKey]int64)
 	for _, r := range keys {
-		if r.createdAt >= cutoff {
-			keptPlatforms[r.platform] = true
-		}
 		latestByAccount[accountKey{r.platform, r.accountID}] = r.id
 	}
 	var expectedDelete []int64
 	for _, r := range keys {
-		if !keptPlatforms[r.platform] && r.id != latestByAccount[accountKey{r.platform, r.accountID}] {
+		if r.id != latestByAccount[accountKey{r.platform, r.accountID}] {
 			expectedDelete = append(expectedDelete, r.id)
 		}
 	}
@@ -220,8 +217,13 @@ func (s *Store) purgeInTx(ctx context.Context, conn *sql.Conn, retentionDays int
 	return int64(len(deletedIDs)) + events, nil
 }
 
-func snapshotEarningsKeys(ctx context.Context, conn *sql.Conn) ([]earningsKey, error) {
-	rows, err := conn.QueryContext(ctx, `SELECT id, platform, account_id, created_at FROM earnings ORDER BY id ASC`)
+func snapshotExpiredEarningsKeys(ctx context.Context, conn *sql.Conn, cutoff string) ([]earningsKey, error) {
+	rows, err := conn.QueryContext(ctx, `
+		SELECT id, platform, account_id
+		FROM earnings
+		WHERE platform NOT IN (SELECT DISTINCT platform FROM earnings WHERE created_at >= ?)
+		ORDER BY id ASC
+	`, cutoff)
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +234,7 @@ func snapshotEarningsKeys(ctx context.Context, conn *sql.Conn) ([]earningsKey, e
 			return nil, err
 		}
 		var r earningsKey
-		if err := rows.Scan(&r.id, &r.platform, &r.accountID, &r.createdAt); err != nil {
+		if err := rows.Scan(&r.id, &r.platform, &r.accountID); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

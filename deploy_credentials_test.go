@@ -146,9 +146,10 @@ func TestDeploySavesTokenAfterAnExplicitSaveAlreadyWriting(t *testing.T) {
 
 func waitForDeployDuringCredentialWrite(t *testing.T) {
 	t.Helper()
-	// The held write owns both credentialsMu and the store's single connection.
-	// A deploy either waits for the mutex to take its snapshot or, with the bug,
-	// already took the snapshot and waits for the connection to read credentials.
+	// The held write owns credentialsMu while writing on a pooled connection.
+	// A deploy must wait on credentialsMu before taking its snapshot; with the
+	// bug it bypasses credentialsMu and reads on another pooled connection, so
+	// this wait times out and fails the test.
 	buf := make([]byte, 1<<20)
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {

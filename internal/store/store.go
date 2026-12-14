@@ -154,7 +154,7 @@ type FleetDevice struct {
 // and never get in, however long the timeout. That is what the Windows CI runner
 // did: 400 writes took 41 s and two of them timed out behind the other writer.
 //
-// So the driver's wait is kept short (busyTimeoutDSN) and the store retries the
+// So the driver's wait is kept short (sqliteDSN) and the store retries the
 // whole statement itself with a random pause between attempts (execWrite). Every
 // attempt restarts SQLite's dense early polls at a new phase, which is what
 // breaks the lock-step; the total wait stays bounded by writeRetryBudget so a
@@ -176,7 +176,7 @@ const writeRetryBudget = 30 * time.Second
 const writeRetryPause = 50 * time.Millisecond
 
 // execWrite runs a statement that takes the write lock, retrying while SQLite
-// reports the database busy. See busyTimeoutDSN for why the retry lives here.
+// reports the database busy. See sqliteDSN for why the retry lives here.
 func (s *Store) execWrite(query string, args ...any) (sql.Result, error) {
 	var res sql.Result
 	err := s.retryBusy(func() error {

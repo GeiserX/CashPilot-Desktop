@@ -768,7 +768,7 @@ const (
 	// Collect is a real network round trip (up to ~90s worst case on a stalled
 	// provider), so running the batch through a small worker pool turns the cycle's
 	// cost from the SUM of per-service latencies into roughly the MAX, without
-	// unbounded fan-out against provider APIs or the (SetMaxOpenConns(1)) store.
+	// unbounded fan-out against provider APIs or SQLite write contention.
 	collectConcurrency = 6
 )
 
@@ -2165,8 +2165,8 @@ func (a *App) collectOne(ctx context.Context, slug string) {
 // of one at a time, so the cycle's wall-clock cost is roughly the slowest single
 // collector rather than the sum of all of them; a.emitError/emitEvent are safe to
 // call from multiple goroutines (they only touch the set-once a.ctx and the
-// thread-safe wailsruntime.EventsEmit) and the store serializes concurrent writes
-// itself (SetMaxOpenConns(1)), so no extra locking is needed here. A single-flight
+// thread-safe wailsruntime.EventsEmit) and the store coordinates concurrent writes
+// itself (busy_timeout + retryBusy), so no extra locking is needed here. A single-flight
 // guard (a.collecting) means overlapping triggers — the ticker, a post-deploy kick, a
 // manual refresh — never stack; a run already in progress is skipped rather than
 // queued. One earnings:changed event is emitted after the batch so the dashboard
