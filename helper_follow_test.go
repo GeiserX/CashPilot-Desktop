@@ -178,8 +178,34 @@ func TestWriteHelperRecordNamesThisProcess(t *testing.T) {
 	}
 }
 
+func TestWriteHelperRecordCreatesMissingFolder(t *testing.T) {
+	old := appVersion
+	appVersion = "v2.3.0"
+	t.Cleanup(func() { appVersion = old })
+
+	dir := filepath.Join(t.TempDir(), "fresh", "CashPilot Desktop")
+	writeHelperRecord(dir)
+
+	exe, _ := os.Executable()
+	data, err := os.ReadFile(filepath.Join(dir, helperRecordFile))
+	if err != nil {
+		t.Fatalf("expected helper record in newly created folder: %v", err)
+	}
+	var rec helperRecord
+	if err := json.Unmarshal(data, &rec); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Version != "2.3.0" || rec.Exe != exe || rec.PID != os.Getpid() || rec.Started == 0 {
+		t.Fatalf("record %+v; want 2.3.0, %s, pid %d and a start time", rec, exe, os.Getpid())
+	}
+}
+
 func TestWriteHelperRecordLogsAFolderItCannotWrite(t *testing.T) {
-	writeHelperRecord(filepath.Join(t.TempDir(), "missing"))
+	blocker := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeHelperRecord(filepath.Join(blocker, "child"))
 }
 
 func TestLogHelperReplace(t *testing.T) {

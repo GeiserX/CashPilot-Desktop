@@ -69,6 +69,10 @@ func writeHelperRecord(dir string) {
 		log.Printf("background helper: could not record itself: %v", err)
 		return
 	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		log.Printf("background helper: could not record itself: %v", err)
+		return
+	}
 	rec := helperRecord{Version: AppVersion(), Exe: exe, PID: os.Getpid()}
 	if started, ok := processStart(rec.PID); ok {
 		rec.Started = started

@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -501,6 +502,95 @@ func TestFleetKeyRefusesRegenWhenKeychainLockedOnDarwin(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, ".fleet_api_key")); !os.IsNotExist(err) {
 		t.Fatal("expected no fleet key file to be written when regeneration is refused")
 	}
+}
+
+// TestMasterKeyClassifiesWindowsNoLogonSession pins the headless/SSH Windows
+// failure mode: wincred/go-keyring returns raw syscall.Errno(1312)
+// (ERROR_NO_SUCH_LOGON_SESSION) from CredReadW when no interactive logon
+// session exists. MasterKey and FleetKey must classify it as
+// ErrWindowsCredentialManagerUnavailable, explain that Credential Manager needs
+// a signed-in Windows session and no key was read or changed, never claim the
+// key is present/unreadable, and still refuse to regenerate.
+func TestMasterKeyClassifiesWindowsNoLogonSession(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+	}{
+		{"raw syscall.Errno(1312) as wincred returns", syscall.Errno(1312)},
+		{"wrapped syscall.Errno(1312)", fmt.Errorf("CredReadW: %w", syscall.Errno(1312))},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			keyring.MockInitWithError(tc.err)
+			defer keyring.MockInit()
+			old := runtimeGOOS
+			runtimeGOOS = "windows"
+			defer func() { runtimeGOOS = old }()
+
+			dir := t.TempDir()
+
+			key, err := MasterKey(dir)
+			if err == nil {
+				t.Fatal("expected MasterKey to refuse regeneration on ERROR_NO_SUCH_LOGON_SESSION, got nil")
+			}
+			if key != nil {
+				t.Fatalf("expected nil key, got %d bytes", len(key))
+			}
+			if !errors.Is(err, ErrWindowsCredentialManagerUnavailable) {
+				t.Fatalf("expected errors.Is(..., ErrWindowsCredentialManagerUnavailable), got: %v", err)
+			}
+			if !errors.Is(err, syscall.Errno(1312)) {
+				t.Fatalf("expected wrapped syscall.Errno(1312), got: %v", err)
+			}
+			msg := err.Error()
+			for _, want := range []string{"signed-in Windows session", "Credential Manager", "no key was read or changed"} {
+				if !strings.Contains(msg, want) {
+					t.Errorf("error %q missing %q", msg, want)
+				}
+			}
+			lower := strings.ToLower(msg)
+			for _, forbid := range []string{"unreadable", "present"} {
+				if strings.Contains(lower, forbid) {
+					t.Errorf("error %q must not contain %q", msg, forbid)
+				}
+			}
+			if _, statErr := os.Stat(filepath.Join(dir, ".credential_key")); !os.IsNotExist(statErr) {
+				t.Fatal("expected no fallback key file to be written when Credential Manager is unavailable")
+			}
+
+			fleet, err := FleetKey(dir)
+			if err == nil {
+				t.Fatal("expected FleetKey to fail on ERROR_NO_SUCH_LOGON_SESSION, got nil")
+			}
+			if fleet != "" {
+				t.Fatalf("expected empty fleet key, got %q", fleet)
+			}
+			if !errors.Is(err, ErrWindowsCredentialManagerUnavailable) {
+				t.Fatalf("expected FleetKey error to wrap ErrWindowsCredentialManagerUnavailable, got: %v", err)
+			}
+			if strings.Contains(strings.ToLower(err.Error()), "unreadable") {
+				t.Fatalf("FleetKey error %q must not say unreadable", err.Error())
+			}
+		})
+	}
+
+	// Non-Windows platforms must not misclassify errno 1312 as Windows Credential Manager.
+	t.Run("darwin does not classify errno 1312 as Windows Credential Manager", func(t *testing.T) {
+		keyring.MockInitWithError(syscall.Errno(1312))
+		defer keyring.MockInit()
+		old := runtimeGOOS
+		runtimeGOOS = "darwin"
+		defer func() { runtimeGOOS = old }()
+
+		_, err := MasterKey(t.TempDir())
+		if err == nil {
+			t.Fatal("expected MasterKey to refuse regeneration on darwin, got nil")
+		}
+		if errors.Is(err, ErrWindowsCredentialManagerUnavailable) {
+			t.Fatalf("darwin must not classify errno 1312 as ErrWindowsCredentialManagerUnavailable: %v", err)
+		}
+	})
 }
 
 // TestClearedSecretStaysClearedAfterAFallbackWrite pins clients-2: a secret
