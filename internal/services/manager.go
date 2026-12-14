@@ -71,7 +71,7 @@ type Manager struct {
 
 	// deployLocks holds this process's half of each slug's lock (slug_lock.go).
 	deployLocksMu sync.Mutex
-	deployLocks   map[string]*sync.Mutex
+	deployLocks   map[string]slugMutex
 
 	// stops is when the owner last stopped each service, so an automatic restart
 	// does not start it again (auto_restart.go).

@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sync"
+	"strings"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/filelock"
 )
@@ -33,6 +33,10 @@ import (
 //     waits for each, so two sweeps never wait on each other in a circle;
 //   - a refresh (tryLockDeploy), which never waits: it leaves a service whose
 //     lock is taken for the next refresh.
+//
+// The stop CASHPILOT_PROXIED_ONLY makes (HoldDirect) never waits either: it
+// leaves a service another change holds to its next pass, so the fence's guard
+// that runs after it is never held up.
 //
 // A holder of one slug never waits for another slug's lock, so neither of
 // them can wait on it in a circle either. Where another lock goes with it, the
@@ -62,13 +66,13 @@ var ErrSlugLock = errors.New("this service's lock cannot be taken, so the change
 // it, and returns its release. It fails, holding nothing, when the lock cannot
 // be taken.
 func (m *Manager) lockDeploy(slug string) (func(), error) {
-	return m.lockSlug(slug, true)
+	return m.lockSlug(context.Background(), slug, true)
 }
 
 // tryLockDeploy takes slug's lock only if nobody holds it now. A lock that
 // cannot be taken at all is logged and left as one a holder keeps.
 func (m *Manager) tryLockDeploy(slug string) (func(), bool) {
-	release, err := m.lockSlug(slug, false)
+	release, err := m.lockSlug(context.Background(), slug, false)
 	if err != nil {
 		if !errors.Is(err, filelock.ErrBusy) {
 			log.Printf("services: %v", err)
@@ -78,59 +82,78 @@ func (m *Manager) tryLockDeploy(slug string) (func(), bool) {
 	return release, true
 }
 
+// slugMutex is this process's half of a slug's lock: a mutex a waiter can
+// stop waiting for when its context ends. It holds one token while locked.
+type slugMutex chan struct{}
+
 // lockSlug takes slug's lock. Without wait, a lock another holder keeps is
-// filelock.ErrBusy.
-func (m *Manager) lockSlug(slug string, wait bool) (func(), error) {
+// filelock.ErrBusy. With wait, it waits until the lock is free or ctx ends,
+// and then answers ctx.Err() holding nothing.
+func (m *Manager) lockSlug(ctx context.Context, slug string, wait bool) (func(), error) {
 	m.deployLocksMu.Lock()
 	if m.deployLocks == nil {
-		m.deployLocks = map[string]*sync.Mutex{}
+		m.deployLocks = map[string]slugMutex{}
 	}
 	l := m.deployLocks[slug]
 	if l == nil {
-		l = &sync.Mutex{}
+		l = make(slugMutex, 1)
 		m.deployLocks[slug] = l
 	}
 	m.deployLocksMu.Unlock()
-	if !l.TryLock() {
+	unlockHere := func() { <-l }
+	select {
+	case l <- struct{}{}:
+	default:
 		if !wait {
 			return nil, filelock.ErrBusy
 		}
 		lockWaited(slug)
-		l.Lock()
+		select {
+		case l <- struct{}{}:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 	path := m.slugLockPath(slug)
 	if path == "" {
-		return l.Unlock, nil
+		return unlockHere, nil
 	}
 	unlock, err := filelock.TryAcquire(path)
 	if errors.Is(err, filelock.ErrBusy) {
 		if !wait {
-			l.Unlock()
+			unlockHere()
 			return nil, err
 		}
 		lockWaited(slug)
-		unlock, err = filelock.Wait(context.Background(), path)
+		unlock, err = filelock.Wait(ctx, path)
 	}
 	if err != nil {
-		l.Unlock()
+		unlockHere()
+		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("%s: %w: %s: %w", slug, ErrSlugLock, path, err)
 	}
 	return func() {
 		unlock()
-		l.Unlock()
+		unlockHere()
 	}, nil
 }
 
-// plainSlug is a slug that is a file name as it is on every system.
+// plainSlug is a slug that is a file name as it is on every system, and is
+// not one of the encoded names (x-<hex>): those are disjoint, so no two slugs
+// share a lock file.
 var plainSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 // slugLockPath is the file of slug's lock, "" with no data folder to put it in.
+// A plain slug names its file as it is; any other, and any that starts with
+// "x-", is x-<hex of the slug>. So the names of two slugs never meet.
 func (m *Manager) slugLockPath(slug string) string {
 	if m.store == nil || m.store.Dir() == "" {
 		return ""
 	}
 	name := slug
-	if !plainSlug.MatchString(slug) {
+	if !plainSlug.MatchString(slug) || strings.HasPrefix(slug, "x-") {
 		name = "x-" + hex.EncodeToString([]byte(slug))
 	}
 	return filepath.Join(m.store.Dir(), "locks", name+".lock")
@@ -139,11 +162,11 @@ func (m *Manager) slugLockPath(slug string) string {
 // heldSlugs is the context key of the slugs a HoldSlugs caller holds.
 type heldSlugs struct{ m *Manager }
 
-// HoldSlugs takes the lock of each slug, in sorted order, waiting for each,
-// and returns a context that says this manager holds them, with the release.
-// A removal (RemoveOnEngine) run with that context takes no lock of a slug in
-// it: its caller holds it already. A lock that cannot be taken fails it,
-// holding none.
+// HoldSlugs takes the lock of each slug, in sorted order, waiting for each
+// until ctx ends, and returns a context that says this manager holds them,
+// with the release. A removal (RemoveOnEngine) run with that context takes no
+// lock of a slug in it: its caller holds it already. A lock that cannot be
+// taken, or ctx ending first, fails it, holding none.
 func (m *Manager) HoldSlugs(ctx context.Context, slugs []string) (context.Context, func(), error) {
 	slugs = slices.Compact(slices.Sorted(slices.Values(slugs)))
 	releases := make([]func(), 0, len(slugs))
@@ -153,7 +176,7 @@ func (m *Manager) HoldSlugs(ctx context.Context, slugs []string) (context.Contex
 		}
 	}
 	for _, slug := range slugs {
-		release, err := m.lockDeploy(slug)
+		release, err := m.lockSlug(ctx, slug, true)
 		if err != nil {
 			releaseAll()
 			return ctx, func() {}, err

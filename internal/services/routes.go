@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/filelock"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 )
 
@@ -137,9 +138,14 @@ func (m *Manager) HoldDirect(ctx context.Context) []string {
 		name := u.Slug
 		if u.Instance > 1 {
 			name = fmt.Sprintf("%s-%d", u.Slug, u.Instance)
-			err = m.StopCopy(ctx, u.Slug, u.Instance)
+			err = m.stopCopy(ctx, u.Slug, u.Instance, false)
 		} else {
 			err = m.holdDirect(ctx, u.Slug)
+		}
+		if errors.Is(err, filelock.ErrBusy) {
+			// Another change holds the service: the next pass stops it. The
+			// fence's guard runs after this pass, so it never waits here.
+			continue
 		}
 		if err != nil {
 			m.store.RecordEvent(u.Slug, "stop_error", err.Error())
@@ -152,9 +158,10 @@ func (m *Manager) HoldDirect(ctx context.Context) []string {
 }
 
 // holdDirect is HoldDirect's stop of slug's first copy, under its lock, as
-// Stop.
+// Stop. It never waits for the lock: one another holder keeps is
+// filelock.ErrBusy, and nothing changes.
 func (m *Manager) holdDirect(ctx context.Context, slug string) error {
-	releaseLock, lockErr := m.lockDeploy(slug)
+	releaseLock, lockErr := m.lockSlug(ctx, slug, false)
 	if lockErr != nil {
 		return lockErr
 	}

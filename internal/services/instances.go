@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/filelock"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 )
@@ -116,6 +117,12 @@ func (m *Manager) copier(slug string, n int) (runtime.CopyProvider, error) {
 }
 
 func (m *Manager) StopCopy(ctx context.Context, slug string, n int) error {
+	return m.stopCopy(ctx, slug, n, true)
+}
+
+// stopCopy is StopCopy. Without wait it takes no lock another holder keeps:
+// it answers filelock.ErrBusy and changes nothing (HoldDirect).
+func (m *Manager) stopCopy(ctx context.Context, slug string, n int, wait bool) error {
 	copier, err := m.copier(slug, n)
 	if err != nil {
 		return err
@@ -124,8 +131,16 @@ func (m *Manager) StopCopy(ctx context.Context, slug string, n int) error {
 	// once the service's lock is taken, so a restart asked for before it does not
 	// undo it, and a stop the lock refuses holds no restart back.
 	key := copyStopKey(slug, n)
-	defer m.stops.lock(key)()
-	releaseLock, lockErr := m.lockDeploy(slug)
+	if wait {
+		defer m.stops.lock(key)()
+	} else {
+		release, ok := m.stops.tryLock(key)
+		if !ok {
+			return filelock.ErrBusy
+		}
+		defer release()
+	}
+	releaseLock, lockErr := m.lockSlug(ctx, slug, wait)
 	if lockErr != nil {
 		return lockErr
 	}

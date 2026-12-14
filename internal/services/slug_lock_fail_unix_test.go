@@ -3,6 +3,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -137,7 +138,7 @@ func TestHoldSlugsThatCannotTakeALockHoldsNone(t *testing.T) {
 	}
 	restore()
 	for _, m := range []*Manager{p.a, p.b} {
-		release, err := m.lockSlug("example", false)
+		release, err := m.lockSlug(context.Background(), "example", false)
 		if err != nil {
 			t.Fatalf("example stayed held: %v", err)
 		}
