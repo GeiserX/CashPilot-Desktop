@@ -38,6 +38,16 @@ function check(name, condition, detail = "") {
   console.error(`FAIL  ${name}${detail ? `\n      ${detail}` : ""}`);
 }
 
+// Whether text names host or one of its subdomains as a word, wherever it sits: in
+// an address, a query or plain prose. Stricter than an href's hostname, which is
+// the point: field help must not name the provider's address at all.
+const namesHost = (text, host) => String(text).toLowerCase().split(/[^a-z0-9.-]+/)
+  .some((word) => word === host || word.endsWith("." + host));
+check("namesHost sees a host hidden in another address's query", namesHost("https://evil.example/?link.repocket.com", "link.repocket.com"));
+check("namesHost sees a subdomain", namesHost("see https://link.repocket.com/b1zM", "repocket.com"));
+check("namesHost does not see a longer host", !namesHost("https://notrepocket.com", "repocket.com"));
+
+
 /**
  * Every credential <input> in the card, with the attributes the app depends on. The
  * Advanced section's Image box is not a credential and is checked on its own in
@@ -329,7 +339,7 @@ check("long guidance is shown as text under the input", helpOf(guided, "RP_API_K
 // link's words and no signup address. The signup section draws the referral link,
 // and only while the service is not in use.
 check("the guidance shows no referral address: field help shows in every state",
-  !helpOf(guided, "RP_API_KEY").includes("link.repocket.com"), guided);
+  !namesHost(helpOf(guided, "RP_API_KEY"), "link.repocket.com"), guided);
 check("the guidance keeps the link's words", helpOf(guided, "RP_API_KEY").includes("this link"), guided);
 check("long guidance is not the placeholder, which typing would hide", guidedKey?.placeholder === "", guidedKey?.tag);
 check("the guidance sits outside the input, so typing leaves it in place",
