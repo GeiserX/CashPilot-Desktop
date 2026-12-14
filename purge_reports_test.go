@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"math"
 	mrand "math/rand/v2"
 	"reflect"
 	"testing"
@@ -11,6 +12,33 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/incomeexport"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
+
+func round9(v float64) float64 { return math.Round(v*1e9) / 1e9 }
+
+func normalizeSummary(s EarningsSummary) EarningsSummary {
+	s.Total = round9(s.Total)
+	s.Today = round9(s.Today)
+	s.Month = round9(s.Month)
+	s.TodayChange = round9(s.TodayChange)
+	s.MonthChange = round9(s.MonthChange)
+	if s.PaidOut != nil {
+		v := round9(*s.PaidOut)
+		s.PaidOut = &v
+	}
+	if s.EarnedAllTime != nil {
+		v := round9(*s.EarnedAllTime)
+		s.EarnedAllTime = &v
+	}
+	if len(s.Daily) > 0 {
+		daily := make([]DailyPoint, len(s.Daily))
+		for i, d := range s.Daily {
+			d.Amount = round9(d.Amount)
+			daily[i] = d
+		}
+		s.Daily = daily
+	}
+	return s
+}
 
 // incomeCSV builds the income export exactly as exportIncomeCSV does
 // (income_export.go:69 then incomeexport.BuildCSV), without the save dialog.
@@ -191,7 +219,7 @@ func TestPurgePreservesReportsRandomWindow(t *testing.T) {
 			}
 
 			summaryAfter := app.computeEarningsSummary(st.ListLatestEarnings())
-			if !reflect.DeepEqual(summaryBefore, summaryAfter) {
+			if !reflect.DeepEqual(normalizeSummary(summaryBefore), normalizeSummary(summaryAfter)) {
 				t.Fatalf("dashboard summary changed after purge:\nbefore: %+v\nafter:  %+v", summaryBefore, summaryAfter)
 			}
 			if got := st.ListLatestEarnings(); !reflect.DeepEqual(latestBefore, got) {

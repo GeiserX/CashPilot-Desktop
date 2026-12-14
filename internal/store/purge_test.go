@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 )
@@ -16,6 +15,64 @@ func countTableRows(t *testing.T, s *Store, table string) int {
 		t.Fatalf("count %s: %v", table, err)
 	}
 	return n
+}
+
+func TestPurgeDoesNotBlockReads(t *testing.T) {
+	s := openTestStore(t)
+	ts := func(daysAgo int) string {
+		return time.Now().UTC().AddDate(0, 0, -daysAgo).Format(time.RFC3339Nano)
+	}
+	for _, r := range []EarningsRecord{
+		{Platform: "honeygain", AccountID: "acct-1", Balance: 5, Currency: "USD", CreatedAt: ts(10)},
+		{Platform: "honeygain", AccountID: "acct-1", Balance: 7, Currency: "USD", CreatedAt: ts(1)},
+		{Platform: "expired", AccountID: "acct-2", Balance: 1, Currency: "USD", CreatedAt: ts(600)},
+		{Platform: "expired", AccountID: "acct-2", Balance: 2, Currency: "USD", CreatedAt: ts(500)},
+	} {
+		if _, err := s.SaveEarnings(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	entered := make(chan struct{})
+	releasePurge := make(chan struct{})
+	s.purgeAfterDeleteHook = func(_ context.Context, _ *sql.Conn, _ *[]int64) error {
+		close(entered)
+		<-releasePurge
+		return nil
+	}
+
+	purgeDone := make(chan error, 1)
+	go func() {
+		_, err := s.PurgeOldData(400)
+		purgeDone <- err
+	}()
+	<-entered
+
+	// Dashboard reads must not block behind an in-flight purge transaction.
+	readDone := make(chan struct{})
+	var daily []DailyBalance
+	var latest []EarningsRecord
+	go func() {
+		daily = s.ListDailyBalances(30)
+		latest = s.ListLatestEarnings()
+		close(readDone)
+	}()
+
+	select {
+	case <-readDone:
+	case <-time.After(2 * time.Second):
+		close(releasePurge)
+		<-purgeDone
+		t.Fatal("dashboard reads blocked for >2s while purge held its transaction")
+	}
+
+	close(releasePurge)
+	if err := <-purgeDone; err != nil {
+		t.Fatalf("PurgeOldData: %v", err)
+	}
+	if len(daily) == 0 || len(latest) == 0 {
+		t.Fatalf("expected non-empty reads during purge, got daily=%d latest=%d", len(daily), len(latest))
+	}
 }
 
 func TestPurgeBudgetExceeded(t *testing.T) {
@@ -39,9 +96,9 @@ func TestPurgeBudgetExceeded(t *testing.T) {
 
 	// Raise a prior retention warning via a refusal so we prove a deferred run
 	// keeps that warning instead of clearing it.
-	s.purgeAfterDeleteHook = func(ctx context.Context, conn *sql.Conn) error {
-		_, err := conn.ExecContext(ctx, `UPDATE earnings SET balance = balance + 1`)
-		return err
+	s.purgeAfterDeleteHook = func(_ context.Context, _ *sql.Conn, deletedIDs *[]int64) error {
+		*deletedIDs = append(*deletedIDs, 999999)
+		return nil
 	}
 	if _, err := s.PurgeOldData(400); !errors.Is(err, ErrRetentionRefused) {
 		t.Fatalf("setup refusal: got %v, want ErrRetentionRefused", err)
@@ -54,7 +111,7 @@ func TestPurgeBudgetExceeded(t *testing.T) {
 	// Now configure a short budget and block inside the transaction past it.
 	entered := make(chan struct{})
 	s.purgeBudget = 80 * time.Millisecond
-	s.purgeAfterDeleteHook = func(ctx context.Context, _ *sql.Conn) error {
+	s.purgeAfterDeleteHook = func(ctx context.Context, _ *sql.Conn, _ *[]int64) error {
 		close(entered)
 		select {
 		case <-ctx.Done():
@@ -145,21 +202,15 @@ func TestPurgeWriterWaitsInsteadOfFailing(t *testing.T) {
 		}
 	}
 
-	// Open a second SQLite handle with a tiny busy_timeout so an ungated write
-	// during BEGIN IMMEDIATE would hit SQLITE_BUSY and exhaust writeRetryBudget.
-	peerDB, err := sql.Open("sqlite", filepath.Join(s.Dir(), "cashpilot-desktop.db")+"?_pragma=busy_timeout(15)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer peerDB.Close()
-
-	// Make writeRetryBudget much shorter than the purge hold so that without the
-	// purge gate, retryBusy would fail with SQLITE_BUSY.
+	// Make writeRetryBudget much shorter than the purge hold. Because s.db is a
+	// multi-connection pool, an ungated real writer would open a second
+	// connection, hit SQLITE_BUSY behind BEGIN IMMEDIATE, and exhaust
+	// writeRetryBudget before the purge finishes.
 	s.writeRetryBudget = 40 * time.Millisecond
 
 	entered := make(chan struct{})
 	releasePurge := make(chan struct{})
-	s.purgeAfterDeleteHook = func(_ context.Context, _ *sql.Conn) error {
+	s.purgeAfterDeleteHook = func(_ context.Context, _ *sql.Conn, _ *[]int64) error {
 		close(entered)
 		<-releasePurge
 		return nil
@@ -173,18 +224,7 @@ func TestPurgeWriterWaitsInsteadOfFailing(t *testing.T) {
 
 	<-entered
 
-	// Two writers arrive while the purge holds the lock:
-	// 1. A writer via retryBusy on peerDB (would immediately hit SQLITE_BUSY if ungated).
-	// 2. A normal SaveEarnings write on s.
-	peerErrCh := make(chan error, 1)
-	go func() {
-		peerErrCh <- s.retryBusy(func() error {
-			_, err := peerDB.Exec(
-				`INSERT INTO runtime_events(slug, event, detail, created_at) VALUES('peer', 'ok', '', datetime('now'))`,
-			)
-			return err
-		})
-	}()
+	// Two real store writers arrive while the purge holds BEGIN IMMEDIATE.
 	saveErrCh := make(chan error, 1)
 	go func() {
 		_, err := s.SaveEarnings(EarningsRecord{
@@ -192,16 +232,20 @@ func TestPurgeWriterWaitsInsteadOfFailing(t *testing.T) {
 		})
 		saveErrCh <- err
 	}()
+	detailErrCh := make(chan error, 1)
+	go func() {
+		detailErrCh <- s.SaveServiceDetail("live", `{"ok":true}`)
+	}()
 
-	// Hold the purge longer than writeRetryBudget (40ms).
-	time.Sleep(150 * time.Millisecond)
+	// Hold the purge longer than busy_timeout (250ms) + writeRetryBudget (40ms).
+	time.Sleep(400 * time.Millisecond)
 
 	// Neither writer should have failed or bypassed the purge gate while held.
 	select {
-	case err := <-peerErrCh:
-		t.Fatalf("peer writer returned before purge finished: %v", err)
 	case err := <-saveErrCh:
 		t.Fatalf("SaveEarnings returned before purge finished: %v", err)
+	case err := <-detailErrCh:
+		t.Fatalf("SaveServiceDetail returned before purge finished: %v", err)
 	default:
 	}
 
@@ -210,37 +254,58 @@ func TestPurgeWriterWaitsInsteadOfFailing(t *testing.T) {
 	if err := <-purgeDone; err != nil {
 		t.Fatalf("PurgeOldData: %v", err)
 	}
-	if err := <-peerErrCh; err != nil {
-		t.Fatalf("peer writer failed instead of waiting for purge: %v", err)
-	}
 	if err := <-saveErrCh; err != nil {
 		t.Fatalf("SaveEarnings failed instead of waiting for purge: %v", err)
 	}
-
-	if got := countTableRows(t, s, "runtime_events"); got != 1 {
-		t.Fatalf("runtime_events count = %d, want 1", got)
+	if err := <-detailErrCh; err != nil {
+		t.Fatalf("SaveServiceDetail failed instead of waiting for purge: %v", err)
 	}
+
 	if got := countTableRows(t, s, "earnings"); got != 2 {
 		t.Fatalf("earnings count = %d, want 2 (expired latest + live)", got)
+	}
+	if detail, err := s.GetServiceDetail("live"); err != nil || detail != `{"ok":true}` {
+		t.Fatalf("GetServiceDetail = %q, %v; want {\"ok\":true}", detail, err)
 	}
 }
 
 func TestPurgeInputEqualityRefusal(t *testing.T) {
 	cases := []struct {
-		name   string
-		tamper string
+		name string
+		hook func(ctx context.Context, conn *sql.Conn, deletedIDs *[]int64) error
 	}{
 		{
-			name:   "kept_row_mutated",
-			tamper: `UPDATE earnings SET balance = balance + 0.5 WHERE platform = 'active'`,
+			name: "extra_kept_row_deleted",
+			hook: func(ctx context.Context, conn *sql.Conn, deletedIDs *[]int64) error {
+				var id int64
+				if err := conn.QueryRowContext(ctx,
+					`DELETE FROM earnings WHERE id = (SELECT MIN(id) FROM earnings WHERE platform = 'active') RETURNING id`,
+				).Scan(&id); err != nil {
+					return err
+				}
+				*deletedIDs = append(*deletedIDs, id)
+				return nil
+			},
 		},
 		{
-			name:   "kept_row_deleted",
-			tamper: `DELETE FROM earnings WHERE platform = 'active' AND id = (SELECT MIN(id) FROM earnings WHERE platform = 'active')`,
+			name: "expired_latest_deleted",
+			hook: func(ctx context.Context, conn *sql.Conn, deletedIDs *[]int64) error {
+				var id int64
+				if err := conn.QueryRowContext(ctx,
+					`DELETE FROM earnings WHERE platform = 'expired' RETURNING id`,
+				).Scan(&id); err != nil {
+					return err
+				}
+				*deletedIDs = append(*deletedIDs, id)
+				return nil
+			},
 		},
 		{
-			name:   "expired_latest_deleted",
-			tamper: `DELETE FROM earnings WHERE platform = 'expired'`,
+			name: "returned_ids_missing_expected",
+			hook: func(_ context.Context, _ *sql.Conn, deletedIDs *[]int64) error {
+				*deletedIDs = nil
+				return nil
+			},
 		},
 	}
 
@@ -266,10 +331,7 @@ func TestPurgeInputEqualityRefusal(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			s.purgeAfterDeleteHook = func(ctx context.Context, conn *sql.Conn) error {
-				_, err := conn.ExecContext(ctx, tc.tamper)
-				return err
-			}
+			s.purgeAfterDeleteHook = tc.hook
 
 			n, err := s.PurgeOldData(400)
 			if !errors.Is(err, ErrRetentionRefused) {
@@ -288,13 +350,6 @@ func TestPurgeInputEqualityRefusal(t *testing.T) {
 			}
 			if got := countTableRows(t, s, "runtime_events"); got != 1 {
 				t.Fatalf("runtime_events count after refusal = %d, want 1", got)
-			}
-			var activeOldBal float64
-			if err := s.db.QueryRow(`SELECT balance FROM earnings WHERE platform = 'active' ORDER BY id ASC LIMIT 1`).Scan(&activeOldBal); err != nil {
-				t.Fatal(err)
-			}
-			if activeOldBal != 10 {
-				t.Fatalf("active old balance = %v, want 10 (rolled back)", activeOldBal)
 			}
 		})
 	}

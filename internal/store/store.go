@@ -43,7 +43,7 @@ type Store struct {
 	// Test-only overrides (zero values use production defaults).
 	purgeBudget          time.Duration
 	writeRetryBudget     time.Duration
-	purgeAfterDeleteHook func(ctx context.Context, conn *sql.Conn) error
+	purgeAfterDeleteHook func(ctx context.Context, conn *sql.Conn, deletedIDs *[]int64) error
 }
 
 type Deployment struct {
@@ -160,10 +160,11 @@ type FleetDevice struct {
 // breaks the lock-step; the total wait stays bounded by writeRetryBudget so a
 // truly stuck database still surfaces as an error instead of a hang.
 //
-// The timeout goes in the connection string rather than in a PRAGMA statement
-// because the pool may replace a broken connection at any time, and the
-// replacement has to come back with the timeout already on it.
-const busyTimeoutDSN = "?_pragma=busy_timeout(250)"
+// The pragmas go in the connection string rather than in PRAGMA statements
+// because the pool opens multiple connections (so reads do not block behind a
+// write transaction or retention purge) and may replace a broken connection at
+// any time; busy_timeout is first so journal_mode(WAL) inherits it on open.
+const sqliteDSN = "?_pragma=busy_timeout(250)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)"
 
 // writeRetryBudget bounds how long execWrite keeps retrying a busy database. A
 // write takes about a millisecond, so this is never reached unless another copy
@@ -211,8 +212,7 @@ func (s *Store) retryBusy(op func() error) error {
 		if !isBusy(err) {
 			return err
 		}
-		if s.isPurgeHeld() {
-			s.waitPurge()
+		if s.waitPurge() {
 			deadline = time.Now().Add(budget)
 			continue
 		}
@@ -237,11 +237,10 @@ func Open(dataDir string) (*Store, error) {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", filepath.Join(dataDir, "cashpilot-desktop.db")+busyTimeoutDSN)
+	db, err := sql.Open("sqlite", filepath.Join(dataDir, "cashpilot-desktop.db")+sqliteDSN)
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(1)
 
 	key, err := config.MasterKey(filepath.Dir(dataDir))
 	if err != nil {
@@ -1312,7 +1311,6 @@ func scanDeployment(row scanner) (Deployment, error) {
 func (s *Store) migrate() error {
 	_, err := s.execWrite(`
 		PRAGMA journal_mode=WAL;
-		PRAGMA foreign_keys=ON;
 		CREATE TABLE IF NOT EXISTS credentials (
 			slug TEXT PRIMARY KEY,
 			value TEXT NOT NULL,

@@ -5,17 +5,19 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"math"
 	mrand "math/rand/v2"
 	"slices"
 	"time"
 )
 
-// PurgeBudget bounds how long PurgeOldData may hold the database lock before
-// rolling back and deferring to the next cycle.
-const PurgeBudget = 60 * time.Second
+// PurgeBudget bounds how long PurgeOldData may hold the write lock before
+// rolling back and deferring to the next cycle. Kept below writeRetryBudget
+// (30s) so another process sharing the database (window vs daemon), which
+// cannot see this process's in-memory purge gate, can wait out a purge via
+// retryBusy without failing on SQLITE_BUSY.
+const PurgeBudget = 20 * time.Second
 
-// ErrRetentionRefused is returned when the in-transaction input-equality proof
+// ErrRetentionRefused is returned when the in-transaction deleted-ID proof
 // fails. Nothing is deleted and the retention warning stays raised until a
 // later purge commits.
 var ErrRetentionRefused = errors.New("retention refused")
@@ -53,37 +55,32 @@ func (s *Store) holdForPurge() func() {
 	}
 }
 
-func (s *Store) waitPurge() {
+// waitPurge blocks until any active retention purge releases its hold, and
+// reports whether it had to wait.
+func (s *Store) waitPurge() bool {
+	waited := false
 	for {
 		s.purgeMu.Lock()
 		ch := s.purgeDone
 		s.purgeMu.Unlock()
 		if ch == nil {
-			return
+			return waited
 		}
+		waited = true
 		<-ch
 	}
 }
 
-func (s *Store) isPurgeHeld() bool {
-	s.purgeMu.Lock()
-	held := s.purgeDone != nil
-	s.purgeMu.Unlock()
-	return held
-}
-
 // PurgeOldData deletes expired earnings and runtime_events rows in one
 // transaction. Platform is the retention unit: any platform with at least one
-// earnings row inside the window keeps all of its earnings rows; a platform
-// silent for the whole window expires while keeping its latest row per
-// (platform, account_id) for Desktop's breakdown and account references.
-// Account registry tables (earnings_accounts, etc.) are never touched.
+// earnings row inside the window keeps all of its earnings rows; a silent
+// platform expires while keeping its latest row per (platform, account_id).
+// Account registry tables are never touched.
 //
-// Before committing, PurgeOldData proves by input equality that every kept
-// platform's rows are bit-identical and every expired platform kept exactly its
-// latest row per account. On proof failure or budget overrun it rolls back and
-// deletes nothing. Commit runs outside the budget. A retentionDays <= 0 is a
-// no-op.
+// Before committing, PurgeOldData proves that the exact set of deleted earnings
+// IDs (via DELETE ... RETURNING id) equals the expected expired non-latest IDs.
+// On mismatch or budget overrun it rolls back and deletes nothing. Commit runs
+// outside the budget. A retentionDays <= 0 is a no-op.
 func (s *Store) PurgeOldData(retentionDays int) (int64, error) {
 	if retentionDays <= 0 {
 		return 0, nil
@@ -166,68 +163,49 @@ func beginImmediate(ctx context.Context, conn *sql.Conn) error {
 	}
 }
 
-type earningsRow struct {
-	id              int64
-	platform        string
-	balanceBits     uint64
-	currency        string
-	errText         string
-	errorKind       string
-	poolAddressHash string
-	accountID       string
-	fxRateValid     bool
-	fxRateBits      uint64
-	createdAt       string
+type earningsKey struct {
+	id        int64
+	platform  string
+	accountID string
+	createdAt string
 }
 
 func (s *Store) purgeInTx(ctx context.Context, conn *sql.Conn, retentionDays int) (int64, error) {
-	// created_at is stored as RFC3339Nano (see SaveEarnings); format the cutoff
-	// the same way so the comparison matches SQLite's BINARY text order.
 	cutoff := time.Now().UTC().AddDate(0, 0, -retentionDays).Format(time.RFC3339Nano)
 
-	before, err := snapshotEarnings(ctx, conn)
+	keys, err := snapshotEarningsKeys(ctx, conn)
 	if err != nil {
 		return 0, err
 	}
 	keptPlatforms := make(map[string]bool)
 	type accountKey struct{ platform, accountID string }
 	latestByAccount := make(map[accountKey]int64)
-	for _, r := range before {
+	for _, r := range keys {
 		if r.createdAt >= cutoff {
 			keptPlatforms[r.platform] = true
 		}
 		latestByAccount[accountKey{r.platform, r.accountID}] = r.id
 	}
-	expected := make([]earningsRow, 0, len(before))
-	for _, r := range before {
-		if keptPlatforms[r.platform] || r.id == latestByAccount[accountKey{r.platform, r.accountID}] {
-			expected = append(expected, r)
+	var expectedDelete []int64
+	for _, r := range keys {
+		if !keptPlatforms[r.platform] && r.id != latestByAccount[accountKey{r.platform, r.accountID}] {
+			expectedDelete = append(expectedDelete, r.id)
 		}
 	}
 
-	earningsRes, err := conn.ExecContext(ctx, `
-		DELETE FROM earnings
-		WHERE platform NOT IN (SELECT DISTINCT platform FROM earnings WHERE created_at >= ?)
-		  AND id NOT IN (SELECT MAX(id) FROM earnings GROUP BY platform, account_id)
-	`, cutoff)
+	deletedIDs, err := deleteExpiredEarnings(ctx, conn, cutoff)
 	if err != nil {
 		return 0, err
 	}
-	deleted, _ := earningsRes.RowsAffected()
-
 	if s.purgeAfterDeleteHook != nil {
-		if err := s.purgeAfterDeleteHook(ctx, conn); err != nil {
+		if err := s.purgeAfterDeleteHook(ctx, conn, &deletedIDs); err != nil {
 			return 0, err
 		}
 	}
-
-	after, err := snapshotEarnings(ctx, conn)
-	if err != nil {
-		return 0, err
-	}
-	if !slices.Equal(after, expected) {
-		return 0, fmt.Errorf("%w: earnings rows after purge do not match expected kept set (before=%d expected=%d after=%d); nothing was deleted",
-			ErrRetentionRefused, len(before), len(expected), len(after))
+	slices.Sort(deletedIDs)
+	if !slices.Equal(deletedIDs, expectedDelete) {
+		return 0, fmt.Errorf("%w: deleted earnings IDs do not match expected expired set (expected=%d deleted=%d); nothing was deleted",
+			ErrRetentionRefused, len(expectedDelete), len(deletedIDs))
 	}
 
 	// runtime_events.created_at is written as datetime('now') ("YYYY-MM-DD HH:MM:SS", UTC).
@@ -239,39 +217,47 @@ func (s *Store) purgeInTx(ctx context.Context, conn *sql.Conn, retentionDays int
 		return 0, err
 	}
 	events, _ := eventsRes.RowsAffected()
-	return deleted + events, nil
+	return int64(len(deletedIDs)) + events, nil
 }
 
-func snapshotEarnings(ctx context.Context, conn *sql.Conn) ([]earningsRow, error) {
-	rows, err := conn.QueryContext(ctx, `
-		SELECT id, platform, balance, currency, error, error_kind, pool_address_hash, account_id, fx_rate_usd, created_at
-		FROM earnings
-		ORDER BY id ASC
-	`)
+func snapshotEarningsKeys(ctx context.Context, conn *sql.Conn) ([]earningsKey, error) {
+	rows, err := conn.QueryContext(ctx, `SELECT id, platform, account_id, created_at FROM earnings ORDER BY id ASC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []earningsRow
+	var out []earningsKey
 	for rows.Next() {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		var r earningsRow
-		var balance float64
-		var fx sql.NullFloat64
-		if err := rows.Scan(&r.id, &r.platform, &balance, &r.currency, &r.errText, &r.errorKind, &r.poolAddressHash, &r.accountID, &fx, &r.createdAt); err != nil {
+		var r earningsKey
+		if err := rows.Scan(&r.id, &r.platform, &r.accountID, &r.createdAt); err != nil {
 			return nil, err
-		}
-		r.balanceBits = math.Float64bits(balance)
-		if fx.Valid {
-			r.fxRateValid = true
-			r.fxRateBits = math.Float64bits(fx.Float64)
 		}
 		out = append(out, r)
 	}
-	if err := rows.Err(); err != nil {
+	return out, rows.Err()
+}
+
+func deleteExpiredEarnings(ctx context.Context, conn *sql.Conn, cutoff string) ([]int64, error) {
+	rows, err := conn.QueryContext(ctx, `
+		DELETE FROM earnings
+		WHERE platform NOT IN (SELECT DISTINCT platform FROM earnings WHERE created_at >= ?)
+		  AND id NOT IN (SELECT MAX(id) FROM earnings GROUP BY platform, account_id)
+		RETURNING id
+	`, cutoff)
+	if err != nil {
 		return nil, err
 	}
-	return out, nil
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
