@@ -1735,6 +1735,8 @@ func (a *App) RemoveFleetDevice(id int64) (FleetState, error) {
 	if err != nil {
 		return FleetState{}, err
 	}
+	// Its copies went with it, and maybe the last copy of a service.
+	announceDeployments(a)
 	return a.GetFleetState()
 }
 
@@ -2289,13 +2291,24 @@ func (a *App) collectAll(ctx context.Context) {
 	// fleetReapAfter is deleted. a.store is non-nil here (guarded at entry) but keep the
 	// nil-guard defensively; a sweep failure must not abort the cycle — log it and
 	// continue, the next cycle simply retries.
-	if a.store != nil {
-		a.fleetMu.Lock()
-		_, _, err := a.store.SweepStaleFleetDevices(fleetOfflineAfter, fleetOfflineAfterMobile, fleetReapAfter)
-		a.fleetMu.Unlock()
-		if err != nil {
-			a.emitError("fleet", err)
-		}
+	a.sweepFleet()
+}
+
+// sweepFleet flips silent devices offline and reaps long-dead ones. Either one
+// changes which copies count (reminders read only online devices), so the window
+// is told; a sweep that changed nothing says nothing.
+func (a *App) sweepFleet() {
+	if a.store == nil {
+		return
+	}
+	a.fleetMu.Lock()
+	offlined, reaped, err := a.store.SweepStaleFleetDevices(fleetOfflineAfter, fleetOfflineAfterMobile, fleetReapAfter)
+	a.fleetMu.Unlock()
+	if err != nil {
+		a.emitError("fleet", err)
+	}
+	if offlined > 0 || reaped > 0 {
+		announceDeployments(a)
 	}
 }
 

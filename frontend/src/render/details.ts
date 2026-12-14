@@ -315,7 +315,7 @@ function dailyRewardWhere(claim: string | undefined): string {
  * page. "" when the provider has none or nobody checked. Desktop has no claim
  * adapters: it never claims for the user, and says so.
  */
-export function dailyRewardBlock(service: Service, inUse: InUse = false): string {
+export function dailyRewardBlock(service: Service, inUse: InUse = null): string {
   const reward = service.dailyReward;
   const what = stripHtml(reward?.what || "", proseOwner(service)).trim();
   if (!reward?.exists || !what) return "";
@@ -356,7 +356,7 @@ export function renderPayoutFacts(service: Service, balance?: Balance | null): s
 }
 
 /** Payout and disclosure together, as they appear under a service's setup card. */
-export function serviceFacts(service: Service, balance?: Balance | null, inUse: InUse = false): string {
+export function serviceFacts(service: Service, balance?: Balance | null, inUse: InUse = null): string {
   return `
     <div class="service-details">
       <div class="detail-block" data-payout-facts>${renderPayoutFacts(service, balance)}</div>

@@ -500,11 +500,17 @@ for (const service of withReferral) {
 // never "not in use": no referral signup on the catalog, the sign-up list or the card.
 {
   const signupsShown = (html) => withReferral.filter((service) => html.includes(escapeText(service.referral.signupUrl.trim())));
-  for (const snapshot of [undefined, null]) {
+  for (const snapshot of [undefined, null, {}, { inUse: null }, { inUseUnknown: [] }]) {
     const table = real.renderCatalogTable(withReferral, [], [], snapshot);
+    check(`no read (${JSON.stringify(snapshot)}): every slug is unknown`, withReferral.every((s) => real.useStateOf(snapshot, s.slug) === null));
     check(`no read (${snapshot}): the catalog shows no referral signup`, signupsShown(table).length === 0, signupsShown(table).map((s) => s.slug).join(","));
     const list = real.signupProviders(withReferral, snapshot).filter((p) => withReferral.some((s) => s.slug === p.service.slug));
     check(`no read (${snapshot}): the sign-up list offers no referral provider`, list.length === 0, list.map((p) => p.service.slug).join(","));
+  }
+  const mysterium = withReferral.find((s) => s.slug === "mysterium");
+  for (const snapshot of [{}, { inUse: null }]) {
+    const first = real.renderProvidersStep([mysterium], snapshot);
+    check(`no read (${JSON.stringify(snapshot)}): the first-run list offers no MystNodes signup`, !first.includes(escapeText(mysterium.referral.signupUrl.trim())), first.slice(0, 200));
   }
   const card = withReferral.map((service) => real.renderWizardServiceSetup(service)).join("");
   check("no read: the setup card shows no referral signup", signupsShown(card).length === 0, signupsShown(card).map((s) => s.slug).join(","));

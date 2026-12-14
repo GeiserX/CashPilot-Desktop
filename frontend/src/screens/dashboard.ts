@@ -140,7 +140,7 @@ export function renderDashboard(current: AppState) {
         ${renderAttention(attention, upCount, containers.length, completedDriftDeploys)}
         ${renderStallServerNote(current.stallsServer)}
 
-        ${renderReminders(current.reminders)}
+        ${renderReminders(current.reminders, current.services, current)}
 
         ${renderStateBackups(current.stateBackups)}
 

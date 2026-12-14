@@ -548,6 +548,11 @@ func (a *App) CommandWorkerCopy(workerID int64, slug, command string, instance i
 	return i18n.T("go.app.lead.commandDone", "instance", instance, "slug", slug, "worker", target.device.Name, "command", command), nil
 }
 
+// announceDeployments tells the window that what runs where changed outside a
+// local deploy or removal (a worker's copies, a removed or silent device), so it
+// reads the state, and which services are in use, again. Tests replace it.
+var announceDeployments = func(a *App) { a.emitEvent("deployment:changed") }
+
 // afterRemoteRemove records a remove that took every copy of slug off one worker,
 // as a local removal does: the worker's inventory drops slug at once, and once no
 // copy is left here or on any other worker the removal is marked (store.MarkRemoved),
@@ -558,6 +563,8 @@ func (a *App) afterRemoteRemove(deviceID int64, slug string) {
 		a.emitError("worker-command", err)
 		return
 	}
+	// The worker's inventory changed: the window reads which services are in use again.
+	defer announceDeployments(a)
 	left, err := a.copiesLeft(slug)
 	if err != nil {
 		a.emitError("worker-command", err)

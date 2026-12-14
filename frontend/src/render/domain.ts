@@ -41,7 +41,9 @@ export interface UseSnapshot {
 export function useStateOf(snapshot: UseSnapshot | string[] | null | undefined, slug: string): InUse {
   if (!snapshot) return null;
   const snap: UseSnapshot = Array.isArray(snapshot) ? { inUse: snapshot } : snapshot;
-  if ((snap.inUse || []).includes(slug)) return true;
+  // A snapshot with no list (an AppState without the field, or null) is no read.
+  if (!Array.isArray(snap.inUse)) return null;
+  if (snap.inUse.includes(slug)) return true;
   if (snap.inUseAllUnknown || (snap.inUseUnknown || []).includes(slug)) return null;
   return false;
 }

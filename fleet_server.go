@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -317,6 +318,15 @@ func (a *App) handleWorkerHeartbeat(w http.ResponseWriter, r *http.Request) {
 
 // recordWorkerHeartbeat writes an error and returns nil if the heartbeat cannot be accepted.
 func (a *App) recordWorkerHeartbeat(w http.ResponseWriter, body workerHeartbeat, kind, name, token string) map[string]any {
+	// A heartbeat that brings a device online or changes its services changes which
+	// copies count, so the window reads the state again; a repeat says nothing.
+	// Deferred before the lock, so it runs after the unlock.
+	changed := false
+	defer func() {
+		if changed {
+			announceDeployments(a)
+		}
+	}()
 	// Serialize the read(FleetDeviceKeyState) -> classify -> upsert -> set/confirm
 	// sequence: it is not one DB transaction, so without this lock two concurrent or
 	// retried heartbeats for the same device could both enroll and race the key write
@@ -340,6 +350,7 @@ func (a *App) recordWorkerHeartbeat(w http.ResponseWriter, body workerHeartbeat,
 		return nil
 	}
 
+	before, known := a.fleetDeviceNamed(kind, name)
 	device, err := a.store.UpsertFleetHeartbeat(store.FleetDevice{
 		Name:     name,
 		Kind:     kind,
@@ -358,6 +369,7 @@ func (a *App) recordWorkerHeartbeat(w http.ResponseWriter, body workerHeartbeat,
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not record heartbeat"})
 		return nil
 	}
+	changed = !known || before.Status != device.Status || !sameServiceSet(before.Services, device.Services)
 
 	if kind != "mobile" {
 		// What a lead's commands read: the copies and what the worker can do. A
@@ -598,4 +610,29 @@ func firstLANAddress() string {
 		}
 	}
 	return ""
+}
+
+// fleetDeviceNamed is the stored device of kind and name before a heartbeat; known
+// is false when there is none or the list could not be read (then the heartbeat
+// counts as a change).
+func (a *App) fleetDeviceNamed(kind, name string) (store.FleetDevice, bool) {
+	devices, err := a.store.FleetDevices()
+	if err != nil {
+		return store.FleetDevice{}, false
+	}
+	for _, d := range devices {
+		if d.Kind == kind && d.Name == name {
+			return d, true
+		}
+	}
+	return store.FleetDevice{}, false
+}
+
+// sameServiceSet reports whether two service lists hold the same slugs, in any order.
+func sameServiceSet(a, b []string) bool {
+	x := append([]string(nil), a...)
+	y := append([]string(nil), b...)
+	slices.Sort(x)
+	slices.Sort(y)
+	return slices.Equal(slices.Compact(x), slices.Compact(y))
 }

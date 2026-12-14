@@ -12,7 +12,9 @@
 //   first change: the first change after start redraws the open Catalog;
 //   stale read:   a read that answers after a newer one is dropped;
 //   failed read:  a read that fails after a save leaves every link unknown;
-//   fleet:        removing a worker's copy from Fleet takes the service out of use.
+//   fleet:        removing a worker's copy, or the worker, from Fleet takes the
+//                 service out of use;
+//   reminders:    Money waiting opens a referral provider's page only while in use.
 // Every button a redraw draws opens its link (or copies its code) when clicked.
 //
 // The catalog URLs come from services/*.yml, character for character. Then each
@@ -98,12 +100,20 @@ function livePage(services) {
       if (hold) await hold;
       return snapshot;
     },
+    async RemoveFleetDevice(id) {
+      if (id === 23) {
+        state.fleetGone = true;
+        state.workerTargets[0].services = [];
+        state.inUse = state.inUse.filter((item) => item !== "honeygain");
+      }
+      return null;
+    },
     async GetFleetState() {
-      const services = state.workerTargets[0].services;
+      const services = state.fleetGone ? [] : state.workerTargets[0].services;
       return {
         workers: 1, mobiles: 0, online: 1, services: services.length, uiUrl: "", localApiUrl: "", apiKey: "", apiListening: true, workerSnippet: "", mobileSnippet: "",
         reach: { open: true, hubOff: false, thisPcOnly: false, notListening: false, listen: "" },
-        devices: [{ id: 23, name: "garage", kind: "worker", endpoint: "", os: "linux", arch: "amd64", status: "online", services, lastSeen: "", createdAt: "" }],
+        devices: state.fleetGone ? [] : [{ id: 23, name: "garage", kind: "worker", endpoint: "", os: "linux", arch: "amd64", status: "online", services, lastSeen: "", createdAt: "" }],
         workerCommands: { "23": { reason: "", copies: services.map((slug) => ({ slug, status: "running", instance: 1, managed: true })) } },
       };
     },
@@ -177,6 +187,34 @@ function livePage(services) {
   async function exercise() {
     await until(() => q('[data-view="catalog"]'), "dashboard");
     const out = {};
+
+    // Money waiting on the Dashboard: a referral provider's page shows only while
+    // the read says it is in use, and a failed read takes it away.
+    const reminderUrl = service("earnapp").cashout.dashboardUrl;
+    const reminderOpen = () => [...document.querySelectorAll(".money-waiting [data-url]")].some((el) => el.dataset.url === reminderUrl);
+    state.inUse = ["earnapp"];
+    state.reminders = { joined: false, serverUrl: "", unknown: false, muted: [], items: [{
+      slug: "earnapp", name: "earnapp", rule: "cash-out", kind: "cash-out", action: "withdraw", title: "Cash out", loss: "Money can be lost.",
+      occurrence: "2026-12-01", stage: "ready", due: "", daysLeft: null, censored: false, how: "", url: reminderUrl, source: "", checked: "", canDone: true, canSnooze: true }] };
+    await backendChanged();
+    out.reminderOpensInUse = reminderOpen();
+    // A read that lists the reminder but cannot decide the service's use.
+    state.inUse = [];
+    state.inUseUnknown = ["earnapp"];
+    await backendChanged();
+    out.reminderGoneWhenUnknown = !reminderOpen();
+    state.inUse = ["earnapp"];
+    state.inUseUnknown = [];
+    await backendChanged();
+    out.reminderBackInUse = reminderOpen();
+    control.failNext = true;
+    await backendChanged();
+    out.reminderGoneOnFailedRead = !reminderOpen();
+    // The list came from the failed read too: "Could not check", no stale rows.
+    out.reminderUnknownOnFailedRead = Boolean(q(".money-waiting")) && !q("[data-reminder]");
+    state.inUse = [];
+    state.reminders = null;
+    await backendChanged();
 
     // Deploy on this computer: the signup goes, the account links and the device step come.
     const uuid = "sdk-node-" + "a".repeat(32);
@@ -299,6 +337,19 @@ function livePage(services) {
     // Headless Chrome's timers stall on the Catalog, so open() only passes through it.
     await open("honeygain");
     out.remoteRemovalSignupBack = signup("honeygain") && !dashboard("honeygain");
+
+    // Removing the whole worker from Fleet takes its copies, and the service, out of use.
+    state.workerTargets[0].services = ["honeygain"];
+    state.inUse = [...state.inUse, "honeygain"];
+    await backendChanged();
+    out.deviceBeforeNoSignup = !signup("honeygain") && dashboard("honeygain");
+    q('[data-view="fleet"]').click();
+    await until(() => q('[data-remove-device="23"]'), "the worker on Fleet");
+    q('[data-remove-device="23"]').click();
+    await until(() => !q('[data-remove-device="23"]'), "the worker gone").catch(() => {});
+    await pause();
+    await open("honeygain");
+    out.deviceRemovalSignupBack = signup("honeygain") && !dashboard("honeygain");
     return out;
   }
   window.addEventListener("load", async () => {
@@ -348,6 +399,9 @@ try {
     "no redraw on a backend change": ["if (linksChanged) {", "if (false) {", ["removalSignupBack", "balanceSwapsLinks", "unknownNoLinks"]],
     "a stale read lands": ["if (scope === \"all\" && request < lastFullRead) return;", "", ["staleReadDropped"]],
     "a failed read keeps the old use": [/(if \(scope === "all" && state && request > lastFullRead\) \{)/, "$1 if (true) throw error;", ["failedReadUnknown"]],
+    "no read after a worker removal": [/(await RemoveFleetDevice(?:\$\d+)?\(id\);)\s*await loadAppState(?:\$\d+)?\(\)\.catch\(\(\) => \{\s*\}\);/, "$1", ["deviceRemovalSignupBack"]],
+    "reminder links ignore the read": ["const open = item.url ? accountLink(service, item.url, inUse) : \"\";", "const open = item.url;", ["reminderGoneWhenUnknown"]],
+    "a failed read keeps the reminders": [/const reminders(\d*) = state\.reminders && !state\.reminders\.joined \? \{[^}]*\} : state\.reminders;/, "const reminders$1 = state.reminders;", ["reminderUnknownOnFailedRead"]],
     "no read after a fleet removal": [/if \(command === "remove"\) await loadAppState(?:\$\d+)?\(\)\.catch\(\(\) => \{\s*\}\);/, "", ["remoteRemovalSignupBack"]],
     "unknown reads as not in use": ["if (snap.inUseAllUnknown || (snap.inUseUnknown || []).includes(slug)) return null;", "", ["unknownNoLinks"]],
   };

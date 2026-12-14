@@ -208,7 +208,9 @@ async function loadAppState(scope: "all" | "runtime" = "all") {
     // provider link shows; an older read that lands later is dropped below.
     if (scope === "all" && state && request > lastFullRead) {
       lastFullRead = request;
-      const current = { ...state, inUse: [], inUseUnknown: [], inUseAllUnknown: true };
+      // The reminder list comes from the same read: it is unknown too ("Could not check").
+      const reminders = state.reminders && !state.reminders.joined ? { ...state.reminders, unknown: true, items: [] } : state.reminders;
+      const current = { ...state, inUse: [], inUseUnknown: [], inUseAllUnknown: true, reminders };
       setState(current);
       if (current.config.firstRunComplete) updateRuntimeSurfaces(current);
     }

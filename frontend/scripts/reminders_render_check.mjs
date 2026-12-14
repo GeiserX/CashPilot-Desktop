@@ -117,6 +117,21 @@ html = renderReminders({ joined: false, serverUrl: "", unknown: false, items: [{
 check("catalog text is escaped", !html.includes("<img") && html.includes("&lt;img"), html);
 
 // Nothing to do: hidden. A failed check: never an all-clear.
+// A referral provider's page is an account link: it shows only while the current
+// read says the service is in use. A reminder for a provider without one keeps it.
+{
+  const earnapp = { slug: "earnapp", name: "EarnApp", referral: { signupUrl: "https://earnapp.com/i/code", code: "code" } };
+  const plain = { slug: "grass", name: "Grass", referral: { signupUrl: "", code: "" } };
+  const item = { ...grass, slug: "earnapp", name: "EarnApp", url: "https://earnapp.com/dashboard" };
+  const view = { joined: false, serverUrl: "", unknown: false, items: [item, grass], muted: [] };
+  const opens = (snapshot) => renderReminders(view, [earnapp, plain], snapshot).includes('data-url="https://earnapp.com/dashboard"');
+  check("in use, the reminder opens the referral provider's page", opens({ inUse: ["earnapp"], inUseUnknown: [] }));
+  check("not in use, the reminder shows no referral provider's page", !opens({ inUse: [], inUseUnknown: [] }));
+  check("unknown, the reminder shows no referral provider's page", !opens({ inUse: [], inUseAllUnknown: true }));
+  check("no read, the reminder shows no referral provider's page", !opens(undefined) && !opens({}));
+  check("a provider without a referral link keeps its page", renderReminders(view, [earnapp, plain], { inUse: [] }).includes('data-url="https://app.grass.io/dashboard"'));
+}
+
 check("nothing to do hides the panel", renderReminders({ joined: false, serverUrl: "", unknown: false, items: [], muted: [] }) === "");
 check("no state hides the panel", renderReminders(null) === "");
 html = renderReminders({ joined: false, serverUrl: "", unknown: true, items: [], muted: [] });
