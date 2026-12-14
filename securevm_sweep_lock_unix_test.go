@@ -179,7 +179,10 @@ func TestASweepEndsAtItsDeadlineWhileALockIsHeld(t *testing.T) {
 		<-done
 		t.Fatal("the sweep waited past its deadline")
 	}
-	_, free, err := m.HoldSlugs(context.Background(), []string{"honeygain"})
+	// Bounded: a lock the sweep leaked fails here instead of hanging the run.
+	held, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	_, free, err := m.HoldSlugs(held, []string{"honeygain"})
 	if err != nil {
 		t.Fatalf("honeygain stayed held: %v", err)
 	}
