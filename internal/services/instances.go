@@ -120,16 +120,17 @@ func (m *Manager) StopCopy(ctx context.Context, slug string, n int) error {
 	if _, err := m.copier(slug, n); err != nil {
 		return err
 	}
-	// As Stop: under the lock an automatic restart of this copy takes, and recorded,
-	// so a restart asked for before it does not undo it.
+	// As Stop: under the lock an automatic restart of this copy takes, and recorded
+	// once the service's lock is taken, so a restart asked for before it does not
+	// undo it, and a stop the lock refuses holds no restart back.
 	key := copyStopKey(slug, n)
 	defer m.stops.lock(key)()
-	m.stops.record(key)
 	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
 	if lockErr != nil {
 		return lockErr
 	}
 	defer releaseLock()
+	m.stops.record(key)
 	return m.stopCopy(ctx, h, slug, n)
 }
 

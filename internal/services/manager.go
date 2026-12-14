@@ -674,14 +674,17 @@ func (m *Manager) Stop(ctx context.Context, slug string) error {
 	// Before the stop, under the lock an automatic restart takes: a restart in
 	// flight finishes first, and one that comes after sees this Stop.
 	defer m.stops.lock(slug)()
-	m.stops.record(slug)
 	// The stop and the status it writes are one change of the service, so a
-	// deploy or a removal never lands between them.
+	// deploy or a removal never lands between them. The stop is recorded once
+	// the lock is taken, for a routed service too: a stop the lock refuses
+	// leaves the service running, so a restart or an update checked before it
+	// goes on.
 	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
 	if lockErr != nil {
 		return lockErr
 	}
 	defer releaseLock()
+	m.stops.record(slug)
 	return m.stop(ctx, h, slug)
 }
 
