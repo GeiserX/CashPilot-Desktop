@@ -460,6 +460,29 @@ function livePage(services) {
       await until(() => q('[data-import-deploy-panel="earnapp"] [data-deploy-notice]')?.dataset.deployNotice === "ok", "import deploy after consent").catch(() => {});
     }
     out.importConsentDeploys = q('[data-import-deploy-panel="earnapp"] [data-deploy-notice]')?.dataset.deployNotice === "ok";
+
+    // Review 6338513390 (4919333427): clicking Save again while an Import consent
+    // panel is open replaces importDeploys, so the old consent panel must be
+    // cancelled (not reconnected) and a fresh Deploy + Continue must succeed.
+    state.deployments = [];
+    state.inUse = [];
+    q("#import-apply-btn").click();
+    await until(() => q('[data-import-deploy="earnapp"]') && !q('[data-import-deploy-panel="earnapp"] [data-deploy-notice]'), "fresh import apply");
+    q('[data-import-deploy="earnapp"]').click();
+    await until(() => q('[data-import-deploy-panel="earnapp"] [data-deploy-consent="go"]'), "import consent before re-apply").catch(() => {});
+    const oldImportGo = q('[data-import-deploy-panel="earnapp"] [data-deploy-consent="go"]');
+    q("#import-apply-btn").click();
+    await pause();
+    await pause();
+    out.importReapplyDropsOldConsent = Boolean(oldImportGo) && !oldImportGo.isConnected && !q('[data-import-deploy-panel="earnapp"] [data-deploy-consent="go"]');
+    q('[data-import-deploy="earnapp"]')?.click();
+    await until(() => q('[data-import-deploy-panel="earnapp"] [data-deploy-consent="go"]'), "fresh import consent after re-apply").catch(() => {});
+    const freshImportGo = q('[data-import-deploy-panel="earnapp"] [data-deploy-consent="go"]');
+    if (freshImportGo) {
+      freshImportGo.click();
+      await until(() => q('[data-import-deploy-panel="earnapp"] [data-deploy-notice]')?.dataset.deployNotice === "ok", "fresh import deploy after re-apply").catch(() => {});
+    }
+    out.importReapplyFreshConsentDeploys = q('[data-import-deploy-panel="earnapp"] [data-deploy-notice]')?.dataset.deployNotice === "ok";
     control.adminStep = null;
 
     return out;
@@ -516,6 +539,7 @@ try {
     "a failed read keeps the reminders": [/const reminders(\d*) = state\.reminders && !state\.reminders\.joined \? \{[^}]*\} : state\.reminders;/, "const reminders$1 = state.reminders;", ["reminderUnknownOnFailedRead"]],
     "no read after a fleet removal": [/if \(command === "remove"\) await loadAppState(?:\$\d+)?\(\)\.catch\(\(\) => \{\s*\}\);/, "", ["remoteRemovalSignupBack"]],
     "unknown reads as not in use": ["if (snap.inUseAllUnknown || (snap.inUseUnknown || []).includes(slug)) return null;", "", ["unknownNoLinks"]],
+    "re-apply keeps old import consent": ["&& importConsentOwner.get(panel) === importDeploys", "", ["importReapplyDropsOldConsent", "importReapplyFreshConsentDeploys"]],
   };
   let failed = 0;
   for (const [name, [old, replacement, expect]] of Object.entries(MUTATIONS)) {

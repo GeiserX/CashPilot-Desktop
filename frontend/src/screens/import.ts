@@ -36,6 +36,11 @@ let importLinks: Record<string, Record<string, string>> = {};
 
 let importDeploys: Record<string, DeployFeedback> = {};
 
+// The importDeploys generation that owns each active consent panel, so a new
+// Apply (which replaces importDeploys) drops the old panel instead of
+// reconnecting it, while eligibility-only redraws keep it.
+const importConsentOwner = new WeakMap<HTMLElement, Record<string, DeployFeedback>>();
+
 let importDeploying = new Set<string>();
 
 // Bumped by each preview, so a slower earlier one cannot land over a later one.
@@ -96,7 +101,9 @@ export function renderImport(current: AppState) {
   const keep = renderedImportPreview === importPreview ? readImportForm() : null;
   const activeConsents = new Map<string, HTMLElement>();
   for (const panel of root.querySelectorAll<HTMLElement>("[data-import-deploy-panel]")) {
-    if (isConsentPanelActive(panel)) activeConsents.set(panel.dataset.importDeployPanel || "", panel);
+    if (isConsentPanelActive(panel) && importConsentOwner.get(panel) === importDeploys) {
+      activeConsents.set(panel.dataset.importDeployPanel || "", panel);
+    }
   }
   drewDocker(current.runtime);
   root.innerHTML = withChrome(`
@@ -212,9 +219,9 @@ async function runImportApply() {
   try {
     importResult = await ApplyImport({ ...importRequest, slugs, extra });
     importDeployed = [];
-    await loadAppState();
     importLinks = {};
     importDeploys = {};
+    await loadAppState();
     showInfoToast({ scope: "import", message: t("main.import.saved", {n: importResult.saved.length}) });
     renderImportIfShown();
   } catch (error) {
@@ -255,7 +262,12 @@ async function runImportDeploy(slug: string) {
         return confirm(report?.summary ? `${message}\n\n${report.summary}` : message);
       },
       adminStep: () => DeployAdminStep(slug),
-      askConsent: (step) => askDeployConsent(document.querySelector(`[data-import-deploy-panel="${CSS.escape(slug)}"]`), name, step),
+      askConsent: (step) => {
+        if (statuses !== importDeploys) return Promise.resolve(false);
+        const panel = document.querySelector<HTMLElement>(`[data-import-deploy-panel="${CSS.escape(slug)}"]`);
+        if (panel) importConsentOwner.set(panel, statuses);
+        return askDeployConsent(panel, name, step);
+      },
       say: (kind, text) => setFeedback({ kind, text }),
       deploy: async (approval) => {
         if (approval) await DeployServiceWithAdminApproval(slug, {}, null, null, false, approval);
