@@ -165,7 +165,13 @@ const hint = credentialHint(honeygain);
 
 check(
   "the hint's words reach the card",
-  hint.includes("Use your account email and password") && hint.includes("dashboard.honeygain.com"),
+  hint.includes("Use your account email and password"),
+  hint,
+);
+check(
+  // Its text is the catalog's own words and shows as written; the catalog lint keeps addresses out of it.
+  "beside a referral link, a plain link to the provider adds no address",
+  !hint.includes("https://") && !hint.includes("(dashboard.honeygain.com"),
   hint,
 );
 
@@ -176,6 +182,36 @@ check(
 );
 
 check("a service with no hint renders nothing", credentialHint({...honeygain, collector: {credentialHint: ""}}) === "");
+
+// A hint whose link text is not its address: the address is what the user needs,
+// so it shows as escaped text, and only when it is https.
+const repocketLike = {...honeygain, slug: "repocket", website: "https://repocket.com",
+  referral: {...honeygain.referral, signupUrl: "https://link.repocket.com/b1zM", code: "b1zM"},
+  cashout: {...honeygain.cashout, dashboardUrl: "https://app.repocket.com/dashboard/wallet"}};
+const dashboardHint = credentialHint({...repocketLike, collector: {credentialHint:
+  'Sign up with <a href="https://link.repocket.com/b1zM" onclick="alert(1)">this link</a> or <a href="javascript:alert(2)">"here"</a>.'}});
+check(
+  "a hint shows the referral link, unchanged, beside its text",
+  dashboardHint.includes("this link (https://link.repocket.com/b1zM)"),
+  dashboardHint,
+);
+const bitpingHint = credentialHint({...honeygain, slug: "bitping", website: "https://bitping.com",
+  referral: {signupUrl: "https://app.bitping.com", code: ""}, cashout: {dashboardUrl: "https://nodes.bitping.com/dashboard"},
+  collector: {credentialHint: 'Copy it from <a href="https://nodes.bitping.com/dashboard/keys">the dashboard</a>.'}});
+check(
+  "without a referral link, a hint shows an address on a declared host",
+  bitpingHint.includes("the dashboard (https://nodes.bitping.com/dashboard/keys)"),
+  bitpingHint,
+);
+check(
+  "a hint shows no address off the provider's own domain",
+  !credentialHint({...honeygain, collector: {credentialHint: 'See <a href="https://app.repocket.com/dashboard">here</a>.'}}).includes("https://"),
+);
+check(
+  "a hint never carries the link's markup, handler or unsafe scheme",
+  !/<a\b|href=|onclick|javascript:/i.test(dashboardHint) && dashboardHint.includes("this link (https://link.repocket.com/b1zM) or &quot;here&quot;."),
+  dashboardHint,
+);
 
 // ---------------------------------------------------------------------------
 // Getting paid.

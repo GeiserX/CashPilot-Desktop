@@ -28,7 +28,11 @@
 import type { Payout, Service } from "../wails";
 import { coinAmount, escapeHtml, miningBalancePrecision } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { stripHtml } from "./fields.js";
+import { hasReferralLink, httpsHost, registrableDomain } from "./domain.js";
 import { ht, t } from "./i18n.js";
+
+// Moved to domain.ts so the catalog text reader can use them without an import cycle.
+export { hasReferralLink, registrableDomain };
 
 /** What an undocumented value looks like. Never 0, never an empty cell. */
 export const UNKNOWN = "—";
@@ -48,7 +52,7 @@ export type Balance = { amount: number; currency: string };
  * hint is better than a card with an empty grey box.
  */
 export function credentialHint(service: Service): string {
-  const hint = stripHtml(service.collector?.credentialHint || "").trim();
+  const hint = stripHtml(service.collector?.credentialHint || "", service).trim();
   if (!hint) return "";
   return `<p class="tip credential-hint">${escapeHtml(hint)}</p>`;
 }
@@ -135,16 +139,16 @@ export function payoutFacts(service: Service, balance?: Balance | null): Fact[] 
 export function disclosureFacts(service: Service): Fact[] {
   const disclosure = service.disclosure || ({} as Service["disclosure"]);
   return [
-    { label: t("details.sells"), value: text(disclosure.sells) },
-    { label: t("details.thirdPartyTraffic"), value: text(disclosure.thirdPartyTraffic) },
-    { label: t("details.dataCollected"), value: text(disclosure.dataCollected) },
-    { label: t("details.ispRisk"), value: text(disclosure.ispRisk) },
-    { label: t("details.accountRules"), value: text(disclosure.accountRules) },
+    { label: t("details.sells"), value: text(disclosure.sells, service) },
+    { label: t("details.thirdPartyTraffic"), value: text(disclosure.thirdPartyTraffic, service) },
+    { label: t("details.dataCollected"), value: text(disclosure.dataCollected, service) },
+    { label: t("details.ispRisk"), value: text(disclosure.ispRisk, service) },
+    { label: t("details.accountRules"), value: text(disclosure.accountRules, service) },
   ];
 }
 
-function text(value: string | undefined | null): string {
-  return stripHtml(String(value || "")).trim() || UNKNOWN;
+function text(value: string | undefined | null, service: Service): string {
+  return stripHtml(String(value || ""), service).trim() || UNKNOWN;
 }
 
 /**
@@ -165,16 +169,6 @@ export function signupButton(service: Service, label = t("details.createAccount"
   if (!url) return "";
   const text = hasAccount(service) ? label : t("details.visitSite");
   return `<button class="primary" data-url="${escapeHtml(url)}">${escapeHtml(text)}</button>`;
-}
-
-/**
- * True when the provider has a referral link: a code and the signup URL that carries
- * it. Such a provider gets that one link and no other link to its site anywhere the
- * link is offered, because a plain link beside it lets a new user sign up without
- * the code.
- */
-export function hasReferralLink(service: Pick<Service, "referral">): boolean {
-  return Boolean((service.referral?.code || "").trim() && (service.referral?.signupUrl || "").trim());
 }
 
 /** False only when the catalog says the provider has no account to sign up for. */
@@ -239,38 +233,6 @@ export function deviceLinkText(service: Service | undefined, values: Record<stri
   return [t("details.linkDevice"), retrying || link.steps.trim(), id, url].filter(Boolean).join("\n");
 }
 
-/** The lower-case host of an https link, or "" when it is not https, has no host, or is an IP address. */
-function httpsHost(raw: string | undefined | null): string {
-  const link = String(raw || "");
-  if (!link.startsWith("https://")) return "";
-  let host: string;
-  try {
-    host = new URL(link).hostname.toLowerCase().replace(/\.+$/, "");
-  } catch {
-    return "";
-  }
-  // The URL parser writes every IPv4 form as dotted digits and IPv6 in brackets.
-  if (!host || host.startsWith("[") || /^[0-9.]+$/.test(host)) return "";
-  return host;
-}
-
-/**
- * The last two labels of an https link's host, or "" when it is not https, has no
- * such host, is an IP address, or sits under a registry suffix such as co.uk,
- * whose last two labels every other site there shares. Go's
- * internal/catalog.RegistrableDomain also reads the public-suffix list; the
- * claim button checks Go's answer through dailyReward.site.
- */
-export function registrableDomain(raw: string | undefined | null): string {
-  const labels = httpsHost(raw).split(".").filter(Boolean);
-  if (labels.length < 2) return "";
-  const [second, last] = labels.slice(-2);
-  if (last.length === 2 && REGISTRY_SECOND_LEVELS.has(second)) return "";
-  return `${second}.${last}`;
-}
-
-const REGISTRY_SECOND_LEVELS = new Set(["ac", "co", "com", "edu", "gob", "go", "gov", "ne", "net", "nom", "or", "org"]);
-
 /**
  * The claim page of a daily reward, or "" when there is none to offer: only https
  * on the provider's own domain (its website, dashboard or signup link), because
@@ -330,14 +292,14 @@ function dailyRewardWhere(claim: string | undefined): string {
  */
 export function dailyRewardBlock(service: Service): string {
   const reward = service.dailyReward;
-  const what = stripHtml(reward?.what || "").trim();
+  const what = stripHtml(reward?.what || "", service).trim();
   if (!reward?.exists || !what) return "";
   const facts: Fact[] = [];
   const often = dailyRewardWindow(service);
   if (often) facts.push({ label: t("details.dailyRewardOften"), value: often });
   const where = dailyRewardWhere(reward.claim);
   if (where) facts.push({ label: t("details.dailyRewardWhere"), value: where });
-  const how = stripHtml(reward.how || "").trim();
+  const how = stripHtml(reward.how || "", service).trim();
   if (how) facts.push({ label: t("details.dailyRewardHow"), value: how });
   // A provider with a referral link offers only that link, so no claim page beside it.
   const url = hasReferralLink(service) ? "" : dailyRewardUrl(service);

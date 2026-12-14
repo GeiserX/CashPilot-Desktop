@@ -28,6 +28,16 @@ function check(name, condition, detail = "") {
   console.error(`FAIL  ${name}${detail ? `\n      ${detail}` : ""}`);
 }
 
+// Whether text names host or one of its subdomains as a word, wherever it sits: in
+// an address, a query or plain prose. Stricter than an href's hostname, which is
+// the point: field help must not name the provider's address at all.
+const namesHost = (text, host) => String(text).toLowerCase().split(/[^a-z0-9.-]+/)
+  .some((word) => word === host || word.endsWith("." + host));
+check("namesHost sees a host hidden in another address's query", namesHost("https://evil.example/?link.repocket.com", "link.repocket.com"));
+check("namesHost sees a subdomain", namesHost("see https://link.repocket.com/b1zM", "repocket.com"));
+check("namesHost does not see a longer host", !namesHost("https://notrepocket.com", "repocket.com"));
+
+
 function service(slug, env) {
   return { slug, docker: { env } };
 }
@@ -138,6 +148,24 @@ check(
   "a field without a pattern carries none",
   serviceFormFields(service("s", [envVar("K")]), {})[0].pattern === undefined,
 );
+
+// Field help shows in every state, before and after the service is in use. A
+// referral provider's signup address in it would show beside its account links
+// once in use, so its field help shows the words of a link and no address. A
+// provider without a referral link keeps an address on its own host.
+{
+  const signup = "https://link.repocket.com/b1zM";
+  const text = `Your API key. Need an account? Sign up with <a href="${signup}">Repocket</a>`;
+  const referral = { ...service("repocket", [envVar("RP_API_KEY", { description: text })]),
+    referral: { code: "b1zM", signupUrl: signup }, website: "https://repocket.com" };
+  const [help] = serviceFormFields(referral, {});
+  check("a referral provider's field help shows no signup address", !namesHost(help.description, "link.repocket.com"), help.description);
+  check("its field help keeps the words", help.description.includes("Repocket"), help.description);
+  const plain = { ...service("plain", [envVar("K", { description: 'Copy it from <a href="https://plain.example/keys">plain.example/keys</a>' })]),
+    website: "https://plain.example" };
+  const [own] = serviceFormFields(plain, {});
+  check("a provider without a referral link keeps its own address", own.description.includes("plain.example/keys"), own.description);
+}
 
 console.log(`${checks - failures}/${checks} checks passed`);
 if (failures > 0) process.exit(1);

@@ -771,6 +771,8 @@ input[type="checkbox"] { accent-color: var(--text-primary); }
 .language-select { width: auto; min-width: 14rem; }
 .credential-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 12px 0; }
 .credential-hint, .instances-hint { font-size: var(--fs-2); }
+/* A field's guidance under its input: it stays while the user types, and a long address wraps. */
+.field-help { color: var(--text-muted); font-weight: 400; overflow-wrap: anywhere; }
 .image-choice, .instances-choice { margin: 0 0 12px; }
 /* Custom services: the list above the catalog and its editor. */
 .custom-services { margin-bottom: 16px; }

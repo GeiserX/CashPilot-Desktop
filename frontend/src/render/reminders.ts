@@ -9,6 +9,7 @@
 //
 // Pure: takes plain state, returns HTML.
 
+import { citationLink } from "./citation.js";
 import type { NotificationItem, ReminderItem, RemindersView } from "../wails";
 import type { AttentionItem } from "./attention.js";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
@@ -99,7 +100,7 @@ function rulesLink(item: ReminderItem): string {
   const text = item.checked
     ? ht("reminders.rulesChecked", { rules: raw(rules), date: raw(`<span class="mw-date">${escapeHtml(reminderDate(item.checked))}</span>`) })
     : rules;
-  return `<button class="mw-rules" data-url="${escapeHtml(item.source)}">${text}<span aria-hidden="true"> ↗</span></button>`;
+  return citationLink(item.source, `${text}<span aria-hidden="true"> ↗</span>`, "rules");
 }
 
 /**

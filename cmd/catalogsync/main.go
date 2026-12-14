@@ -10,11 +10,12 @@
 // catalog-overlay/ and applied on top of the copied file. See catalog-overlay/README.md
 // for the mechanism and for every delta we currently declare.
 //
-// It also vendors two single files byte for byte, and -check reports either as drift
+// It also vendors three single files byte for byte, and -check reports any as drift
 // when it differs: the Activity helper's script (app/procnet.py to
-// internal/activity/procnet.py) and the import mapping (app/importers/sources.yml to
-// internal/importers/sources.yml). A web ref without one of them (a release before
-// that feature) leaves the local copy alone.
+// internal/activity/procnet.py), the import mapping (app/importers/sources.yml to
+// internal/importers/sources.yml) and the referral text lint
+// (scripts/referral_text_lint.py, the same path here). A web ref without one of them
+// (a release before that feature) leaves the local copy alone.
 //
 // Usage:
 //
@@ -118,6 +119,13 @@ var sourcesPath = filepath.Join("internal", "importers", "sources.yml")
 // webSources is the import mapping's path inside the web repository.
 const webSources = "app/importers/sources.yml"
 
+// lintPath is where the web repository's referral text lint is vendored, so both
+// repositories hold the catalog to one rule. Empty skips it.
+var lintPath = filepath.Join("scripts", "referral_text_lint.py")
+
+// webLint is the lint's path inside the web repository.
+const webLint = "scripts/referral_text_lint.py"
+
 // single is one file vendored byte for byte from the web repository.
 type single struct {
 	web, local, what string
@@ -128,6 +136,7 @@ func singles() []single {
 	return []single{
 		{webProcnet, procnetPath, "the Activity helper"},
 		{webSources, sourcesPath, "the import mapping"},
+		{webLint, lintPath, "the referral text lint"},
 	}
 }
 
@@ -440,7 +449,10 @@ func fetchOnce(client *http.Client, url string) (map[string][]byte, map[string][
 			continue
 		}
 		rel := parts[1]
-		isSingle := rel == webProcnet || rel == webSources
+		isSingle := false
+		for _, s := range singles() {
+			isSingle = isSingle || rel == s.web
+		}
 		if !isSingle && (!strings.HasPrefix(rel, "services/") || !strings.HasSuffix(rel, ".yml")) {
 			continue
 		}

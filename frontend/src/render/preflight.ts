@@ -16,6 +16,7 @@
 //
 // Pure: takes a report (or null) and returns an HTML string.
 
+import { citationLink } from "./citation.js";
 import type { PreflightReport, RuntimeStatus, Service } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { hasReferralLink, registrableDomain } from "./details.js";
@@ -94,7 +95,7 @@ export function minerFee(service: Service | undefined): string {
   const ownSite = Boolean(service && hasReferralLink(service))
     && [service?.referral?.signupUrl, service?.website].some((url) => registrableDomain(url) && registrableDomain(url) === registrableDomain(mining.devFeeSource));
   const source = !ownSite && mining.devFeeSource?.startsWith("https://")
-    ? `<div><button class="btn btn-ghost btn-sm" data-url="${escapeHtml(mining.devFeeSource)}">${ht("preflight.fee.source")}</button></div>`
+    ? `<div>${citationLink(mining.devFeeSource, ht("preflight.fee.source"), "fee")}</div>`
     : "";
   return `
     <section class="preflight" data-miner-fee style="border-inline-start: 3px solid var(--border-strong); background: var(--accent-soft);">

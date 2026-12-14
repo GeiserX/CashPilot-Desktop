@@ -16,6 +16,8 @@ model, and the earnings/FX pipeline.
 - **Wails CLI v2**: `go install github.com/wailsapp/wails/v2/cmd/wails@latest`
 - A container runtime for manual testing of deploys: **Docker** or **Podman**
   (the app talks to either through the Docker-compatible API).
+- **Python 3** with **PyYAML** for the catalog commands below: they run the
+  referral text lint. `python3 -m pip install pyyaml==6.0.3`
 
 Check your environment with `wails doctor`.
 
@@ -70,6 +72,10 @@ make catalog-sync                        # fetch GeiserX/CashPilot@main and rewr
 make catalog-check                       # report drift, change nothing
 make catalog-sync SRC=../CashPilot       # use a local checkout instead of fetching
 ```
+
+Both commands run `scripts/referral_text_lint.py` on the result, so they need Python
+with PyYAML (see [Prerequisites](#prerequisites)). They check for it before anything
+is written. Use `PYTHON=/path/to/python` to pick another interpreter.
 
 Review the resulting diff and commit it. A hand edit to `services/` is reverted by the
 next sync and reported by the weekly drift workflow, so make the change upstream.

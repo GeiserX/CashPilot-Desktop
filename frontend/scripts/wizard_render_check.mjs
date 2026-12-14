@@ -38,6 +38,16 @@ function check(name, condition, detail = "") {
   console.error(`FAIL  ${name}${detail ? `\n      ${detail}` : ""}`);
 }
 
+// Whether text names host or one of its subdomains as a word, wherever it sits: in
+// an address, a query or plain prose. Stricter than an href's hostname, which is
+// the point: field help must not name the provider's address at all.
+const namesHost = (text, host) => String(text).toLowerCase().split(/[^a-z0-9.-]+/)
+  .some((word) => word === host || word.endsWith("." + host));
+check("namesHost sees a host hidden in another address's query", namesHost("https://evil.example/?link.repocket.com", "link.repocket.com"));
+check("namesHost sees a subdomain", namesHost("see https://link.repocket.com/b1zM", "repocket.com"));
+check("namesHost does not see a longer host", !namesHost("https://notrepocket.com", "repocket.com"));
+
+
 /**
  * Every credential <input> in the card, with the attributes the app depends on. The
  * Advanced section's Image box is not a credential and is checked on its own in
@@ -300,7 +310,63 @@ check(
 // unstripped one breaks out of the attribute it is interpolated into.
 // ---------------------------------------------------------------------------
 const apiKey = inputs(rp).find((input) => input.env === "RP_API_KEY");
-check("a catalog link is stripped out of the placeholder", apiKey?.placeholder.includes("app.repocket.com"), rp);
+check("a catalog link's markup never reaches the placeholder", !/[<>]/.test(apiKey?.placeholder ?? "<"), rp);
+
+// ---------------------------------------------------------------------------
+// Guidance stays on screen. A placeholder disappears at the first keystroke, so
+// a description that tells the user where to find the value is text under the
+// input, not its placeholder. Only a short hint stays a placeholder.
+// ---------------------------------------------------------------------------
+/** The text of the field-help line under the input with this key, "" when none. */
+function helpOf(html, key) {
+  const after = html.split(`data-wizard-env="${key}"`)[1] || "";
+  const label = after.split("</label>")[0];
+  return (label.match(/<small class="field-help">([^<]*)<\/small>/) || [])[1] || "";
+}
+const guided = renderWizardServiceSetup(service({
+  slug: "repocket",
+  website: "https://repocket.com",
+  referral: { signupUrl: "https://link.repocket.com/b1zM", code: "b1zM" },
+  cashout: { dashboardUrl: "https://app.repocket.com/dashboard/wallet" },
+  docker: { env: [envVar("RP_API_KEY", {
+    label: "API Key", secret: true,
+    description: 'Sign in to Repocket, open Bandwidth sharing and copy the key. No account? Sign up with <a href="https://link.repocket.com/b1zM">this link</a>',
+  })] },
+}), null, "devbox");
+const guidedKey = inputs(guided).find((input) => input.env === "RP_API_KEY");
+check("long guidance is shown as text under the input", helpOf(guided, "RP_API_KEY").includes("open Bandwidth sharing"), guided);
+// Field help shows in every state, in use too: a referral provider's shows the
+// link's words and no signup address. The signup section draws the referral link,
+// and only while the service is not in use.
+check("the guidance shows no referral address: field help shows in every state",
+  !namesHost(helpOf(guided, "RP_API_KEY"), "link.repocket.com"), guided);
+check("the guidance keeps the link's words", helpOf(guided, "RP_API_KEY").includes("this link"), guided);
+check("long guidance is not the placeholder, which typing would hide", guidedKey?.placeholder === "", guidedKey?.tag);
+check("the guidance sits outside the input, so typing leaves it in place",
+  !(guidedKey?.tag || "").includes("Bandwidth sharing"), guidedKey?.tag);
+check("the secret hint still shows beside the guidance", guided.split('data-wizard-env="RP_API_KEY"')[1].split("</label>")[0].includes('class="muted"'), guided);
+const email = inputs(rp).find((input) => input.env === "RP_EMAIL");
+check("a short hint stays a placeholder", email?.placeholder === "Your Repocket account email", email?.tag);
+check("and draws no help line", helpOf(rp, "RP_EMAIL") === "", rp);
+check("the collector's long password note is guidance too",
+  helpOf(rp, "REPOCKET_PASSWORD") === "Account password for app.repocket.com — NOT the API key", rp);
+const bare = renderWizardServiceSetup(service({ docker: { env: [envVar("TOKEN")] } }), null, "devbox");
+check("a description that only repeats the key adds nothing", !bare.includes("field-help") && inputs(bare)[0]?.placeholder === "", bare);
+
+// Hostile guidance: whatever the catalog writes, the help line is escaped text.
+const hostileHelp = renderWizardServiceSetup(service({
+  website: "https://ok.example",
+  docker: { env: [envVar("K", {
+    label: "Key",
+    description: 'Go to <a href="javascript:alert(1)" onclick="alert(2)">the <b>dashboard</b></a>, then <a href="data:text/html,<script>alert(3)</script>">here</a> and <a href="https://ok.example/page" onclick="alert(4)">"quoted" <i>page</i> <img src=x onerror=alert(6)></a> <script>alert(5)</script>',
+  })] },
+}), null, "devbox");
+const hostileLine = hostileHelp.split('data-wizard-env="K"')[1].split("</label>")[0];
+check("hostile guidance renders as one help line", /<small class="field-help">[^<]*<\/small>/.test(hostileLine), hostileLine);
+check("no tag from the guidance reaches the card",
+  !/<(a|b|i|img|script)\b/i.test(hostileHelp) && !/\bon(click|error)=/i.test(hostileHelp), hostileHelp);
+check("no unsafe scheme is shown", !/javascript:|data:text/i.test(hostileHelp), hostileHelp);
+check("the safe https address is shown after the link text", helpOf(hostileHelp, "K").includes("&quot;quoted&quot; page (https://ok.example/page)"), hostileLine);
 check("and no anchor tag survives into the card", !rp.includes("<a "), rp);
 check("nor a stray href attribute", !rp.includes("href="), rp);
 
