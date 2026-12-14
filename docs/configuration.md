@@ -45,7 +45,7 @@ Once a day, the window asks GitHub's public API which CashPilotClub Desktop rele
 - The request has a fixed `User-Agent: CashPilotClub-Desktop` and an `Accept` header, and nothing else: no version, no ID, no cookie, no query. GitHub sees your IP address, as it does for any request.
 - At most one request a day. The day counts from the moment the request starts, so a failed request is not retried until the next day. The window and the background helper share the record in `config.json` (`updateCheck`), and the background helper never asks.
 - A build that does not know its own version (a local build) never shows the note.
-- To stop the request, set **Update check** (`CASHPILOT_UPDATE_CHECK`) to `false` in Settings, or `"updateCheckOff": true` in `config.json`. The web app uses the same name.
+- To stop the request, set **Update check** to `false` in Settings, or set `"updateCheckOff": true` in `config.json`. Desktop does not read `CASHPILOT_UPDATE_CHECK` from the environment; it reads this setting only from `config.json`.
 
 ## App image updates
 
