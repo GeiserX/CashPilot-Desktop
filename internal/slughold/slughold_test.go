@@ -235,3 +235,41 @@ func TestPathKeepsTwoSlugsApart(t *testing.T) {
 		}
 	}
 }
+
+func TestMintForTestAndForDataDir(t *testing.T) {
+	h := MintForTest("example")
+	if h.Slug() != "example" {
+		t.Fatalf("MintForTest.Slug = %q, want example", h.Slug())
+	}
+	if err := Verify(h, "example"); err != nil {
+		t.Fatalf("Verify(MintForTest) = %v, want nil", err)
+	}
+	var verifyOtherErr error
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				verifyOtherErr = r.(error)
+			}
+		}()
+		verifyOtherErr = Verify(h, "other")
+	}()
+	if !errors.Is(verifyOtherErr, ErrNotHeld) || !strings.Contains(verifyOtherErr.Error(), "example's") {
+		t.Fatalf("Verify(MintForTest(example), other) = %v, want ErrNotHeld naming example", verifyOtherErr)
+	}
+	// Check requires a token minted by its own Locker, never MintForTest.
+	dataDir := t.TempDir()
+	l := ForDataDir(dataDir)
+	wantPath := filepath.Join(dataDir, "locks", "example.lock")
+	if got := l.Path("example"); got != wantPath {
+		t.Fatalf("ForDataDir.Path = %q, want %q", got, wantPath)
+	}
+	if err := checkErr(l, h, "example"); !errors.Is(err, ErrNotHeld) || !strings.Contains(err.Error(), "another Locker") {
+		t.Fatalf("Locker.Check(MintForTest) = %v, want ErrNotHeld from another Locker", err)
+	}
+	// Two ForDataDir lockers on the same dataDir share the lock file.
+	_, release := mustLock(t, l, "example")
+	defer release()
+	if _, _, err := ForDataDir(dataDir).TryLock("example"); !Busy(err) {
+		t.Fatalf("second ForDataDir TryLock while held = %v, want ErrBusy", err)
+	}
+}
