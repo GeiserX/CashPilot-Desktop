@@ -257,8 +257,8 @@ func withoutSetAside(items []container.Summary) []container.Summary {
 // and starts it again if it ran. old is its inspect from before it was set aside. It
 // says what state the old container is in, as a sentence for the deploy's error.
 func (p *DockerProvider) putBack(cli *client.Client, old container.InspectResponse, wasRunning, gated bool, name string) string {
-	// A cancelled deploy still puts the old node back.
-	ctx := context.Background()
+	// A cancelled deploy still puts the old node back, within a bound.
+	ctx := detachedCleanup(2*time.Minute + cleanupSlack)
 	aside := name + setAsideSuffix
 	now, err := cli.ContainerInspect(ctx, old.ID, client.ContainerInspectOptions{})
 	if err != nil {

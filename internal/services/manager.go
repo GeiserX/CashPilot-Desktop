@@ -422,6 +422,33 @@ func (m *Manager) DeployWallet(ctx context.Context, slug string, credentials map
 	return m.deploy(ctx, h, slug, credentials, opts)
 }
 
+// DeployUpdate is DeployWallet for the automatic image update, a change the
+// app makes on its own: the deploy runs with a context that ends updateBound
+// after the service's lock was taken, so a runtime that stops answering
+// cannot hold the lock, and the update's own locks, for ever.
+func (m *Manager) DeployUpdate(ctx context.Context, slug string, credentials map[string]string, opts DeployOptions) (store.Deployment, *runtime.WalletResult, error) {
+	if !opts.CheckedAt.IsZero() {
+		releaseStops, err := m.stops.lock(ctx, slug)
+		if err != nil {
+			return store.Deployment{}, nil, err
+		}
+		defer releaseStops()
+	}
+	hctx, h, releaseLock, lockErr := m.Locks().LockWithin(ctx, slug, updateBound(opts.SettleSeconds, m.stopTimeout(slug)))
+	if lockErr != nil {
+		return store.Deployment{}, nil, lockErr
+	}
+	defer releaseLock()
+	return m.deploy(hctx, h, slug, credentials, opts)
+}
+
+// updateBound is DeployUpdate's bound: half an hour for the pull and the
+// swap, plus the check period of settleSeconds and the stop grace of
+// graceSeconds.
+var updateBound = func(settleSeconds, graceSeconds int) time.Duration {
+	return 30*time.Minute + time.Duration(settleSeconds+graceSeconds)*time.Second
+}
+
 // deploy is DeployWallet under slug's lock, which h holds.
 func (m *Manager) deploy(ctx context.Context, h HeldSlug, slug string, credentials map[string]string, opts DeployOptions) (store.Deployment, *runtime.WalletResult, error) {
 	if err := m.held(h, slug); err != nil {

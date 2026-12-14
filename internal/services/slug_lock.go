@@ -175,3 +175,10 @@ func (m *Manager) lockUnlessHeld(ctx context.Context, slug string) (context.Cont
 	}
 	return m.lockWithin(ctx, slug)
 }
+
+// SetUpdateBoundForTest makes DeployUpdate's bound d, until restore runs.
+func SetUpdateBoundForTest(d time.Duration) (restore func()) {
+	prev := updateBound
+	updateBound = func(int, int) time.Duration { return d }
+	return func() { updateBound = prev }
+}
