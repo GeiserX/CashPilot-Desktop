@@ -327,6 +327,16 @@ const stagedSuffix = "-next"
 // removed, or read a half-swapped pair.
 var proxiedSwap sync.Mutex
 
+// holdSwapWithin takes proxiedSwap for a change the app makes on its own, the
+// status read, and returns ctx bounded by bound from then on; release ends it
+// and lets the mutex go. Every proxied deploy in this process waits for the
+// mutex, and the runtime's calls have no deadline of their own.
+func holdSwapWithin(ctx context.Context, bound time.Duration) (context.Context, func()) {
+	proxiedSwap.Lock()
+	ctx, cancel := context.WithTimeout(ctx, bound)
+	return ctx, func() { cancel(); proxiedSwap.Unlock() }
+}
+
 // proxiedDeploys runs one deploy per copy at a time: a second one would take the
 // first one's staged tunnel for a leftover and remove it.
 var proxiedDeploys sync.Map // "slug/id" -> *sync.Mutex
@@ -1805,8 +1815,10 @@ func readProxiedUnder(ctx context.Context, d tunnelDocker, act bool, locks *slug
 	if act {
 		sweepTestTunnels(ctx, d, time.Now(), locks)
 	}
-	proxiedSwap.Lock()
-	defer proxiedSwap.Unlock()
+	// The whole read and what it does under the mutex, each copy's change
+	// included, ends with this bound.
+	ctx, release := holdSwapWithin(ctx, heldChangeBound)
+	defer release()
 	found, err := d.list(ctx, LabelManaged+"=true", LabelRuntime+"="+desktopRuntime, LabelProxy)
 	if err != nil {
 		return nil, err

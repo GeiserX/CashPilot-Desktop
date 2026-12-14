@@ -9,6 +9,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
 	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
+	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 )
 
@@ -187,4 +188,60 @@ func TestTheStatusReadsStartEndsAtTheLocksBound(t *testing.T) {
 		t.Fatalf("the service's lock after the read: %v", err)
 	}
 	release()
+}
+
+// hungInspects is the fake whose inspects the daemon never answers: each
+// waits for its context.
+// entered closes once one is waiting.
+type hungInspects struct {
+	*fakeTunnelDocker
+	entered chan struct{}
+	once    *sync.Once
+}
+
+func (f hungInspects) inspect(ctx context.Context, _ string) (container.InspectResponse, bool, error) {
+	f.once.Do(func() { close(f.entered) })
+	<-ctx.Done()
+	return container.InspectResponse{}, false, ctx.Err()
+}
+
+// The status read reads each copy under proxiedSwap, which every proxied
+// deploy of this process waits for. A read the daemon never answers ends at
+// the bound the mutex came with, though the read itself has no deadline, and
+// another proxied operation gets the mutex.
+func TestTheStatusReadLetsTheSwapGoAtItsBound(t *testing.T) {
+	withTestTunnel(t)
+	setHeldChangeBound(t, 100*time.Millisecond)
+	f := newFakeTunnelDocker()
+	if _, err := deployProxied(context.Background(), f, deployRequest()); err != nil {
+		t.Fatal(err)
+	}
+	hung := hungInspects{f, make(chan struct{}), &sync.Once{}}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = readProxiedUnder(context.Background(), hung, false, slughold.New(""))
+	}()
+	// The read holds the mutex once it waits on the daemon.
+	select {
+	case <-hung.entered:
+	case <-done:
+		t.Fatal("the read ended before it read a copy")
+	}
+	took := make(chan struct{})
+	go func() {
+		proxiedSwap.Lock()
+		proxiedSwap.Unlock()
+		close(took)
+	}()
+	select {
+	case <-took:
+	case <-time.After(10 * time.Second):
+		t.Fatal("another proxied operation still waits for proxiedSwap behind a read the daemon never answers")
+	}
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the status read never ended")
+	}
 }
