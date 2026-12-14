@@ -273,3 +273,32 @@ func TestMintForTestAndForDataDir(t *testing.T) {
 		t.Fatalf("second ForDataDir TryLock while held = %v, want ErrBusy", err)
 	}
 }
+
+// A test that misuses a token still panics: only a test that asks for it gets
+// the refusal back as an error, and only until it ends.
+func TestARefusalPanicsUnlessTheTestAsksForTheError(t *testing.T) {
+	h := MintForTest("example")
+	panics := func() (err error, panicked bool) {
+		defer func() {
+			if r := recover(); r != nil {
+				err, panicked = r.(error), true
+			}
+		}()
+		return Verify(h, "other"), false
+	}
+	if err, panicked := panics(); !panicked || !errors.Is(err, ErrNotHeld) {
+		t.Fatalf("Verify with another service's token = %v, panicked %v; want an ErrNotHeld panic", err, panicked)
+	}
+	t.Run("asked", func(t *testing.T) {
+		ReturnRefusalsForTest(t)
+		if err, panicked := panics(); panicked || !errors.Is(err, ErrNotHeld) {
+			t.Fatalf("Verify after ReturnRefusalsForTest = %v, panicked %v; want the ErrNotHeld returned", err, panicked)
+		}
+		if err := ForDataDir(t.TempDir()).Check(h, "example"); !errors.Is(err, ErrNotHeld) {
+			t.Fatalf("Check after ReturnRefusalsForTest = %v, want ErrNotHeld", err)
+		}
+	})
+	if err, panicked := panics(); !panicked || !errors.Is(err, ErrNotHeld) {
+		t.Fatalf("Verify after the asking test ended = %v, panicked %v; want the panic back", err, panicked)
+	}
+}

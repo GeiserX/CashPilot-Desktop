@@ -63,6 +63,7 @@ func seedRepocketContainers(d *harness.Docker) {
 // Every DockerProvider mutating method refuses a zero, wrong-slug, or released
 // HeldSlug with slughold.ErrNotHeld before sending a single Docker request.
 func TestDockerProviderRefusesInvalidHeldSlug(t *testing.T) {
+	slughold.ReturnRefusalsForTest(t)
 	d := startHarnessDocker(t)
 	seedRepocketContainers(d)
 	p := NewDockerProvider()
@@ -152,6 +153,7 @@ func TestDockerProviderRefusesInvalidHeldSlug(t *testing.T) {
 // Bound.Remove, Bound.RemoveCopy, and Bound.RemoveAllProxied refuse an invalid
 // HeldSlug before sending any request on the bound engine session.
 func TestBoundRefusesInvalidHeldSlug(t *testing.T) {
+	slughold.ReturnRefusalsForTest(t)
 	d := startHarnessDocker(t)
 	d.SetEngineID("engine-a", false)
 	t.Setenv("DOCKER_CONTEXT", "")
@@ -250,6 +252,7 @@ func TestDockerProviderProxiedWrappersWithHeldSlug(t *testing.T) {
 // Every NativeProcessProvider mutating method refuses an invalid HeldSlug with
 // slughold.ErrNotHeld and leaves the registry and service directory untouched.
 func TestNativeProcessProviderRefusesInvalidHeldSlug(t *testing.T) {
+	slughold.ReturnRefusalsForTest(t)
 	appDir := t.TempDir()
 	p := NewNativeProcessProvider(appDir)
 	svcDir := filepath.Join(p.baseDir, "example")

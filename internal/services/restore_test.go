@@ -91,6 +91,7 @@ func TestRestoreAndDiscardRestorePassHeldSlug(t *testing.T) {
 }
 
 func TestRestoreAndDiscardRestoreRefuseInvalidHeldSlug(t *testing.T) {
+	slughold.ReturnRefusalsForTest(t)
 	_, st := newTestStoreInDir(t)
 	fp := &fakeRestoreProvider{fakeProvider: &fakeProvider{}}
 	m := NewManager(fp, newRemovalCatalog(t), st)
