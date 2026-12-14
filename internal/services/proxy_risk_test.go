@@ -180,9 +180,20 @@ func TestACapStopThatCannotReadTheTickKeepsTheCopyForTheRetry(t *testing.T) {
 		}
 	}
 
+	// The proxy is at its cap when the stop starts, and a reset lifts it while
+	// the stop runs, so the copy goes back up, but its tick cannot be read.
+	if err := m.patchState(view.ID, func(s *proxies.State) { s.CappedAt, s.CapReason = "2026-11-07T00:00:00Z", "Gate reached its cap" }); err != nil {
+		t.Fatal(err)
+	}
+	p.stopFn = func() {
+		if err := m.patchState(view.ID, func(s *proxies.State) { s.CappedAt, s.CapReason = "", "" }); err != nil {
+			t.Error(err)
+		}
+	}
 	// The record cannot be read, but it can still be marked.
 	exec(`ALTER TABLE proxied_copies RENAME COLUMN acknowledged TO acknowledged_gone`)
 	m.stopCappedCopy(ctx, p, view.ID, d, "example")
+	p.stopFn = nil
 	exec(`ALTER TABLE proxied_copies RENAME COLUMN acknowledged_gone TO acknowledged`)
 
 	k := key("example", view.ID)

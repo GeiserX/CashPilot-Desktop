@@ -120,6 +120,7 @@ var (
 	_ logsMatcher        = (*runtime.DockerProvider)(nil)
 	_ engineRemover      = (*runtime.Bound)(nil)
 	_ adminStepper       = (*runtime.NativeProcessProvider)(nil)
+	_ slugLocking        = (*runtime.NativeProcessProvider)(nil)
 	_ ImageChecker       = (*runtime.DockerProvider)(nil)
 )
 
@@ -407,7 +408,11 @@ func (m *Manager) DeployWith(ctx context.Context, slug string, credentials map[s
 func (m *Manager) DeployWallet(ctx context.Context, slug string, credentials map[string]string, opts DeployOptions) (store.Deployment, *runtime.WalletResult, error) {
 	if !opts.CheckedAt.IsZero() {
 		// Before the service's lock, as RestartStuck takes them.
-		defer m.stops.lock(slug)()
+		releaseStops, err := m.stops.lock(ctx, slug)
+		if err != nil {
+			return store.Deployment{}, nil, err
+		}
+		defer releaseStops()
 	}
 	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
 	if lockErr != nil {
@@ -692,8 +697,13 @@ func (m *Manager) deploy(ctx context.Context, h HeldSlug, slug string, credentia
 // routed through. Which one is read under the service's lock.
 func (m *Manager) Stop(ctx context.Context, slug string) error {
 	// Before the stop, under the lock an automatic restart takes: a restart in
-	// flight finishes first, and one that comes after sees this Stop.
-	defer m.stops.lock(slug)()
+	// flight finishes first, and one that comes after sees this Stop. A wait
+	// for it ends with ctx, as the wait for the service's lock does.
+	releaseStops, err := m.stops.lock(ctx, slug)
+	if err != nil {
+		return err
+	}
+	defer releaseStops()
 	// The stop and the status it writes are one change of the service, so a
 	// deploy or a removal never lands between them. The stop is recorded once
 	// the lock is taken, for a routed service too: a stop the lock refuses
@@ -1343,13 +1353,32 @@ func (m *Manager) Refresh(ctx context.Context) ([]store.Deployment, error) {
 		}
 	}
 
-	total := 0
+	// The runtime each slug's row names: a slug runs on one runtime, and only
+	// what that runtime listed says anything about it. A runtime whose list
+	// failed (a Docker read that timed out) says nothing, so the rows, the
+	// copies and the listed slugs of its services stay as they were.
+	kindOf := map[string]string{}
+	for _, dep := range m.store.ListDeployments() {
+		_, kindOf[dep.Slug] = m.resolveProvider(dep.Runtime)
+	}
+	slugKind := func(slug string) string {
+		if kind, ok := kindOf[slug]; ok {
+			return kind
+		}
+		return m.defaultKind
+	}
+	listedKinds := map[string]bool{}
+	totals := map[string]int{}
+	for _, listing := range listings {
+		listedKinds[listing.kind] = true
+		totals[listing.kind] += len(listing.infos)
+	}
+
 	active := make(map[string]bool)
 	seen := make(map[string]bool)
 	copies := make(map[string][]runtime.ContainerInfo)
 	for _, listing := range listings {
 		for _, info := range listing.infos {
-			total++
 			seen[info.Slug] = true
 			h, ok := held[info.Slug]
 			if !ok {
@@ -1364,27 +1393,34 @@ func (m *Manager) Refresh(ctx context.Context) ([]store.Deployment, error) {
 			m.recordListed(h, listing.kind, info)
 		}
 	}
-	// Only reconcile away stale records when at least one provider actually
-	// returned containers. An empty (but error-free) result usually means a
-	// different runtime/context is active, not that every managed container
-	// vanished — deleting on that would wipe the dashboard and reset CreatedAt.
+	// Only reconcile away stale records of a runtime that listed, and returned
+	// containers. An empty (but error-free) result usually means a different
+	// runtime/context is active, not that every managed container vanished —
+	// deleting on that would wipe the dashboard and reset CreatedAt.
 	for slug := range copies {
 		sort.Slice(copies[slug], func(i, j int) bool { return copies[slug][i].Instance < copies[slug][j].Instance })
 	}
 	m.mu.Lock()
 	for slug, units := range m.copies {
-		if _, ok := held[slug]; !ok {
+		if _, ok := held[slug]; !ok || !listedKinds[slugKind(slug)] {
 			copies[slug] = units
+		}
+	}
+	for slug := range m.listed {
+		if !listedKinds[slugKind(slug)] {
+			seen[slug] = true
 		}
 	}
 	m.copies = copies
 	m.listed = seen
 	m.mu.Unlock()
-	if total > 0 {
-		for _, dep := range m.store.ListDeployments() {
-			if h, ok := held[dep.Slug]; ok && !active[dep.Slug] {
-				m.dropMissing(h, dep.Slug)
-			}
+	for _, dep := range m.store.ListDeployments() {
+		kind := slugKind(dep.Slug)
+		if !listedKinds[kind] || totals[kind] == 0 {
+			continue
+		}
+		if h, ok := held[dep.Slug]; ok && !active[dep.Slug] {
+			m.dropMissing(h, dep.Slug)
 		}
 	}
 	return m.store.ListDeployments(), nil

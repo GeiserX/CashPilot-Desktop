@@ -70,6 +70,8 @@ type Container struct {
 	// StateError is inspect's State.Error: why Docker's last start of it failed.
 	// A start that works clears it.
 	StateError string
+	// ExitCode is inspect's State.ExitCode: how it last ended (SetExited).
+	ExitCode int
 	// refuseStart is why every start of this container fails, "" for none
 	// (FailStartOfNext).
 	refuseStart string
@@ -1109,7 +1111,7 @@ func (d *Docker) inspect(w http.ResponseWriter, id string) {
 	for _, m := range c.Mounts {
 		mounts = append(mounts, map[string]any{"Type": "volume", "Name": m.Source, "Destination": m.Target, "RW": true})
 	}
-	state := map[string]any{"Status": c.State, "Running": c.State == "running", "Restarting": c.State == "restarting", "Error": c.StateError}
+	state := map[string]any{"Status": c.State, "Running": c.State == "running", "Restarting": c.State == "restarting", "Error": c.StateError, "ExitCode": c.ExitCode}
 	if c.Health != "" {
 		state["Health"] = map[string]any{"Status": c.Health}
 	}
@@ -1167,6 +1169,16 @@ func (d *Docker) SetState(name, state string) {
 	defer d.mu.Unlock()
 	if c := d.find(name); c != nil {
 		c.State = state
+	}
+}
+
+// SetExited makes a container exited with this exit status, as one that
+// ended on its own reports it: a tunnel cp-watch stopped ends with 86.
+func (d *Docker) SetExited(name string, code int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c := d.find(name); c != nil {
+		c.State, c.ExitCode = "exited", code
 	}
 }
 
@@ -1365,6 +1377,7 @@ func (d *Docker) setState(w http.ResponseWriter, id, state string) {
 		return
 	}
 	c.State = state
+	c.ExitCode = 0 // a start, or a stop the API asked for, not cp-watch's exit
 	if state == "running" {
 		c.StateError = ""
 		if d.crashing[c.ImageID] {

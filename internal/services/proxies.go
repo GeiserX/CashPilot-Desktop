@@ -878,18 +878,30 @@ func (m *Manager) CapNotices() []CapNotice {
 		if err != nil || s.CappedAt == "" {
 			continue
 		}
-		msg := "Stopped: " + orText(s.CapReason, d.Name+" reached its traffic cap") + "."
-		if still := m.proxy.unstopped[p.ID]; len(still) > 0 {
-			names := make([]string, 0, len(still))
-			for slug := range still {
-				names = append(names, slug)
-			}
-			sort.Strings(names)
-			msg = orText(s.CapReason, d.Name+" reached its traffic cap") + ". Could not stop yet, retrying every minute: " + strings.Join(names, ", ") + "."
-		}
-		out = append(out, CapNotice{ProxyID: p.ID, Name: d.Name, Message: msg})
+		out = append(out, CapNotice{ProxyID: p.ID, Name: d.Name, Message: capMessage(d, s.CapReason, m.proxy.unstopped[p.ID])})
 	}
 	return out
+}
+
+// capMessage is the notice of a proxy at its cap. It says "Stopped" only when
+// every copy stopped; otherwise it names each copy it could not stop yet, with
+// the reason it was kept. The caller holds lastMu, which guards still.
+func capMessage(d proxies.Definition, reason string, still map[string]string) string {
+	reason = orText(reason, d.Name+" reached its traffic cap")
+	if len(still) == 0 {
+		return "Stopped: " + reason + "."
+	}
+	names := make([]string, 0, len(still))
+	for slug := range still {
+		names = append(names, slug)
+	}
+	sort.Strings(names)
+	for i, slug := range names {
+		if why := still[slug]; why != "" {
+			names[i] = slug + " (" + why + ")"
+		}
+	}
+	return reason + ". Could not stop yet, retrying every minute: " + strings.Join(names, ", ") + "."
 }
 
 func copyRunning(c runtime.ProxiedCopy) bool {
@@ -915,7 +927,7 @@ func (m *Manager) ProxyTick(ctx context.Context) ([]CapNotice, error) {
 	m.proxy.lastMu.Lock()
 	m.proxy.last = status
 	m.proxy.lastMu.Unlock()
-	m.noteTrips(status)
+	m.noteTrips(ctx, p, status)
 
 	stored, err := m.store.ListProxies()
 	if err != nil {
@@ -984,7 +996,10 @@ func (m *Manager) ProxyTick(ctx context.Context) ([]CapNotice, error) {
 		}
 		m.stopCapped(ctx, p, id, d, targets)
 		if crossed {
-			crossedNow = append(crossedNow, CapNotice{ProxyID: id, Name: d.Name, Message: "Stopped: " + next.CapReason + "."})
+			m.proxy.lastMu.Lock()
+			msg := capMessage(d, next.CapReason, m.proxy.unstopped[id])
+			m.proxy.lastMu.Unlock()
+			crossedNow = append(crossedNow, CapNotice{ProxyID: id, Name: d.Name, Message: msg})
 		}
 	}
 	return crossedNow, nil
@@ -1013,8 +1028,8 @@ func (m *Manager) restartCapStoppedDown(ctx context.Context, p runtime.ProxyProv
 		if running[r.Slug] {
 			// Started, but clearing its mark failed: clear it now, or a later crash
 			// of the copy would be read as the cap's stop.
-			if h, release, ok := m.tryLockSlug(r.Slug); ok {
-				m.clearCapMark(h, id, r.Slug)
+			if h, release, ok := m.tickHold("clear", r.Slug); ok {
+				m.clearCapMark(ctx, h, p, id, r.Slug)
 				release()
 			}
 			continue
@@ -1026,14 +1041,104 @@ func (m *Manager) restartCapStoppedDown(ctx context.Context, p runtime.ProxyProv
 	}
 }
 
-// clearCapMark clears the cap's mark of slug's copy through proxy id, which
-// the status read saw running, under slug's lock: only while the proxy is not
-// capped, as a cap that came back keeps the mark.
-func (m *Manager) clearCapMark(h HeldSlug, id int64, slug string) {
-	if m.held(h, slug) != nil {
-		return
+// tickBeforeHold runs right before the proxy tick tries a service's lock for
+// change (trip, clear, retry, down, cap-stop): after the read it decided
+// from, before its change. A test makes another process's change there.
+var tickBeforeHold = func(change, slug string) {}
+
+// tickHold is tryLockSlug for one of the proxy tick's changes, which never
+// waits for a lock: a service another change holds is left to the next pass.
+func (m *Manager) tickHold(change, slug string) (HeldSlug, func(), bool) {
+	tickBeforeHold(change, slug)
+	return m.tryLockSlug(slug)
+}
+
+// copyNow is slug's copy through one proxy as it is now, read under slug's
+// lock (readCopyNow): the proxy, the copy's record and its containers. The
+// tick and the status read decide from an earlier read, made before the lock;
+// another change of the service may have started, stopped, marked or removed
+// the copy since. So each change they make is made only if copyNow still
+// calls for it.
+type copyNow struct {
+	def proxies.Definition
+	// state is the proxy's: its cap.
+	state proxies.State
+	// record is the copy's row, when recorded is set.
+	record   store.ProxiedCopy
+	recorded bool
+	// live is what the engine reports of the copy, when listed is set.
+	live   runtime.ProxiedCopy
+	listed bool
+}
+
+// readCopyNow reads slug's copy through proxy id now, under slug's lock,
+// which h holds. It reads the engine with p.ReadProxied, which only reads.
+func (m *Manager) readCopyNow(ctx context.Context, h HeldSlug, p runtime.ProxyProvider, id int64, slug string) (copyNow, error) {
+	if err := m.held(h, slug); err != nil {
+		return copyNow{}, err
 	}
-	if _, s, err := m.loadProxy(id); err != nil || s.CappedAt != "" {
+	var now copyNow
+	m.proxy.proxyMu.Lock()
+	d, s, err := m.loadProxy(id)
+	m.proxy.proxyMu.Unlock()
+	if err != nil {
+		return copyNow{}, err
+	}
+	now.def, now.state = d, s
+	records, err := m.store.ListProxiedCopies(id)
+	if err != nil {
+		return copyNow{}, err
+	}
+	for _, r := range records {
+		if r.Slug == slug {
+			now.record, now.recorded = r, true
+		}
+	}
+	live, err := p.ReadProxied(ctx)
+	if err != nil {
+		return copyNow{}, err
+	}
+	for _, c := range live {
+		if c.ProxyID == id && c.Slug == slug {
+			now.live, now.listed = c, true
+		}
+	}
+	return now, nil
+}
+
+// capped is a proxy at its cap now.
+func (c copyNow) capped() bool { return c.state.CappedAt != "" }
+
+// earnerRuns is a copy whose earner runs now, or is about to run again.
+func (c copyNow) earnerRuns() bool {
+	return c.listed && (c.live.Status == "running" || c.live.Status == "restarting")
+}
+
+// trippedUnrecorded is a copy its tunnel watchdog stopped, which the record
+// does not say yet.
+func (c copyNow) trippedUnrecorded() bool {
+	return c.listed && c.live.Tripped && c.recorded && !c.record.Tripped
+}
+
+// tunnelDown is a copy whose tunnel is down while it should run, which only
+// the app starts again (startDownCopies).
+func (c copyNow) tunnelDown() bool {
+	return c.listed && tunnelDown(c.live)
+}
+
+// tunnelDown is startDownCopies' test of one copy as the engine reported it.
+func tunnelDown(c runtime.ProxiedCopy) bool {
+	return c.AppStarts && !c.Tripped && c.Status != "missing" && c.TunnelStatus != "missing" &&
+		c.TunnelStatus != "running" && c.TunnelStatus != "restarting"
+}
+
+// clearCapMark clears the cap's mark of slug's copy through proxy id, which
+// the status read saw running, under slug's lock: only if, read again there,
+// the copy still runs and is still marked, and the proxy is not capped, as a
+// cap that came back keeps the mark.
+func (m *Manager) clearCapMark(ctx context.Context, h HeldSlug, p runtime.ProxyProvider, id int64, slug string) {
+	now, err := m.readCopyNow(ctx, h, p, id, slug)
+	if err != nil || now.capped() || !now.recorded || !now.record.StoppedByCap || !now.earnerRuns() {
 		return
 	}
 	if err := m.store.SetProxiedCopyCapped(h, id, slug, false); err != nil {
@@ -1054,8 +1159,11 @@ func (m *Manager) noteTrip(h HeldSlug, id int64, slug string) {
 	m.store.RecordEvent(slug, "proxied_tripped", fmt.Sprintf("proxy %d", id))
 }
 
-// noteTrips records every copy the status read saw tripped and not recorded yet.
-func (m *Manager) noteTrips(status []runtime.ProxiedCopy) {
+// noteTrips records every copy the status read saw tripped and not recorded
+// yet. Each is read again under its service's lock first: an owner's Start in
+// another process may have started it and cleared its marks since the read,
+// and a mark from the old read would keep it from coming back.
+func (m *Manager) noteTrips(ctx context.Context, p runtime.ProxyProvider, status []runtime.ProxiedCopy) {
 	var records []store.ProxiedCopy
 	for _, c := range status {
 		if !c.Tripped {
@@ -1071,8 +1179,10 @@ func (m *Manager) noteTrips(status []runtime.ProxiedCopy) {
 			if r.ProxyID == c.ProxyID && r.Slug == c.Slug && !r.Tripped {
 				// A tick never waits for a lock: a busy service's trip is
 				// noted by the next status read.
-				if h, release, ok := m.tryLockSlug(c.Slug); ok {
-					m.noteTrip(h, c.ProxyID, c.Slug)
+				if h, release, ok := m.tickHold("trip", c.Slug); ok {
+					if now, err := m.readCopyNow(ctx, h, p, c.ProxyID, c.Slug); err == nil && now.trippedUnrecorded() {
+						m.noteTrip(h, c.ProxyID, c.Slug)
+					}
 					release()
 				}
 			}
@@ -1087,8 +1197,7 @@ func (m *Manager) noteTrips(status []runtime.ProxiedCopy) {
 func (m *Manager) startDownCopies(ctx context.Context, p runtime.ProxyProvider, id int64, status []runtime.ProxiedCopy) {
 	var down []string
 	for _, c := range status {
-		if c.AppStarts && !c.Tripped && c.Status != "missing" && c.TunnelStatus != "missing" &&
-			c.TunnelStatus != "running" && c.TunnelStatus != "restarting" {
+		if tunnelDown(c) {
 			down = append(down, c.Slug)
 		}
 	}
@@ -1106,7 +1215,7 @@ func (m *Manager) startDownCopies(ctx context.Context, p runtime.ProxyProvider, 
 // to it first wins, in this Desktop process or another one. A service whose lock
 // is taken is left to the next pass.
 func (m *Manager) startDownCopy(ctx context.Context, p runtime.ProxyProvider, id int64, slug, ownIP string) {
-	h, release, ok := m.tryLockSlug(slug)
+	h, release, ok := m.tickHold("down", slug)
 	if !ok {
 		return
 	}
@@ -1114,32 +1223,22 @@ func (m *Manager) startDownCopy(ctx context.Context, p runtime.ProxyProvider, id
 	m.startDownCopyHeld(ctx, h, p, id, slug, ownIP)
 }
 
-// startDownCopyHeld is startDownCopy under slug's lock.
+// startDownCopyHeld is startDownCopy under slug's lock. The copy is read again
+// there, its containers included: one a cap retry or an owner's Start started
+// since the tick's read runs now, and a start would restart it.
 func (m *Manager) startDownCopyHeld(ctx context.Context, h HeldSlug, p runtime.ProxyProvider, id int64, slug, ownIP string) {
-	if m.held(h, slug) != nil {
+	now, err := m.readCopyNow(ctx, h, p, id, slug)
+	if err != nil || now.capped() || !now.recorded || !now.tunnelDown() {
 		return
 	}
-	d, s, err := m.loadProxy(id)
-	if err != nil || s.CappedAt != "" {
+	r := now.record
+	if r.StoppedByCap || r.StoppedByOwner || r.Tripped || m.tickRefusal(r) != nil {
 		return
 	}
-	records, err := m.store.ListProxiedCopies(id)
-	if err != nil {
-		return
-	}
-	for _, r := range records {
-		if r.Slug != slug {
-			continue
-		}
-		if r.StoppedByCap || r.StoppedByOwner || r.Tripped || m.tickRefusal(r) != nil {
-			return
-		}
-		// Not an event on failure: the start is retried every minute, and events feed
-		// the health score.
-		if _, err := p.StartProxied(ctx, h, slug, id, m.stopTimeout(slug), specOf(d), ownIP, true); runtime.IsTunnelTripped(err) {
-			m.noteTrip(h, id, slug)
-		}
-		return
+	// Not an event on failure: the start is retried every minute, and events feed
+	// the health score.
+	if _, err := p.StartProxied(ctx, h, slug, id, m.stopTimeout(slug), specOf(now.def), ownIP, true); runtime.IsTunnelTripped(err) {
+		m.noteTrip(h, id, slug)
 	}
 }
 
@@ -1179,7 +1278,7 @@ func (m *Manager) copyTickRefusal(id int64, slug string) (refused, err error) {
 // those hold for their whole run. A service whose lock is taken is left to the
 // next pass. It reports whether the copy was started.
 func (m *Manager) retryCapStart(ctx context.Context, p runtime.ProxyProvider, id int64, slug, ownIP string) bool {
-	h, release, ok := m.tryLockSlug(slug)
+	h, release, ok := m.tickHold("retry", slug)
 	if !ok {
 		return false
 	}
@@ -1189,29 +1288,23 @@ func (m *Manager) retryCapStart(ctx context.Context, p runtime.ProxyProvider, id
 
 // retryCapStartHeld is retryCapStart under slug's lock.
 func (m *Manager) retryCapStartHeld(ctx context.Context, h HeldSlug, p runtime.ProxyProvider, id int64, slug, ownIP string) bool {
-	if m.held(h, slug) != nil {
+	// The copy as it is now: an edit while the retry waited reaches the copy, a cap
+	// that came back stops the retry, and a copy another change started already
+	// is not started again, which would restart it.
+	now, err := m.readCopyNow(ctx, h, p, id, slug)
+	if err != nil || now.capped() || !now.recorded {
 		return false
 	}
-	// The proxy as stored now: an edit while the retry waited reaches the copy, and a
-	// cap that came back stops the retry.
-	d, s, err := m.loadProxy(id)
-	if err != nil || s.CappedAt != "" {
+	r := now.record
+	// Not an event either: releaseCapped recorded why it stays stopped.
+	if !r.StoppedByCap || r.Tripped || m.tickRefusal(r) != nil {
 		return false
 	}
-	records, err := m.store.ListProxiedCopies(id)
-	if err != nil {
+	if now.earnerRuns() {
+		m.clearCapMark(ctx, h, p, id, slug)
 		return false
 	}
-	marked := false
-	for _, r := range records {
-		if r.Slug == slug && r.StoppedByCap && !r.Tripped {
-			// Not an event either: releaseCapped recorded why it stays stopped.
-			marked = m.tickRefusal(r) == nil
-		}
-	}
-	if !marked {
-		return false
-	}
+	d := now.def
 	if _, err := p.StartProxied(ctx, h, slug, id, m.stopTimeout(slug), specOf(d), ownIP, true); err != nil {
 		if runtime.IsTunnelTripped(err) {
 			m.noteTrip(h, id, slug)
@@ -1224,9 +1317,9 @@ func (m *Manager) retryCapStartHeld(ctx context.Context, h HeldSlug, p runtime.P
 	// cap is still lifted: a cap that came back during the start keeps the mark, so
 	// the next stop and reset still treat the copy as the cap's.
 	m.proxy.proxyMu.Lock()
-	_, now, err := m.loadProxy(id)
+	_, after, err := m.loadProxy(id)
 	m.proxy.proxyMu.Unlock()
-	if err == nil && now.CappedAt == "" {
+	if err == nil && after.CappedAt == "" {
 		if err := m.store.SetProxiedCopyCapped(h, id, slug, false); err != nil {
 			// The next pass sees it running and marked, and clears it then.
 			m.store.RecordEvent(slug, "proxied_mark_error", err.Error())
@@ -1250,7 +1343,7 @@ func (m *Manager) stopCapped(ctx context.Context, p runtime.ProxyProvider, id in
 // retry's start and mark clear never interleave with the stop and its mark. A
 // service whose lock is taken stays in the notice, and the next pass stops it.
 func (m *Manager) stopCappedCopy(ctx context.Context, p runtime.ProxyProvider, id int64, d proxies.Definition, slug string) {
-	h, release, ok := m.tryLockSlug(slug)
+	h, release, ok := m.tickHold("cap-stop", slug)
 	if !ok {
 		m.proxy.lastMu.Lock()
 		if m.proxy.unstopped == nil {
@@ -1267,9 +1360,22 @@ func (m *Manager) stopCappedCopy(ctx context.Context, p runtime.ProxyProvider, i
 	m.stopCappedCopyHeld(ctx, h, p, id, d, slug)
 }
 
-// stopCappedCopyHeld is stopCappedCopy under slug's lock.
+// stopCappedCopyHeld is stopCappedCopy under slug's lock. The cap is read
+// again there first: a reset or a cap change that lifted it while the pass
+// waited leaves the copy running, never stopped and started again.
 func (m *Manager) stopCappedCopyHeld(ctx context.Context, h HeldSlug, p runtime.ProxyProvider, id int64, d proxies.Definition, slug string) {
 	if m.held(h, slug) != nil {
+		return
+	}
+	// Only the proxy's cap is read: a copy at the cap is stopped even when its
+	// record cannot be read.
+	m.proxy.proxyMu.Lock()
+	_, s, err := m.loadProxy(id)
+	m.proxy.proxyMu.Unlock()
+	if err == nil && s.CappedAt == "" {
+		m.proxy.lastMu.Lock()
+		delete(m.proxy.unstopped[id], slug)
+		m.proxy.lastMu.Unlock()
 		return
 	}
 	{
