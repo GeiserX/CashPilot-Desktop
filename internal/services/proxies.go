@@ -524,7 +524,7 @@ func (m *Manager) runProxied(ctx context.Context, h HeldSlug, slug string, id in
 			for _, r := range records {
 				hadRecord = hadRecord || r.Slug == slug
 			}
-			err = m.store.AddProxiedCopy(id, slug, proxies.Acknowledgements(svc))
+			err = m.store.AddProxiedCopy(h, id, slug, proxies.Acknowledgements(svc))
 		}
 	}
 	m.proxy.proxyMu.Unlock()
@@ -532,7 +532,7 @@ func (m *Manager) runProxied(ctx context.Context, h HeldSlug, slug string, id in
 		return ProxiedResult{}, err
 	}
 	m.store.RecordEvent(slug, "proxied_deploy_start", fmt.Sprintf("proxy %d", id))
-	exit, err := p.DeployProxied(ctx, runtime.ProxiedDeploy{
+	exit, err := p.DeployProxied(ctx, h, runtime.ProxiedDeploy{
 		Slug: slug, ProxyID: id, Service: svc, Env: credentials, Proxy: specOf(d), OwnIP: ownIP, Routed: routed,
 		Acknowledged: proxies.Acknowledgements(svc),
 	})
@@ -540,7 +540,7 @@ func (m *Manager) runProxied(ctx context.Context, h HeldSlug, slug string, id in
 		msg := maskSecrets(err.Error(), d)
 		m.store.RecordEvent(slug, "proxied_deploy_error", msg)
 		if !hadRecord {
-			_ = m.store.DeleteProxiedCopy(id, slug)
+			_ = m.store.DeleteProxiedCopy(h, id, slug)
 		}
 		return ProxiedResult{}, errors.New(msg)
 	}
@@ -618,14 +618,14 @@ func (m *Manager) stopProxied(ctx context.Context, h HeldSlug, slug string, id i
 	}
 	// Marked first: a tunnel with no restart policy that is down while unmarked is one
 	// the app starts again (startDownCopies), so a stop with no mark would not hold.
-	if err := m.store.SetProxiedCopyOwnerStopped(id, slug, true); err != nil {
+	if err := m.store.SetProxiedCopyOwnerStopped(h, id, slug, true); err != nil {
 		return fmt.Errorf("%s: %w", i18n.T("go.services.proxy.notMarkedStopped"), err)
 	}
-	if _, err := p.StopProxied(ctx, slug, id, m.stopTimeout(slug)); err != nil {
+	if _, err := p.StopProxied(ctx, h, slug, id, m.stopTimeout(slug)); err != nil {
 		return err
 	}
 	// A flag left set would make the next reset start the copy again.
-	if err := m.store.SetProxiedCopyCapped(id, slug, false); err != nil {
+	if err := m.store.SetProxiedCopyCapped(h, id, slug, false); err != nil {
 		return fmt.Errorf("%s: %w", i18n.T("go.services.proxy.notMarkedStopped"), err)
 	}
 	m.store.RecordEvent(slug, "proxied_stopped", fmt.Sprintf("proxy %d", id))
@@ -665,10 +665,10 @@ func (m *Manager) startProxied(ctx context.Context, h HeldSlug, slug string, id 
 		return err
 	}
 	// The owner's Start runs a copy its tunnel watchdog stopped too, on a fresh run.
-	if _, err := p.StartProxied(ctx, slug, id, m.stopTimeout(slug), specOf(d), detectOwnIP(ctx), false); err != nil {
+	if _, err := p.StartProxied(ctx, h, slug, id, m.stopTimeout(slug), specOf(d), detectOwnIP(ctx), false); err != nil {
 		return errors.New(maskSecrets(err.Error(), d))
 	}
-	_ = m.store.ClearProxiedCopyStops(id, slug)
+	_ = m.store.ClearProxiedCopyStops(h, id, slug)
 	m.store.RecordEvent(slug, "proxied_started", fmt.Sprintf("proxy %d", id))
 	return nil
 }
@@ -693,11 +693,11 @@ func (m *Manager) removeProxied(ctx context.Context, h HeldSlug, slug string, id
 	if err != nil {
 		return err
 	}
-	if _, err := p.RemoveProxied(ctx, slug, id, m.stopTimeout(slug)); err != nil {
+	if _, err := p.RemoveProxied(ctx, h, slug, id, m.stopTimeout(slug)); err != nil {
 		return err
 	}
 	m.store.RecordEvent(slug, "proxied_removed", fmt.Sprintf("proxy %d", id))
-	return m.store.DeleteProxiedCopy(id, slug)
+	return m.store.DeleteProxiedCopy(h, id, slug)
 }
 
 // removeAllProxied removes every proxied copy of slug, when the service goes,
@@ -710,10 +710,10 @@ func (m *Manager) removeAllProxied(ctx context.Context, h HeldSlug, slug string)
 	if err != nil {
 		return nil // no Docker, no proxied copies
 	}
-	if _, err := p.RemoveAllProxied(ctx, slug); err != nil {
+	if _, err := p.RemoveAllProxied(ctx, h, slug); err != nil {
 		return err
 	}
-	return m.store.DeleteProxiedCopiesOf(slug)
+	return m.store.DeleteProxiedCopiesOf(h, slug)
 }
 
 // ResetProxy starts a new traffic period by hand and starts the copies the cap
@@ -764,23 +764,15 @@ func (m *Manager) releaseCapped(ctx context.Context, id int64, d proxies.Definit
 		if !c.StoppedByCap || c.Tripped {
 			continue
 		}
-		var (
-			h       HeldSlug
-			release func()
-		)
-		if wait {
-			var lockErr error
-			if h, release, lockErr = m.lockSlug(ctx, c.Slug); lockErr != nil {
-				// The copy keeps its mark, and the caller hears it did not start.
-				m.store.RecordEvent(c.Slug, "proxied_start_error", lockErr.Error())
-				lockErrs = append(lockErrs, fmt.Errorf("%s: %w", c.Slug, lockErr))
-				continue
-			}
-		} else {
-			var ok bool
-			if h, release, ok = m.tryLockSlug(c.Slug); !ok {
-				continue
-			}
+		h, release, lockErr := m.lockOrTrySlug(ctx, c.Slug, wait)
+		if errors.Is(lockErr, errSlugBusy) {
+			continue
+		}
+		if lockErr != nil {
+			// The copy keeps its mark, and the caller hears it did not start.
+			m.store.RecordEvent(c.Slug, "proxied_start_error", lockErr.Error())
+			lockErrs = append(lockErrs, fmt.Errorf("%s: %w", c.Slug, lockErr))
+			continue
 		}
 		err := m.releaseCappedCopy(ctx, h, p, id, c.Slug, ownIP)
 		release()
@@ -823,13 +815,13 @@ func (m *Manager) releaseCappedCopy(ctx context.Context, h HeldSlug, p runtime.P
 	if err := m.tickRefusal(r); err != nil {
 		return err
 	}
-	if _, err := p.StartProxied(ctx, slug, id, m.stopTimeout(slug), specOf(d), ownIP, true); err != nil {
+	if _, err := p.StartProxied(ctx, h, slug, id, m.stopTimeout(slug), specOf(d), ownIP, true); err != nil {
 		if runtime.IsTunnelTripped(err) {
 			m.noteTrip(h, id, slug)
 		}
 		return errors.New(maskSecrets(err.Error(), d))
 	}
-	_ = m.store.SetProxiedCopyCapped(id, slug, false)
+	_ = m.store.SetProxiedCopyCapped(h, id, slug, false)
 	return nil
 }
 
@@ -1047,7 +1039,7 @@ func (m *Manager) clearCapMark(h HeldSlug, id int64, slug string) {
 	if _, s, err := m.loadProxy(id); err != nil || s.CappedAt != "" {
 		return
 	}
-	if err := m.store.SetProxiedCopyCapped(id, slug, false); err != nil {
+	if err := m.store.SetProxiedCopyCapped(h, id, slug, false); err != nil {
 		m.store.RecordEvent(slug, "proxied_mark_error", err.Error())
 	}
 }
@@ -1058,7 +1050,7 @@ func (m *Manager) noteTrip(h HeldSlug, id int64, slug string) {
 	if m.held(h, slug) != nil {
 		return
 	}
-	if err := m.store.SetProxiedCopyTripped(id, slug); err != nil {
+	if err := m.store.SetProxiedCopyTripped(h, id, slug); err != nil {
 		m.store.RecordEvent(slug, "proxied_mark_error", err.Error())
 		return
 	}
@@ -1156,7 +1148,7 @@ func (m *Manager) startDownCopyHeld(ctx context.Context, h HeldSlug, p runtime.P
 		}
 		// Not an event on failure: the start is retried every minute, and events feed
 		// the health score.
-		if _, err := p.StartProxied(ctx, slug, id, m.stopTimeout(slug), specOf(d), ownIP, true); runtime.IsTunnelTripped(err) {
+		if _, err := p.StartProxied(ctx, h, slug, id, m.stopTimeout(slug), specOf(d), ownIP, true); runtime.IsTunnelTripped(err) {
 			m.noteTrip(h, id, slug)
 		}
 		return
@@ -1232,7 +1224,7 @@ func (m *Manager) retryCapStartHeld(ctx context.Context, h HeldSlug, p runtime.P
 	if !marked {
 		return false
 	}
-	if _, err := p.StartProxied(ctx, slug, id, m.stopTimeout(slug), specOf(d), ownIP, true); err != nil {
+	if _, err := p.StartProxied(ctx, h, slug, id, m.stopTimeout(slug), specOf(d), ownIP, true); err != nil {
 		if runtime.IsTunnelTripped(err) {
 			m.noteTrip(h, id, slug)
 		}
@@ -1247,7 +1239,7 @@ func (m *Manager) retryCapStartHeld(ctx context.Context, h HeldSlug, p runtime.P
 	_, now, err := m.loadProxy(id)
 	m.proxy.proxyMu.Unlock()
 	if err == nil && now.CappedAt == "" {
-		if err := m.store.SetProxiedCopyCapped(id, slug, false); err != nil {
+		if err := m.store.SetProxiedCopyCapped(h, id, slug, false); err != nil {
 			// The next pass sees it running and marked, and clears it then.
 			m.store.RecordEvent(slug, "proxied_mark_error", err.Error())
 		}
@@ -1293,7 +1285,7 @@ func (m *Manager) stopCappedCopyHeld(ctx context.Context, h HeldSlug, p runtime.
 		return
 	}
 	{
-		wasRunning, err := p.StopProxied(ctx, slug, id, m.stopTimeout(slug))
+		wasRunning, err := p.StopProxied(ctx, h, slug, id, m.stopTimeout(slug))
 		m.proxy.lastMu.Lock()
 		if m.proxy.unstopped == nil {
 			m.proxy.unstopped = map[int64]map[string]string{}
@@ -1317,7 +1309,7 @@ func (m *Manager) stopCappedCopyHeld(ctx context.Context, h HeldSlug, p runtime.
 		fresh, s, loadErr := m.loadProxy(id)
 		stillCapped := loadErr == nil && s.CappedAt != ""
 		if stillCapped {
-			_ = m.store.SetProxiedCopyCapped(id, slug, true)
+			_ = m.store.SetProxiedCopyCapped(h, id, slug, true)
 		}
 		m.proxy.proxyMu.Unlock()
 		if stillCapped {
@@ -1329,12 +1321,12 @@ func (m *Manager) stopCappedCopyHeld(ctx context.Context, h HeldSlug, p runtime.
 				// Unknown whether it may start: marked, so the next pass reads its
 				// record again and starts it if it may.
 				m.store.RecordEvent(slug, "proxied_start_error", lookErr.Error())
-				_ = m.store.SetProxiedCopyCapped(id, slug, true)
+				_ = m.store.SetProxiedCopyCapped(h, id, slug, true)
 			case refused != nil:
 				// Stopped, and not marked: it waits for its owner, not for the cap.
 				m.store.RecordEvent(slug, "proxied_start_error", refused.Error())
 			default:
-				if _, err := p.StartProxied(ctx, slug, id, m.stopTimeout(slug), specOf(fresh), detectOwnIP(ctx), true); err != nil {
+				if _, err := p.StartProxied(ctx, h, slug, id, m.stopTimeout(slug), specOf(fresh), detectOwnIP(ctx), true); err != nil {
 					if runtime.IsTunnelTripped(err) {
 						// Its owner's to start now, never the cap's.
 						m.noteTrip(h, id, slug)
@@ -1342,7 +1334,7 @@ func (m *Manager) stopCappedCopyHeld(ctx context.Context, h HeldSlug, p runtime.
 					}
 					m.store.RecordEvent(slug, "proxied_start_error", maskSecrets(err.Error(), fresh))
 					// Marked, so the next pass starts it; unmarked it would stay stopped.
-					_ = m.store.SetProxiedCopyCapped(id, slug, true)
+					_ = m.store.SetProxiedCopyCapped(h, id, slug, true)
 				}
 			}
 		}

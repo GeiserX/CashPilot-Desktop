@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	_ "modernc.org/sqlite"
 )
 
@@ -101,14 +102,14 @@ func (p *orderedProvider) note(s string) {
 	p.order = append(p.order, s)
 }
 
-func (p *orderedProvider) Restart(context.Context, string, int) error {
+func (p *orderedProvider) Restart(context.Context, slughold.HeldSlug, string, int) error {
 	close(p.entered)
 	<-p.release
 	p.note("restart")
 	return nil
 }
 
-func (p *orderedProvider) Stop(context.Context, string, int) error {
+func (p *orderedProvider) Stop(context.Context, slughold.HeldSlug, string, int) error {
 	p.note("stop")
 	return nil
 }

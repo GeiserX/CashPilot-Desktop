@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"modernc.org/sqlite"
 )
 
@@ -30,12 +31,17 @@ type credentialOrderProvider struct {
 	usedToken string
 }
 
-func (p *credentialOrderProvider) Deploy(ctx context.Context, spec runtime.DeploySpec, progress func(string)) (runtime.ContainerInfo, error) {
+func (p *credentialOrderProvider) Deploy(ctx context.Context, h slughold.HeldSlug, spec runtime.DeploySpec, progress func(string)) (runtime.ContainerInfo, error) {
 	p.usedToken = spec.Env[routedOrderTokenKey]
-	return p.engineProvider.Deploy(ctx, spec, progress)
+	return p.engineProvider.Deploy(ctx, h, spec, progress)
 }
 
-func (p *credentialOrderProvider) DeployProxied(_ context.Context, req runtime.ProxiedDeploy) (runtime.Exit, error) {
+var _ runtime.ProxyProvider = (*credentialOrderProvider)(nil)
+
+func (p *credentialOrderProvider) DeployProxied(_ context.Context, h slughold.HeldSlug, req runtime.ProxiedDeploy) (runtime.Exit, error) {
+	if err := slughold.Verify(h, req.Slug); err != nil {
+		return runtime.Exit{}, err
+	}
 	p.usedToken = req.Env[routedOrderTokenKey]
 	return runtime.Exit{IP: "192.0.2.10"}, nil
 }

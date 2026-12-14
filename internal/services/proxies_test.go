@@ -12,6 +12,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/proxies"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 	_ "modernc.org/sqlite"
 )
@@ -31,9 +32,10 @@ type fakeProxyProvider struct {
 	// startFails makes that many StartProxied calls fail before they succeed again.
 	startFails int
 	// earnerDown reports that copy's earner stopped while its tunnel runs.
-	earnerDown map[string]bool
-	startErr   error  // every start fails with it while set
-	stopFn     func() // runs inside a stop, before it returns
+	earnerDown   map[string]bool
+	startErr     error  // every start fails with it while set
+	removeAllErr error  // RemoveAllProxied fails with it while set
+	stopFn       func() // runs inside a stop, before it returns
 	// tripped are the copies whose tunnel watchdog stopped them: a start that asks
 	// unlessTripped is refused, an owner's start runs them again.
 	tripped map[string]bool
@@ -49,7 +51,7 @@ func newFakeProxyProvider() *fakeProxyProvider {
 
 func key(slug string, id int64) string { return slug + "/" + string(rune('0'+id)) }
 
-func (f *fakeProxyProvider) DeployProxied(_ context.Context, req runtime.ProxiedDeploy) (runtime.Exit, error) {
+func (f *fakeProxyProvider) DeployProxied(_ context.Context, _ slughold.HeldSlug, req runtime.ProxiedDeploy) (runtime.Exit, error) {
 	f.deploys = append(f.deploys, req)
 	if f.deployFn != nil {
 		return f.deployFn(req)
@@ -57,7 +59,7 @@ func (f *fakeProxyProvider) DeployProxied(_ context.Context, req runtime.Proxied
 	f.running[key(req.Slug, req.ProxyID)] = true
 	return runtime.Exit{IP: "203.0.113.7", Country: "NL"}, nil
 }
-func (f *fakeProxyProvider) StopProxied(_ context.Context, slug string, id int64, _ int) (bool, error) {
+func (f *fakeProxyProvider) StopProxied(_ context.Context, _ slughold.HeldSlug, slug string, id int64, _ int) (bool, error) {
 	f.stops = append(f.stops, key(slug, id))
 	was := f.running[key(slug, id)]
 	f.running[key(slug, id)] = false
@@ -66,7 +68,7 @@ func (f *fakeProxyProvider) StopProxied(_ context.Context, slug string, id int64
 	}
 	return was, nil
 }
-func (f *fakeProxyProvider) StartProxied(_ context.Context, slug string, id int64, _ int, spec runtime.ProxySpec, _ string, unlessTripped bool) (runtime.Exit, error) {
+func (f *fakeProxyProvider) StartProxied(_ context.Context, _ slughold.HeldSlug, slug string, id int64, _ int, spec runtime.ProxySpec, _ string, unlessTripped bool) (runtime.Exit, error) {
 	f.starts = append(f.starts, key(slug, id))
 	f.unlessTripped = append(f.unlessTripped, unlessTripped)
 	if f.tripped[key(slug, id)] {
@@ -86,13 +88,16 @@ func (f *fakeProxyProvider) StartProxied(_ context.Context, slug string, id int6
 	f.running[key(slug, id)] = true
 	return runtime.Exit{IP: "203.0.113.7"}, nil
 }
-func (f *fakeProxyProvider) RemoveProxied(_ context.Context, slug string, id int64, _ int) ([]string, error) {
+func (f *fakeProxyProvider) RemoveProxied(_ context.Context, _ slughold.HeldSlug, slug string, id int64, _ int) ([]string, error) {
 	f.removed = append(f.removed, key(slug, id))
 	delete(f.running, key(slug, id))
 	return []string{slug}, nil
 }
-func (f *fakeProxyProvider) RemoveAllProxied(_ context.Context, slug string) ([]string, error) {
+func (f *fakeProxyProvider) RemoveAllProxied(_ context.Context, _ slughold.HeldSlug, slug string) ([]string, error) {
 	f.allGone = append(f.allGone, slug)
+	if f.removeAllErr != nil {
+		return nil, f.removeAllErr
+	}
 	return nil, nil
 }
 func (f *fakeProxyProvider) ProxiedStatus(context.Context) ([]runtime.ProxiedCopy, error) {
@@ -489,7 +494,7 @@ func TestACopyAResetCouldNotStartIsStartedOnTheNextPass(t *testing.T) {
 		t.Fatalf("the mark is cleared once it runs: %+v", records)
 	}
 	// A running copy left marked (its clear failed) has the mark cleared on a pass.
-	if err := st.SetProxiedCopyCapped(view.ID, "example", true); err != nil {
+	if err := st.SetProxiedCopyCapped(slughold.MintForTest("example"), view.ID, "example", true); err != nil {
 		t.Fatal(err)
 	}
 	p.starts = nil
@@ -501,7 +506,7 @@ func TestACopyAResetCouldNotStartIsStartedOnTheNextPass(t *testing.T) {
 	}
 	// A tunnel left up by a start that timed out, with the earner down, keeps the mark
 	// and is started again.
-	if err := st.SetProxiedCopyCapped(view.ID, "example", true); err != nil {
+	if err := st.SetProxiedCopyCapped(slughold.MintForTest("example"), view.ID, "example", true); err != nil {
 		t.Fatal(err)
 	}
 	p.earnerDown = map[string]bool{k: true}
@@ -530,7 +535,7 @@ func TestARetryNeverUndoesAnOwnerStop(t *testing.T) {
 	if _, err := m.DeployProxied(ctx, "example", view.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetProxiedCopyCapped(view.ID, "example", true); err != nil {
+	if err := st.SetProxiedCopyCapped(slughold.MintForTest("example"), view.ID, "example", true); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.StopProxied(ctx, "example", view.ID); err != nil {
@@ -541,7 +546,7 @@ func TestARetryNeverUndoesAnOwnerStop(t *testing.T) {
 		t.Fatalf("the retry started a copy the owner stopped: %v", p.starts)
 	}
 	// A cap that came back while the retry waited stops it too.
-	if err := st.SetProxiedCopyCapped(view.ID, "example", true); err != nil {
+	if err := st.SetProxiedCopyCapped(slughold.MintForTest("example"), view.ID, "example", true); err != nil {
 		t.Fatal(err)
 	}
 	m.proxy.proxyMu.Lock()
@@ -685,5 +690,27 @@ func TestACopyWhoseStartBackFailedMidStopIsRetried(t *testing.T) {
 	}
 	if !p.running[k] {
 		t.Fatal("the next pass starts the copy the failed start back left stopped")
+	}
+}
+
+func TestRemoveKeepsProxiedRecordsWhenRuntimeRemoveAllFails(t *testing.T) {
+	m, p, st := newProxyManager(t)
+	ctx := context.Background()
+	deployExample(t, st)
+	view, err := m.SaveProxy(ctx, 0, map[string]string{"name": "Gate", "kind": "socks5", "host": "203.0.113.50", "port": "7000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.DeployProxied(ctx, "example", view.ID); err != nil {
+		t.Fatal(err)
+	}
+	p.removeAllErr = errors.New("docker down")
+	err = m.Remove(ctx, "example", false, false)
+	if err == nil || !errors.Is(err, p.removeAllErr) {
+		t.Fatalf("Remove = %v, want %v", err, p.removeAllErr)
+	}
+	copies, listErr := st.ListProxiedCopies(view.ID)
+	if listErr != nil || len(copies) != 1 || copies[0].Slug != "example" {
+		t.Fatalf("proxied_copies after failed RemoveAllProxied = %+v, %v; want record kept", copies, listErr)
 	}
 }

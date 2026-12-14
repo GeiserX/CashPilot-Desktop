@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"path/filepath"
 	"testing"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // An install from before the copies kept their ticks has proxied_copies without the
@@ -40,7 +42,7 @@ func TestProxiedCopiesMigrateAnOlderDatabase(t *testing.T) {
 	if err != nil || len(copies) != 1 || !copies[0].StoppedByCap || len(copies[0].Acknowledged) != 0 || copies[0].StoppedByOwner || copies[0].Tripped {
 		t.Fatalf("the old copy: %+v %v", copies, err)
 	}
-	if err := s.SaveProxiedCopy(1, "honeygain", []string{"account_risk"}); err != nil {
+	if err := s.SaveProxiedCopy(slughold.MintForTest("honeygain"), 1, "honeygain", []string{"account_risk"}); err != nil {
 		t.Fatal(err)
 	}
 	copies, _ = s.ListProxiedCopies(1)
@@ -65,33 +67,33 @@ func TestProxiedCopyStopMarks(t *testing.T) {
 		}
 		return copies[0]
 	}
-	if err := s.SaveProxiedCopy(1, "prober", []string{"net_raw"}); err != nil {
+	if err := s.SaveProxiedCopy(slughold.MintForTest("prober"), 1, "prober", []string{"net_raw"}); err != nil {
 		t.Fatal(err)
 	}
 	if c := one(); c.StoppedByOwner || c.Tripped || c.StoppedByCap {
 		t.Fatalf("a new copy has no mark: %+v", c)
 	}
-	_ = s.SetProxiedCopyCapped(1, "prober", true)
-	if err := s.SetProxiedCopyTripped(1, "prober"); err != nil {
+	_ = s.SetProxiedCopyCapped(slughold.MintForTest("prober"), 1, "prober", true)
+	if err := s.SetProxiedCopyTripped(slughold.MintForTest("prober"), 1, "prober"); err != nil {
 		t.Fatal(err)
 	}
 	if c := one(); !c.Tripped || c.StoppedByCap {
 		t.Fatalf("a trip takes over from the cap's mark: %+v", c)
 	}
-	if err := s.SetProxiedCopyOwnerStopped(1, "prober", true); err != nil {
+	if err := s.SetProxiedCopyOwnerStopped(slughold.MintForTest("prober"), 1, "prober", true); err != nil {
 		t.Fatal(err)
 	}
 	if c := one(); !c.StoppedByOwner || !c.Tripped {
 		t.Fatalf("both marks: %+v", c)
 	}
-	if err := s.ClearProxiedCopyStops(1, "prober"); err != nil {
+	if err := s.ClearProxiedCopyStops(slughold.MintForTest("prober"), 1, "prober"); err != nil {
 		t.Fatal(err)
 	}
 	if c := one(); c.StoppedByOwner || c.Tripped || c.StoppedByCap || len(c.Acknowledged) != 1 {
 		t.Fatalf("the owner's Start clears every mark and keeps the ticks: %+v", c)
 	}
-	_ = s.SetProxiedCopyTripped(1, "prober")
-	if err := s.SaveProxiedCopy(1, "prober", []string{"net_raw"}); err != nil {
+	_ = s.SetProxiedCopyTripped(slughold.MintForTest("prober"), 1, "prober")
+	if err := s.SaveProxiedCopy(slughold.MintForTest("prober"), 1, "prober", []string{"net_raw"}); err != nil {
 		t.Fatal(err)
 	}
 	if c := one(); c.Tripped {

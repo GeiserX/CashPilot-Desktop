@@ -791,7 +791,7 @@ func TestListAndCopiesSkipProxiedContainers(t *testing.T) {
 	docker := startHarnessDocker(t)
 	ctx := context.Background()
 	p := NewDockerProvider()
-	if _, err := p.Deploy(ctx, DeploySpec{Slug: "cmd-example", Service: commandService, Env: map[string]string{"TOKEN": "t"}}, nil); err != nil {
+	if _, err := p.Deploy(ctx, slughold.MintForTest("cmd-example"), DeploySpec{Slug: "cmd-example", Service: commandService, Env: map[string]string{"TOKEN": "t"}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	cli, err := dockerClient()

@@ -3,6 +3,8 @@ package store
 import (
 	"errors"
 	"testing"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // Item 6. A proxy a copy runs through is never deleted, and a copy is never
@@ -14,7 +16,7 @@ func TestAProxyAndItsCopiesAreCheckedWhereTheyAreWritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddProxiedCopy(id, "example", nil); err != nil {
+	if err := s.AddProxiedCopy(slughold.MintForTest("example"), id, "example", nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DeleteProxy(id); !errors.Is(err, ErrProxyInUse) {
@@ -23,13 +25,13 @@ func TestAProxyAndItsCopiesAreCheckedWhereTheyAreWritten(t *testing.T) {
 	if copies, err := s.ListProxiedCopies(id); err != nil || len(copies) != 1 {
 		t.Fatalf("the copy's record: %+v, %v", copies, err)
 	}
-	if err := s.DeleteProxiedCopy(id, "example"); err != nil {
+	if err := s.DeleteProxiedCopy(slughold.MintForTest("example"), id, "example"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DeleteProxy(id); err != nil {
 		t.Fatalf("DeleteProxy of an unused proxy = %v", err)
 	}
-	if err := s.AddProxiedCopy(id, "example", nil); !errors.Is(err, ErrProxyNotFound) {
+	if err := s.AddProxiedCopy(slughold.MintForTest("example"), id, "example", nil); !errors.Is(err, ErrProxyNotFound) {
 		t.Fatalf("AddProxiedCopy through a deleted proxy = %v, want ErrProxyNotFound", err)
 	}
 	if copies, err := s.ListProxiedCopies(id); err != nil || len(copies) != 0 {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/proxies"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
@@ -124,7 +125,7 @@ func TestProxiedChangesWaitForTheServicesLock(t *testing.T) {
 		{"StartProxied", false, func(p *twoProcesses) error { return p.b.StartProxied(timeout(t), "example", p.proxy) }},
 		{"StopProxied", false, func(p *twoProcesses) error { return p.b.StopProxied(timeout(t), "example", p.proxy) }},
 		{"ResetProxy", false, func(p *twoProcesses) error {
-			if err := p.sa.SetProxiedCopyCapped(p.proxy, "example", true); err != nil {
+			if err := p.sa.SetProxiedCopyCapped(slughold.MintForTest("example"), p.proxy, "example", true); err != nil {
 				return err
 			}
 			_, err := p.b.ResetProxy(timeout(t), p.proxy)
@@ -195,7 +196,7 @@ func TestTheProxyTickLeavesAServiceAChangeHolds(t *testing.T) {
 	}{
 		{"a copy whose tunnel went down (startDownCopy)", nil, "exited", "running"},
 		{"a copy the cap stopped, after a reset (retryCapStart)", func(p *twoProcesses) error {
-			return p.sa.SetProxiedCopyCapped(p.proxy, "example", true)
+			return p.sa.SetProxiedCopyCapped(slughold.MintForTest("example"), p.proxy, "example", true)
 		}, "exited", "running"},
 		{"a running copy of a capped proxy (stopCappedCopy)", func(p *twoProcesses) error {
 			return p.a.patchState(p.proxy, func(s *proxies.State) {
@@ -249,12 +250,16 @@ func TestAutomaticChangesReadTheServiceUnderItsLock(t *testing.T) {
 		op              func(p *twoProcesses) error
 	}{
 		{"RestartStuck", "cashpilot-example", 1,
-			func(p *twoProcesses) error { return dockerOf(p.a).Stop(timeout(t), "example", 0) },
+			func(p *twoProcesses) error {
+				return dockerOf(p.a).Stop(timeout(t), slughold.MintForTest("example"), "example", 0)
+			},
 			func(p *twoProcesses) error {
 				return p.b.RestartStuck(timeout(t), "example", time.Now().Add(-time.Minute), "stuck")
 			}},
 		{"a checked update", "cashpilot-example", 1,
-			func(p *twoProcesses) error { return dockerOf(p.a).Stop(timeout(t), "example", 0) },
+			func(p *twoProcesses) error {
+				return dockerOf(p.a).Stop(timeout(t), slughold.MintForTest("example"), "example", 0)
+			},
 			func(p *twoProcesses) error {
 				_, err := p.b.DeployWith(timeout(t), "example", exampleCreds, DeployOptions{CheckedAt: time.Now().Add(-time.Minute)})
 				if err == nil {
@@ -263,7 +268,9 @@ func TestAutomaticChangesReadTheServiceUnderItsLock(t *testing.T) {
 				return nil
 			}},
 		{"RestartStuckCopy", "cashpilot-example-2", 2,
-			func(p *twoProcesses) error { return dockerOf(p.a).StopCopy(timeout(t), "example", 2, 0) },
+			func(p *twoProcesses) error {
+				return dockerOf(p.a).StopCopy(timeout(t), slughold.MintForTest("example"), "example", 2, 0)
+			},
 			func(p *twoProcesses) error {
 				return p.b.RestartStuckCopy(timeout(t), "example", 2, 0, time.Now().Add(-time.Minute), "stuck")
 			}},
@@ -390,10 +397,10 @@ func TestARefreshDropsTheCopiesOfAServiceRemovedElsewhere(t *testing.T) {
 	release := sync.OnceFunc(mustLock(t, p.a, "example"))
 	t.Cleanup(release)
 	// The removal, under the lock p.a holds.
-	if err := dockerOf(p.a).RemoveCopy(timeout(t), "example", 2, 0, nil); err != nil {
+	if err := dockerOf(p.a).RemoveCopy(timeout(t), slughold.MintForTest("example"), "example", 2, 0, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := dockerOf(p.a).Remove(timeout(t), "example", runtime.RemoveOptions{}); err != nil {
+	if err := dockerOf(p.a).Remove(timeout(t), slughold.MintForTest("example"), "example", runtime.RemoveOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.sa.DeleteDeployment("example"); err != nil {

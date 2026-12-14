@@ -27,18 +27,22 @@ type routeFaults struct {
 	logsAsked []string
 }
 
-func (f *routeFaults) RemoveProxied(ctx context.Context, slug string, id int64, timeout int) ([]string, error) {
+// routeFaults stays a proxy provider: a method that drifts from the
+// interface would make the Manager find no proxies at all.
+var _ runtime.ProxyProvider = (*routeFaults)(nil)
+
+func (f *routeFaults) RemoveProxied(ctx context.Context, h HeldSlug, slug string, id int64, timeout int) ([]string, error) {
 	if f.removeErr != nil {
 		return nil, f.removeErr
 	}
-	return f.fakeProxyProvider.RemoveProxied(ctx, slug, id, timeout)
+	return f.fakeProxyProvider.RemoveProxied(ctx, h, slug, id, timeout)
 }
 
-func (f *routeFaults) StopProxied(ctx context.Context, slug string, id int64, timeout int) (bool, error) {
+func (f *routeFaults) StopProxied(ctx context.Context, h HeldSlug, slug string, id int64, timeout int) (bool, error) {
 	if f.stopErr != nil {
 		return false, f.stopErr
 	}
-	return f.fakeProxyProvider.StopProxied(ctx, slug, id, timeout)
+	return f.fakeProxyProvider.StopProxied(ctx, h, slug, id, timeout)
 }
 
 func (f *routeFaults) ProxiedLogs(_ context.Context, slug string, id int64, _ int) (string, error) {

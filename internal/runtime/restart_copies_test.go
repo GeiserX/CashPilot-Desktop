@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // A stuck proxied copy restarts in place: only its earner restarts, inside the
@@ -71,7 +73,7 @@ func TestCopyLogsMatchingAndRestartCopyTouchOnlyThatCopy(t *testing.T) {
 	ctx := context.Background()
 	p := NewDockerProvider()
 	for n := 1; n <= 2; n++ {
-		if _, err := p.Deploy(ctx, DeploySpec{Slug: "cmd-example", Service: commandService, Env: map[string]string{"TOKEN": "t"}, Instance: n}, nil); err != nil {
+		if _, err := p.Deploy(ctx, slughold.MintForTest("cmd-example"), DeploySpec{Slug: "cmd-example", Service: commandService, Env: map[string]string{"TOKEN": "t"}, Instance: n}, nil); err != nil {
 			t.Fatalf("Deploy copy %d: %v", n, err)
 		}
 	}
@@ -84,7 +86,7 @@ func TestCopyLogsMatchingAndRestartCopyTouchOnlyThatCopy(t *testing.T) {
 		t.Fatal("CopyLogsMatching answered for copy 3, which does not exist")
 	}
 	docker.ResetCalls()
-	if err := p.RestartCopy(ctx, "cmd-example", 2, 0); err != nil {
+	if err := p.RestartCopy(ctx, slughold.MintForTest("cmd-example"), "cmd-example", 2, 0); err != nil {
 		t.Fatalf("RestartCopy(2): %v", err)
 	}
 	var restarts []string
@@ -96,7 +98,7 @@ func TestCopyLogsMatchingAndRestartCopyTouchOnlyThatCopy(t *testing.T) {
 	if len(restarts) != 1 || !strings.Contains(restarts[0], copyName("cmd-example", 2)+"/restart") {
 		t.Fatalf("restart calls = %v, want copy 2's alone", restarts)
 	}
-	if err := p.RestartCopy(ctx, "cmd-example", 1, 0); err == nil {
+	if err := p.RestartCopy(ctx, slughold.MintForTest("cmd-example"), "cmd-example", 1, 0); err == nil {
 		t.Fatal("RestartCopy took copy 1, which is the service itself")
 	}
 }

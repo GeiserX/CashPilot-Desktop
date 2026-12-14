@@ -25,6 +25,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/dockerhost"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/api/types/container"
@@ -42,19 +43,19 @@ const (
 
 type Provider interface {
 	Status(ctx context.Context) Status
-	Deploy(ctx context.Context, spec DeploySpec, progress func(string)) (ContainerInfo, error)
-	Start(ctx context.Context, slug string) error
+	Deploy(ctx context.Context, h slughold.HeldSlug, spec DeploySpec, progress func(string)) (ContainerInfo, error)
+	Start(ctx context.Context, h slughold.HeldSlug, slug string) error
 	// Stop and Restart take the grace period the service's catalog entry asks for,
 	// in seconds. 0 means the caller had no entry to read (a service the catalog has
 	// dropped), and the provider falls back to what the running unit itself says.
 	// The value has to be passed in because only the caller holds the catalog, and
 	// reading it off the container instead would pin every service already deployed
 	// to the number its entry carried on the day it was created.
-	Stop(ctx context.Context, slug string, stopTimeoutSeconds int) error
-	Restart(ctx context.Context, slug string, stopTimeoutSeconds int) error
+	Stop(ctx context.Context, h slughold.HeldSlug, slug string, stopTimeoutSeconds int) error
+	Restart(ctx context.Context, h slughold.HeldSlug, slug string, stopTimeoutSeconds int) error
 	// Remove removes the running unit. It destroys stored data only when
 	// RemoveOptions says so; see RemoveOptions for why the default is to keep it.
-	Remove(ctx context.Context, slug string, opts RemoveOptions) error
+	Remove(ctx context.Context, h slughold.HeldSlug, slug string, opts RemoveOptions) error
 	// PlanRemoval reports what removing this service would delete, so the question
 	// put to the user names the actual data. critical maps container paths the
 	// catalog marks unrecoverable to what is lost; nil means no catalog entry could
@@ -315,7 +316,10 @@ func (p *DockerProvider) Status(ctx context.Context) Status {
 	}
 }
 
-func (p *DockerProvider) Deploy(ctx context.Context, spec DeploySpec, progress func(string)) (_ ContainerInfo, retErr error) {
+func (p *DockerProvider) Deploy(ctx context.Context, h slughold.HeldSlug, spec DeploySpec, progress func(string)) (_ ContainerInfo, retErr error) {
+	if err := slughold.Verify(h, spec.Slug); err != nil {
+		return ContainerInfo{}, err
+	}
 	cli, err := dockerClient()
 	if err != nil {
 		return ContainerInfo{}, err
@@ -768,7 +772,10 @@ func (p *DockerProvider) settleWallet(ctx context.Context, cli *client.Client, s
 	return prepareWallet(ctx, cli, spec.Service, image, name, mounts, spec.Wallet, seedEnvValue(liveEnv, item.Key), progress)
 }
 
-func (p *DockerProvider) Stop(ctx context.Context, slug string, stopTimeoutSeconds int) error {
+func (p *DockerProvider) Stop(ctx context.Context, h slughold.HeldSlug, slug string, stopTimeoutSeconds int) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	cli, err := dockerClient()
 	if err != nil {
 		return err
@@ -808,7 +815,10 @@ func (p *DockerProvider) Stop(ctx context.Context, slug string, stopTimeoutSecon
 	return err
 }
 
-func (p *DockerProvider) Start(ctx context.Context, slug string) error {
+func (p *DockerProvider) Start(ctx context.Context, h slughold.HeldSlug, slug string) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	cli, err := dockerClient()
 	if err != nil {
 		return err
@@ -907,7 +917,10 @@ func onlyOnFence(c container.InspectResponse) string {
 	return ""
 }
 
-func (p *DockerProvider) Restart(ctx context.Context, slug string, stopTimeoutSeconds int) error {
+func (p *DockerProvider) Restart(ctx context.Context, h slughold.HeldSlug, slug string, stopTimeoutSeconds int) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	cli, err := dockerClient()
 	if err != nil {
 		return err
@@ -965,7 +978,10 @@ func (p *DockerProvider) PlanRemoval(ctx context.Context, slug string, critical 
 // Remove removes the service's container. The data it kept survives unless opts asks
 // for it to go, and the volumes the catalog marks unrecoverable need the separate yes
 // in opts.AllowCritical on top of that — see RemoveOptions.
-func (p *DockerProvider) Remove(ctx context.Context, slug string, opts RemoveOptions) error {
+func (p *DockerProvider) Remove(ctx context.Context, h slughold.HeldSlug, slug string, opts RemoveOptions) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	cli, err := dockerClient()
 	if err != nil {
 		return err

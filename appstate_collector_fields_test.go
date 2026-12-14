@@ -10,6 +10,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/config"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/services"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
@@ -18,13 +19,15 @@ import (
 type stubProvider struct{}
 
 func (stubProvider) Status(context.Context) runtime.Status { return runtime.Status{} }
-func (stubProvider) Deploy(context.Context, runtime.DeploySpec, func(string)) (runtime.ContainerInfo, error) {
+func (stubProvider) Deploy(context.Context, slughold.HeldSlug, runtime.DeploySpec, func(string)) (runtime.ContainerInfo, error) {
 	return runtime.ContainerInfo{}, nil
 }
-func (stubProvider) Start(context.Context, string) error                         { return nil }
-func (stubProvider) Stop(context.Context, string, int) error                     { return nil }
-func (stubProvider) Restart(context.Context, string, int) error                  { return nil }
-func (stubProvider) Remove(context.Context, string, runtime.RemoveOptions) error { return nil }
+func (stubProvider) Start(context.Context, slughold.HeldSlug, string) error        { return nil }
+func (stubProvider) Stop(context.Context, slughold.HeldSlug, string, int) error    { return nil }
+func (stubProvider) Restart(context.Context, slughold.HeldSlug, string, int) error { return nil }
+func (stubProvider) Remove(context.Context, slughold.HeldSlug, string, runtime.RemoveOptions) error {
+	return nil
+}
 func (stubProvider) PlanRemoval(context.Context, string, map[string]string) (runtime.RemovalPlan, error) {
 	return runtime.RemovalPlan{}, nil
 }

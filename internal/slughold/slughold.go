@@ -55,9 +55,20 @@ var ErrNotHeld = errors.New("the change does not hold its service's lock")
 type HeldSlug struct{ t *token }
 
 type token struct {
-	locker   *Locker
+	locker   *Locker // nil for a token of MintForTest
 	slug     string
 	released atomic.Bool
+}
+
+// MintForTest is a token of slug that no lock stands behind, for a test that
+// calls a change directly: a fake provider, a runtime or store test. It
+// panics outside a test binary, so the app can never make one. Verify takes
+// it, and Check refuses it, since no Locker made it.
+func MintForTest(slug string) HeldSlug {
+	if !testing.Testing() {
+		panic("slughold.MintForTest is for tests only: a change outside a test takes its service's lock")
+	}
+	return HeldSlug{&token{slug: slug}}
 }
 
 // Slug is the service whose lock h holds, "" for the zero value.
@@ -79,6 +90,13 @@ type Locker struct {
 // process's half only: for a process with no data folder, and for tests.
 func New(dir string) *Locker {
 	return &Locker{dir: dir, slots: map[string]chan struct{}{}}
+}
+
+// ForDataDir is the Locker of the services of the data folder dataDir, whose
+// lock files are in its locks folder. Every Desktop process on the folder
+// takes these.
+func ForDataDir(dataDir string) *Locker {
+	return New(filepath.Join(dataDir, "locks"))
 }
 
 // waited runs when a lock is taken and the caller is about to wait for it.
@@ -133,21 +151,45 @@ func (l *Locker) LockAll(ctx context.Context, slugs []string) (map[string]HeldSl
 // change is a bug: in a test binary it panics, so the test fails loudly, and
 // in the app it returns an ErrNotHeld the change must stop on.
 func (l *Locker) Check(h HeldSlug, slug string) error {
-	var why string
+	if h.t != nil && h.t.locker != l {
+		return refuse(slug, "the lock was taken through another Locker")
+	}
+	return Verify(h, slug)
+}
+
+// Verify is Check for a holder that has no Locker to compare with: the
+// runtime and the store, which a Manager calls with its token. It is nil when
+// h holds slug's lock now, or is a token of MintForTest for slug. Like Check,
+// it panics in a test binary and returns an ErrNotHeld in the app.
+func Verify(h HeldSlug, slug string) error {
 	switch {
 	case h.t == nil:
-		why = "no lock was taken"
-	case h.t.locker != l:
-		why = "the lock was taken through another Locker"
+		return refuse(slug, "no lock was taken")
 	case h.t.slug != slug:
-		why = fmt.Sprintf("the lock held is %s's", h.t.slug)
+		return refuse(slug, fmt.Sprintf("the lock held is %s's", h.t.slug))
 	case h.t.released.Load():
-		why = "the lock was released"
-	default:
-		return nil
+		return refuse(slug, "the lock was released")
 	}
+	return nil
+}
+
+// returnRefusals counts the tests that asked, with ReturnRefusalsForTest, for
+// a refusal as an error instead of a panic.
+var returnRefusals atomic.Int32
+
+// ReturnRefusalsForTest makes Check and Verify return their refusal as an
+// error, the way the app gets it, until tb ends. It is for a test of a
+// refusal itself: that the change is refused and nothing is written. Every
+// other test keeps the panic, so a change that forgets its lock fails loudly.
+func ReturnRefusalsForTest(tb testing.TB) {
+	tb.Helper()
+	returnRefusals.Add(1)
+	tb.Cleanup(func() { returnRefusals.Add(-1) })
+}
+
+func refuse(slug, why string) error {
 	err := fmt.Errorf("%s: %w: %s", slug, ErrNotHeld, why)
-	if testing.Testing() {
+	if testing.Testing() && returnRefusals.Load() == 0 {
 		panic(err)
 	}
 	return err

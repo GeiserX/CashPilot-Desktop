@@ -13,6 +13,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/services"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/statebackup"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
@@ -40,7 +41,12 @@ func (s restoreStub) RestoreRefusal(context.Context, string, catalog.Service) (s
 	return s.refusal, nil
 }
 
-func (s restoreStub) RestoreState(_ context.Context, req runtime.RestoreRequest) (runtime.RestoreResult, error) {
+var _ runtime.RestoreProvider = restoreStub{}
+
+func (s restoreStub) RestoreState(_ context.Context, h slughold.HeldSlug, req runtime.RestoreRequest) (runtime.RestoreResult, error) {
+	if err := slughold.Verify(h, req.Spec.Slug); err != nil {
+		return runtime.RestoreResult{}, err
+	}
 	*s.calls++
 	*s.got = req
 	if s.entered != nil {
@@ -59,7 +65,10 @@ func (s restoreStub) RestoreState(_ context.Context, req runtime.RestoreRequest)
 	return runtime.RestoreResult{ContainerID: "c1", Name: "cashpilot-keeper", Image: "keeper/node:1.0.0", Targets: []string{"/var/lib/keeper"}, Files: 1, Started: true}, nil
 }
 
-func (s restoreStub) DiscardRestore(context.Context, string, map[string]string) ([]string, error) {
+func (s restoreStub) DiscardRestore(_ context.Context, h slughold.HeldSlug, slug string, _ map[string]string) ([]string, error) {
+	if err := slughold.Verify(h, slug); err != nil {
+		return nil, err
+	}
 	*s.discards++
 	return nil, nil
 }

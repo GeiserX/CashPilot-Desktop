@@ -15,6 +15,7 @@ import (
 	"github.com/moby/moby/client"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 const gpuTestDigest = "@sha256:1111111111111111111111111111111111111111111111111111111111111111"
@@ -245,14 +246,14 @@ func TestATCPEndpointNamingThisComputerIsNotReadAsLocal(t *testing.T) {
 	fake.start(t)
 	spec := deploySpec("gpu-miner")
 	spec.Service = gpuService("nvidia")
-	if _, err := (&DockerProvider{}).Deploy(context.Background(), spec, nil); err != nil {
+	if _, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(spec.Slug), spec, nil); err != nil {
 		t.Fatalf("Deploy = %v, want the NVIDIA request to go out (sysfs here is not the daemon's)", err)
 	}
 	if host, _ := createHostConfig(t, fake); len(host.DeviceRequests) != 1 {
 		t.Fatalf("DeviceRequests = %+v", host.DeviceRequests)
 	}
 	spec.Service = gpuService("intel")
-	if _, err := (&DockerProvider{}).Deploy(context.Background(), spec, nil); err == nil || !strings.Contains(err.Error(), "network endpoint") {
+	if _, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(spec.Slug), spec, nil); err == nil || !strings.Contains(err.Error(), "network endpoint") {
 		t.Fatalf("Deploy = %v, want Intel refused on a network endpoint", err)
 	}
 }
@@ -501,7 +502,7 @@ func TestDeployCreatesAGPUEntryWithItsGPU(t *testing.T) {
 	fake.start(t)
 	spec := deploySpec("gpu-miner")
 	spec.Service = gpuService("nvidia")
-	if _, err := (&DockerProvider{}).Deploy(context.Background(), spec, nil); err != nil {
+	if _, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(spec.Slug), spec, nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	host, env := createHostConfig(t, fake)
@@ -516,7 +517,7 @@ func TestDeployCreatesAGPUEntryWithItsGPU(t *testing.T) {
 func TestDeployGivesAServiceWithoutTheBlockNoGPU(t *testing.T) {
 	fake := &fakeDocker{}
 	fake.start(t)
-	if _, err := (&DockerProvider{}).Deploy(context.Background(), deploySpec("orderly"), nil); err != nil {
+	if _, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(deploySpec("orderly").Slug), deploySpec("orderly"), nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	host, env := createHostConfig(t, fake)
@@ -535,7 +536,7 @@ func TestDeployRefusesAGPUTheMachineLacksBeforeTouchingAnything(t *testing.T) {
 	fake.start(t)
 	spec := deploySpec("gpu-miner")
 	spec.Service = gpuService("nvidia")
-	_, err := (&DockerProvider{}).Deploy(context.Background(), spec, nil)
+	_, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(spec.Slug), spec, nil)
 	if err == nil || !strings.Contains(err.Error(), "no NVIDIA GPU") || !strings.Contains(err.Error(), "not touched") {
 		t.Fatalf("Deploy = %v, want the missing-GPU refusal", err)
 	}
@@ -552,7 +553,7 @@ func TestDeployExplainsAMissingNvidiaToolkit(t *testing.T) {
 	fake.start(t)
 	spec := deploySpec("gpu-miner")
 	spec.Service = gpuService("nvidia")
-	_, err := (&DockerProvider{}).Deploy(context.Background(), spec, nil)
+	_, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(spec.Slug), spec, nil)
 	if err == nil || !strings.Contains(err.Error(), "nvidia-ctk runtime configure") {
 		t.Fatalf("Deploy = %v, want the toolkit hint", err)
 	}
@@ -566,7 +567,7 @@ func TestDeployRefusesAnNvidiaVariableFromTheEntry(t *testing.T) {
 	fake.start(t)
 	spec := deploySpec("orderly")
 	spec.Service.Docker.Env = []catalog.EnvVar{{Key: "NVIDIA_VISIBLE_DEVICES", Default: "all"}}
-	_, err := (&DockerProvider{}).Deploy(context.Background(), spec, nil)
+	_, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(spec.Slug), spec, nil)
 	if err == nil || !strings.Contains(err.Error(), "NVIDIA_VISIBLE_DEVICES") || slices.Contains(fake.recorded(), "POST /containers/create") {
 		t.Fatalf("Deploy = %v (calls %v)", err, fake.recorded())
 	}
@@ -718,7 +719,7 @@ func TestDeployExplainsAGPURefusedAtCreate(t *testing.T) {
 	fake.start(t)
 	spec := deploySpec("gpu-miner")
 	spec.Service = gpuService("nvidia")
-	_, err := (&DockerProvider{}).Deploy(context.Background(), spec, nil)
+	_, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(spec.Slug), spec, nil)
 	if err == nil || !strings.Contains(err.Error(), "NVIDIA Container Toolkit") {
 		t.Fatalf("Deploy = %v, want the toolkit hint", err)
 	}

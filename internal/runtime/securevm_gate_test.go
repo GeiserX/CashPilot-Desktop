@@ -20,6 +20,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // randomHex is n random bytes in hex: install ids and test keys are made at
@@ -97,7 +98,7 @@ func newGateFixture(t *testing.T) *gateFixture {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	for _, n := range []int{1, 2} {
-		if _, err := f.p.Deploy(ctx, DeploySpec{Slug: "repocket", Service: f.svc, Env: f.env, Instance: n}, nil); err != nil {
+		if _, err := f.p.Deploy(ctx, slughold.MintForTest("repocket"), DeploySpec{Slug: "repocket", Service: f.svc, Env: f.env, Instance: n}, nil); err != nil {
 			t.Fatalf("seed deploy of copy %d: %v", n, err)
 		}
 	}
@@ -186,43 +187,47 @@ func gateRows() []gateRow {
 	stopTimeout := func(f *gateFixture) int { return StopTimeoutSeconds(f.svc) }
 	return []gateRow{
 		{name: "Deploy", call: func(ctx context.Context, f *gateFixture) error {
-			_, err := f.p.Deploy(ctx, DeploySpec{Slug: "repocket", Service: f.svc, Env: f.env}, nil)
+			_, err := f.p.Deploy(ctx, slughold.MintForTest("repocket"), DeploySpec{Slug: "repocket", Service: f.svc, Env: f.env}, nil)
 			return err
 		}},
 		{name: "Deploy copy 2", call: func(ctx context.Context, f *gateFixture) error {
-			_, err := f.p.Deploy(ctx, DeploySpec{Slug: "repocket", Service: f.svc, Env: f.env, Instance: 2}, nil)
+			_, err := f.p.Deploy(ctx, slughold.MintForTest("repocket"), DeploySpec{Slug: "repocket", Service: f.svc, Env: f.env, Instance: 2}, nil)
 			return err
 		}},
 		{name: "Deploy puts back a running copy", prep: func(t *testing.T, f *gateFixture) {
 			f.docker.SetState("cashpilot-repocket", "running")
 		}, call: func(ctx context.Context, f *gateFixture) error {
-			_, err := f.p.Deploy(ctx, DeploySpec{Slug: "repocket", Service: f.svc, Env: f.env}, nil)
+			_, err := f.p.Deploy(ctx, slughold.MintForTest("repocket"), DeploySpec{Slug: "repocket", Service: f.svc, Env: f.env}, nil)
 			return err
 		}},
 		{name: "DeployProxied", call: func(ctx context.Context, f *gateFixture) error {
-			_, err := f.p.DeployProxied(ctx, ProxiedDeploy{Slug: "repocket", ProxyID: 2, Service: f.svc, Env: f.env, Proxy: gateProxy(), OwnIP: gateOwnIP})
+			_, err := f.p.DeployProxied(ctx, slughold.MintForTest("repocket"), ProxiedDeploy{Slug: "repocket", ProxyID: 2, Service: f.svc, Env: f.env, Proxy: gateProxy(), OwnIP: gateOwnIP})
 			return err
 		}},
 		{name: "StartProxied", call: func(ctx context.Context, f *gateFixture) error {
-			_, err := f.p.StartProxied(ctx, "repocket", gateProxyID, stopTimeout(f), gateProxy(), gateOwnIP, false)
+			_, err := f.p.StartProxied(ctx, slughold.MintForTest("repocket"), "repocket", gateProxyID, stopTimeout(f), gateProxy(), gateOwnIP, false)
 			return err
 		}},
 		{name: "RestartProxied", prep: func(t *testing.T, f *gateFixture) {
 			f.docker.SetState(tunnelName("repocket", gateProxyID), "running")
 			f.docker.SetState(proxiedName("repocket", gateProxyID), "running")
 		}, call: func(ctx context.Context, f *gateFixture) error {
-			return f.p.RestartProxied(ctx, "repocket", gateProxyID, stopTimeout(f))
+			return f.p.RestartProxied(ctx, slughold.MintForTest("repocket"), "repocket", gateProxyID, stopTimeout(f))
 		}},
-		{name: "Start", call: func(ctx context.Context, f *gateFixture) error { return f.p.Start(ctx, "repocket") }},
+		{name: "Start", call: func(ctx context.Context, f *gateFixture) error {
+			return f.p.Start(ctx, slughold.MintForTest("repocket"), "repocket")
+		}},
 		{name: "Restart", call: func(ctx context.Context, f *gateFixture) error {
-			return f.p.Restart(ctx, "repocket", stopTimeout(f))
+			return f.p.Restart(ctx, slughold.MintForTest("repocket"), "repocket", stopTimeout(f))
 		}},
-		{name: "StartCopy", call: func(ctx context.Context, f *gateFixture) error { return f.p.StartCopy(ctx, "repocket", 2) }},
+		{name: "StartCopy", call: func(ctx context.Context, f *gateFixture) error {
+			return f.p.StartCopy(ctx, slughold.MintForTest("repocket"), "repocket", 2)
+		}},
 		{name: "RestartCopy", call: func(ctx context.Context, f *gateFixture) error {
-			return f.p.RestartCopy(ctx, "repocket", 2, stopTimeout(f))
+			return f.p.RestartCopy(ctx, slughold.MintForTest("repocket"), "repocket", 2, stopTimeout(f))
 		}},
 		{name: "RestoreState", own: true, call: func(ctx context.Context, f *gateFixture) error {
-			_, err := f.p.RestoreState(ctx, RestoreRequest{Spec: DeploySpec{Slug: "repocket", Service: f.svc, Env: f.env}})
+			_, err := f.p.RestoreState(ctx, slughold.MintForTest("repocket"), RestoreRequest{Spec: DeploySpec{Slug: "repocket", Service: f.svc, Env: f.env}})
 			return err
 		}},
 		{name: "RecoverSetAside", silent: true, prep: func(t *testing.T, f *gateFixture) {
@@ -397,14 +402,14 @@ func TestGateLetsOtherWorkThrough(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	honeygain := catalog.Service{Name: "Honeygain", Slug: "honeygain", Docker: catalog.DockerConfig{Image: "honeygain/honeygain:0.8"}}
-	if _, err := f.p.Deploy(ctx, DeploySpec{Slug: "honeygain", Service: honeygain}, nil); err != nil {
+	if _, err := f.p.Deploy(ctx, slughold.MintForTest("honeygain"), DeploySpec{Slug: "honeygain", Service: honeygain}, nil); err != nil {
 		t.Fatalf("honeygain deploy: %v", err)
 	}
 	if c, _ := f.docker.Container("cashpilot-honeygain"); c.State != "running" {
 		t.Fatalf("honeygain is %q", c.State)
 	}
 	f.docker.SetState("cashpilot-honeygain", "exited")
-	if err := f.p.Start(ctx, "honeygain"); err != nil {
+	if err := f.p.Start(ctx, slughold.MintForTest("honeygain"), "honeygain"); err != nil {
 		t.Fatalf("honeygain start: %v", err)
 	}
 	cli, err := NewDockerClient()
@@ -446,7 +451,7 @@ func TestGateReadsInstallJSON(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newGateFixture(t)
 			c.write(t, f.install)
-			err := f.p.Start(context.Background(), "repocket")
+			err := f.p.Start(context.Background(), slughold.MintForTest("repocket"), "repocket")
 			if got := errors.Is(err, ErrInSecureVM); got != c.closed {
 				t.Fatalf("start = %v, want refused %v", err, c.closed)
 			}
@@ -463,7 +468,7 @@ func TestGateReportsANewInstallOnce(t *testing.T) {
 	t.Cleanup(func() { SetSecureVMInstallSeen(nil) })
 	id := writeGateInstall(t, f.install, os.Getuid(), "ready")
 	for range 3 {
-		_ = f.p.Start(context.Background(), "repocket")
+		_ = f.p.Start(context.Background(), slughold.MintForTest("repocket"), "repocket")
 	}
 	select {
 	case got := <-seen:
@@ -491,7 +496,7 @@ func TestGateWithNoOwnerNeverReportsTheInstall(t *testing.T) {
 	if err := os.WriteFile(f.install, []byte(`{"schema":1,"install_id":"`+id+`","phase":"ready"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.p.Start(context.Background(), "repocket"); !errors.Is(err, ErrInSecureVM) {
+	if err := f.p.Start(context.Background(), slughold.MintForTest("repocket"), "repocket"); !errors.Is(err, ErrInSecureVM) {
 		t.Fatalf("start = %v, want refused", err)
 	}
 	select {

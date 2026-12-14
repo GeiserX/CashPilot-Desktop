@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/statebackup"
 	"github.com/moby/moby/client"
 )
@@ -74,7 +75,7 @@ func TestRestoreLive(t *testing.T) {
 	released := false
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	res, err := p.RestoreState(ctx, RestoreRequest{
+	res, err := p.RestoreState(ctx, slughold.MintForTest(slug), RestoreRequest{
 		Spec:     DeploySpec{Slug: slug, Service: svc},
 		Archives: archives,
 		Hold:     func(v map[string]string) error { held = v; return nil },
@@ -109,7 +110,7 @@ func TestRestoreLive(t *testing.T) {
 	}
 
 	// A second restore of the same service refuses and touches nothing.
-	if _, err := p.RestoreState(ctx, RestoreRequest{
+	if _, err := p.RestoreState(ctx, slughold.MintForTest(slug), RestoreRequest{
 		Spec: DeploySpec{Slug: slug, Service: svc}, Archives: archives,
 		Hold:    func(map[string]string) error { t.Fatal("a refused restore recorded a hold"); return nil },
 		Release: func() error { return nil },

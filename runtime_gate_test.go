@@ -12,6 +12,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/config"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/services"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
@@ -26,7 +27,7 @@ type engineProvider struct {
 
 func (p *engineProvider) Status(context.Context) runtime.Status { return p.status }
 
-func (p *engineProvider) Deploy(_ context.Context, spec runtime.DeploySpec, _ func(string)) (runtime.ContainerInfo, error) {
+func (p *engineProvider) Deploy(_ context.Context, _ slughold.HeldSlug, spec runtime.DeploySpec, _ func(string)) (runtime.ContainerInfo, error) {
 	p.deployed = append(p.deployed, spec.Slug)
 	if p.deployErr != nil {
 		return runtime.ContainerInfo{}, p.deployErr
@@ -294,12 +295,12 @@ type heldEngineProvider struct {
 	firstEntered     atomic.Bool
 }
 
-func (p *heldEngineProvider) Deploy(ctx context.Context, spec runtime.DeploySpec, progress func(string)) (runtime.ContainerInfo, error) {
+func (p *heldEngineProvider) Deploy(ctx context.Context, h slughold.HeldSlug, spec runtime.DeploySpec, progress func(string)) (runtime.ContainerInfo, error) {
 	if p.firstEntered.CompareAndSwap(false, true) {
 		close(p.entered)
 		<-p.release
 	}
-	return p.engineProvider.Deploy(ctx, spec, progress)
+	return p.engineProvider.Deploy(ctx, h, spec, progress)
 }
 
 func TestExplicitSaveSurvivesADeployAlreadyInProgress(t *testing.T) {

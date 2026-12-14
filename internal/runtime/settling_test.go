@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 )
@@ -119,7 +120,7 @@ func TestRecoverSetAsideLeavesTheOtherRuntimeAlone(t *testing.T) {
 	if !provider.settling.pending(name) {
 		t.Fatal("the incomplete Desktop recovery lost its pending marker")
 	}
-	_, err = provider.Deploy(ctx, DeploySpec{Slug: svc.Slug, Service: svc}, nil)
+	_, err = provider.Deploy(ctx, slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil)
 	var conflict *OtherCashPilotError
 	if !errors.As(err, &conflict) {
 		t.Fatalf("expected the usual other-runtime refusal, got %v", err)
@@ -162,14 +163,14 @@ func TestAnUndoThatCannotRemoveTheReplacementKeepsTheMark(t *testing.T) {
 	svc := pinned()
 	name := containerName(svc.Slug)
 	docker.SetImage(pinnedRef, oldBuild, "")
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatalf("deploy: %v", err)
 	}
 	before, _ := docker.Container(name)
 	docker.SetImage(tagRef, newBuild, "")
 	docker.SetCrashing(newBuild, true)
 	docker.FailRemove(name)
-	if _, err := p.Deploy(context.Background(), updateSpec(svc, newBuild), nil); err == nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(updateSpec(svc, newBuild).Slug), updateSpec(svc, newBuild), nil); err == nil {
 		t.Fatal("a crashing build passed")
 	}
 	if !p.settling.pending(name) {
@@ -190,7 +191,7 @@ func TestAnUpdateMarksItsCheckPeriodFromBeforeTheStart(t *testing.T) {
 		svc := pinned()
 		name := containerName(svc.Slug)
 		docker.SetImage(pinnedRef, oldBuild, "")
-		if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+		if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 			t.Fatalf("deploy: %v", err)
 		}
 		docker.SetImage(tagRef, newBuild, "")
@@ -201,7 +202,7 @@ func TestAnUpdateMarksItsCheckPeriodFromBeforeTheStart(t *testing.T) {
 		// replacement is the one to keep.
 		old, _ := docker.Container(name)
 		docker.BeforeCall("DELETE /containers/"+old.ID, func() { atRemoval = append(atRemoval, p.settling.pending(name)) })
-		_, err := p.Deploy(context.Background(), updateSpec(svc, newBuild), nil)
+		_, err := p.Deploy(context.Background(), slughold.MintForTest(updateSpec(svc, newBuild).Slug), updateSpec(svc, newBuild), nil)
 		if !crash && (len(atRemoval) == 0 || atRemoval[0]) {
 			t.Fatalf("the mark was still there when the old container went: %v", atRemoval)
 		}
@@ -244,12 +245,12 @@ func TestAnUpdateThatCannotMarkItsCheckChangesNothing(t *testing.T) {
 	p.SetSettlingDir(filepath.Join(blocker, "marks"))
 	svc := pinned()
 	docker.SetImage(pinnedRef, oldBuild, "")
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatalf("deploy: %v", err)
 	}
 	before, _ := docker.Container(containerName(svc.Slug))
 	docker.SetImage(tagRef, newBuild, "")
-	if _, err := p.Deploy(context.Background(), updateSpec(svc, newBuild), nil); err == nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(updateSpec(svc, newBuild).Slug), updateSpec(svc, newBuild), nil); err == nil {
 		t.Fatal("the update ran with no mark of its check period")
 	}
 	after, _ := docker.Container(containerName(svc.Slug))

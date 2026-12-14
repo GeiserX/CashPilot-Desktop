@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/moby/moby/api/types/container"
 )
 
@@ -65,7 +66,7 @@ func TestDeploySetsInitFromWhatTheImageRuns(t *testing.T) {
 		fake.start(t)
 		spec := deploySpec("orderly")
 		spec.Service.Docker.Entrypoint = entrypoint
-		if _, err := (&DockerProvider{}).Deploy(context.Background(), spec, nil); err != nil {
+		if _, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(spec.Slug), spec, nil); err != nil {
 			t.Fatalf("Deploy: %v", err)
 		}
 		return createdHostConfig(t, fake).Init
@@ -85,7 +86,7 @@ func TestDeploySetsInitFromWhatTheImageRuns(t *testing.T) {
 	spec := deploySpec("proxylite")
 	noInit := false
 	spec.Service.Docker.Init = &noInit
-	if _, err := (&DockerProvider{}).Deploy(context.Background(), spec, nil); err != nil {
+	if _, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(spec.Slug), spec, nil); err != nil {
 		t.Fatalf("Deploy with init=false: %v", err)
 	}
 	if got := createdHostConfig(t, fake).Init; got == nil || *got {

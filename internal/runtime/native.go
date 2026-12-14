@@ -26,6 +26,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/shirou/gopsutil/v4/process"
 )
 
@@ -284,7 +285,10 @@ func (p *NativeProcessProvider) Status(ctx context.Context) Status {
 // launches it as a supervised process. It mirrors DockerProvider.Deploy's shape
 // (progress callbacks, redeploy replaces a prior instance) but targets a native
 // process instead of a container.
-func (p *NativeProcessProvider) Deploy(ctx context.Context, spec DeploySpec, progress func(string)) (ContainerInfo, error) {
+func (p *NativeProcessProvider) Deploy(ctx context.Context, h slughold.HeldSlug, spec DeploySpec, progress func(string)) (ContainerInfo, error) {
+	if err := slughold.Verify(h, spec.Slug); err != nil {
+		return ContainerInfo{}, err
+	}
 	svc := spec.Service
 	bin, ok := svc.NativeBinaryFor(p.goos, p.goarch)
 	if !ok {
@@ -360,7 +364,10 @@ func (p *NativeProcessProvider) Deploy(ctx context.Context, spec DeploySpec, pro
 
 // Start (re)launches a previously-deployed service from the registry. It is a no-op
 // if the service is already running (as our child or as a live orphan pid).
-func (p *NativeProcessProvider) Start(ctx context.Context, slug string) error {
+func (p *NativeProcessProvider) Start(ctx context.Context, h slughold.HeldSlug, slug string) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	mp := p.procs[slug]
 	p.mu.Unlock()
@@ -387,7 +394,10 @@ func (p *NativeProcessProvider) Start(ctx context.Context, slug string) error {
 // Stop stops the service: a managed child is signalled gracefully then killed after
 // the grace period; an orphan pid recorded by a previous session is signalled by pid.
 // It marks the registry entry as desired=stopped so List reports it stopped.
-func (p *NativeProcessProvider) Stop(ctx context.Context, slug string, stopTimeoutSeconds int) error {
+func (p *NativeProcessProvider) Stop(ctx context.Context, h slughold.HeldSlug, slug string, stopTimeoutSeconds int) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	if p.stopManaged(slug, p.graceFor(stopTimeoutSeconds)) {
 		return p.mutateRegistry(func(reg *nativeRegistry) { markStopped(reg, slug) })
 	}
@@ -406,11 +416,14 @@ func (p *NativeProcessProvider) Stop(ctx context.Context, slug string, stopTimeo
 }
 
 // Restart stops then starts the service.
-func (p *NativeProcessProvider) Restart(ctx context.Context, slug string, stopTimeoutSeconds int) error {
-	if err := p.Stop(ctx, slug, stopTimeoutSeconds); err != nil {
+func (p *NativeProcessProvider) Restart(ctx context.Context, h slughold.HeldSlug, slug string, stopTimeoutSeconds int) error {
+	if err := slughold.Verify(h, slug); err != nil {
 		return err
 	}
-	return p.Start(ctx, slug)
+	if err := p.Stop(ctx, h, slug, stopTimeoutSeconds); err != nil {
+		return err
+	}
+	return p.Start(ctx, h, slug)
 }
 
 // PlanRemoval reports what removing a native service would delete. A native service
@@ -425,7 +438,10 @@ func (p *NativeProcessProvider) PlanRemoval(ctx context.Context, slug string, cr
 // its registry entry — the native analogue of removing a container. Only
 // opts.StopTimeout is read: the directory holds nothing but the binary and the logs,
 // which the next deploy re-creates, so there is no stored data to decide about.
-func (p *NativeProcessProvider) Remove(ctx context.Context, slug string, opts RemoveOptions) error {
+func (p *NativeProcessProvider) Remove(ctx context.Context, h slughold.HeldSlug, slug string, opts RemoveOptions) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	e := p.readRegistry().Entries[slug]
 	p.stopInternal(slug, true, p.graceFor(opts.StopTimeout))
 	if err := os.RemoveAll(filepath.Join(p.baseDir, slug)); err != nil {

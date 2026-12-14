@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // heldExample takes example's lock on m for a test that calls a function
@@ -38,7 +40,7 @@ func TestReleaseCappedCopyRereadsUnderTheLock(t *testing.T) {
 	if err := m.releaseCappedCopy(ctx, h, prx, id, "example", ""); !errors.Is(err, errNotCapStopped) {
 		t.Fatalf("an unmarked copy = %v", err)
 	}
-	if err := st.SetProxiedCopyCapped(id, "example", true); err != nil {
+	if err := st.SetProxiedCopyCapped(slughold.MintForTest("example"), id, "example", true); err != nil {
 		t.Fatal(err)
 	}
 	// The cap came back: left alone, mark kept.
@@ -79,7 +81,7 @@ func TestReleaseCappedCopyRereadsUnderTheLock(t *testing.T) {
 func TestReleaseCappedSkipsBusyAndNoLongerCappedCopies(t *testing.T) {
 	m, p, st, id, _ := tripSetup(t, "1")
 	ctx := context.Background()
-	if err := st.SetProxiedCopyCapped(id, "example", true); err != nil {
+	if err := st.SetProxiedCopyCapped(slughold.MintForTest("example"), id, "example", true); err != nil {
 		t.Fatal(err)
 	}
 	d, s, err := m.loadProxy(id)
@@ -118,7 +120,7 @@ func TestReleaseCappedSkipsBusyAndNoLongerCappedCopies(t *testing.T) {
 func TestCapMarkAndCopyRecordEdges(t *testing.T) {
 	m, _, st, id, _ := tripSetup(t, "1")
 	h := heldExample(t, m)
-	if err := st.SetProxiedCopyCapped(id, "example", true); err != nil {
+	if err := st.SetProxiedCopyCapped(slughold.MintForTest("example"), id, "example", true); err != nil {
 		t.Fatal(err)
 	}
 	m.clearCapMark(h, id+99, "example")
