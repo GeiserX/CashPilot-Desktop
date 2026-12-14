@@ -23,7 +23,23 @@ type ownerStops struct {
 
 // lock takes slug's lock and returns its release.
 func (o *ownerStops) lock(slug string) func() {
+	l := o.mutex(slug)
+	l.Lock()
+	return l.Unlock
+}
+
+// tryLock takes slug's lock only if nobody holds it now.
+func (o *ownerStops) tryLock(slug string) (func(), bool) {
+	l := o.mutex(slug)
+	if !l.TryLock() {
+		return nil, false
+	}
+	return l.Unlock, true
+}
+
+func (o *ownerStops) mutex(slug string) *sync.Mutex {
 	o.mu.Lock()
+	defer o.mu.Unlock()
 	if o.locks == nil {
 		o.locks = map[string]*sync.Mutex{}
 	}
@@ -32,9 +48,7 @@ func (o *ownerStops) lock(slug string) func() {
 		l = &sync.Mutex{}
 		o.locks[slug] = l
 	}
-	o.mu.Unlock()
-	l.Lock()
-	return l.Unlock
+	return l
 }
 
 // record notes that the owner stopped slug now. Call it under slug's lock.

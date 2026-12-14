@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -241,13 +242,15 @@ func (l *Locker) take(ctx context.Context, slug string, wait bool) (HeldSlug, fu
 // plainSlug is a slug that is a file name as it is on every system.
 var plainSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
-// Path is the file of slug's lock, "" with no folder to put it in.
+// Path is the file of slug's lock, "" with no folder to put it in. A plain
+// slug names its file as it is; any other, and any that starts with "x-", is
+// x-<hex of the slug>. So the names of two slugs never meet.
 func (l *Locker) Path(slug string) string {
 	if l.dir == "" {
 		return ""
 	}
 	name := slug
-	if !plainSlug.MatchString(slug) {
+	if !plainSlug.MatchString(slug) || strings.HasPrefix(slug, "x-") {
 		name = "x-" + hex.EncodeToString([]byte(slug))
 	}
 	return filepath.Join(l.dir, name+".lock")
