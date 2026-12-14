@@ -26,7 +26,7 @@ var changesAService = []string{
 	"RemoveDeploymentGeneration", "SetInstances", "SetCustomImage", "SetRoute",
 	"DeleteRoute", "AddProxiedCopy", "SaveProxiedCopy", "DeleteProxiedCopy",
 	"DeleteProxiedCopiesOf", "SetProxiedCopyOwnerStopped",
-	"SetProxiedCopyCapped", "ClearProxiedCopyStops", "HoldRestore",
+	"SetProxiedCopyCapped", "SetProxiedCopyTripped", "ClearProxiedCopyStops", "HoldRestore",
 	"ReleaseRestore", "DeleteCustomService",
 }
 
