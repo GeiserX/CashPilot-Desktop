@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/proxies"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
+	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
 // Each test here is a change in one Desktop process (p.b) of a service whose
@@ -451,23 +453,47 @@ func TestAChangeWithoutItsServicesLockPanics(t *testing.T) {
 	})
 }
 
-// The routed branch of Stop records the stop only once the lock is taken,
-// as the direct one does: a stop the lock refuses holds no restart back.
-func TestARefusedStopOfARoutedServiceRecordsNoStop(t *testing.T) {
-	p := newTwoProcesses(t)
-	if err := p.a.Remove(timeout(t), "example", false, false); err != nil {
+// failedStartsNow is a failedStartProvider whose list a test changes while a
+// pass waits: what Docker reports once another process changed the container.
+type failedStartsNow struct {
+	*failedStartProvider
+	now atomic.Pointer[[]runtime.FailedStart]
+}
+
+func (f *failedStartsNow) FailedStarts(context.Context) ([]runtime.FailedStart, error) {
+	return *f.now.Load(), nil
+}
+
+// StartFailedStarts reads its list before it takes a service's lock. Another
+// process holds the lock meanwhile, starts the earner and the owner stops it
+// there: Docker no longer reports it as a failed start. The pass reads it
+// again under the lock and leaves it stopped.
+func TestAFailedStartStoppedElsewhereStaysStopped(t *testing.T) {
+	withStartRetryClock(t)
+	dir, st := newTestStoreInDir(t)
+	other, err := store.Open(dir)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.a.DeployRouted(timeout(t), "example", exampleCreds, p.proxy); err != nil {
-		t.Fatal(err)
+	t.Cleanup(func() { _ = other.Close() })
+	p := &failedStartsNow{failedStartProvider: &failedStartProvider{fakeProvider: &fakeProvider{}}}
+	listed := []runtime.FailedStart{{ID: "a", Name: "cashpilot-example", Slug: "example", Instance: 1, Error: goferError}}
+	p.now.Store(&listed)
+	m := NewManager(p, newTestCatalog(t), st)
+	elsewhere := NewManager(&fakeProvider{}, newTestCatalog(t), other)
+	release := sync.OnceFunc(mustLock(t, elsewhere, "example"))
+	t.Cleanup(release)
+	var started []string
+	done, waited := runWaiting(t, func() { started = m.StartFailedStarts(timeout(t)) })
+	if !waited() {
+		<-done
+		t.Fatalf("the pass did not wait for the service's lock; started %v", started)
 	}
-	checked := time.Now()
-	undo := breakLocks(t, p)
-	defer undo()
-	if err := p.a.Stop(timeout(t), "example"); !errors.Is(err, ErrSlugLock) {
-		t.Fatalf("Stop = %v, want ErrSlugLock", err)
-	}
-	if p.a.stops.since("example", checked) {
-		t.Fatal("a refused stop of a routed service recorded a stop")
+	none := []runtime.FailedStart{}
+	p.now.Store(&none) // started, then stopped by its owner, in the other process
+	release()
+	<-done
+	if len(started) != 0 || len(p.starts) != 0 {
+		t.Fatalf("started %v (starts %v): the stop the other process made was undone", started, p.starts)
 	}
 }

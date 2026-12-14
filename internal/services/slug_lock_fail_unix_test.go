@@ -190,3 +190,24 @@ func TestARefusedStopRecordsNoStop(t *testing.T) {
 		t.Fatal("the update did not deploy")
 	}
 }
+
+// The routed branch of Stop records the stop only once the lock is taken,
+// as the direct one does: a stop the lock refuses holds no restart back.
+func TestARefusedStopOfARoutedServiceRecordsNoStop(t *testing.T) {
+	p := newTwoProcesses(t)
+	if err := p.a.Remove(timeout(t), "example", false, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.a.DeployRouted(timeout(t), "example", exampleCreds, p.proxy); err != nil {
+		t.Fatal(err)
+	}
+	checked := time.Now()
+	undo := breakLocks(t, p)
+	defer undo()
+	if err := p.a.Stop(timeout(t), "example"); !errors.Is(err, ErrSlugLock) {
+		t.Fatalf("Stop = %v, want ErrSlugLock", err)
+	}
+	if p.a.stops.since("example", checked) {
+		t.Fatal("a refused stop of a routed service recorded a stop")
+	}
+}
