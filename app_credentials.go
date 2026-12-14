@@ -213,7 +213,5 @@ func (a *App) saveWorkerCredentials(slug string, values map[string]string) error
 		return err
 	}
 	lock.explicitSaves++
-	// Deployed on a worker: added again (store.MarkRemoved).
-	a.services.ClearRemovedMark(slug)
 	return nil
 }

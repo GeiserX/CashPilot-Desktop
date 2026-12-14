@@ -147,6 +147,10 @@ type App struct {
 	// a reap/delete landing mid-sequence could blank a confirmed device's key. Reap
 	// and manual delete take the same lock so they cannot interleave with a heartbeat.
 	fleetMu sync.Mutex
+	// fleetRemovedCopy tracks (deviceID, slug) pairs whose removal was just
+	// acknowledged by a worker, so an in-flight pre-removal heartbeat cannot
+	// resurrect the copy and cancel MarkRemoved. Guarded by fleetMu.
+	fleetRemovedCopy map[fleetCopyKey]bool
 	// workerDeployMu serializes live replacement checks and deploys, including
 	// shared identity checks across workers.
 	workerDeployMu sync.Mutex
@@ -505,6 +509,15 @@ type AppState struct {
 	// computed from starts and crashes and so scores a service that has earned nothing
 	// for a month at full marks. A service missing from this map has no verdict at all.
 	ProducerStates map[string]health.Report `json:"producerStates"`
+	// InUse lists the services this computer uses (servicesInUse), the one decision
+	// every renderer reads: a referral provider shows its signup only before use and
+	// its account links only after.
+	InUse []string `json:"inUse"`
+	// InUseUnknown lists the services an input could not decide, and
+	// InUseAllUnknown says a read every service depends on failed. Such a
+	// service shows no account link and no referral signup.
+	InUseUnknown    []string `json:"inUseUnknown"`
+	InUseAllUnknown bool     `json:"inUseAllUnknown"`
 	// ServiceDetails carries each collector's optional per-service JSON detail blob
 	// keyed by slug (e.g. the MystNodes per-node earnings breakdown). The frontend
 	// parses the raw JSON per service; the backend stores and forwards it opaquely.
@@ -801,8 +814,11 @@ func (a *App) GetAppState() (AppState, error) {
 	// Docker's status with the native runtime's part added (host_check.go), so the
 	// frontend can proceed, and say honestly what runs, on Docker OR native.
 	runtimeStatus := a.runtimeStatus(visible)
+	// One in-use read for every surface: the cards' links, the bell, and Money
+	// waiting with its fixed dates in the bell (eligibility).
+	snap := a.eligibility()
 	// Evaluated once: the Money waiting panel, and its fixed dates in the bell.
-	reminders := a.reminders()
+	reminders := a.reminders(snap)
 	return AppState{
 		Config:  a.cfg.Config(),
 		Runtime: runtimeStatus,
@@ -817,6 +833,9 @@ func (a *App) GetAppState() (AppState, error) {
 		Summary:          a.computeEarningsSummary(earnings),
 		Health:           a.store.HealthScores(7),
 		ProducerStates:   a.producerStates(deployments),
+		InUse:            snap.sorted(snap.inUse),
+		InUseUnknown:     snap.sorted(snap.unknown),
+		InUseAllUnknown:  snap.allUnknown,
 		ServiceDetails:   a.store.ListServiceDetails(),
 		Fleet:            a.fleetView(),
 		Pairing:          a.pairingStatus(),
@@ -1709,7 +1728,12 @@ func (a *App) AddFleetDevice(values map[string]string) (FleetState, error) {
 		kind = "worker"
 	}
 	services := splitList(values["services"])
-	_, err := a.store.UpsertFleetDevice(store.FleetDevice{
+	// Adding by hand an existing (kind, name) rewrites that row as offline. If it was
+	// online, its services stop counting as in use, so the window is told. The lock
+	// keeps a heartbeat from landing between the read and the write.
+	a.fleetMu.Lock()
+	before, known := a.fleetDeviceNamed(kind, name)
+	after, err := a.store.UpsertFleetDevice(store.FleetDevice{
 		Name:     name,
 		Kind:     kind,
 		Endpoint: strings.TrimSpace(values["endpoint"]),
@@ -1719,10 +1743,23 @@ func (a *App) AddFleetDevice(values map[string]string) (FleetState, error) {
 		Services: services,
 		LastSeen: "not connected yet",
 	})
+	a.fleetMu.Unlock()
 	if err != nil {
 		return FleetState{}, err
 	}
+	if known && !sameServiceSet(liveFleetServices(before), liveFleetServices(after)) {
+		announceDeployments(a)
+	}
 	return a.GetFleetState()
+}
+
+// liveFleetServices is what a device adds to the in-use set (eligibility): its
+// services while it is effectively online, and nothing otherwise.
+func liveFleetServices(d store.FleetDevice) []string {
+	if store.EffectiveFleetStatus(d.Status, d.LastSeen, fleetOfflineAfterFor(d.Kind)) != "online" {
+		return nil
+	}
+	return d.Services
 }
 
 func (a *App) RemoveFleetDevice(id int64) (FleetState, error) {
@@ -1738,6 +1775,8 @@ func (a *App) RemoveFleetDevice(id int64) (FleetState, error) {
 	if err != nil {
 		return FleetState{}, err
 	}
+	// Its copies went with it, and maybe the last copy of a service.
+	announceDeployments(a)
 	return a.GetFleetState()
 }
 
@@ -2342,13 +2381,24 @@ func (a *App) collectAll(ctx context.Context) {
 	// fleetReapAfter is deleted. a.store is non-nil here (guarded at entry) but keep the
 	// nil-guard defensively; a sweep failure must not abort the cycle — log it and
 	// continue, the next cycle simply retries.
-	if a.store != nil {
-		a.fleetMu.Lock()
-		_, _, err := a.store.SweepStaleFleetDevices(fleetOfflineAfter, fleetOfflineAfterMobile, fleetReapAfter)
-		a.fleetMu.Unlock()
-		if err != nil {
-			a.emitError("fleet", err)
-		}
+	a.sweepFleet()
+}
+
+// sweepFleet flips silent devices offline and reaps long-dead ones. Either one
+// changes which copies count (reminders read only online devices), so the window
+// is told; a sweep that changed nothing says nothing.
+func (a *App) sweepFleet() {
+	if a.store == nil {
+		return
+	}
+	a.fleetMu.Lock()
+	offlined, reaped, err := a.store.SweepStaleFleetDevices(fleetOfflineAfter, fleetOfflineAfterMobile, fleetReapAfter)
+	a.fleetMu.Unlock()
+	if err != nil {
+		a.emitError("fleet", err)
+	}
+	if offlined > 0 || reaped > 0 {
+		announceDeployments(a)
 	}
 }
 

@@ -23,6 +23,8 @@ import { setAppHooks } from "./app/hooks";
 import { chromePlatform, gatePage, maybeResetScroll, officialLogoMark, pageFoot, pageHead, requestScrollReset, root, topbar, updateRuntimeChrome, wireChrome, wireShellNav, withChrome } from "./app/shell";
 import { activeView, dockerChanged, setActiveView, setState, state, type View } from "./app/store";
 import { showErrorToast, showInfoToast } from "./app/toast";
+import { wireCopyText } from "./render/copy";
+import { wireOpenLinks } from "./render/open_links";
 import { createBoot } from "./render/boot";
 import { firstRunSteps, renderGateSteps, type Mode } from "./render/mode";
 import { firstRunScreen } from "./render/firstrun";
@@ -43,7 +45,7 @@ import { wireJoinForm } from "./app/join";
 import { renderCatalog } from "./screens/catalog";
 import { renderImport, renderImportIfShown } from "./screens/import";
 import { hideRevealedSeed, renderDashboard } from "./screens/dashboard";
-import { closeWizardDeployDrafts, dropNewWalletPhrase, openWizard, renderSetupWizard, resetWizardForNav, wizardPreflightDraws, wizardSelected, wizardStep, wizardSummaryServices } from "./screens/wizard";
+import { closeWizardDeployDrafts, dropNewWalletPhrase, openWizard, redrawWizardLinksAll, renderSetupWizard, resetWizardForNav, syncWizardDeviceLinks, wizardPreflightDraws, wizardSelected, wizardStep, wizardSummaryServices } from "./screens/wizard";
 let onboardingStep: "welcome" | "mode" | "join" | "providers" | "runtime" = "welcome";
 // The path the first run is on: "lead" (Run everything here), "follower" (Join my
 // CashPilot), or "" before the choice. It decides which steps the bar shows.
@@ -200,9 +202,25 @@ async function loadAppState(scope: "all" | "runtime" = "all") {
     next = await GetAppState();
   } catch (error) {
     if (completeRuntimeCheck(request)) setRuntimeReading(unknownRuntime, unknownRuntimeNotice);
+    // A full read follows a change (a save, a deploy, a removal) or a backend
+    // event: whatever was in use before may not be now. Unless a newer full read
+    // already landed, every service is unknown until the next read, so no
+    // provider link shows; an older read that lands later is dropped below.
+    if (scope === "all" && state && request > lastFullRead) {
+      lastFullRead = request;
+      // The reminder list comes from the same read: it is unknown too ("Could not check").
+      const reminders = state.reminders && !state.reminders.joined ? { ...state.reminders, unknown: true, items: [] } : state.reminders;
+      const current = { ...state, inUse: [], inUseUnknown: [], inUseAllUnknown: true, reminders };
+      setState(current);
+      if (current.config.firstRunComplete) updateRuntimeSurfaces(current);
+    }
     if (scope === "all") throw error;
     return;
   }
+
+  // A full read that started before the newest applied one carries nothing newer:
+  // its in-use read, reminders and release notice are older than what is shown.
+  if (scope === "all" && request < lastFullRead) return;
 
   const previous = state;
   let current: AppState;
@@ -216,13 +234,9 @@ async function loadAppState(scope: "all" | "runtime" = "all") {
   } else {
     return;
   }
-  // A runtime-only read says nothing about releases. Only a newer full
-  // snapshot can supersede this notice (for example after dismissal).
-  if (scope === "all") {
-    if (request < lastFullRead && previous) current.releaseNotice = previous.releaseNotice;
-    else lastFullRead = request;
-  }
+  if (scope === "all") lastFullRead = request;
   setState(current);
+  syncWizardDeviceLinks(current);
   // The caller draws the first screen and the transition out of onboarding.
   if (previous && (previous.config.firstRunComplete || !current.config.firstRunComplete)) updateRuntimeSurfaces(current);
 }
@@ -250,6 +264,7 @@ async function onBackendEvent() {
 
 function render() {
   if (!state) return;
+  drawnUseKey = useKey(state);
   // Whatever was on screen is replaced: a checklist there stops drawing.
   dockerGuide?.dispose();
   dockerGuide = null;
@@ -471,7 +486,7 @@ function renderModeStep() {
 // deploying. Skip and Continue both move on to the runtime; nothing is saved, so a
 // restart after the mode choice resumes at the runtime and never shows it again.
 function showProvidersStep(current: AppState) {
-  root.innerHTML = firstRunScreen("providers", {bar: gateBar(), path: firstRunPath, platform: chromePlatform, services: current.services});
+  root.innerHTML = firstRunScreen("providers", {bar: gateBar(), path: firstRunPath, platform: chromePlatform, services: current.services, inUse: current});
   wireChrome();
   wireShellNav(root);
   const next = () => {
@@ -519,12 +534,6 @@ function renderGuides(guides: InstallGuide[]) {
       ${(guide.notes || []).map((note) => `<small>${escapeHtml(note)}</small>`).join("")}
     </article>
   `).join("");
-  holder.querySelectorAll<HTMLButtonElement>("[data-url]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const url = button.dataset.url;
-      if (url) BrowserOpenURL(url);
-    });
-  });
 }
 
 
@@ -535,7 +544,18 @@ function setRuntimeReading(runtime: RuntimeStatus, notice: NotificationItem | nu
   updateRuntimeSurfaces(current);
 }
 
+// The in-use read the open view last drew its provider links from. A change (a
+// removal, a save, an unknown read) redraws every view that draws them.
+// render() sets it on every draw, so the first change after start redraws too.
+let drawnUseKey = "";
+
+function useKey(current: AppState): string {
+  return JSON.stringify([current.inUse ?? null, current.inUseUnknown || [], Boolean(current.inUseAllUnknown)]);
+}
+
 function updateRuntimeSurfaces(current: AppState) {
+  const linksChanged = drawnUseKey !== useKey(current);
+  drawnUseKey = useKey(current);
   const slot = document.querySelector("#runtime-card-slot");
   if (slot) {
     const card = runtimeCard(current.runtime);
@@ -549,6 +569,11 @@ function updateRuntimeSurfaces(current: AppState) {
     return;
   }
   updateRuntimeChrome(current);
+  if (linksChanged) {
+    if (activeView === "catalog") render();
+    else if (activeView === "import") renderImportIfShown();
+    else if (activeView === "wizard") redrawWizardLinksAll();
+  }
   // Import's Deploy, Fleet's proxied copies and Activity's sampling line follow Docker.
   if (dockerChanged(current.runtime)) {
     if (activeView === "import") renderImportIfShown();
@@ -588,6 +613,11 @@ function showView(view: View) {
   // started or stopped outside CashPilot since it was read, so read it again.
   if (view === "dashboard" || view === "import" || view === "fleet" || view === "activity") void refreshRuntimeSnapshot();
 }
+
+// Every [data-url] and [data-copy-text] button on any page, whoever drew it and
+// however late (a partial redraw included), works through these two listeners.
+wireOpenLinks(document, BrowserOpenURL);
+wireCopyText(document, (text) => navigator.clipboard.writeText(text), (error) => showErrorToast({scope: "clipboard", error: String(error)}));
 
 // The shell and the screens reach the router through these (app/hooks.ts).
 setAppHooks({

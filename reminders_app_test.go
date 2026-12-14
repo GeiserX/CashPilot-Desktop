@@ -1,9 +1,12 @@
 package main
 
 import (
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/collectors"
 	"github.com/GeiserX/CashPilot-Desktop/internal/config"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/obligations"
@@ -128,6 +131,7 @@ func TestRemindersForServicesAnOnlineWorkerRuns(t *testing.T) {
 	}
 
 	// The same worker online again: its service gets its reminder.
+	withTestReferralCatalog(t, app)
 	offline.Status = "online"
 	if _, err := app.store.UpsertFleetDevice(offline); err != nil {
 		t.Fatal(err)
@@ -140,8 +144,23 @@ func TestRemindersForServicesAnOnlineWorkerRuns(t *testing.T) {
 	for _, it := range view.Items {
 		slugs[it.Slug] = true
 	}
+	// A running MystNodes node is not on an account until its sign-in is saved
+	// (referral.account_fields), and its only reminder is an account claim.
+	if !slugs["grass"] || slugs["mysterium"] {
+		t.Fatalf("want grass alone while the node has no MystNodes account, got %+v", view.Items)
+	}
+	if err := app.store.SaveCredentials("mysterium", map[string]string{"MYSTNODES_EMAIL": "someone@example.test", "MYSTNODES_PASSWORD": "not-a-real-password"}); err != nil {
+		t.Fatal(err)
+	}
+	if view, err = app.GetReminders(); err != nil {
+		t.Fatal(err)
+	}
+	slugs = map[string]bool{}
+	for _, it := range view.Items {
+		slugs[it.Slug] = true
+	}
 	if !slugs["grass"] || !slugs["mysterium"] {
-		t.Fatalf("want grass and mysterium once both workers are online, got %+v", view.Items)
+		t.Fatalf("want grass and mysterium once the node's account is saved, got %+v", view.Items)
 	}
 }
 
@@ -182,7 +201,7 @@ func TestRemindersNeedACompleteCredentialSet(t *testing.T) {
 
 func inUse(t *testing.T, app *App, slug string) bool {
 	t.Helper()
-	facts, _, err := app.reminderFacts()
+	facts, _, err := app.reminderFacts(app.eligibility())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,16 +261,21 @@ func TestARemovedServiceIsNotInUseThroughItsCredentials(t *testing.T) {
 	}
 }
 
-// A worker deploy saves the service's credentials, so it re-adds it.
+// A worker deploy clears a stale removal mark, so it re-adds the service.
 func TestAWorkerDeployClearsTheRemovalMark(t *testing.T) {
-	app := newPayloadTestApp(t, nil)
-	if err := app.store.MarkRemoved("honeygain"); err != nil {
+	app := newLeadApp(t)
+	worker := newFakeDockerWorker(t)
+	enrolWorker(t, app, "garage", worker.srv.URL, nil)
+	if err := app.store.MarkRemoved("plain"); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.saveWorkerCredentials("honeygain", map[string]string{"HONEYGAIN_EMAIL": "someone@example.test", "HONEYGAIN_PASSWORD": "pw"}); err != nil {
+	if _, err := app.DeployToWorker("plain", WorkerDeployRequest{
+		WorkerID: workerID(t, app, "garage"),
+		Values:   map[string]string{"TOKEN": "tok-1"},
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if removed, err := app.store.RemovedSlugs(); err != nil || removed["honeygain"] {
+	if removed, err := app.store.RemovedSlugs(); err != nil || removed["plain"] {
 		t.Fatalf("deployed on a worker, still marked removed: %v, %v", removed, err)
 	}
 }
@@ -287,7 +311,7 @@ func TestRemindersAreUnknownWhenTheCredentialsCannotBeRead(t *testing.T) {
 	if _, err := rawDB(t, app.cfg.DataDir()).Exec(`DROP TABLE credentials`); err != nil {
 		t.Fatal(err)
 	}
-	if view := app.reminders(); !view.Unknown || len(view.Items) != 0 {
+	if view := app.reminders(app.eligibility()); !view.Unknown || len(view.Items) != 0 {
 		t.Fatalf("want Unknown, got %+v", view)
 	}
 }
@@ -297,7 +321,7 @@ func TestDeadlineInTheBellUntilDone(t *testing.T) {
 	app := newPayloadTestApp(t, []store.Deployment{grassDeployment()})
 	pinReminderDay(t, grassWarnDay)
 	i18n.SetLocale("en")
-	got := deadlineNotifications(app.reminders())
+	got := deadlineNotifications(app.reminders(app.eligibility()))
 	if len(got) != 1 || got[0].Reminder == nil || got[0].Reminder.Rule != "claim-stage2-usdc" || got[0].Level != "info" {
 		t.Fatalf("got %+v", got)
 	}
@@ -310,11 +334,11 @@ func TestDeadlineInTheBellUntilDone(t *testing.T) {
 	// The bell takes the panel's level: warn within 7 days, the last safe day
 	// included, and fail on the date itself, which says only that it may be closed.
 	pinReminderDay(t, time.Date(2027, 1, 21, 10, 0, 0, 0, time.Local))
-	if got := deadlineNotifications(app.reminders()); len(got) != 1 || got[0].Level != "warning" || got[0].Reminder.Stage != "d0" {
+	if got := deadlineNotifications(app.reminders(app.eligibility())); len(got) != 1 || got[0].Level != "warning" || got[0].Reminder.Stage != "d0" {
 		t.Fatalf("the last safe day: got %+v", got)
 	}
 	pinReminderDay(t, time.Date(2027, 1, 22, 10, 0, 0, 0, time.Local))
-	got = deadlineNotifications(app.reminders())
+	got = deadlineNotifications(app.reminders(app.eligibility()))
 	if len(got) != 1 || got[0].Level != "error" {
 		t.Fatalf("the date itself: got %+v", got)
 	}
@@ -325,7 +349,7 @@ func TestDeadlineInTheBellUntilDone(t *testing.T) {
 	if _, err := app.ReminderAction("grass", "claim-stage2-usdc", "done", "2027-01-22", 0); err != nil {
 		t.Fatal(err)
 	}
-	if got := deadlineNotifications(app.reminders()); len(got) != 0 {
+	if got := deadlineNotifications(app.reminders(app.eligibility())); len(got) != 0 {
 		t.Fatalf("Done did not clear the bell: %+v", got)
 	}
 }
@@ -485,5 +509,93 @@ func TestRemindersShowTheCatalogTextInTheUsersLanguage(t *testing.T) {
 	}
 	if it := view.Items[0]; it.Title != want.Title || it.Loss != want.Loss || it.How != want.How {
 		t.Fatalf("got %q / %q / %q, want %q / %q / %q", it.Title, it.Loss, it.How, want.Title, want.Loss, want.How)
+	}
+}
+
+// The renderers read the same decision as the reminders (AppState.InUse), so a
+// referral provider's card shows its signup again once the service is removed.
+func TestAppStateInUseFollowsDeployAndRemoval(t *testing.T) {
+	under := newAppUnderTest(t)
+	under.Providers.SetBalance("honeygain", 0)
+	app := under.App
+	shown := func() bool {
+		t.Helper()
+		state, err := app.GetAppState()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, slug := range state.InUse {
+			if slug == "honeygain" {
+				return true
+			}
+		}
+		return false
+	}
+	if shown() || inUse(t, app, "honeygain") {
+		t.Fatal("before the deploy: not in use")
+	}
+	creds := map[string]string{"HONEYGAIN_EMAIL": "someone@example.test", "HONEYGAIN_PASSWORD": "not-a-real-password"}
+	if _, err := app.DeployService("honeygain", creds, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !shown() || !inUse(t, app, "honeygain") {
+		t.Fatal("deployed: in use for the cards and the reminders")
+	}
+	if err := app.RemoveService("honeygain", false, false); err != nil {
+		t.Fatal(err)
+	}
+	if shown() || inUse(t, app, "honeygain") {
+		t.Fatal("removed with no balance: not in use for the cards and the reminders")
+	}
+}
+
+// A MystNodes node runs before anyone claims it on mystnodes.com, so a deploy
+// alone does not put it on an account: until the account sign-in its catalog
+// names (referral.account_fields) is saved, it is not in use and its card keeps
+// the referral signup. The web does the same (_off_account).
+func TestANodeIsInUseOnlyOnceItsAccountIsSaved(t *testing.T) {
+	under := newAppUnderTest(t)
+	app := under.App
+	withTestReferralCatalog(t, app)
+	if _, err := app.DeployService("mysterium", map[string]string{"UI_ADDRESS": "127.0.0.1"}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	state, err := app.GetAppState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(state.InUse, "mysterium") || inUse(t, app, "mysterium") {
+		t.Fatal("deployed with the MystNodes account empty: in use, so the signup is gone")
+	}
+	account := map[string]string{"MYSTNODES_EMAIL": "someone@example.test", "MYSTNODES_PASSWORD": "not-a-real-password"}
+	if err := app.SaveCredentials("mysterium", account); err != nil {
+		t.Fatal(err)
+	}
+	if state, err = app.GetAppState(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(state.InUse, "mysterium") || !inUse(t, app, "mysterium") {
+		t.Fatal("deployed with the MystNodes account saved: not in use")
+	}
+}
+
+// A misspelt account_fields name could never be saved, and its card would keep
+// the signup for ever: every name must resolve to a required collector field.
+func TestEveryAccountFieldIsARequiredCollectorField(t *testing.T) {
+	cat, err := catalog.LoadEmbedded(serviceFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marked := 0
+	for _, svc := range cat.List() {
+		for _, name := range svc.Referral.AccountFields {
+			marked++
+			if collectors.AccountFieldKey(svc.Slug, name) == "" {
+				t.Errorf("%s: account_fields %q matches no required collector field", svc.Slug, name)
+			}
+		}
+	}
+	if marked == 0 {
+		t.Fatal("no service names account_fields")
 	}
 }

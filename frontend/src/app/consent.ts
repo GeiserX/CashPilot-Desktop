@@ -1,6 +1,5 @@
 // Session consent: the Accept and Withdraw buttons of every screen that shows
 // them, behind one queue, so answers reach Go in order.
-import { BrowserOpenURL } from "../../wailsjs/runtime/runtime";
 import { AcceptSessionRisk, RevokeSessionRisk } from "../../wailsjs/go/main/App";
 import { t } from "../render/i18n";
 import { renderSessionConsentCard, renderSessionSlot } from "../render/session";
@@ -48,11 +47,6 @@ function applySessionConsents(consents: Record<string, SessionConsent> | null, s
   if (slot && service) {
     slot.innerHTML = renderSessionSlot(service, consents?.[slug]);
     wireSessionConsent(slot);
-    slot.querySelectorAll<HTMLButtonElement>("[data-url]").forEach((button) => {
-      button.addEventListener("click", () => {
-        if (button.dataset.url) BrowserOpenURL(button.dataset.url);
-      });
-    });
   }
   const card = document.querySelector<HTMLElement>("[data-session-consent-card]");
   if (card) {

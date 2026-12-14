@@ -4,6 +4,7 @@
 //
 // Pure: returns HTML.
 
+import type { UseSnapshot } from "./domain.js";
 import { gatePage, type WindowPlatform } from "./chrome.js"; // .js so the emitted ESM resolves in Node
 import { ht } from "./i18n.js";
 import { firstRunSteps, renderGateSteps, renderJoinForm, renderModeChoice, renderWelcome, type Mode } from "./mode.js";
@@ -20,6 +21,8 @@ export interface FirstRunView {
   platform: WindowPlatform;
   /** The catalog, for the sign-up step's list of providers. */
   services?: Service[] | null;
+  /** The backend's in-use read (AppState): a referral provider in use, or unknown, offers no signup. */
+  inUse?: UseSnapshot | string[] | null;
 }
 
 /** One first-run screen, as main.ts draws it. */
@@ -40,7 +43,7 @@ export function firstRunScreen(screen: FirstRunScreen, view: FirstRunView): stri
   if (screen === "providers") {
     return gatePage(view.bar, `
     ${steps}
-    ${renderProvidersStep(view.services)}
+    ${renderProvidersStep(view.services, view.inUse)}
   `, { wide: true, platform: view.platform });
   }
   return gatePage(view.bar, `

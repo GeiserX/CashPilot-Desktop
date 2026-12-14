@@ -97,6 +97,7 @@ export function renderDashboard(current: AppState) {
     drift: current.drift,
     driftDeploys,
     producerStates: current.producerStates,
+    inUse: current,
     isolation: current.isolation,
   }).concat(stallItems(current.stalls)), current.reminders);
 
@@ -139,7 +140,7 @@ export function renderDashboard(current: AppState) {
         ${renderAttention(attention, upCount, containers.length, completedDriftDeploys)}
         ${renderStallServerNote(current.stallsServer)}
 
-        ${renderReminders(current.reminders)}
+        ${renderReminders(current.reminders, current.services, current)}
 
         ${renderStateBackups(current.stateBackups)}
 

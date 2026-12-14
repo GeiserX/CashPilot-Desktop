@@ -239,6 +239,147 @@ func TestALeadDeploysToItsWorkerWithTheWorkersOwnKey(t *testing.T) {
 	}
 }
 
+// Finding 8: a successful worker deploy with blank form values (using saved
+// credentials) must clear a stale removal mark, so once the worker goes offline
+// the saved credentials still count and signup links do not come back.
+func TestWorkerDeployWithBlankValuesClearsRemovedMark(t *testing.T) {
+	app := newLeadApp(t)
+	worker := newFakeDockerWorker(t)
+	enrolWorker(t, app, "garage", worker.srv.URL, nil)
+	if err := app.store.SaveCredentials("plain", map[string]string{"TOKEN": "stored-token"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.store.MarkRemoved("plain"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.DeployToWorker("plain", WorkerDeployRequest{
+		WorkerID: workerID(t, app, "garage"),
+		Values:   map[string]string{"TOKEN": "", "DEVICE_NAME": ""},
+	}); err != nil {
+		t.Fatalf("DeployToWorker: %v", err)
+	}
+	removed, err := app.store.RemovedSlugs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if removed["plain"] {
+		t.Fatal("DeployToWorker with blank values left a stale removal mark")
+	}
+	// Mark the worker offline: saved credentials must keep the service in use.
+	if _, err := app.store.UpsertFleetDevice(store.FleetDevice{Name: "garage", Kind: "worker", Status: "offline"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := stateOf(t, app.eligibility(), "plain"); got != "in use" {
+		t.Fatalf("after worker goes offline: want in use from saved credentials, got %s", got)
+	}
+}
+
+// Review 6335081975 (4916574667): DeployToWorker calls ClearRemovedMark once
+// regardless of whether credentials changed, and surfaces a clear failure as a
+// warning while preserving the successful worker deploy.
+func TestDeployToWorkerWarnsWhenClearRemovedMarkFails(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		values map[string]string
+	}{
+		{"blank values", map[string]string{"TOKEN": "", "DEVICE_NAME": ""}},
+		{"new values", map[string]string{"TOKEN": "fresh-tok", "DEVICE_NAME": "box-1"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := newLeadApp(t)
+			worker := newFakeDockerWorker(t)
+			enrolWorker(t, app, "garage", worker.srv.URL, nil)
+			if err := app.store.SaveCredentials("plain", map[string]string{"TOKEN": "saved-tok"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := app.store.MarkRemoved("plain"); err != nil {
+				t.Fatal(err)
+			}
+			db := rawDB(t, app.cfg.DataDir())
+			if _, err := db.Exec(`DROP TABLE removed_services`); err != nil {
+				t.Fatal(err)
+			}
+			res, err := app.DeployToWorker("plain", WorkerDeployRequest{
+				WorkerID: workerID(t, app, "garage"),
+				Values:   tc.values,
+			})
+			if err != nil {
+				t.Fatalf("DeployToWorker must succeed despite clear failure, got err: %v", err)
+			}
+			if res.ContainerID == "" {
+				t.Fatalf("want deployed ContainerID, got %+v", res)
+			}
+			if res.CredentialWarning == "" {
+				t.Fatalf("want cleanup warning on failed ClearRemovedMark, got %+v", res)
+			}
+			var n int
+			if err := db.QueryRow(`SELECT COUNT(*) FROM runtime_events WHERE slug = 'plain' AND event = 'remove_mark_error'`).Scan(&n); err != nil || n != 1 {
+				t.Fatalf("want exactly 1 remove_mark_error event (called once), got %d, %v", n, err)
+			}
+		})
+	}
+}
+
+// Review 6335081975 (4916574696): an acknowledged DeployToWorker to worker B
+// must count in copiesLeft before B sends its next heartbeat, so removing from A
+// does not mark the service removed.
+func TestAcknowledgedWorkerDeployCountsBeforeFirstHeartbeat(t *testing.T) {
+	app := newLeadApp(t)
+	workerA := newFakeDockerWorker(t)
+	workerB := newFakeDockerWorker(t)
+	enrolWorker(t, app, "alpha", workerA.srv.URL, []map[string]any{{"slug": "plain", "status": "running", "instance": 1}})
+	enrolWorker(t, app, "beta", workerB.srv.URL, nil)
+	if err := app.store.SaveCredentials("plain", map[string]string{"TOKEN": "t"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.DeployToWorker("plain", WorkerDeployRequest{WorkerID: workerID(t, app, "beta")}); err != nil {
+		t.Fatalf("DeployToWorker beta: %v", err)
+	}
+	if _, err := app.CommandWorkerCopy(workerID(t, app, "alpha"), "plain", "remove", 1); err != nil {
+		t.Fatalf("CommandWorkerCopy remove alpha: %v", err)
+	}
+	if removed, err := app.store.RemovedSlugs(); err != nil || removed["plain"] {
+		t.Fatalf("beta's acknowledged deploy must prevent MarkRemoved before beta's next heartbeat: removed=%v err=%v", removed, err)
+	}
+}
+
+// Review 6335081975 (4916574682): a pre-removal heartbeat still listing a removed
+// copy on worker A must not resurrect that copy and cancel MarkRemoved when worker
+// B's copy is removed.
+func TestPreRemovalHeartbeatDoesNotCancelRemovalMark(t *testing.T) {
+	app := newLeadApp(t)
+	workerA := newFakeDockerWorker(t)
+	workerB := newFakeDockerWorker(t)
+	keyA := enrolWorker(t, app, "alpha", workerA.srv.URL, []map[string]any{{"slug": "plain", "status": "running", "instance": 1}})
+	enrolWorker(t, app, "beta", workerB.srv.URL, []map[string]any{{"slug": "plain", "status": "running", "instance": 1}})
+	if err := app.store.SaveCredentials("plain", map[string]string{"TOKEN": "t"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.CommandWorkerCopy(workerID(t, app, "alpha"), "plain", "remove", 1); err != nil {
+		t.Fatalf("remove alpha: %v", err)
+	}
+	// Pre-removal heartbeat from alpha arrives late, still listing "plain".
+	raw, _ := json.Marshal(map[string]any{
+		"name":       "alpha",
+		"url":        workerA.srv.URL,
+		"containers": []map[string]any{{"slug": "plain", "status": "running", "instance": 1}},
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/workers/heartbeat", strings.NewReader(string(raw)))
+	req.Header.Set("Authorization", "Bearer "+keyA)
+	rec := httptest.NewRecorder()
+	app.handleWorkerHeartbeat(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("stale heartbeat alpha: %d", rec.Code)
+	}
+	// Now remove the last real copy on beta.
+	if _, err := app.CommandWorkerCopy(workerID(t, app, "beta"), "plain", "remove", 1); err != nil {
+		t.Fatalf("remove beta: %v", err)
+	}
+	if removed, err := app.store.RemovedSlugs(); err != nil || !removed["plain"] {
+		t.Fatalf("pre-removal heartbeat from alpha must not cancel MarkRemoved: removed=%v err=%v", removed, err)
+	}
+}
+
 func jsonID(id int64) string {
 	raw, _ := json.Marshal(id)
 	return string(raw)

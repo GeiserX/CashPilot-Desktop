@@ -419,7 +419,8 @@ const wipterSvc = service({
 });
 const wipterFields = { wipter: [{ key: "WIPTER_EMAIL", label: "Wipter email", description: "Account email", required: true }] };
 const guideUrl = 'data-url="https://geiserx.github.io/CashPilot/guides/wipter/"';
-const unasked = renderWizardServiceSetup(wipterSvc, wipterFields, "devbox");
+// Not in use (false, the last argument): its signup shows. No read at all shows none.
+const unasked = renderWizardServiceSetup(wipterSvc, wipterFields, "devbox", null, null, null, null, null, undefined, undefined, false, null, null, undefined, null, false);
 check("RULE 7: the card shows the disclosure inside its session slot", unasked.includes('data-session-slot="wipter"') && unasked.includes('data-session-disclosure="wipter"'), unasked);
 check("RULE 7: with no consent the install tip is hidden", !unasked.includes("Install this provider's native app"), unasked);
 check("RULE 7: with no consent the setup guide is hidden", !unasked.includes(guideUrl), unasked);

@@ -78,3 +78,45 @@ func TestTheReportFollowsTheCommands(t *testing.T) {
 	step("c", 1, "running", []FleetContainer{{"a", "running", 1, true}, {"b", "running", 1, true}, {"c", "running", 1, true}})
 	step("a", 1, "", []FleetContainer{{"b", "running", 1, true}, {"c", "running", 1, true}})
 }
+
+// Finding 7: DropFleetService must be atomic against an interleaved heartbeat so a
+// service added by the heartbeat between read and write is not lost.
+func TestDropFleetServiceAtomicWithInterleavedHeartbeat(t *testing.T) {
+	st := openTestStore(t)
+	dev, err := st.UpsertFleetHeartbeat(FleetDevice{
+		Name:     "box",
+		Kind:     "worker",
+		Services: []string{"honeygain", "grass"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	interleaved := false
+	st.dropFleetServiceAfterReadHook = func() {
+		if interleaved {
+			return
+		}
+		interleaved = true
+		if _, err := st.UpsertFleetHeartbeat(FleetDevice{
+			Name:     "box",
+			Kind:     "worker",
+			Services: []string{"grass", "earnapp"},
+		}); err != nil {
+			t.Errorf("interleaved heartbeat failed: %v", err)
+		}
+	}
+	if err := st.DropFleetService(dev.ID, "honeygain"); err != nil {
+		t.Fatalf("DropFleetService: %v", err)
+	}
+	devices, err := st.FleetDevices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(devices) != 1 {
+		t.Fatalf("want 1 device, got %d", len(devices))
+	}
+	want := []string{"grass", "earnapp"}
+	if !reflect.DeepEqual(devices[0].Services, want) {
+		t.Fatalf("services after interleaved heartbeat: got %v, want %v", devices[0].Services, want)
+	}
+}

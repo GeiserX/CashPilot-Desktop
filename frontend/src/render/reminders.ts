@@ -10,9 +10,10 @@
 // Pure: takes plain state, returns HTML.
 
 import { citationLink } from "./citation.js";
-import type { NotificationItem, ReminderItem, RemindersView } from "../wails";
+import type { NotificationItem, ReminderItem, RemindersView, Service } from "../wails";
 import type { AttentionItem } from "./attention.js";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
+import { accountLink, type InUse, type UseSnapshot, useStateOf } from "./domain.js";
 import { ht, intlLocale, raw, t } from "./i18n.js";
 
 /** A reminder action's tag, or "" for one this file does not know. */
@@ -110,7 +111,7 @@ function rulesLink(item: ReminderItem): string {
  * the line. The same buttons are drawn twice, once per width; CSS shows one set
  * (.mw-wide / .mw-overflow). Same row as the web app's Money waiting.
  */
-function reminderRow(item: ReminderItem): string {
+function reminderRow(item: ReminderItem, service: Service | null, inUse: InUse): string {
   const cash = item.kind === "cash-out";
   let tag = actionTag(item.action) || t("reminders.tag.act");
   if (cash) tag = t("reminders.tag.cashOut");
@@ -145,7 +146,10 @@ function reminderRow(item: ReminderItem): string {
   const noSnooze = pastDue ? ht("reminders.tooLate") : ht("reminders.tooClose");
 
   const bar: string[] = [];
-  if (item.url) bar.push(`<span class="mw-c-open"><button class="btn btn-primary btn-sm" data-url="${escapeHtml(item.url)}">${ht("reminders.open", { name: item.name })}</button></span>`);
+  // The provider's page is an account link: a referral provider's shows only while
+  // the current read says it is in use, whatever the reminder list says (accountLink).
+  const open = item.url ? accountLink(service, item.url, inUse) : "";
+  if (open) bar.push(`<span class="mw-c-open"><button class="btn btn-primary btn-sm" data-url="${escapeHtml(open)}">${ht("reminders.open", { name: item.name })}</button></span>`);
   if (item.canDone) {
     const label = item.stage === "recheck" ? t("reminders.arrivedButton") : cash || item.action === "withdraw" ? t("reminders.requested") : t("reminders.done");
     bar.push(`<span class="mw-c-answer">${button("done", item, label, ` data-occurrence="${escapeHtml(item.occurrence)}"`)}</span>`);
@@ -170,8 +174,12 @@ function reminderRow(item: ReminderItem): string {
     </div>`;
 }
 
-/** The whole panel, or "" when there is nothing to show. */
-export function renderReminders(view: RemindersView | null | undefined): string {
+/**
+ * The whole panel, or "" when there is nothing to show. services and inUse (the
+ * AppState) decide each row's Open button, as on every other surface: a referral
+ * provider's page shows only while it is surely in use; no read is unknown.
+ */
+export function renderReminders(view: RemindersView | null | undefined, services?: Service[] | null, inUse?: UseSnapshot | null): string {
   if (!view) return "";
   if (view.joined) {
     return `
@@ -201,7 +209,7 @@ export function renderReminders(view: RemindersView | null | undefined): string 
     <section class="attention money-waiting" aria-labelledby="money-waiting-title">${head(items.length ? ` <span class="count">${items.length}</span>` : "")}
       <p class="mw-intro">${ht("reminders.intro")}</p>
       ${items.length ? `<p class="mw-scope" id="money-waiting-scope">${ht("reminders.scope")}</p>` : ""}
-      ${items.length ? `<div class="attn-list">${items.map(reminderRow).join("")}</div>` : ""}
+      ${items.length ? `<div class="attn-list">${items.map((item) => reminderRow(item, (services || []).find((s) => s.slug === item.slug) || null, useStateOf(inUse, item.slug))).join("")}</div>` : ""}
       ${foot}
     </section>`;
 }

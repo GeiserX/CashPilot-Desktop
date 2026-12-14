@@ -16,6 +16,49 @@ export function hasReferralLink(service: Pick<Service, "referral">): boolean {
   return Boolean((service.referral?.code || "").trim() && (service.referral?.signupUrl || "").trim());
 }
 
+/**
+ * Which links to a provider a surface may show. A provider with a referral link is
+ * in one of three states that never mix, decided by the backend from one read per
+ * AppState (Go App.eligibility; AppState.inUse, inUseUnknown, inUseAllUnknown):
+ *   false (not in use): its referral signup link only (signupLink);
+ *   true (in use):      its account links only (accountLink: cashout.dashboardUrl,
+ *                       dailyReward.url, deviceLink.url, supportUrl, a reminder's
+ *                       page), and no signup;
+ *   null (unknown, an input could not be read): no provider link at all.
+ * A provider without a referral link shows both. scripts/referral_links_check.mjs
+ * renders every surface in every state and checks the links and the visible text.
+ */
+export type InUse = boolean | null;
+
+/** The backend's in-use read as AppState carries it, or a plain list of the slugs in use. */
+export interface UseSnapshot {
+  inUse?: string[] | null;
+  inUseUnknown?: string[] | null;
+  inUseAllUnknown?: boolean | null;
+}
+
+/** One slug's state in a snapshot: true, false, or null when it is unknown or there is no read. */
+export function useStateOf(snapshot: UseSnapshot | string[] | null | undefined, slug: string): InUse {
+  if (!snapshot) return null;
+  const snap: UseSnapshot = Array.isArray(snapshot) ? { inUse: snapshot } : snapshot;
+  // A snapshot with no list (an AppState without the field, or null) is no read.
+  if (!Array.isArray(snap.inUse)) return null;
+  if (snap.inUse.includes(slug)) return true;
+  if (snap.inUseAllUnknown || (snap.inUseUnknown || []).includes(slug)) return null;
+  return false;
+}
+
+export function signupLink(service: Pick<Service, "referral" | "website">, inUse: InUse): string {
+  if (hasReferralLink(service)) return inUse === false ? service.referral.signupUrl.trim() : "";
+  return (service.referral?.signupUrl || "").trim() || (service.website || "").trim();
+}
+
+/** An account link, or "" for a referral provider not surely in use (see signupLink). */
+export function accountLink(service: Pick<Service, "referral"> | null | undefined, url: string | undefined | null, inUse: InUse): string {
+  const link = String(url || "").trim();
+  return service && hasReferralLink(service) && inUse !== true ? "" : link;
+}
+
 /** The lower-case host of an https link, or "" when it is not https, has no host, or is an IP address. */
 export function httpsHost(raw: string | undefined | null): string {
   const link = String(raw || "");

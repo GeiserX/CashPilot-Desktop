@@ -544,6 +544,12 @@ export interface AppState {
   // nothing for a month at full marks. A slug missing from this map has no
   // verdict -- which is not the same claim as a verdict of "fine".
   producerStates: Record<string, ProducerReport> | null;
+  // The services this computer uses (Go servicesInUse), the one decision every
+  // renderer reads: a referral provider shows its signup only before use and its
+  // account links only after. Missing (no read) is unknown: no provider link.
+  inUse?: string[] | null;
+  inUseUnknown?: string[] | null;
+  inUseAllUnknown?: boolean | null;
   earnings: EarningsRecord[] | null;
   guides: InstallGuide[];
   notifications: NotificationItem[];

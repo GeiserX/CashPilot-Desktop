@@ -41,11 +41,12 @@ type Store struct {
 	retentionWarning string
 
 	// Test-only overrides (zero values use production defaults).
-	purgeBudget          time.Duration
-	writeRetryBudget     time.Duration
-	purgeNow             func() time.Time
-	purgeAfterDeleteHook func(ctx context.Context, conn *sql.Conn, deletedIDs *[]int64) error
-	scrubAfterReadHook   func()
+	purgeBudget                   time.Duration
+	writeRetryBudget              time.Duration
+	purgeNow                      func() time.Time
+	purgeAfterDeleteHook          func(ctx context.Context, conn *sql.Conn, deletedIDs *[]int64) error
+	scrubAfterReadHook            func()
+	dropFleetServiceAfterReadHook func()
 }
 
 type Deployment struct {

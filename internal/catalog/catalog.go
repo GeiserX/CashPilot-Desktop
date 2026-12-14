@@ -180,6 +180,17 @@ type Referral struct {
 	// SignupURL "Visit", never "Create account" or "Sign up". nil means an account
 	// is needed.
 	Account *bool `json:"account" yaml:"account"`
+	// AccountFields names the collector credentials that put a running node on
+	// its account (MystNodes: email, password). The node runs before anyone
+	// claims it, so until every one is saved the service is not in use and its
+	// card keeps the referral signup (App.servicesInUse). Each name matches the
+	// collector field whose key ends in "_<NAME>" (collectors.AccountFieldKey).
+	AccountFields []string `json:"-" yaml:"account_fields"`
+	// AccountGroup names the services that run on one provider account (Kryptex:
+	// one kryptex.com account, its email the pool username of every coin). When
+	// one of them is in use, all are (App.eligibility), so none shows the
+	// referral signup. Empty: the service's own account.
+	AccountGroup string `json:"-" yaml:"account_group"`
 	// Referrer and Referee state the split when the code is a setting rather than
 	// a signup bonus (unMineable's "#code" after the worker name). Parsed for
 	// parity and never sent to the frontend: the web UI shows only Bonus, and the
@@ -1043,6 +1054,13 @@ func LoadEmbedded(fsys fs.FS) (*Catalog, error) {
 }
 
 // List is every catalog entry, then the user's custom services.
+// HasReferralLink reports whether svc has a referral link: a code and the signup
+// URL that carries it. Such a provider shows its signup only before use and its
+// account links only after (frontend render/domain.ts hasReferralLink).
+func HasReferralLink(svc Service) bool {
+	return strings.TrimSpace(svc.Referral.Code) != "" && strings.TrimSpace(svc.Referral.SignupURL) != ""
+}
+
 func (c *Catalog) List() []Service {
 	out := make([]Service, len(c.services))
 	copy(out, c.services)

@@ -1,13 +1,14 @@
 // Settings > Import: read another tool's configuration, show what it would add,
 // save it, and deploy what it found.
 import { ApplyImport, DeployAdminStep, DeployService, DeployServiceWithAdminApproval, GetCredentials, PreflightService, PreviewImport } from "../../wailsjs/go/main/App";
-import { askDeployConsent } from "../app/deploy_consent";
+import { askDeployConsent, isConsentPanelActive } from "../app/deploy_consent";
 import { loadAppState } from "../app/hooks";
 import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireChrome, wireShellNav, withChrome } from "../app/shell";
 import { activeView, drewDocker, state } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { cancelledText, deployErrorText, type DeployFeedback, runCheckedDeploy } from "../render/deploy_consent";
-import { deviceLinkText } from "../render/details";
+import { deviceLinkText, deviceLinkValues } from "../render/details";
+import { useStateOf } from "../render/domain";
 import { serviceFormFields } from "../render/fields";
 import { ht, t } from "../render/i18n";
 import { IMPORT_MAX_BYTES, IMPORT_MAX_FILES, importChoices, importFilesProblem, renderImportInput, renderImportPreview, renderImportSaved } from "../render/importer";
@@ -29,9 +30,16 @@ let importResult: ImportResult | null = null;
 let importDeployed: string[] = [];
 
 // The device-link step of each deployed import, shown under it (slug -> text).
-let importLinks: Record<string, string> = {};
+// The device step's inputs per deployed slug; the step itself is drawn from the
+// current state on every draw (deviceLinkText), so a removal takes it away.
+let importLinks: Record<string, Record<string, string>> = {};
 
 let importDeploys: Record<string, DeployFeedback> = {};
+
+// The importDeploys generation that owns each active consent panel, so a new
+// Apply (which replaces importDeploys) drops the old panel instead of
+// reconnecting it, while eligibility-only redraws keep it.
+const importConsentOwner = new WeakMap<HTMLElement, Record<string, DeployFeedback>>();
 
 let importDeploying = new Set<string>();
 
@@ -44,13 +52,14 @@ let renderedImportPreview: ImportPreview | null = null;
 
 // The import page: the files go to PreviewImport for a dry run, the ticked rows to
 // ApplyImport, and each saved service deploys through the normal DeployService.
-type ImportForm = { picks: [string, boolean][]; extras: [string, string][]; paste: string };
+type ImportForm = { picks: [string, boolean][]; extras: [string, string][]; paste: string; fileInput: HTMLInputElement | null };
 
 function readImportForm(): ImportForm {
   return {
     picks: Array.from(document.querySelectorAll<HTMLInputElement>(".import-pick")).map((el) => [el.dataset.importSlug || "", el.checked]),
     extras: Array.from(document.querySelectorAll<HTMLInputElement>(".import-extra")).map((el) => [`${el.dataset.importSlug}|${el.dataset.importKey}`, el.value]),
     paste: document.querySelector<HTMLTextAreaElement>("#import-paste")?.value || "",
+    fileInput: document.querySelector<HTMLInputElement>("#import-files"),
   };
 }
 
@@ -67,6 +76,10 @@ function restoreImportForm(form: ImportForm) {
   });
   const paste = document.querySelector<HTMLTextAreaElement>("#import-paste");
   if (paste && form.paste) paste.value = form.paste;
+  if (form.fileInput && form.fileInput.files?.length) {
+    const fresh = document.querySelector<HTMLInputElement>("#import-files");
+    if (fresh) fresh.replaceWith(form.fileInput);
+  }
 }
 
 export function renderImportIfShown() {
@@ -86,6 +99,12 @@ function importWaitsForDocker(current: AppState): Record<string, string> {
 
 export function renderImport(current: AppState) {
   const keep = renderedImportPreview === importPreview ? readImportForm() : null;
+  const activeConsents = new Map<string, HTMLElement>();
+  for (const panel of root.querySelectorAll<HTMLElement>("[data-import-deploy-panel]")) {
+    if (isConsentPanelActive(panel) && importConsentOwner.get(panel) === importDeploys) {
+      activeConsents.set(panel.dataset.importDeployPanel || "", panel);
+    }
+  }
   drewDocker(current.runtime);
   root.innerHTML = withChrome(`
     <div class="app-layout">
@@ -95,12 +114,16 @@ export function renderImport(current: AppState) {
           ${pageHead(t("main.import.title"), `<button class="compact-btn" data-view="settings">${ht("main.import.backToSettings")}</button>`)}
           ${renderImportInput(importSource)}
           ${importPreview ? renderImportPreview(importPreview) : ""}
-          ${importResult && importResult.saved.length ? renderImportSaved(importResult, importPreview, importDeployed, importLinks, importDeploys, importWaitsForDocker(current), current.services || []) : ""}
+          ${importResult && importResult.saved.length ? renderImportSaved(importResult, importPreview, importDeployed, importLinkTexts(current), importDeploys, importWaitsForDocker(current), current.services || []) : ""}
         </main>
         ${pageFoot()}
       </div>
     </div>
   `);
+  for (const [slug, panel] of activeConsents) {
+    const fresh = root.querySelector<HTMLElement>(`[data-import-deploy-panel="${CSS.escape(slug)}"]`);
+    if (fresh) fresh.replaceWith(panel);
+  }
   renderedImportPreview = importPreview;
   if (keep) restoreImportForm(keep);
   wireChrome();
@@ -196,14 +219,21 @@ async function runImportApply() {
   try {
     importResult = await ApplyImport({ ...importRequest, slugs, extra });
     importDeployed = [];
-    await loadAppState();
     importLinks = {};
     importDeploys = {};
+    await loadAppState();
     showInfoToast({ scope: "import", message: t("main.import.saved", {n: importResult.saved.length}) });
     renderImportIfShown();
   } catch (error) {
     showErrorToast({ scope: "import", error: String(error) });
   }
+}
+
+function importLinkTexts(current: AppState): Record<string, string> {
+  return Object.fromEntries(Object.entries(importLinks).map(([slug, values]) => [slug, deviceLinkText(
+    current.services?.find((service) => service.slug === slug), values,
+    current.addedDevices?.[slug] || "", current.retryingDevices?.[slug] || "", useStateOf(current, slug),
+  )]).filter(([, text]) => text));
 }
 
 async function runImportDeploy(slug: string) {
@@ -232,7 +262,12 @@ async function runImportDeploy(slug: string) {
         return confirm(report?.summary ? `${message}\n\n${report.summary}` : message);
       },
       adminStep: () => DeployAdminStep(slug),
-      askConsent: (step) => askDeployConsent(document.querySelector(`[data-import-deploy-panel="${CSS.escape(slug)}"]`), name, step),
+      askConsent: (step) => {
+        if (statuses !== importDeploys) return Promise.resolve(false);
+        const panel = document.querySelector<HTMLElement>(`[data-import-deploy-panel="${CSS.escape(slug)}"]`);
+        if (panel) importConsentOwner.set(panel, statuses);
+        return askDeployConsent(panel, name, step);
+      },
       say: (kind, text) => setFeedback({ kind, text }),
       deploy: async (approval) => {
         if (approval) await DeployServiceWithAdminApproval(slug, {}, null, null, false, approval);
@@ -251,9 +286,9 @@ async function runImportDeploy(slug: string) {
     if (outcome.kind !== "done" || outcome.answer.kind !== "ok" || statuses !== importDeploys) return;
     await loadAppState().catch(() => {});
     const creds = await GetCredentials(slug).catch(() => null);
-    const link = deviceLinkText(state?.services?.find((service) => service.slug === slug), creds?.values || {}, state?.addedDevices?.[slug] || "", state?.retryingDevices?.[slug] || "");
-    if (link && statuses === importDeploys) {
-      importLinks = { ...importLinks, [slug]: link };
+    const values = deviceLinkValues(state?.services?.find((service) => service.slug === slug), creds?.values || {});
+    if (Object.keys(values).length && statuses === importDeploys) {
+      importLinks = { ...importLinks, [slug]: values };
       renderImportIfShown();
     }
   } catch (error) {

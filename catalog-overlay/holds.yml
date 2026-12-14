@@ -4,4 +4,12 @@
 # when the web file changes, the sync stops. Then either the web fix
 # merged (drop the hold) or the web changed something else (rebuild the held file
 # on the new web file and update web_sha256). See README.md, "Holds".
-holds: {}
+holds:
+  services/bandwidth/mysterium.yml:
+    web_sha256: 7778710043953cc5c72013f4e6d88982b0a0a7c90bd9c72ffbe2d50d0681d0fb
+    pr: https://github.com/GeiserX/CashPilot/pull/1431
+    why: >
+      A MystNodes node runs before it is on an account: the user claims it on
+      mystnodes.com later. referral.account_fields keeps the referral signup on
+      the card until the MystNodes sign-in is saved. Without it, a deployed node
+      counts as in use and the claim happens with no referral code.

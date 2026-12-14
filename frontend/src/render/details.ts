@@ -28,7 +28,7 @@
 import type { Payout, Service } from "../wails";
 import { coinAmount, escapeHtml, miningBalancePrecision } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { stripHtml } from "./fields.js";
-import { hasReferralLink, httpsHost, registrableDomain } from "./domain.js";
+import { accountLink, hasReferralLink, httpsHost, type InUse, registrableDomain, signupLink } from "./domain.js";
 import { ht, t } from "./i18n.js";
 
 // Moved to domain.ts so the catalog text reader can use them without an import cycle.
@@ -43,6 +43,15 @@ export type Fact = { label: string; value: string };
 export type Balance = { amount: number; currency: string };
 
 /**
+ * The owner catalog prose expands its addresses for. Prose shows in every state, so
+ * a referral provider's names no address: its signup is drawn by the signup
+ * section, and only while not in use (fields.ts does the same for field help).
+ */
+function proseOwner(service: Service): Service | null {
+  return hasReferralLink(service) ? null : service;
+}
+
+/**
  * The sentence that says where this provider's credentials live.
  *
  * The catalog writes it with links in it, for a web page that inserts it as markup.
@@ -52,7 +61,7 @@ export type Balance = { amount: number; currency: string };
  * hint is better than a card with an empty grey box.
  */
 export function credentialHint(service: Service): string {
-  const hint = stripHtml(service.collector?.credentialHint || "", service).trim();
+  const hint = stripHtml(service.collector?.credentialHint || "", proseOwner(service)).trim();
   if (!hint) return "";
   return `<p class="tip credential-hint">${escapeHtml(hint)}</p>`;
 }
@@ -148,7 +157,7 @@ export function disclosureFacts(service: Service): Fact[] {
 }
 
 function text(value: string | undefined | null, service: Service): string {
-  return stripHtml(String(value || ""), service).trim() || UNKNOWN;
+  return stripHtml(String(value || ""), proseOwner(service)).trim() || UNKNOWN;
 }
 
 /**
@@ -164,8 +173,9 @@ function text(value: string | undefined | null, service: Service): string {
  * relay that needs only a wallet) gets "Visit site" instead: "Create account" sent
  * people looking for an account form that does not exist. The web app does the same.
  */
-export function signupButton(service: Service, label = t("details.createAccount")): string {
-  const url = (service.referral?.signupUrl || "").trim() || (service.website || "").trim();
+export function signupButton(service: Service, inUse: InUse, label = t("details.createAccount")): string {
+  // In use, a referral provider shows no signup at all (signupLink).
+  const url = signupLink(service, inUse);
   if (!url) return "";
   const text = hasAccount(service) ? label : t("details.visitSite");
   return `<button class="primary" data-url="${escapeHtml(url)}">${escapeHtml(text)}</button>`;
@@ -188,8 +198,9 @@ export function hasAccount(service: Pick<Service, "referral">): boolean {
  * referral.code_entry is then the code to type, shown first with a Copy button, so
  * a user who signs up from here still credits the referral.
  */
-export function referralNote(service: Service): string {
-  if (!hasReferralLink(service)) return "";
+export function referralNote(service: Service, inUse: InUse): string {
+  // The note goes with the signup button: none once the service is in use.
+  if (!hasReferralLink(service) || !signupLink(service, inUse)) return "";
   // The new user's bonus first, when the catalog records one: it is the reason to use the link.
   const referee = (service.referral.bonus?.referee || "").trim();
   const bonus = referee ? `${ht("details.bonus", { bonus: referee })} ` : "";
@@ -219,18 +230,32 @@ export function codeEntryCopy(service: Pick<Service, "name" | "referral">, label
  * short "added" note when the deploy added the device itself (addedId). The web app
  * shows the same step (app.js _showDeviceLink).
  */
-export function deviceLinkText(service: Service | undefined, values: Record<string, string>, addedId = "", retryingId = ""): string {
+export function deviceLinkText(service: Service | undefined, values: Record<string, string>, addedId: string, retryingId: string, inUse: InUse): string {
   const link = service?.deviceLink;
   const id = (values[link?.idEnv || ""] || "").trim();
-  if (!link || !id) return "";
+  // The step is an account action: it shows only while the current state says the
+  // service is in use. A removal or an unknown read takes it away (accountLink).
+  if (!link || !id || inUse !== true) return "";
   // The deploy added it through the provider's API (ProxyRack with its API key).
   if (addedId === id) return [t("details.addedToAccount"), id].join("\n");
-  const url = (link.url || "").replace(/\$\{(\w+)\}/g, (_, key: string) => encodeURIComponent((values[key] || "").trim()));
+  const url = accountLink(service, link.url, inUse).replace(/\$\{(\w+)\}/g, (_, key: string) => encodeURIComponent((values[key] || "").trim()));
   // The provider did not know the new device yet; the app keeps trying to add it.
   const retrying = retryingId === id
     ? t("details.retryingLink")
     : "";
   return [t("details.linkDevice"), retrying || link.steps.trim(), id, url].filter(Boolean).join("\n");
+}
+
+/**
+ * The values the device step reads (its id and the keys its URL names), so a
+ * screen can keep them to redraw the step from the current state. Nothing else of
+ * the deploy form is kept, so no secret outlives the request.
+ */
+export function deviceLinkValues(service: Service | undefined, values: Record<string, string>): Record<string, string> {
+  const link = service?.deviceLink;
+  if (!link) return {};
+  const keys = new Set([link.idEnv, ...[...link.url.matchAll(/\$\{(\w+)\}/g)].map((match) => match[1])]);
+  return Object.fromEntries([...keys].filter((key) => key && values[key] !== undefined).map((key) => [key, values[key]]));
 }
 
 /**
@@ -290,19 +315,20 @@ function dailyRewardWhere(claim: string | undefined): string {
  * page. "" when the provider has none or nobody checked. Desktop has no claim
  * adapters: it never claims for the user, and says so.
  */
-export function dailyRewardBlock(service: Service): string {
+export function dailyRewardBlock(service: Service, inUse: InUse = null): string {
   const reward = service.dailyReward;
-  const what = stripHtml(reward?.what || "", service).trim();
+  const what = stripHtml(reward?.what || "", proseOwner(service)).trim();
   if (!reward?.exists || !what) return "";
   const facts: Fact[] = [];
   const often = dailyRewardWindow(service);
   if (often) facts.push({ label: t("details.dailyRewardOften"), value: often });
   const where = dailyRewardWhere(reward.claim);
   if (where) facts.push({ label: t("details.dailyRewardWhere"), value: where });
-  const how = stripHtml(reward.how || "", service).trim();
+  const how = stripHtml(reward.how || "", proseOwner(service)).trim();
   if (how) facts.push({ label: t("details.dailyRewardHow"), value: how });
-  // A provider with a referral link offers only that link, so no claim page beside it.
-  const url = hasReferralLink(service) ? "" : dailyRewardUrl(service);
+  // Before the service is in use, a provider with a referral link offers only
+  // that link, so no claim page beside it (accountLink).
+  const url = accountLink(service, dailyRewardUrl(service), inUse);
   return `
     <div class="detail-block daily-reward" data-daily-reward="${escapeHtml(service.slug)}">
       ${factList(t("details.dailyReward"), facts, what)}
@@ -330,11 +356,11 @@ export function renderPayoutFacts(service: Service, balance?: Balance | null): s
 }
 
 /** Payout and disclosure together, as they appear under a service's setup card. */
-export function serviceFacts(service: Service, balance?: Balance | null): string {
+export function serviceFacts(service: Service, balance?: Balance | null, inUse: InUse = null): string {
   return `
     <div class="service-details">
       <div class="detail-block" data-payout-facts>${renderPayoutFacts(service, balance)}</div>
-      ${dailyRewardBlock(service)}
+      ${dailyRewardBlock(service, inUse)}
       <div class="detail-block">${factList(t("details.withYourMachine"), disclosureFacts(service))}</div>
       <div class="detail-block payout-ledger" data-payouts-slug="${escapeHtml(service.slug)}">${payoutLedger(service, undefined)}</div>
     </div>

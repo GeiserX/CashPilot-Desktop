@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -317,6 +318,15 @@ func (a *App) handleWorkerHeartbeat(w http.ResponseWriter, r *http.Request) {
 
 // recordWorkerHeartbeat writes an error and returns nil if the heartbeat cannot be accepted.
 func (a *App) recordWorkerHeartbeat(w http.ResponseWriter, body workerHeartbeat, kind, name, token string) map[string]any {
+	// A heartbeat that brings a device online or changes its services changes which
+	// copies count, so the window reads the state again; a repeat says nothing.
+	// Deferred before the lock, so it runs after the unlock.
+	changed := false
+	defer func() {
+		if changed {
+			announceDeployments(a)
+		}
+	}()
 	// Serialize the read(FleetDeviceKeyState) -> classify -> upsert -> set/confirm
 	// sequence: it is not one DB transaction, so without this lock two concurrent or
 	// retried heartbeats for the same device could both enroll and race the key write
@@ -340,6 +350,25 @@ func (a *App) recordWorkerHeartbeat(w http.ResponseWriter, body workerHeartbeat,
 		return nil
 	}
 
+	before, known := a.fleetDeviceNamed(kind, name)
+	services := heartbeatServices(body)
+	var report store.FleetReport
+	if kind != "mobile" {
+		report = heartbeatReport(body)
+	}
+	if known && len(a.fleetRemovedCopy) > 0 {
+		suppressed := map[string]bool{}
+		for key := range a.fleetRemovedCopy {
+			if key.deviceID == before.ID {
+				suppressed[key.slug] = true
+				delete(a.fleetRemovedCopy, key)
+			}
+		}
+		if len(suppressed) > 0 {
+			services = slices.DeleteFunc(services, func(slug string) bool { return suppressed[slug] })
+			report.Containers = slices.DeleteFunc(report.Containers, func(c store.FleetContainer) bool { return suppressed[c.Slug] })
+		}
+	}
 	device, err := a.store.UpsertFleetHeartbeat(store.FleetDevice{
 		Name:     name,
 		Kind:     kind,
@@ -347,7 +376,7 @@ func (a *App) recordWorkerHeartbeat(w http.ResponseWriter, body workerHeartbeat,
 		OS:       body.SystemInfo.OS,
 		Arch:     body.SystemInfo.Arch,
 		Status:   "online",
-		Services: heartbeatServices(body),
+		Services: services,
 		LastSeen: time.Now().UTC().Format(time.RFC3339),
 		// Only a public IPv4 is kept, as the web dashboard does: a phone on mobile
 		// data reports its carrier's address, which moves with it.
@@ -358,11 +387,16 @@ func (a *App) recordWorkerHeartbeat(w http.ResponseWriter, body workerHeartbeat,
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not record heartbeat"})
 		return nil
 	}
+	// Compare with the status the window last drew, the EFFECTIVE one: a worker stored
+	// "online" but silent past its threshold already counts as offline there
+	// (eligibility), so its heartbeat brings it back even before the sweep flips the row.
+	wasStatus := store.EffectiveFleetStatus(before.Status, before.LastSeen, fleetOfflineAfterFor(before.Kind))
+	changed = !known || wasStatus != device.Status || !sameServiceSet(before.Services, device.Services)
 
 	if kind != "mobile" {
 		// What a lead's commands read: the copies and what the worker can do. A
 		// failed write costs the commands one heartbeat, not the heartbeat.
-		if err := a.store.SetFleetReport(kind, name, heartbeatReport(body)); err != nil {
+		if err := a.store.SetFleetReport(kind, name, report); err != nil {
 			a.emitError("fleet-heartbeat", err)
 		}
 	}
@@ -598,4 +632,29 @@ func firstLANAddress() string {
 		}
 	}
 	return ""
+}
+
+// fleetDeviceNamed is the stored device of kind and name before a heartbeat; known
+// is false when there is none or the list could not be read (then the heartbeat
+// counts as a change).
+func (a *App) fleetDeviceNamed(kind, name string) (store.FleetDevice, bool) {
+	devices, err := a.store.FleetDevices()
+	if err != nil {
+		return store.FleetDevice{}, false
+	}
+	for _, d := range devices {
+		if d.Kind == kind && d.Name == name {
+			return d, true
+		}
+	}
+	return store.FleetDevice{}, false
+}
+
+// sameServiceSet reports whether two service lists hold the same slugs, in any order.
+func sameServiceSet(a, b []string) bool {
+	x := append([]string(nil), a...)
+	y := append([]string(nil), b...)
+	slices.Sort(x)
+	slices.Sort(y)
+	return slices.Equal(slices.Compact(x), slices.Compact(y))
 }
