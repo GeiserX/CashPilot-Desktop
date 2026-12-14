@@ -74,6 +74,7 @@ func TestDeleteProxiedCopiesOfRemovesOnlyThatService(t *testing.T) {
 // Every proxied-copy store writer refuses a zero, wrong-slug, or released token
 // with slughold.ErrNotHeld and leaves every row untouched.
 func TestProxiedCopyWritersRefuseInvalidHeldSlug(t *testing.T) {
+	slughold.ReturnRefusalsForTest(t)
 	s, err := Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

@@ -173,9 +173,23 @@ func Verify(h HeldSlug, slug string) error {
 	return nil
 }
 
+// returnRefusals counts the tests that asked, with ReturnRefusalsForTest, for
+// a refusal as an error instead of a panic.
+var returnRefusals atomic.Int32
+
+// ReturnRefusalsForTest makes Check and Verify return their refusal as an
+// error, the way the app gets it, until tb ends. It is for a test of a
+// refusal itself: that the change is refused and nothing is written. Every
+// other test keeps the panic, so a change that forgets its lock fails loudly.
+func ReturnRefusalsForTest(tb testing.TB) {
+	tb.Helper()
+	returnRefusals.Add(1)
+	tb.Cleanup(func() { returnRefusals.Add(-1) })
+}
+
 func refuse(slug, why string) error {
 	err := fmt.Errorf("%s: %w: %s", slug, ErrNotHeld, why)
-	if testing.Testing() {
+	if testing.Testing() && returnRefusals.Load() == 0 {
 		panic(err)
 	}
 	return err
