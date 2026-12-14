@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -882,5 +883,109 @@ func TestARedeployOfASavedRangeWiderThanTheCapIsRefusedNotCut(t *testing.T) {
 	}
 	if got, _ := st.GetCredentials("node"); got["UDP_PORTS"] != "23000:23999" {
 		t.Fatalf("saved settings = %v, want them unchanged", got)
+	}
+}
+
+// blockingCollector is a channel-controlled collectorRegistry for testing
+// post-deploy cancellation and drain without sleeps.
+type blockingCollector struct {
+	started   chan struct{}
+	cancelled chan struct{}
+	release   chan struct{}
+	calls     atomic.Int32
+}
+
+func (b *blockingCollector) Supports(string) bool { return true }
+
+func (b *blockingCollector) CollectSaved(ctx context.Context, slug string, _ map[string]string) (store.EarningsRecord, error) {
+	if b.calls.Add(1) == 1 {
+		close(b.started)
+		<-ctx.Done()
+		close(b.cancelled)
+		<-b.release
+	}
+	return store.EarningsRecord{Platform: slug, Balance: 1, Currency: "USD"}, nil
+}
+
+// TestStopPostDeployCancelsAndDrains proves that stopPostDeploy cancels an
+// in-flight post-deploy balance fetch, blocks until the collector returns, and
+// rejects any post-deploy fetch started after stop. All synchronization uses
+// channels (no sleeps).
+func TestStopPostDeployCancelsAndDrains(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	collector := &blockingCollector{
+		started:   make(chan struct{}),
+		cancelled: make(chan struct{}),
+		release:   make(chan struct{}),
+	}
+	var releaseOnce sync.Once
+	releaseCollector := func() { releaseOnce.Do(func() { close(collector.release) }) }
+	defer releaseCollector()
+
+	app := &App{
+		ctx:        context.Background(),
+		store:      st,
+		collectors: collector,
+	}
+
+	// Start a post-deploy collection and wait until the collector is running.
+	app.startPostDeployCollect("honeygain")
+	select {
+	case <-collector.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for post-deploy collector to start")
+	}
+
+	// Call stopPostDeploy in a goroutine and assert it cancels the collector's context.
+	stopDone := make(chan struct{})
+	go func() {
+		app.stopPostDeploy()
+		close(stopDone)
+	}()
+
+	select {
+	case <-collector.cancelled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for stopPostDeploy to cancel the collector context")
+	}
+
+	// While the collector is held on release, stopPostDeploy must not return.
+	// Yielding with Gosched lets a broken stopPostDeploy (without Wait) reach
+	// close(stopDone), whereas a working stopPostDeploy is parked on postDeployWG.Wait
+	// and cannot close stopDone until release is closed.
+	for range 100 {
+		select {
+		case <-stopDone:
+			t.Fatal("stopPostDeploy returned while the in-flight collector was still running")
+		default:
+			goruntime.Gosched()
+		}
+	}
+	select {
+	case <-stopDone:
+		t.Fatal("stopPostDeploy returned while the in-flight collector was still running")
+	default:
+	}
+
+	// Release the collector and assert stopPostDeploy now finishes.
+	releaseCollector()
+	select {
+	case <-stopDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for stopPostDeploy to return after collector exited")
+	}
+
+	// Starting a new post-deploy collection after stop must be rejected without
+	// invoking the collector. Calling stopPostDeploy again drains any mistakenly
+	// spawned goroutine before asserting the call count.
+	app.startPostDeployCollect("honeygain")
+	app.stopPostDeploy()
+	if got := collector.calls.Load(); got != 1 {
+		t.Fatalf("collector was called %d times, want 1 (post-stop start must be rejected)", got)
 	}
 }
