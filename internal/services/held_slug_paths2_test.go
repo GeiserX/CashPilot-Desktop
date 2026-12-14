@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
@@ -86,5 +87,33 @@ func TestStartFailedStartsLeavesWhatItMayNotStart(t *testing.T) {
 	h3 := heldExample(t, m3)
 	if err := m3.retryFailedStart(context.Background(), h3, fs, m3.providerForSlug("example"), func() { t.Fatal("tried with no lister") }); !errors.Is(err, errNoLongerFailed) {
 		t.Fatalf("a runtime that lists no failed starts = %v", err)
+	}
+}
+
+// RestartStuckCopy refuses a copy number no copy has, and one whose lock its
+// context gave up on, before any restart.
+func TestRestartStuckCopyRefusals(t *testing.T) {
+	m, p := newFailedStartRig(t)
+	if err := m.RestartStuckCopy(context.Background(), "example", 1, 0, time.Now(), "stuck"); err == nil {
+		t.Fatal("copy 1 is the service, not a copy")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := m.RestartStuckCopy(ctx, "example", 2, 0, time.Now(), "stuck"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("an ended context = %v", err)
+	}
+	if len(p.starts) != 0 {
+		t.Fatalf("starts = %v", p.starts)
+	}
+}
+
+// DeleteProxy keeps a proxy a copy still runs through.
+func TestDeleteProxyKeepsAProxyInUse(t *testing.T) {
+	m, _, st, id, _ := tripSetup(t, "")
+	if err := m.DeleteProxy(id); err == nil {
+		t.Fatal("a proxy in use was deleted")
+	}
+	if _, found, _ := st.GetProxy(id); !found {
+		t.Fatal("the proxy is gone")
 	}
 }
