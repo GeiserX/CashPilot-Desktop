@@ -141,11 +141,11 @@ func (m *Manager) HoldDirect(ctx context.Context) []string {
 		if u.Instance > 1 {
 			name = fmt.Sprintf("%s-%d", u.Slug, u.Instance)
 		}
-		h, release, ok := m.tryLockSlug(u.Slug)
+		hctx, h, release, ok := m.tryLockWithin(ctx, u.Slug)
 		if !ok {
 			continue
 		}
-		err := m.holdDirect(ctx, h, u.Slug, u.Instance)
+		err := m.holdDirect(hctx, h, u.Slug, u.Instance)
 		release()
 		if err != nil {
 			m.store.RecordEvent(u.Slug, "stop_error", err.Error())

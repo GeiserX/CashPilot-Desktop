@@ -93,12 +93,12 @@ func (m *Manager) RestartStuck(ctx context.Context, slug string, listedAt time.T
 		return err
 	}
 	defer releaseStops()
-	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
+	hctx, h, releaseLock, lockErr := m.lockWithin(ctx, slug)
 	if lockErr != nil {
 		return lockErr
 	}
 	defer releaseLock()
-	return m.restartStuck(ctx, h, slug, listedAt, reason)
+	return m.restartStuck(hctx, h, slug, listedAt, reason)
 }
 
 // restartStuck is RestartStuck under slug's lock. The checks run here, so a
@@ -204,12 +204,12 @@ func (m *Manager) CopyLogsMatching(ctx context.Context, slug string, instance in
 // wait, per copy.
 func (m *Manager) RestartStuckCopy(ctx context.Context, slug string, instance int, proxyID int64, listedAt time.Time, reason string) error {
 	if proxyID > 0 {
-		h, releaseLock, lockErr := m.lockSlug(ctx, slug)
+		hctx, h, releaseLock, lockErr := m.lockWithin(ctx, slug)
 		if lockErr != nil {
 			return lockErr
 		}
 		defer releaseLock()
-		return m.restartStuckProxied(ctx, h, slug, proxyID, reason)
+		return m.restartStuckProxied(hctx, h, slug, proxyID, reason)
 	}
 	if _, err := m.copier(slug, instance); err != nil {
 		return err
@@ -220,12 +220,12 @@ func (m *Manager) RestartStuckCopy(ctx context.Context, slug string, instance in
 		return err
 	}
 	defer releaseStops()
-	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
+	hctx, h, releaseLock, lockErr := m.lockWithin(ctx, slug)
 	if lockErr != nil {
 		return lockErr
 	}
 	defer releaseLock()
-	return m.restartStuckCopy(ctx, h, slug, instance, listedAt, reason)
+	return m.restartStuckCopy(hctx, h, slug, instance, listedAt, reason)
 }
 
 // restartStuckCopy is RestartStuckCopy of copy instance under slug's lock,

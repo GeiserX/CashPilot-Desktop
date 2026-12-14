@@ -326,9 +326,9 @@ func TestACapStopTheRuntimeNeverAnswersEndsAtItsBound(t *testing.T) {
 	old := detectOwnIP
 	detectOwnIP = func(context.Context) string { return "192.0.2.1" }
 	t.Cleanup(func() { detectOwnIP = old })
-	prev := tickBound
-	tickBound = func(int) time.Duration { return 100 * time.Millisecond }
-	t.Cleanup(func() { tickBound = prev })
+	prev := autoBound
+	autoBound = func(int) time.Duration { return 100 * time.Millisecond }
+	t.Cleanup(func() { autoBound = prev })
 	st := newTestStore(t)
 	fake := newFakeProxyProvider()
 	m := NewManager(hungStops{fake}, newTestCatalog(t), st)
@@ -355,6 +355,80 @@ func TestACapStopTheRuntimeNeverAnswersEndsAtItsBound(t *testing.T) {
 	_, release, ok := m.tryLockSlug("example")
 	if !ok {
 		t.Fatal("the service's lock is still held after the tick")
+	}
+	release()
+}
+
+// hungStarts is a fakeProxyProvider whose starts the runtime never answers:
+// each waits for its context.
+// Until hang is set, it starts as the fake does.
+type hungStarts struct {
+	*fakeProxyProvider
+	hang *bool
+}
+
+func (f hungStarts) StartProxied(ctx context.Context, h slughold.HeldSlug, slug string, id int64, timeout int, spec runtime.ProxySpec, ownIP string, unlessTripped bool) (runtime.Exit, error) {
+	if !*f.hang {
+		return f.fakeProxyProvider.StartProxied(ctx, h, slug, id, timeout, spec, ownIP, unlessTripped)
+	}
+	<-ctx.Done()
+	return runtime.Exit{}, ctx.Err()
+}
+
+// On its reset day the tick starts the copies the cap stopped, each under its
+// service's lock (releaseCapped, without waiting for the lock). A start the
+// runtime never answers ends at the bound the lock came with, though the
+// tick has no deadline, and the lock is free again.
+func TestTheResetDaysStartEndsAtTheLocksBound(t *testing.T) {
+	old := detectOwnIP
+	detectOwnIP = func(context.Context) string { return "192.0.2.1" }
+	t.Cleanup(func() { detectOwnIP = old })
+	st := newTestStore(t)
+	fake := newFakeProxyProvider()
+	hang := false
+	m := NewManager(hungStarts{fake, &hang}, newTestCatalog(t), st)
+	ctx := context.Background()
+	deployExample(t, st)
+	view, err := m.SaveProxy(ctx, 0, map[string]string{"name": "Gate", "kind": "socks5", "host": "203.0.113.50", "port": "7000", "cap_gb": "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.DeployProxied(ctx, "example", view.ID); err != nil {
+		t.Fatal(err)
+	}
+	fake.rx[key("example", view.ID)] = 950_000_000
+	if crossed, err := m.ProxyTick(ctx); err != nil || len(crossed) != 1 {
+		t.Fatalf("crossing the cap: %v %v", crossed, err)
+	}
+	if r := record(t, st, view.ID); !r.StoppedByCap {
+		t.Fatalf("the cap did not mark the copy: %+v", r)
+	}
+	prev := autoBound
+	autoBound = func(int) time.Duration { return 100 * time.Millisecond }
+	t.Cleanup(func() { autoBound = prev })
+	m.proxy.proxyMu.Lock()
+	d, s, err := m.loadProxy(view.ID)
+	if err == nil {
+		err = m.saveState(view.ID, proxies.ResetState(s, proxyNow().UTC()))
+	}
+	m.proxy.proxyMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hang = true
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = m.releaseCapped(ctx, view.ID, d, false)
+	}()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the reset day's start still holds the service's lock on a start the runtime never answers")
+	}
+	_, release, ok := m.tryLockSlug("example")
+	if !ok {
+		t.Fatal("the service's lock is still held after the reset day's start")
 	}
 	release()
 }

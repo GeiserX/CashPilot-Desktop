@@ -901,15 +901,15 @@ var ErrDeploymentSuperseded = errors.New("the deployment was removed, or deploye
 // ErrNotOnEngine, and its row stays. A ref with no address goes as the
 // Remove button does, on a client of whatever engine Desktop resolves.
 func (m *Manager) RemoveOnEngine(ctx context.Context, slug string, ref allow.EngineRef, gen string) error {
-	h, releaseLock, lockErr := m.lockUnlessHeld(ctx, slug)
+	hctx, h, releaseLock, lockErr := m.lockUnlessHeld(ctx, slug)
 	if lockErr != nil {
 		return lockErr
 	}
 	defer releaseLock()
 	if ref.Addr == "" {
-		return m.remove(ctx, h, slug, false, false, gen, nil)
+		return m.remove(hctx, h, slug, false, false, gen, nil)
 	}
-	return m.remove(ctx, h, slug, false, false, gen, &ref)
+	return m.remove(hctx, h, slug, false, false, gen, &ref)
 }
 
 // ErrNotOnEngine is a removal on one engine (RemoveOnEngine) of a service
@@ -1315,7 +1315,8 @@ func (m *Manager) Refresh(ctx context.Context) ([]store.Deployment, error) {
 		if slug == "" || busy[slug] || releases[slug] != nil {
 			return
 		}
-		if h, release, ok := m.tryLockSlug(slug); ok {
+		// The reads under these locks end with refreshTimeout (readCtx).
+		if _, h, release, ok := m.tryLockWithin(ctx, slug); ok {
 			held[slug], releases[slug] = h, release
 		} else {
 			busy[slug] = true

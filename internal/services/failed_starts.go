@@ -111,11 +111,11 @@ func (m *Manager) StartFailedStarts(ctx context.Context) []string {
 		m.failedStarts.mu.Lock()
 		m.failedStarts.triedAt[f.ID] = startRetryNow()
 		m.failedStarts.mu.Unlock()
-		h, release, err := m.lockSlug(ctx, f.Slug)
+		hctx, h, release, err := m.lockWithin(ctx, f.Slug)
 		if err != nil {
 			continue
 		}
-		err = m.retryFailedStart(ctx, h, f, reporter[f.ID])
+		err = m.retryFailedStart(hctx, h, f, reporter[f.ID])
 		release()
 		// A refusal or a second failure is already recorded as start_error.
 		if err != nil {

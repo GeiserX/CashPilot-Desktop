@@ -763,7 +763,7 @@ func (m *Manager) releaseCapped(ctx context.Context, id int64, d proxies.Definit
 		if !c.StoppedByCap || c.Tripped {
 			continue
 		}
-		h, release, lockErr := m.lockOrTrySlug(ctx, c.Slug, wait)
+		hctx, h, release, lockErr := m.lockOrTryWithin(ctx, c.Slug, wait)
 		if errors.Is(lockErr, errSlugBusy) {
 			continue
 		}
@@ -771,7 +771,7 @@ func (m *Manager) releaseCapped(ctx context.Context, id int64, d proxies.Definit
 			m.store.RecordEvent(c.Slug, "proxied_start_error", lockErr.Error())
 			continue
 		}
-		err := m.releaseCappedCopy(ctx, h, p, id, c.Slug, ownIP)
+		err := m.releaseCappedCopy(hctx, h, p, id, c.Slug, ownIP)
 		release()
 		if errors.Is(err, errNotCapStopped) {
 			continue
@@ -1048,24 +1048,13 @@ var tickBeforeHold = func(change, slug string) {}
 
 // tickHold is tryLockSlug for one of the proxy tick's changes, which never
 // waits for a lock: a service another change holds is left to the next pass.
-// The change runs with the context it returns, which tickBound bounds: the
+// The change runs with the context it returns, which autoBound bounds: the
 // runtime's calls have no deadline of their own, and every change of the
 // service in every Desktop process waits for this lock. release also ends
 // that context.
 func (m *Manager) tickHold(ctx context.Context, change, slug string) (context.Context, HeldSlug, func(), bool) {
 	tickBeforeHold(change, slug)
-	h, release, ok := m.tryLockSlug(slug)
-	if !ok {
-		return ctx, h, nil, false
-	}
-	ctx, cancel := context.WithTimeout(ctx, tickBound(m.stopTimeout(slug)))
-	return ctx, h, func() { cancel(); release() }, true
-}
-
-// tickBound is how long one tick change may hold its service's lock: two
-// minutes beyond the service's stop grace of graceSeconds.
-var tickBound = func(graceSeconds int) time.Duration {
-	return 2*time.Minute + time.Duration(graceSeconds)*time.Second
+	return m.tryLockWithin(ctx, slug)
 }
 
 // copyNow is slug's copy through one proxy as it is now, read under slug's
