@@ -84,3 +84,63 @@ func TestRecoveryDockerCallsCountAgainstTheBudget(t *testing.T) {
 		t.Fatalf("put back = %v, want pending left for the next start", got)
 	}
 }
+
+// An image update that did not finish its check left the old container set
+// aside, and the recovery's budget ends while the old container gets its name
+// back. Once renamed, nothing is set aside for a later pass to find, so the
+// rename and the start that follows run on their own bound: the old container
+// runs again instead of staying stopped under its name.
+func TestAnUndoneUpdateStartsTheOldContainerWhenTheBudgetEndsAtTheRename(t *testing.T) {
+	docker, p, _ := rollbackDaemon(t)
+	svc := plainEarner()
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+		t.Fatalf("deploy: %v", err)
+	}
+	node := containerName(svc.Slug)
+	docker.SetState(node, "exited")
+	docker.Rename(node, node+setAsideSuffix)
+	cli, err := dockerClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// The budget ends while the daemon renames it.
+	docker.BeforeCall("POST /containers/"+node+setAsideSuffix+"/rename", cancel)
+	if _, err := recoverSetAside(ctx, cli, node, true); err != nil {
+		t.Fatalf("recoverSetAside: %v", err)
+	}
+	c, ok := docker.Container(node)
+	if !ok {
+		t.Fatalf("nothing holds %s: %v", node, docker.Names())
+	}
+	if c.State != "running" {
+		t.Fatalf("the old container is %s under its name, want running: a later pass no longer finds it set aside", c.State)
+	}
+}
+
+// A deploy that holds the fence's reconcile lock on a hung daemon does not
+// hold the recovery past its budget: the wait for that lock ends with it.
+func TestRecoveryWaitsForTheReconcileLockWithinItsBudget(t *testing.T) {
+	_, p, put := twoLeftovers(t)
+	setSetAsideBudget(t, 100*time.Millisecond)
+	p.fence.reconcileMu.Lock() // a fence-gated deploy in progress
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		p.RecoverSetAside(context.Background())
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		p.fence.reconcileMu.Unlock()
+		<-done
+		t.Fatal("the recovery still waits for the reconcile lock after its budget")
+	}
+	p.fence.reconcileMu.Unlock()
+	if got := put(); got["orderly"] || got["pending"] {
+		t.Fatalf("put back = %v, want both left for a later pass", got)
+	}
+}

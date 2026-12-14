@@ -456,7 +456,9 @@ func (p *DockerProvider) Deploy(ctx context.Context, h slughold.HeldSlug, spec D
 	if svc.Docker.FenceGated {
 		// From the fence check to the start: a reconcile that turns isolation off
 		// in between would reduce the fence under a node about to start.
-		p.fence.reconcileMu.Lock()
+		if err := p.fence.reconcileMu.LockCtx(ctx); err != nil {
+			return ContainerInfo{}, err
+		}
 		defer p.fence.reconcileMu.Unlock()
 	}
 	fenced := ""
@@ -815,7 +817,9 @@ func (p *DockerProvider) Stop(ctx context.Context, h slughold.HeldSlug, slug str
 		// CashPilot starts a fence-gated node itself, so the stop is recorded first or
 		// the next check would start it again. Under the reconcile lock, so a check
 		// that has already decided to start it cannot do so after this stop.
-		p.fence.reconcileMu.Lock()
+		if err := p.fence.reconcileMu.LockCtx(ctx); err != nil {
+			return err
+		}
 		defer p.fence.reconcileMu.Unlock()
 		before, _ := p.fence.userStopped()
 		if err := p.fence.markStopped(name, true); err != nil && gated {
@@ -864,7 +868,9 @@ func (p *DockerProvider) startGuarded(ctx context.Context, cli *client.Client, n
 	if got.Container.Config == nil || !p.fence.isGated(got.Container.Config.Labels) {
 		return start()
 	}
-	p.fence.reconcileMu.Lock()
+	if err := p.fence.reconcileMu.LockCtx(ctx); err != nil {
+		return err
+	}
 	defer p.fence.reconcileMu.Unlock()
 	if err := p.gatedStartProblem(ctx, cli, name); err != nil {
 		return err

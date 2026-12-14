@@ -271,6 +271,8 @@ type scanner struct {
 	fset    *gotoken.FileSet
 	pkgs    []listedPkg
 	imports types.Importer
+	// longHeldSeen collects each longHeldLock field the scan meets.
+	longHeldSeen map[string]bool
 }
 
 // newScanner lists the app's packages for goos, the host's when "".
@@ -286,7 +288,7 @@ func newScanner(t *testing.T, goos string) *scanner {
 	if err != nil {
 		t.Fatalf("go list: %v", err)
 	}
-	sc := &scanner{fset: gotoken.NewFileSet()}
+	sc := &scanner{fset: gotoken.NewFileSet(), longHeldSeen: map[string]bool{}}
 	export := map[string]string{}
 	dec := json.NewDecoder(strings.NewReader(string(out)))
 	for {

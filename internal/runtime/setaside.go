@@ -90,7 +90,11 @@ func (p *DockerProvider) settleSetAside(ctx context.Context, h slughold.HeldSlug
 	if err := p.fence.slugs.get().Check(h, slug); err != nil {
 		return "", err
 	}
-	p.fence.reconcileMu.Lock()
+	// Within ctx: a deploy that holds it on a hung daemon leaves this
+	// leftover to the next pass.
+	if err := p.fence.reconcileMu.LockCtx(ctx); err != nil {
+		return "", err
+	}
 	defer p.fence.reconcileMu.Unlock()
 	defer p.lockReplacing(name)()
 	return p.recoverSetAside(ctx, cli, name)
@@ -159,11 +163,15 @@ func recoverSetAside(ctx context.Context, cli *client.Client, name string, unche
 				return "", fmt.Errorf("%s: %w", i18n.T("go.runtime.aside.removeUncheckedFailed", "name", name), err)
 			}
 		}
-		if _, err := cli.ContainerRename(ctx, left.Container.ID, client.ContainerRenameOptions{NewName: name}); err != nil {
+		// From the rename on, nothing is left set aside for a later pass to find:
+		// the rename and the start get their own bound, never what is left of ctx.
+		pctx, cancel := detachedCleanup(cleanupSlack)
+		defer cancel()
+		if _, err := cli.ContainerRename(pctx, left.Container.ID, client.ContainerRenameOptions{NewName: name}); err != nil {
 			return "", fmt.Errorf("%s: %w", i18n.T("go.runtime.aside.putBackFailed", "aside", aside, "name", name), err)
 		}
 		if labels[LabelFenceGated] != "true" {
-			if _, err := cli.ContainerStart(ctx, left.Container.ID, client.ContainerStartOptions{}); err != nil {
+			if _, err := cli.ContainerStart(pctx, left.Container.ID, client.ContainerStartOptions{}); err != nil {
 				return "", errors.New(i18n.T("go.runtime.aside.previousNotStarted", "error", err))
 			}
 		}

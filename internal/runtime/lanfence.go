@@ -222,7 +222,7 @@ type fence struct {
 	egressAt     time.Time
 	egressMu     sync.Mutex // egress and egressAt, so a heartbeat can read them during an apply
 	mu           sync.Mutex // the helper and the apply sequence
-	reconcileMu  sync.Mutex // whole reconciles, so one cannot overwrite a later one's status
+	reconcileMu  ctxMutex   // whole reconciles, so one cannot overwrite a later one's status
 	// slugs takes the services' locks for the provider's own changes
 	// (slug_locks.go). Taken before reconcileMu, or only tried while it is held.
 	slugs   slugLocks
@@ -1079,7 +1079,10 @@ func (f *fence) networkForDeploy(ctx context.Context, cli fenceAPI, gated bool) 
 // last and writes the current setting's status, rather than an earlier "on" apply
 // overwriting a just-finished "off" with a stale result.
 func (f *fence) reconcile(ctx context.Context, cli fenceAPI) {
-	f.reconcileMu.Lock()
+	if f.reconcileMu.LockCtx(ctx) != nil {
+		// ctx ended first: the reconcile that holds the lock writes the status.
+		return
+	}
 	defer f.reconcileMu.Unlock()
 	chosen := f.chosen()
 	mode, net, earners, err := f.mode(ctx, cli)

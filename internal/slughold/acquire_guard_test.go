@@ -52,6 +52,14 @@ var bareLock = map[string]bool{
 	"(*internal/services.Manager).tryLockSlug": true,
 }
 
+// longHeldLock names, as "package.Type.field", each lock besides a service's
+// lock that a change holds across runtime calls, and that one made under a
+// service's lock waits for. Its bare Lock() counts as a bare lock: the wait
+// must end with the change's context (LockCtx).
+var longHeldLock = map[string]bool{
+	"internal/runtime.fence.reconcileMu": true,
+}
+
 // short is a function's full name with the module path cut.
 func short(name string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(name, modPath+"/", ""), modPath+".", "main.")
@@ -62,9 +70,10 @@ func short(name string) string {
 func (sc *scanner) bareLocks(t *testing.T, path string, files []*ast.File, cgo bool) map[string][]string {
 	t.Helper()
 	info := &types.Info{
-		Types: map[ast.Expr]types.TypeAndValue{},
-		Defs:  map[*ast.Ident]types.Object{},
-		Uses:  map[*ast.Ident]types.Object{},
+		Types:      map[ast.Expr]types.TypeAndValue{},
+		Defs:       map[*ast.Ident]types.Object{},
+		Uses:       map[*ast.Ident]types.Object{},
+		Selections: map[*ast.SelectorExpr]*types.Selection{},
 	}
 	var typeErrs []error
 	conf := types.Config{Importer: sc.imports, FakeImportC: cgo, Error: func(err error) { typeErrs = append(typeErrs, err) }}
@@ -101,6 +110,15 @@ func (sc *scanner) bareLocks(t *testing.T, path string, files []*ast.File, cgo b
 			if callee, _ := info.Uses[sel.Sel].(*types.Func); callee != nil && bare(callee) {
 				found[encl] = append(found[encl], sc.fset.Position(sel.Pos()).String()+" "+short(callee.FullName()))
 			}
+			if field := longHeldField(info, sel); field != "" {
+				sc.longHeldSeen[field] = true
+			}
+			// x.<long-held field>.Lock(): the wait has no end.
+			if inner, ok := sel.X.(*ast.SelectorExpr); ok && sel.Sel.Name == "Lock" {
+				if field := longHeldField(info, inner); field != "" {
+					found[encl] = append(found[encl], sc.fset.Position(sel.Pos()).String()+" bare Lock of "+field)
+				}
+			}
 			return true
 		})
 	}
@@ -125,10 +143,32 @@ func (sc *scanner) bareLocks(t *testing.T, path string, files []*ast.File, cgo b
 	return found
 }
 
+// longHeldField is the longHeldLock entry sel selects, or "".
+func longHeldField(info *types.Info, sel *ast.SelectorExpr) string {
+	selection := info.Selections[sel]
+	if selection == nil || selection.Kind() != types.FieldVal {
+		return ""
+	}
+	recv := selection.Recv()
+	if ptr, ok := recv.(*types.Pointer); ok {
+		recv = ptr.Elem()
+	}
+	named, ok := types.Unalias(recv).(*types.Named)
+	if !ok || named.Obj().Pkg() == nil {
+		return ""
+	}
+	key := short(named.Obj().Pkg().Path()) + "." + named.Obj().Name() + "." + sel.Sel.Name
+	if !longHeldLock[key] {
+		return ""
+	}
+	return key
+}
+
 // bareLocksInApp is bareLocks over the app's packages as they build for goos.
-func bareLocksInApp(t *testing.T, goos string) map[string][]string {
+func bareLocksInApp(t *testing.T, goos string, seenLongHeld map[string]bool) map[string][]string {
 	t.Helper()
 	sc := newScanner(t, goos)
+	sc.longHeldSeen = seenLongHeld
 	all := map[string][]string{}
 	for _, pkg := range sc.pkgs {
 		if pkg.ImportPath == thisPkg || !strings.HasPrefix(pkg.ImportPath, modPath) {
@@ -153,8 +193,9 @@ func bareLocksInApp(t *testing.T, goos string) map[string][]string {
 // and on an entry of the list nothing uses.
 func TestEveryLockIsTakenWithinABound(t *testing.T) {
 	used := map[string][]string{}
+	seenLongHeld := map[string]bool{}
 	for _, goos := range []string{"", "linux", "windows"} {
-		for k, v := range bareLocksInApp(t, goos) {
+		for k, v := range bareLocksInApp(t, goos, seenLongHeld) {
 			for _, at := range v {
 				if !slices.Contains(used[k], at) {
 					used[k] = append(used[k], at)
@@ -175,6 +216,13 @@ func TestEveryLockIsTakenWithinABound(t *testing.T) {
 	for k := range bareLockAllowed {
 		if _, ok := used[k]; !ok {
 			t.Errorf("bareLockAllowed names %s, which takes no bare lock any more; drop it", k)
+		}
+	}
+	// A long-held lock the scan never saw is renamed or gone: its bare Lock
+	// would go unseen.
+	for field := range longHeldLock {
+		if !seenLongHeld[field] {
+			t.Errorf("longHeldLock names %s, which the scan never saw; update it", field)
 		}
 	}
 	// A scan that finds no lock proves nothing.
@@ -314,5 +362,56 @@ func viaOtherAlias(x plantedlib.AliasLocker) { _, release, _ := x.TryLock("a"); 
 	}
 	if len(found) != 3 {
 		t.Errorf("the scan found bare locks in %d functions, want 3: %v", len(found), found)
+	}
+}
+
+// TestTheLockScanFindsABareLockOfALongHeldField plants a long-held lock, a
+// plain sync.Mutex field, and takes it bare, through a method value and with
+// a context: only the first is a bare lock.
+func TestTheLockScanFindsABareLockOfALongHeldField(t *testing.T) {
+	const src = `package plantedfield
+
+import (
+	"context"
+	"sync"
+)
+
+type ctxMutex struct{ sync.Mutex }
+
+func (m *ctxMutex) LockCtx(ctx context.Context) error { m.Mutex.Lock(); return nil }
+
+type fence struct {
+	reconcileMu sync.Mutex
+	boundedMu   ctxMutex
+	otherMu     sync.Mutex
+}
+
+type provider struct{ fence *fence }
+
+func bare(p *provider) { p.fence.reconcileMu.Lock(); p.fence.reconcileMu.Unlock() }
+
+func bounded(ctx context.Context, p *provider) { _ = p.fence.boundedMu.LockCtx(ctx); p.fence.boundedMu.Unlock() }
+
+func short(p *provider) { p.fence.otherMu.Lock(); p.fence.otherMu.Unlock() }
+`
+	longHeldLock["example.com/plantedfield.fence.reconcileMu"] = true
+	longHeldLock["example.com/plantedfield.fence.boundedMu"] = true
+	t.Cleanup(func() {
+		delete(longHeldLock, "example.com/plantedfield.fence.reconcileMu")
+		delete(longHeldLock, "example.com/plantedfield.fence.boundedMu")
+	})
+	sc := newScanner(t, "")
+	f, err := parser.ParseFile(sc.fset, "plantedfield.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := sc.bareLocks(t, "example.com/plantedfield", []*ast.File{f}, false)
+	if len(found["example.com/plantedfield.bare"]) != 1 || len(found) != 1 {
+		t.Errorf("the scan found %v, want one bare lock, in bare", found)
+	}
+	for _, field := range []string{"example.com/plantedfield.fence.reconcileMu", "example.com/plantedfield.fence.boundedMu"} {
+		if !sc.longHeldSeen[field] {
+			t.Errorf("the scan never saw %s", field)
+		}
 	}
 }
