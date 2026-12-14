@@ -1163,6 +1163,7 @@
   "go.runtime.native.notDeployed": "o serviço nativo {slug} não está implantado",
   "go.runtime.native.binaryMissing": "o binário nativo de {slug} está faltando; reimplante-o",
   "go.runtime.native.notRunning": "o serviço nativo {slug} não está em execução",
+  "go.runtime.native.registryUnreadable": "O CashPilotClub Desktop não consegue ler sua lista de programas, {path} ({error}). Feche o CashPilotClub Desktop, mova esse arquivo para outro lugar, abra-o de novo e implante seus programas novamente.",
   "go.runtime.drift.missingCaps": "falta {caps}, que o catálogo agora concede; o contêiner foi criado sem {n, plural, =1 {ela} other {elas}}",
   "go.runtime.drift.extraCaps": "ainda tem {caps}, que o catálogo não concede mais",
   "go.runtime.drift.missingDevice": "falta o dispositivo {devices}, que o catálogo agora passa",

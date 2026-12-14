@@ -27,6 +27,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 const (
@@ -431,11 +432,32 @@ func (m *Manager) SaveCustom(slug string, in CustomDefinition) (CustomServiceVie
 // machine runs or records it: remove it from here first, which is also where the
 // user decides about its data volume.
 func (m *Manager) DeleteCustom(ctx context.Context, slug string) error {
-	m.customMu.Lock()
-	defer m.customMu.Unlock()
 	if !catalog.IsCustomSlug(slug) {
 		return errors.New(i18n.T("go.services.custom.notCustom", "slug", slug))
 	}
+	// The service's lock first, as a deploy takes it before customMu, so a
+	// deploy in another Desktop process is done, or not begun, while the checks
+	// below read its row and its containers. Only tried: a change of the
+	// service that runs now refuses the delete, as a deploy in flight does.
+	// A lock that cannot be taken at all is a failure, not a deploy.
+	h, releaseLock, err := m.Locks().TryLock(slug)
+	if slughold.Busy(err) {
+		return errors.New(i18n.T("go.services.custom.deploying"))
+	}
+	if err != nil {
+		return err
+	}
+	defer releaseLock()
+	return m.deleteCustom(ctx, h, slug)
+}
+
+// deleteCustom is DeleteCustom under slug's lock.
+func (m *Manager) deleteCustom(ctx context.Context, h HeldSlug, slug string) error {
+	if err := m.held(h, slug); err != nil {
+		return err
+	}
+	m.customMu.Lock()
+	defer m.customMu.Unlock()
 	if m.customDeploying[slug] > 0 {
 		return errors.New(i18n.T("go.services.custom.deploying"))
 	}

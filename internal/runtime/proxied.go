@@ -60,6 +60,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/proxies"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
@@ -236,17 +237,17 @@ func IsNoProxiedCopy(err error) bool {
 
 // ProxyProvider is a runtime that can run proxied copies (Docker only).
 type ProxyProvider interface {
-	DeployProxied(ctx context.Context, req ProxiedDeploy) (Exit, error)
+	DeployProxied(ctx context.Context, h slughold.HeldSlug, req ProxiedDeploy) (Exit, error)
 	// StopProxied reports whether the copy was running: Docker answers a stop of a
 	// stopped container with success, and the cap must tell the two apart.
-	StopProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int) (bool, error)
+	StopProxied(ctx context.Context, h slughold.HeldSlug, slug string, proxyID int64, stopTimeoutSeconds int) (bool, error)
 	// StartProxied writes spec, the proxy as stored now, into the tunnel before it
 	// starts, so an edit (a new password, key, port or exit node) reaches the copy.
 	// unlessTripped (any start no owner asked for) refuses a copy whose tunnel
 	// watchdog stopped it, with an error IsTunnelTripped reports.
-	StartProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int, spec ProxySpec, ownIP string, unlessTripped bool) (Exit, error)
-	RemoveProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int) ([]string, error)
-	RemoveAllProxied(ctx context.Context, slug string) ([]string, error)
+	StartProxied(ctx context.Context, h slughold.HeldSlug, slug string, proxyID int64, stopTimeoutSeconds int, spec ProxySpec, ownIP string, unlessTripped bool) (Exit, error)
+	RemoveProxied(ctx context.Context, h slughold.HeldSlug, slug string, proxyID int64, stopTimeoutSeconds int) ([]string, error)
+	RemoveAllProxied(ctx context.Context, h slughold.HeldSlug, slug string) ([]string, error)
 	ProxiedStatus(ctx context.Context) ([]ProxiedCopy, error)
 	// ReadProxied is ProxiedStatus that changes nothing: it starts no earner and
 	// sweeps no tunnel, for readers that only report (the heartbeat, the usage graphs).
@@ -325,6 +326,16 @@ const stagedSuffix = "-next"
 // the status read, take turns: a status read must not start an earner that is being
 // removed, or read a half-swapped pair.
 var proxiedSwap sync.Mutex
+
+// holdSwapWithin takes proxiedSwap for a change the app makes on its own, the
+// status read, and returns ctx bounded by bound from then on; release ends it
+// and lets the mutex go. Every proxied deploy in this process waits for the
+// mutex, and the runtime's calls have no deadline of their own.
+func holdSwapWithin(ctx context.Context, bound time.Duration) (context.Context, func()) {
+	proxiedSwap.Lock()
+	ctx, cancel := context.WithTimeout(ctx, bound)
+	return ctx, func() { cancel(); proxiedSwap.Unlock() }
+}
 
 // proxiedDeploys runs one deploy per copy at a time: a second one would take the
 // first one's staged tunnel for a leftover and remove it.
@@ -941,7 +952,9 @@ func waitReady(parent context.Context, d tunnelDocker, id string, timeout time.D
 	if fenceErr != nil {
 		return Exit{}, proxyErr(i18n.T("go.runtime.proxy.fenceFailed", "error", fenceErr))
 	}
-	tail := strings.Join(strings.Fields(d.logsTail(context.Background(), id, 5)), " ")
+	logCtx, cancelLog := cleanupWithin(context.Background(), 0)
+	tail := strings.Join(strings.Fields(d.logsTail(logCtx, id, 5)), " ")
+	cancelLog()
 	if len(tail) > 300 {
 		tail = tail[len(tail)-300:]
 	}
@@ -952,18 +965,50 @@ func waitReady(parent context.Context, d tunnelDocker, id string, timeout time.D
 	return Exit{}, &ProxyError{msg}
 }
 
+// removeQuietly stops and removes id as a cleanup: it runs even when the
+// change that called it was cancelled, but never longer than cleanupWithin
+// allows, so a daemon that stops answering cannot hold the caller's service
+// lock for ever.
 func removeQuietly(d tunnelDocker, id string, timeout int) {
-	ctx := context.Background()
+	removeQuietlyWithin(context.Background(), d, id, timeout)
+}
+
+// removeQuietlyWithin is removeQuietly that also ends with ctx.
+func removeQuietlyWithin(ctx context.Context, d tunnelDocker, id string, timeout int) {
+	ctx, cancel := cleanupWithin(ctx, timeout)
+	defer cancel()
 	_ = d.stop(ctx, id, timeout)
 	_ = d.remove(ctx, id)
+}
+
+// detachedCleanup is the context of a cleanup that a cancelled change still
+// runs (a put-back, a rollback's removal): no caller's cancel ends it, but it
+// ends after d, so a daemon that stops answering cannot keep the caller's
+// service lock for ever. The caller cancels it once its call is done, so its
+// timer does not stay for all of d. Make it when the cleanup runs, never
+// earlier: d counts from here (TestDetachedCleanupIsMadeWhereItRuns).
+func detachedCleanup(d time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), d)
+}
+
+// cleanupSlack is how long a cleanup's Docker calls get beyond the stop's own
+// grace period.
+var cleanupSlack = 30 * time.Second
+
+// cleanupWithin bounds a cleanup of a container whose stop gets timeout
+// seconds. The Docker client has no deadline of its own.
+func cleanupWithin(ctx context.Context, timeout int) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, time.Duration(max(timeout, 0))*time.Second+cleanupSlack)
 }
 
 // removeSidecar is removeQuietly for a tunnel, with its gate and the gate's network.
 func removeSidecar(d tunnelDocker, id string) {
 	tag := ""
-	if ins, found, err := d.inspect(context.Background(), id); err == nil && found {
+	ctx, cancel := cleanupWithin(context.Background(), 0)
+	if ins, found, err := d.inspect(ctx, id); err == nil && found {
 		tag = gateTag(&ins)
 	}
+	cancel()
 	removeQuietly(d, id, 2)
 	dropGate(d, tag)
 }
@@ -1187,7 +1232,8 @@ func dropGate(d tunnelDocker, tag string) {
 	if tag == "" {
 		return
 	}
-	ctx := context.Background()
+	ctx, cancel := cleanupWithin(context.Background(), 2)
+	defer cancel()
 	if gate, found, err := d.inspect(ctx, gateName(tag)); err == nil && found && gate.Config != nil && gate.Config.Labels[LabelGateOf] == tag {
 		removeQuietly(d, gate.ID, 2)
 	}
@@ -1623,7 +1669,12 @@ const staleTestTunnel = 5 * time.Minute
 // sweepTestTunnels removes Test tunnels older than staleTestTunnel, and staged
 // tunnels as old: a deploy is past its ready timeout by then, so the deploy that
 // staged it died, and it holds the proxy login while no status read reports it.
-func sweepTestTunnels(ctx context.Context, d tunnelDocker, now time.Time) {
+//
+// A staged tunnel is removed under its service's lock, taken only if nobody
+// holds it now: a deploy of the copy, in this Desktop process or another one,
+// holds it while it waits to swap the tunnel in, however long it waits. Under
+// the lock the tunnel is looked up again, and only the one the list saw goes.
+func sweepTestTunnels(ctx context.Context, d tunnelDocker, now time.Time, locks *slughold.Locker) {
 	if staged, err := d.list(ctx, LabelManaged+"=true", LabelRuntime+"="+desktopRuntime, LabelRole+"="+RoleTunnel, LabelProxy); err == nil {
 		for _, c := range staged {
 			if c.Labels[LabelProxy] != "" && strings.HasSuffix(summaryName(c), stagedSuffix) && now.Sub(time.Unix(c.Created, 0)) >= staleTestTunnel {
@@ -1631,13 +1682,14 @@ func sweepTestTunnels(ctx context.Context, d tunnelDocker, now time.Time) {
 				if perr != nil {
 					continue
 				}
-				// A deploy of this copy in this app may still be waiting to swap it in.
-				mu := deployLock(c.Labels[LabelService], id)
-				if !mu.TryLock() {
+				slug := c.Labels[LabelService]
+				ownChangeBeforeHold("staged", slug)
+				hctx, h, release, err := locks.TryLockWithin(ctx, slug, heldChangeBound)
+				if err != nil {
 					continue
 				}
-				removeQuietly(d, c.ID, 2)
-				mu.Unlock()
+				sweepStagedHeld(hctx, h, d, slug, id, c.ID, summaryName(c))
+				release()
 			}
 		}
 	}
@@ -1655,6 +1707,30 @@ func sweepTestTunnels(ctx context.Context, d tunnelDocker, now time.Time) {
 		}
 		removeQuietly(d, c.ID, 2)
 	}
+}
+
+// sweepStagedHeld removes staged tunnel id (name) of slug's copy through
+// proxyID, under slug's lock, which h holds: only if the name still holds
+// that container.
+func sweepStagedHeld(ctx context.Context, h slughold.HeldSlug, d tunnelDocker, slug string, proxyID int64, id, name string) {
+	if slughold.Verify(h, slug) != nil {
+		return
+	}
+	ctx, cancel := cleanupWithin(ctx, 2)
+	defer cancel()
+	// A deploy of this copy in this app, which took the service's lock before,
+	// may still be waiting to swap it in.
+	mu := deployLock(slug, proxyID)
+	if !mu.TryLock() {
+		return
+	}
+	defer mu.Unlock()
+	if ins, found, err := d.inspect(ctx, name); err != nil || !found || ins.ID != id {
+		return
+	}
+	// The caller's ctx, not a background one: the sweep holds the service's
+	// lock, which every change of the service in every Desktop process waits for.
+	removeQuietlyWithin(ctx, d, id, 2)
 }
 
 // sweepGates removes a gate, or a gate's network, older than staleTestTunnel whose
@@ -1700,33 +1776,30 @@ func proxiedStatus(ctx context.Context, d tunnelDocker) ([]ProxiedCopy, error) {
 	return readProxied(ctx, d, true)
 }
 
-// readProxied lists the proxied copies. With act it also sweeps stale test tunnels
-// and starts or restarts an earner whose tunnel is ready (earnerAction); without
-// it, it only reads.
+// readProxied is readProxiedUnder with locks of this process alone.
 func readProxied(ctx context.Context, d tunnelDocker, act bool) ([]ProxiedCopy, error) {
-	if act {
-		sweepTestTunnels(ctx, d, time.Now())
-	}
-	proxiedSwap.Lock()
-	defer proxiedSwap.Unlock()
-	found, err := d.list(ctx, LabelManaged+"=true", LabelRuntime+"="+desktopRuntime, LabelProxy)
-	if err != nil {
-		return nil, err
-	}
-	type key struct {
-		slug string
-		id   int64
-	}
-	pairs := map[key]map[string]container.Summary{}
+	return readProxiedUnder(ctx, d, act, slughold.New(""))
+}
+
+// copyKey names one proxied copy: its service and its proxy.
+type copyKey struct {
+	slug string
+	id   int64
+}
+
+// proxiedPairs groups the containers of proxied copies by copy, as "earner"
+// and "tunnel". A staged tunnel is not part of a copy until it is promoted.
+func proxiedPairs(found []container.Summary) map[copyKey]map[string]container.Summary {
+	pairs := map[copyKey]map[string]container.Summary{}
 	for _, c := range found {
 		if !IsDesktopContainer(c.Labels) || strings.HasSuffix(summaryName(c), stagedSuffix) {
-			continue // a staged tunnel is not part of a copy until it is promoted
+			continue
 		}
 		id, err := strconv.ParseInt(c.Labels[LabelProxy], 10, 64)
 		if err != nil {
 			continue
 		}
-		k := key{c.Labels[LabelService], id}
+		k := copyKey{c.Labels[LabelService], id}
 		role := "earner"
 		if c.Labels[LabelRole] == RoleTunnel {
 			role = "tunnel"
@@ -1736,7 +1809,32 @@ func readProxied(ctx context.Context, d tunnelDocker, act bool) ([]ProxiedCopy, 
 		}
 		pairs[k][role] = c
 	}
-	keys := make([]key, 0, len(pairs))
+	return pairs
+}
+
+// readProxiedUnder lists the proxied copies. With act it also sweeps stale test tunnels
+// and starts or restarts an earner whose tunnel is ready (earnerAction), and stops
+// a copy whose gate is down; without it, it only reads.
+//
+// Each of those changes runs under the copy's service's lock, taken from locks
+// only if nobody holds it now: a change of the service in this Desktop process
+// or another one may be stopping, replacing or removing the copy, and its pair
+// is read again under the lock before anything is done. A copy whose lock is
+// taken is only read, and the next pass acts on it.
+func readProxiedUnder(ctx context.Context, d tunnelDocker, act bool, locks *slughold.Locker) ([]ProxiedCopy, error) {
+	if act {
+		sweepTestTunnels(ctx, d, time.Now(), locks)
+	}
+	// The whole read and what it does under the mutex, each copy's change
+	// included, ends with this bound.
+	ctx, release := holdSwapWithin(ctx, heldChangeBound)
+	defer release()
+	found, err := d.list(ctx, LabelManaged+"=true", LabelRuntime+"="+desktopRuntime, LabelProxy)
+	if err != nil {
+		return nil, err
+	}
+	pairs := proxiedPairs(found)
+	keys := make([]copyKey, 0, len(pairs))
 	for k := range pairs {
 		keys = append(keys, k)
 	}
@@ -1748,24 +1846,69 @@ func readProxied(ctx context.Context, d tunnelDocker, act bool) ([]ProxiedCopy, 
 	})
 	out := make([]ProxiedCopy, 0, len(keys))
 	for _, k := range keys {
-		pair := pairs[k]
-		cp := ProxiedCopy{Slug: k.slug, ProxyID: k.id, Name: proxiedName(k.slug, k.id), Status: "missing", TunnelStatus: "missing"}
-		earner, hasEarner := pair["earner"]
-		tunnel, hasTunnel := pair["tunnel"]
-		var tunnelIns, earnerIns container.InspectResponse
-		if hasTunnel {
-			cp.TunnelStatus = string(tunnel.State)
-			cp.TunnelContainerID = tunnel.ID
-			if ins, ok, err := d.inspect(ctx, tunnel.ID); err == nil && ok {
-				tunnelIns = ins
-				cp.TunnelStartedAt = startedAt(ins)
-				cp.AppStarts = ins.HostConfig == nil || ins.HostConfig.RestartPolicy.Name == "" || ins.HostConfig.RestartPolicy.Name == "no"
-				cp.Isolated = gateTag(&ins) != ""
-				cp.Tripped = tunnelTripped(ctx, d, &ins)
-				// An inner whose gate is down has no way out and its ready file stays:
-				// it is stopped, with its earner, and the app's next pass starts both
-				// on a new gate. A gate that tripped holds them instead.
-				if act && cp.Isolated && cp.TunnelStatus == "running" && !gateRunning(ctx, d, gateTag(&ins)) {
+		cp, wants := readCopy(ctx, d, k, pairs[k], act)
+		if act && wants {
+			if hctx, h, release, err := locks.TryLockWithin(ctx, k.slug, heldChangeBound); err == nil {
+				if acted, ok := actOnCopy(hctx, h, locks, d, k); ok {
+					cp = acted
+				}
+				release()
+			}
+		}
+		out = append(out, cp)
+	}
+	return out, nil
+}
+
+// actOnCopy reads copy k again under its service's lock, which h holds, and
+// makes the change the read calls for (readProxiedUnder). ok is false when the
+// copy is gone or cannot be read now.
+func actOnCopy(ctx context.Context, h slughold.HeldSlug, locks *slughold.Locker, d tunnelDocker, k copyKey) (ProxiedCopy, bool) {
+	if locks.Check(h, k.slug) != nil {
+		return ProxiedCopy{}, false
+	}
+	found, err := d.list(ctx, LabelManaged+"=true", LabelRuntime+"="+desktopRuntime, LabelProxy+"="+strconv.FormatInt(k.id, 10), LabelService+"="+k.slug)
+	if err != nil {
+		return ProxiedCopy{}, false
+	}
+	pair, ok := proxiedPairs(found)[k]
+	if !ok {
+		return ProxiedCopy{}, false
+	}
+	cp, _ := copyStatus(ctx, d, k, pair, true, true)
+	return cp, true
+}
+
+// readCopy is copyStatus without its changes, and whether it would make one.
+// With status it reads as the status pass does (ProxiedStatus).
+func readCopy(ctx context.Context, d tunnelDocker, k copyKey, pair map[string]container.Summary, status bool) (ProxiedCopy, bool) {
+	return copyStatus(ctx, d, k, pair, status, false)
+}
+
+// copyStatus is the status of copy k from its pair, and whether the status
+// calls for a change. With status it reads as the status pass does: an
+// isolated earner whose tunnel is down counts as stopped. With act it also
+// makes the change: the caller holds the service's lock.
+func copyStatus(ctx context.Context, d tunnelDocker, k copyKey, pair map[string]container.Summary, status, act bool) (cp ProxiedCopy, wants bool) {
+	cp = ProxiedCopy{Slug: k.slug, ProxyID: k.id, Name: proxiedName(k.slug, k.id), Status: "missing", TunnelStatus: "missing"}
+	earner, hasEarner := pair["earner"]
+	tunnel, hasTunnel := pair["tunnel"]
+	var tunnelIns, earnerIns container.InspectResponse
+	if hasTunnel {
+		cp.TunnelStatus = string(tunnel.State)
+		cp.TunnelContainerID = tunnel.ID
+		if ins, ok, err := d.inspect(ctx, tunnel.ID); err == nil && ok {
+			tunnelIns = ins
+			cp.TunnelStartedAt = startedAt(ins)
+			cp.AppStarts = ins.HostConfig == nil || ins.HostConfig.RestartPolicy.Name == "" || ins.HostConfig.RestartPolicy.Name == "no"
+			cp.Isolated = gateTag(&ins) != ""
+			cp.Tripped = tunnelTripped(ctx, d, &ins)
+			// An inner whose gate is down has no way out and its ready file stays:
+			// it is stopped, with its earner, and the app's next pass starts both
+			// on a new gate. A gate that tripped holds them instead.
+			if cp.Isolated && cp.TunnelStatus == "running" && !gateRunning(ctx, d, gateTag(&ins)) {
+				wants = true
+				if act {
 					if hasEarner {
 						_ = d.stop(ctx, earner.ID, stopTimeoutOr(nil, 0))
 					}
@@ -1774,45 +1917,45 @@ func readProxied(ctx context.Context, d tunnelDocker, act bool) ([]ProxiedCopy, 
 					}
 				}
 			}
-			if cp.TunnelStatus == "running" {
-				if out, err := d.readFile(ctx, tunnel.ID, tunnelReadyFile); err == nil {
-					if e, ok := parseReady(out); ok {
-						cp.ExitIP, cp.ExitCountry = e.IP, e.Country
-					}
+		}
+		if cp.TunnelStatus == "running" {
+			if out, err := d.readFile(ctx, tunnel.ID, tunnelReadyFile); err == nil {
+				if e, ok := parseReady(out); ok {
+					cp.ExitIP, cp.ExitCountry = e.IP, e.Country
 				}
-				// Traffic is the sidecar's: the earner has no interface of its own, so
-				// every byte it moves crosses the sidecar's eth0.
-				cp.NetRxBytes, cp.NetTxBytes = d.netCounters(ctx, tunnel.ID)
 			}
+			// Traffic is the sidecar's: the earner has no interface of its own, so
+			// every byte it moves crosses the sidecar's eth0.
+			cp.NetRxBytes, cp.NetTxBytes = d.netCounters(ctx, tunnel.ID)
 		}
-		if hasEarner {
-			cp.Name = summaryName(earner)
-			cp.Status = string(earner.State)
-			if act && cp.Isolated && cp.TunnelStatus != "running" && cp.Status == "running" {
-				cp.Status = "exited"
-			}
-			cp.ContainerID = earner.ID
-			if ins, ok, err := d.inspect(ctx, earner.ID); err == nil && ok {
-				earnerIns = ins
-			}
-			action := ""
-			if act {
-				action = earnerAction(cp.Status, startedAt(earnerIns), cp.TunnelStatus, startedAt(tunnelIns), cp.ExitIP != "")
-			}
-			var actErr error
-			switch action {
-			case "restart":
-				actErr = d.restart(ctx, earner.ID, stopTimeoutOr(&earnerIns, 0))
-			case "start":
-				actErr = d.start(ctx, earner.ID)
-			}
-			if action != "" && actErr == nil {
-				cp.Status = "running"
-			}
-		}
-		out = append(out, cp)
 	}
-	return out, nil
+	if hasEarner {
+		cp.Name = summaryName(earner)
+		cp.Status = string(earner.State)
+		if status && cp.Isolated && cp.TunnelStatus != "running" && cp.Status == "running" {
+			cp.Status = "exited"
+		}
+		cp.ContainerID = earner.ID
+		if ins, ok, err := d.inspect(ctx, earner.ID); err == nil && ok {
+			earnerIns = ins
+		}
+		action := earnerAction(cp.Status, startedAt(earnerIns), cp.TunnelStatus, startedAt(tunnelIns), cp.ExitIP != "")
+		wants = wants || action != ""
+		if !act {
+			action = ""
+		}
+		var actErr error
+		switch action {
+		case "restart":
+			actErr = d.restart(ctx, earner.ID, stopTimeoutOr(&earnerIns, 0))
+		case "start":
+			actErr = d.start(ctx, earner.ID)
+		}
+		if action != "" && actErr == nil {
+			cp.Status = "running"
+		}
+	}
+	return cp, wants
 }
 
 func testProxy(ctx context.Context, d tunnelDocker, spec ProxySpec, ownIP string) (Exit, error) {
@@ -1839,12 +1982,18 @@ func testProxy(ctx context.Context, d tunnelDocker, spec ProxySpec, ownIP string
 // DeployProxied deploys (or replaces) the proxied copy of req.Slug through req.ProxyID.
 // The old pair goes first, the sidecar starts and proves an exit, and only then is the
 // earner created inside its namespace.
-func (p *DockerProvider) DeployProxied(ctx context.Context, req ProxiedDeploy) (Exit, error) {
+func (p *DockerProvider) DeployProxied(ctx context.Context, h slughold.HeldSlug, req ProxiedDeploy) (Exit, error) {
+	if err := slughold.Verify(h, req.Slug); err != nil {
+		return Exit{}, err
+	}
 	return withTunnelDocker(&p.fence, func(d tunnelDocker) (Exit, error) { return deployProxied(ctx, d, req) })
 }
 
 // StopProxied stops the earner, then its tunnel, and reports whether either was running.
-func (p *DockerProvider) StopProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int) (bool, error) {
+func (p *DockerProvider) StopProxied(ctx context.Context, h slughold.HeldSlug, slug string, proxyID int64, stopTimeoutSeconds int) (bool, error) {
+	if err := slughold.Verify(h, slug); err != nil {
+		return false, err
+	}
 	return withTunnelDocker(&p.fence, func(d tunnelDocker) (bool, error) {
 		return stopProxied(ctx, d, slug, proxyID, stopTimeoutSeconds)
 	})
@@ -1852,7 +2001,10 @@ func (p *DockerProvider) StopProxied(ctx context.Context, slug string, proxyID i
 
 // StartProxied writes spec into the tunnel, starts it, waits for its exit, then
 // starts the earner (see startProxied).
-func (p *DockerProvider) StartProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int, spec ProxySpec, ownIP string, unlessTripped bool) (Exit, error) {
+func (p *DockerProvider) StartProxied(ctx context.Context, h slughold.HeldSlug, slug string, proxyID int64, stopTimeoutSeconds int, spec ProxySpec, ownIP string, unlessTripped bool) (Exit, error) {
+	if err := slughold.Verify(h, slug); err != nil {
+		return Exit{}, err
+	}
 	return withTunnelDocker(&p.fence, func(d tunnelDocker) (Exit, error) {
 		return startProxied(ctx, d, slug, proxyID, stopTimeoutSeconds, spec, ownIP, unlessTripped)
 	})
@@ -1860,7 +2012,10 @@ func (p *DockerProvider) StartProxied(ctx context.Context, slug string, proxyID 
 
 // RestartProxied restarts the running earner of a proxied copy inside its ready
 // tunnel, and nothing else (see restartProxied).
-func (p *DockerProvider) RestartProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int) error {
+func (p *DockerProvider) RestartProxied(ctx context.Context, h slughold.HeldSlug, slug string, proxyID int64, stopTimeoutSeconds int) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	_, err := withTunnelDocker(&p.fence, func(d tunnelDocker) (struct{}, error) {
 		return struct{}{}, restartProxied(ctx, d, slug, proxyID, stopTimeoutSeconds)
 	})
@@ -1873,7 +2028,10 @@ func (p *DockerProvider) ProxiedLogsMatching(ctx context.Context, slug string, p
 }
 
 // RemoveProxied removes the earner, then its tunnel and the tunnel's secret volume.
-func (p *DockerProvider) RemoveProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int) ([]string, error) {
+func (p *DockerProvider) RemoveProxied(ctx context.Context, h slughold.HeldSlug, slug string, proxyID int64, stopTimeoutSeconds int) ([]string, error) {
+	if err := slughold.Verify(h, slug); err != nil {
+		return nil, err
+	}
 	return withTunnelDocker(&p.fence, func(d tunnelDocker) ([]string, error) {
 		return removeProxied(ctx, d, slug, proxyID, stopTimeoutSeconds)
 	})
@@ -1881,14 +2039,19 @@ func (p *DockerProvider) RemoveProxied(ctx context.Context, slug string, proxyID
 
 // RemoveAllProxied removes every proxied copy of slug and its tunnel, when the
 // service itself is removed.
-func (p *DockerProvider) RemoveAllProxied(ctx context.Context, slug string) ([]string, error) {
+func (p *DockerProvider) RemoveAllProxied(ctx context.Context, h slughold.HeldSlug, slug string) ([]string, error) {
+	if err := slughold.Verify(h, slug); err != nil {
+		return nil, err
+	}
 	return withTunnelDocker(&p.fence, func(d tunnelDocker) ([]string, error) { return removeAllProxied(ctx, d, slug) })
 }
 
 // ProxiedStatus is one entry per proxied copy on this machine, and it starts an
 // earner whose tunnel is ready but which is not running in it (see earnerAction).
 func (p *DockerProvider) ProxiedStatus(ctx context.Context) ([]ProxiedCopy, error) {
-	return withTunnelDocker(&p.fence, func(d tunnelDocker) ([]ProxiedCopy, error) { return proxiedStatus(ctx, d) })
+	return withTunnelDocker(&p.fence, func(d tunnelDocker) ([]ProxiedCopy, error) {
+		return readProxiedUnder(ctx, d, true, p.fence.slugs.get())
+	})
 }
 
 // ReadProxied is ProxiedStatus without its actions: it only reads.

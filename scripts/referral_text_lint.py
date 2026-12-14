@@ -29,7 +29,9 @@ one, must be in exactly one class:
             route, nor the site's front page, and whose query names no signup,
             register, join, invite or ref. A front page passes only on a verified
             account host whose evidence, loaded signed out, is that front page.
-            The signup URL itself is not an account link.
+            The signup URL itself is not an account link, and no path or
+            route or fragment segment, host label, query or fragment name or
+            value is the referral code.
   citation  CITATIONS: the page a fact is taken from. Any page; every app draws
             citations through one helper, never as a primary button.
   excluded  EXCLUDED: shown nowhere as a way to the provider; each says why.
@@ -64,7 +66,7 @@ import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from urllib.parse import parse_qsl, unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, unquote_plus, urlsplit
 
 import yaml
 
@@ -99,11 +101,12 @@ SECOND_LEVELS = {"co", "com", "net", "org", "gov", "edu", "ac"}
 RULES_FILE = "_referral_rules.yml"
 
 #: Signup surfaces: a page a new user opens before having an account. The
-#: website shows only where the dashboard URL is empty (the service name,
-#: app/static/js/app.js:3412) or the signup URL is (app/static/js/app.js:5077,
-#: 5831, 6167; app/templates/service_detail.html:149; Desktop
-#: frontend/src/render/catalog.ts:100, details.ts:168), so it is checked only
-#: when the provider has no dashboard URL (checked_strings()).
+#: website shows only where the signup URL is empty (the setup form and the
+#: service detail in app/static/js/app.js; app/templates/service_detail.html;
+#: Desktop frontend/src/render/catalog.ts, details.ts). An account in use
+#: never opens it: the deployed row and the reminders read only
+#: cashout.dashboard_url (accountLink(), obligations.account_url()). It is
+#: checked only when the provider has no dashboard URL (checked_strings()).
 SIGNUP_FIELDS = {"referral.signup_url", "website"}
 
 #: Account links: pages behind the provider's sign-in.
@@ -343,11 +346,40 @@ class Provider:
     #: The signup's own route with its code as a wildcard ("/ref/[^/]+"), on the
     #: signup host: any other code there is another referrer's invite.
     invite_route: re.Pattern[str] | None = None
+    #: referral.code: an account link never carries it.
+    code: str = ""
+
+
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """yaml.safe_load that refuses a key written twice in one mapping. The plain
+    loader keeps the last copy, so a second signup_paths would drop the first's
+    paths without a word. Aliases and << merges still load as usual.
+
+    The check runs in flatten_mapping, on each mapping node the first time it is
+    reached, before PyYAML merges into it: flattening rewrites node.value in
+    place with the inherited keys, so a merged node checked afterwards would show
+    an inherited key and its valid override as a key written twice."""
+
+    def flatten_mapping(self, node: yaml.MappingNode) -> None:
+        checked = self.__dict__.setdefault("_checked_nodes", set())
+        if id(node) not in checked:
+            checked.add(id(node))
+            seen: set[object] = set()
+            for key_node, _ in node.value:
+                if key_node.tag == "tag:yaml.org,2002:merge":
+                    continue
+                key = self.construct_object(key_node, deep=True)
+                if key in seen:
+                    line = key_node.start_mark.line + 1
+                    raise ValueError(f"{RULES_FILE}:{line}: the key {key!r} is written twice in one mapping")
+                seen.add(key)
+        super().flatten_mapping(node)
 
 
 def load_rules(services_dir: pathlib.Path) -> dict:
     """services/_referral_rules.yml; the lint fails closed without it."""
-    data = yaml.safe_load((services_dir / RULES_FILE).read_text(encoding="utf-8")) or {}
+    text = (services_dir / RULES_FILE).read_text(encoding="utf-8")
+    data = yaml.load(text, Loader=_UniqueKeyLoader) or {}  # noqa: S506 - a SafeLoader subclass
     if not (data.get("signup_paths") or {}).get("default"):
         raise ValueError(f"{RULES_FILE} has no signup_paths.default")
     if "account_only_hosts" in data:
@@ -379,7 +411,10 @@ def load_rules(services_dir: pathlib.Path) -> dict:
 
 
 def _iso_date(value: object) -> bool:
-    """A calendar date written YYYY-MM-DD (YAML reads it as a date)."""
+    """A calendar date written YYYY-MM-DD (YAML reads it as a date). A timestamp
+    is a datetime, which is also a date; it is not a date alone."""
+    if isinstance(value, datetime.datetime):
+        return False
     if isinstance(value, datetime.date):
         return True
     try:
@@ -403,8 +438,12 @@ def _spa_routes(data: dict) -> None:
             if not DNS_NAME.match(host) or not route.startswith("/") or route == "/" or missing:
                 raise ValueError(f"{where} needs a host, a route other than / and evidence {missing}")
             seen = canonical_url(str(evidence["url"]))
-            if not seen or seen.host != host.lower() or seen.route != _canonical_path(route):
-                raise ValueError(f"{where}: the evidence URL {evidence['url']!r} is not that route on {host}")
+            # provider_of keys a route on (host, path, route), not the port, so
+            # evidence on another port would vouch for the default one.
+            if not seen or seen.host != host.lower() or seen.port is not None or seen.route != _canonical_path(route):
+                raise ValueError(
+                    f"{where}: the evidence URL {evidence['url']!r} is not that route on {host}, default port"
+                )
 
 
 def _account_entries(rules: dict, slug: str) -> list[dict]:
@@ -471,6 +510,7 @@ def provider_of(service: dict, rules: dict) -> Provider | None:
         ),
         account_hosts=frozenset(account_hosts),
         invite_route=invite_route,
+        code=code,
     )
 
 
@@ -498,6 +538,29 @@ def _names_signup(text: str) -> bool:
     return bool(SIGNUP_QUERY.search(" ".join(re.findall(r"[a-z0-9]+", words))))
 
 
+def _fragment_pairs(link: CanonicalURL) -> list[tuple[str, str]]:
+    """The name=value pairs of a fragment that is not a "#/" route: "#ref=X",
+    "#invite?code=X". A "#/" route's query is link.route_query."""
+    if link.route is not None or not link.fragment:
+        return []
+    head, _, query = _decode_unreserved(link.fragment).partition("?")
+    pairs = parse_qsl(query, keep_blank_values=True)
+    if "=" in head:
+        pairs += parse_qsl(head, keep_blank_values=True)
+    return pairs
+
+
+def _carries_code(link: CanonicalURL, code: str) -> bool:
+    """Whether any whole segment of the link is the code: a host label, a
+    path, route or fragment segment, or a query or fragment name or value.
+    Every part is fully percent-decoded, then cut at each character that is
+    not a letter, digit, "_" or "-", so no delimiter ("#", "?", "&", "=",
+    "/", ".") can hide the code inside a longer segment."""
+    whole = re.compile(rf"(?<![A-Za-z0-9_-]){re.escape(code)}(?![A-Za-z0-9_-])", re.IGNORECASE)
+    fields = (link.host, link.path, link.query, link.route or "", link.route_query, link.fragment)
+    return any(whole.search(unquote_plus(field)) for field in fields)
+
+
 def check_account_link(where: str, url: str, provider: Provider) -> list[str]:
     """An account link opens a page behind the sign-in, on a host listed for the provider."""
     link = canonical_url(url)
@@ -505,6 +568,8 @@ def check_account_link(where: str, url: str, provider: Provider) -> list[str]:
         return [f"{where}: {url!r} {link.reason}"]
     if link == provider.canonical_signup:
         return [f"{where}: {url!r} is the referral link; an account in use is never sent back to it"]
+    if provider.code and _carries_code(link, provider.code):
+        return [f"{where}: {url!r} carries the referral code {provider.code!r}; an account in use never gets it"]
     if link.host not in provider.account_hosts:
         return [
             f"{where}: {url!r} opens {link.host}, which {RULES_FILE} does not list for {provider.slug} "
@@ -512,8 +577,12 @@ def check_account_link(where: str, url: str, provider: Provider) -> list[str]:
         ]
     if link.port is not None:
         return [f"{where}: {url!r} opens port {link.port}, not the default one"]
-    for name, query in (("query", link.query), ("route query", link.route_query)):
-        if any(_names_signup(part) for pair in parse_qsl(query, keep_blank_values=True) for part in pair):
+    for name, pairs in (
+        ("query", parse_qsl(link.query, keep_blank_values=True)),
+        ("route query", parse_qsl(link.route_query, keep_blank_values=True)),
+        ("fragment", _fragment_pairs(link)),
+    ):
+        if any(_names_signup(part) for pair in pairs for part in pair):
             return [f"{where}: {url!r} has a {name} that names a signup, invite or referral"]
     signup_host = provider.canonical_signup.host if provider.canonical_signup else None
     if provider.invite_route and link.host == signup_host and provider.invite_route.match(link.path):
@@ -911,8 +980,11 @@ def main(argv: list[str]) -> int:
     services_dir = pathlib.Path(argv[0]) if argv else root / "services"
     try:
         found, checked = lint(services_dir)
-    except (OSError, ValueError) as exc:
-        print(f"referral text lint: cannot read {services_dir / RULES_FILE}: {exc}")
+    except OSError as exc:
+        print(f"referral text lint: cannot read {exc.filename or services_dir}: {exc.strerror or exc}")
+        return 1
+    except ValueError as exc:
+        print(f"referral text lint: cannot load {services_dir}: {exc}")
         return 1
     found += check_renderers(services_dir.resolve().parent)
     for line in found:

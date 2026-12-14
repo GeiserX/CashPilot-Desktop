@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	cerrdefs "github.com/containerd/errdefs"
 )
 
@@ -19,18 +20,18 @@ func TestRemoveByIDTakesOnlyThatContainer(t *testing.T) {
 		docker, p, _ := rollbackDaemon(t)
 		old := deployed(t, docker, p, svc)
 		// Another process removed the service and deployed it again.
-		if err := p.Remove(context.Background(), svc.Slug, RemoveOptions{}); err != nil {
+		if err := p.Remove(context.Background(), slughold.MintForTest(svc.Slug), svc.Slug, RemoveOptions{}); err != nil {
 			t.Fatal(err)
 		}
 		redeploy := deployed(t, docker, p, svc)
-		err := p.Remove(context.Background(), svc.Slug, RemoveOptions{ContainerID: old.ID})
+		err := p.Remove(context.Background(), slughold.MintForTest(svc.Slug), svc.Slug, RemoveOptions{ContainerID: old.ID})
 		if !cerrdefs.IsNotFound(err) {
 			t.Fatalf("Remove of a gone ID = %v, want not found", err)
 		}
 		if c, ok := docker.Container(name); !ok || c.ID != redeploy.ID || c.State != "running" {
 			t.Fatalf("the container under the name was touched: %+v, %v", c, ok)
 		}
-		if err := p.Remove(context.Background(), svc.Slug, RemoveOptions{ContainerID: redeploy.ID}); err != nil {
+		if err := p.Remove(context.Background(), slughold.MintForTest(svc.Slug), svc.Slug, RemoveOptions{ContainerID: redeploy.ID}); err != nil {
 			t.Fatalf("Remove by ID: %v", err)
 		}
 		sameBox(t, box(docker, svc.Slug), map[string]string{})
@@ -38,7 +39,7 @@ func TestRemoveByIDTakesOnlyThatContainer(t *testing.T) {
 	t.Run("set aside", func(t *testing.T) {
 		docker, p, _ := rollbackDaemon(t)
 		old := leaveOnlySetAside(t, docker, p, svc, 1)
-		if err := p.Remove(context.Background(), svc.Slug, RemoveOptions{ContainerID: old.ID}); err != nil {
+		if err := p.Remove(context.Background(), slughold.MintForTest(svc.Slug), svc.Slug, RemoveOptions{ContainerID: old.ID}); err != nil {
 			t.Fatalf("Remove by ID: %v", err)
 		}
 		sameBox(t, box(docker, svc.Slug), map[string]string{})
@@ -49,7 +50,7 @@ func TestRemoveByIDTakesOnlyThatContainer(t *testing.T) {
 	t.Run("by name", func(t *testing.T) {
 		docker, p, _ := rollbackDaemon(t)
 		deployed(t, docker, p, svc)
-		if err := p.Remove(context.Background(), svc.Slug, RemoveOptions{}); err != nil {
+		if err := p.Remove(context.Background(), slughold.MintForTest(svc.Slug), svc.Slug, RemoveOptions{}); err != nil {
 			t.Fatalf("Remove: %v", err)
 		}
 		sameBox(t, box(docker, svc.Slug), map[string]string{})

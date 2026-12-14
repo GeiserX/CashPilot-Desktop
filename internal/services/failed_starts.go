@@ -2,7 +2,9 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -92,7 +94,6 @@ func (m *Manager) StartFailedStarts(ctx context.Context) []string {
 		if last, ok := m.failedStarts.triedAt[f.ID]; ok && now.Sub(last) < StartRetry {
 			continue
 		}
-		m.failedStarts.triedAt[f.ID] = now
 		due = append(due, f)
 	}
 	for id := range m.failedStarts.triedAt {
@@ -104,28 +105,21 @@ func (m *Manager) StartFailedStarts(ctx context.Context) []string {
 
 	var started []string
 	for _, f := range due {
-		// A routed service runs as its proxy's copy, and Start would start that copy,
-		// not this container.
-		if _, routed := m.Route(f.Slug); routed {
+		// The interval counts from the start itself, not from the start of the
+		// pass: a Start before this one may have waited on a deploy. A pass that
+		// never reached the start (no lock, a failed re-read) uses up no
+		// interval, and the next pass tries again.
+		tried := func() {
+			m.failedStarts.mu.Lock()
+			m.failedStarts.triedAt[f.ID] = startRetryNow()
+			m.failedStarts.mu.Unlock()
+		}
+		hctx, h, release, err := m.lockWithin(ctx, f.Slug)
+		if err != nil {
 			continue
 		}
-		// Start acts on the runtime the service is deployed on now. A service moved
-		// to another runtime can leave this container behind, and Start would start
-		// the service there instead.
-		if m.providerForSlug(f.Slug) != reporter[f.ID] {
-			continue
-		}
-		// The interval counts from the try itself, not from the start of the pass:
-		// a Start before this one may have waited on a deploy.
-		m.failedStarts.mu.Lock()
-		m.failedStarts.triedAt[f.ID] = startRetryNow()
-		m.failedStarts.mu.Unlock()
-		var err error
-		if f.Instance > 1 {
-			err = m.StartCopy(ctx, f.Slug, f.Instance)
-		} else {
-			err = m.Start(ctx, f.Slug)
-		}
+		err = m.retryFailedStart(hctx, h, f, reporter[f.ID], tried)
+		release()
 		// A refusal or a second failure is already recorded as start_error.
 		if err != nil {
 			continue
@@ -134,4 +128,47 @@ func (m *Manager) StartFailedStarts(ctx context.Context) []string {
 		started = append(started, f.Name)
 	}
 	return started
+}
+
+// errNoLongerFailed is a container that, read again under its service's lock,
+// is no longer one Docker could not start: started, stopped by its owner,
+// replaced or removed since the pass listed it, in this Desktop process or
+// another one.
+var errNoLongerFailed = errors.New("no longer a failed start")
+
+// retryFailedStart is one start of StartFailedStarts, of the container f that
+// provider listed, under f's service's lock, which h holds. Everything the
+// pass decided from its list is read again here first. tried runs right
+// before the start is made, and only then.
+func (m *Manager) retryFailedStart(ctx context.Context, h HeldSlug, f runtime.FailedStart, provider runtime.Provider, tried func()) error {
+	if err := m.held(h, f.Slug); err != nil {
+		return err
+	}
+	// A routed service runs as its proxy's copy, and a start would start that
+	// copy, not this container.
+	if _, routed := m.Route(f.Slug); routed {
+		return errNoLongerFailed
+	}
+	// The start acts on the runtime the service is deployed on now. A service
+	// moved to another runtime can leave this container behind, and a start
+	// would start the service there instead.
+	if m.providerForSlug(f.Slug) != provider {
+		return errNoLongerFailed
+	}
+	lister, ok := provider.(failedStartLister)
+	if !ok {
+		return errNoLongerFailed
+	}
+	now, err := lister.FailedStarts(ctx)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(now, func(g runtime.FailedStart) bool { return g.ID == f.ID }) {
+		return errNoLongerFailed
+	}
+	tried()
+	if f.Instance > 1 {
+		return m.startCopy(ctx, h, f.Slug, f.Instance)
+	}
+	return m.start(ctx, h, f.Slug)
 }

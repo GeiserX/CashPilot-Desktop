@@ -1164,6 +1164,7 @@
   "go.runtime.native.notDeployed": "native service {slug} is not deployed",
   "go.runtime.native.binaryMissing": "native binary for {slug} is missing; redeploy it",
   "go.runtime.native.notRunning": "native service {slug} is not running",
+  "go.runtime.native.registryUnreadable": "CashPilotClub Desktop can't read its list of programs, {path} ({error}). Quit CashPilotClub Desktop, move that file aside, then open it again and redeploy your programs.",
   "go.runtime.drift.missingCaps": "missing {caps}, which the catalog now grants; the container was made without {n, plural, one {it} other {them}}",
   "go.runtime.drift.extraCaps": "still has {caps}, which the catalog no longer grants",
   "go.runtime.drift.missingDevice": "missing device {devices}, which the catalog now passes in",

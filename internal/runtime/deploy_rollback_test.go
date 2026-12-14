@@ -10,6 +10,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/client"
@@ -82,11 +83,11 @@ func TestARefusedReplacementPutsTheNodeBack(t *testing.T) {
 					svc := svcOf()
 					slug := svc.Slug
 					node := containerName(slug)
-					if _, err := p.Deploy(context.Background(), DeploySpec{Slug: slug, Service: svc}, nil); err != nil {
+					if _, err := p.Deploy(context.Background(), slughold.MintForTest(slug), DeploySpec{Slug: slug, Service: svc}, nil); err != nil {
 						t.Fatalf("first deploy: %v", err)
 					}
 					if stoppedBefore {
-						if err := p.Stop(context.Background(), slug, 5); err != nil {
+						if err := p.Stop(context.Background(), slughold.MintForTest(slug), slug, 5); err != nil {
 							t.Fatalf("Stop: %v", err)
 						}
 					}
@@ -100,7 +101,7 @@ func TestARefusedReplacementPutsTheNodeBack(t *testing.T) {
 						docker.FailStartOfNext(node, portRefusal)
 					}
 					var progress []string
-					_, err := p.Deploy(context.Background(), DeploySpec{Slug: slug, Service: svc}, func(m string) { progress = append(progress, m) })
+					_, err := p.Deploy(context.Background(), slughold.MintForTest(slug), DeploySpec{Slug: slug, Service: svc}, func(m string) { progress = append(progress, m) })
 					if err == nil {
 						t.Fatal("the redeploy succeeded although Docker refused the replacement")
 					}
@@ -152,11 +153,11 @@ func TestASuccessfulRedeployLeavesNothingSetAside(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			docker, p, _ := rollbackDaemon(t)
 			node := containerName(svc.Slug)
-			if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+			if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 				t.Fatalf("first deploy: %v", err)
 			}
 			old, _ := docker.Container(node)
-			if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+			if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 				t.Fatalf("redeploy: %v", err)
 			}
 			now, _ := docker.Container(node)
@@ -178,13 +179,13 @@ func TestAFailedRollBackNamesTheLeftover(t *testing.T) {
 	docker, p, _ := rollbackDaemon(t)
 	svc := plainEarner()
 	node := containerName(svc.Slug)
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatalf("first deploy: %v", err)
 	}
 	old, _ := docker.Container(node)
 	docker.FailStartOfNext(node, portRefusal)
 	docker.FailRename(node + setAsideSuffix)
-	_, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil)
 	if err == nil {
 		t.Fatal("the redeploy succeeded although Docker refused the replacement")
 	}
@@ -211,13 +212,13 @@ func TestAFailedPullTouchesNothing(t *testing.T) {
 	docker, p, _ := rollbackDaemon(t)
 	svc := plainEarner()
 	node := containerName(svc.Slug)
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatalf("first deploy: %v", err)
 	}
 	old, _ := docker.Container(node)
 	docker.ResetCalls()
 	docker.SetPullError("manifest unknown")
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err == nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err == nil {
 		t.Fatal("the redeploy succeeded although the pull failed")
 	}
 	for _, call := range docker.Calls() {
@@ -235,12 +236,12 @@ func TestANodeThatWouldNotStopIsNotReplaced(t *testing.T) {
 	docker, p, _ := rollbackDaemon(t)
 	svc := plainEarner()
 	node := containerName(svc.Slug)
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatalf("first deploy: %v", err)
 	}
 	old, _ := docker.Container(node)
 	docker.FailStop(node)
-	_, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil)
 	if err == nil || !strings.Contains(err.Error(), "still running") {
 		t.Fatalf("Deploy = %v, want a refusal that says the node still runs", err)
 	}
@@ -258,17 +259,17 @@ func TestASetAsideNameAnotherServiceHoldsStopsTheDeploy(t *testing.T) {
 	docker, p, _ := rollbackDaemon(t)
 	svc := plainEarner()
 	node := containerName(svc.Slug)
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatalf("first deploy: %v", err)
 	}
 	other := plainEarner()
 	other.Slug, other.Docker.Volumes, other.Docker.Ports = svc.Slug+"-replaced", nil, nil
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: other.Slug, Service: other}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(other.Slug), DeploySpec{Slug: other.Slug, Service: other}, nil); err != nil {
 		t.Fatalf("deploy %s: %v", other.Slug, err)
 	}
 	theirs, _ := docker.Container(node + setAsideSuffix)
 	old, _ := docker.Container(node)
-	_, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil)
 	if err == nil || !strings.Contains(err.Error(), "belongs to "+other.Slug) {
 		t.Fatalf("Deploy = %v, want a refusal naming %s", err, other.Slug)
 	}
@@ -289,7 +290,7 @@ func TestALeftoverFromADeployThatDiedIsPutBack(t *testing.T) {
 
 	t.Run("app start, the name is free", func(t *testing.T) {
 		docker, p, _ := rollbackDaemon(t)
-		if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+		if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 			t.Fatalf("deploy: %v", err)
 		}
 		old, _ := docker.Container(node)
@@ -308,7 +309,7 @@ func TestALeftoverFromADeployThatDiedIsPutBack(t *testing.T) {
 
 	t.Run("app start, a replacement that never started holds the name", func(t *testing.T) {
 		docker, p, _ := rollbackDaemon(t)
-		if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+		if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 			t.Fatalf("deploy: %v", err)
 		}
 		old, _ := docker.Container(node)
@@ -326,7 +327,7 @@ func TestALeftoverFromADeployThatDiedIsPutBack(t *testing.T) {
 
 	t.Run("app start, the replacement runs", func(t *testing.T) {
 		docker, p, _ := rollbackDaemon(t)
-		if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+		if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 			t.Fatalf("deploy: %v", err)
 		}
 		docker.SetState(node, "exited")
@@ -346,14 +347,14 @@ func TestALeftoverFromADeployThatDiedIsPutBack(t *testing.T) {
 
 	t.Run("next deploy", func(t *testing.T) {
 		docker, p, _ := rollbackDaemon(t)
-		if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+		if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 			t.Fatalf("deploy: %v", err)
 		}
 		old, _ := docker.Container(node)
 		docker.SetState(node, "exited")
 		docker.Rename(node, aside)
 		docker.FailStartOfNext(node, portRefusal)
-		_, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil)
+		_, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil)
 		if err == nil {
 			t.Fatal("the redeploy succeeded although Docker refused the replacement")
 		}
@@ -373,7 +374,7 @@ func TestASetAsideNodeNeverWaitsForTheFence(t *testing.T) {
 	docker, p, _ := rollbackDaemon(t)
 	svc := mysteriumShaped()
 	node := containerName(svc.Slug)
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatalf("deploy: %v", err)
 	}
 	docker.SetState(node, "exited")
@@ -422,7 +423,7 @@ func makeReplacement(t *testing.T, svc catalog.Service, started bool) string {
 func leaveLeftover(t *testing.T, docker *harness.Docker, p *DockerProvider, svc catalog.Service) (old harness.Container, replacement string) {
 	t.Helper()
 	node := containerName(svc.Slug)
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatalf("deploy: %v", err)
 	}
 	old, _ = docker.Container(node)
@@ -441,7 +442,7 @@ func TestRemovingAServiceTakesItsLeftoverToo(t *testing.T) {
 			p.ReconcileFence(context.Background())
 			leaveLeftover(t, docker, p, svc)
 			volumes := docker.Volumes()
-			if err := p.Remove(context.Background(), svc.Slug, RemoveOptions{DeleteData: true, Critical: map[string]string{}}); err != nil {
+			if err := p.Remove(context.Background(), slughold.MintForTest(svc.Slug), svc.Slug, RemoveOptions{DeleteData: true, Critical: map[string]string{}}); err != nil {
 				t.Fatalf("Remove: %v", err)
 			}
 			if got := managedNames(docker, svc.Slug); len(got) != 0 {
@@ -488,12 +489,12 @@ func TestAGatedNodeOffTheFenceIsPutBackStopped(t *testing.T) {
 	docker, p, _ := rollbackDaemon(t)
 	svc := mysteriumShaped()
 	node := containerName(svc.Slug)
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatal(err)
 	}
 	docker.AttachNetwork(node, "bridge")
 	docker.FailStartOfNext(node, portRefusal)
-	_, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil)
 	if err == nil || !strings.Contains(err.Error(), "kept stopped") {
 		t.Fatalf("Deploy = %v, want the node kept stopped", err)
 	}
@@ -507,12 +508,12 @@ func TestANodeThatCouldNotBeSetAsideRunsAgain(t *testing.T) {
 	docker, p, _ := rollbackDaemon(t)
 	svc := plainEarner()
 	node := containerName(svc.Slug)
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatal(err)
 	}
 	old, _ := docker.Container(node)
 	docker.FailRename(node)
-	_, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil)
 	if err == nil || !strings.Contains(err.Error(), "could not be set aside") || !strings.Contains(err.Error(), "running again") {
 		t.Fatalf("Deploy = %v", err)
 	}
@@ -526,13 +527,13 @@ func TestAStopErrorOnAStoppedNodeStillRedeploys(t *testing.T) {
 	docker, p, _ := rollbackDaemon(t)
 	svc := plainEarner()
 	node := containerName(svc.Slug)
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatal(err)
 	}
 	old, _ := docker.Container(node)
 	docker.SetState(node, "exited")
 	docker.FailStop(node)
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatalf("Deploy = %v, want the stopped node replaced", err)
 	}
 	if now, _ := docker.Container(node); now.ID == old.ID || now.State != "running" {
@@ -546,13 +547,13 @@ func TestARefusedContainerThatWillNotGoKeepsTheOldOneAside(t *testing.T) {
 	docker, p, _ := rollbackDaemon(t)
 	svc := plainEarner()
 	node := containerName(svc.Slug)
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatal(err)
 	}
 	old, _ := docker.Container(node)
 	docker.FailStartOfNext(node, portRefusal)
 	docker.FailRemove(node)
-	_, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil)
 	if err == nil || !strings.Contains(err.Error(), "the refused one still holds "+node) {
 		t.Fatalf("Deploy = %v, want it to say the refused one still holds %s", err, node)
 	}
@@ -567,12 +568,12 @@ func TestACreateThatFailedAfterMakingTheContainerPutsTheNodeBack(t *testing.T) {
 	docker, p, _ := rollbackDaemon(t)
 	svc := plainEarner()
 	node := containerName(svc.Slug)
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatal(err)
 	}
 	old, _ := docker.Container(node)
 	docker.FailAfterCreate(node, "context deadline exceeded")
-	_, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil)
 	if err == nil || !strings.Contains(err.Error(), "running again") {
 		t.Fatalf("Deploy = %v, want the old node running again", err)
 	}
@@ -590,7 +591,7 @@ func TestRecoveryLeavesAContainerNotOursAlone(t *testing.T) {
 	docker, p, _ := rollbackDaemon(t)
 	svc := plainEarner()
 	node := containerName(svc.Slug)
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatal(err)
 	}
 	old, _ := docker.Container(node)
@@ -657,7 +658,7 @@ func TestACopysLeftoverIsNeitherCountedNorKept(t *testing.T) {
 	svc := plainEarner()
 	svc.Docker.Ports, svc.Docker.Volumes = nil, nil
 	name := copyName(svc.Slug, 2)
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc, Instance: 2}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc, Instance: 2}, nil); err != nil {
 		t.Fatalf("deploy copy 2: %v", err)
 	}
 	docker.SetState(name, "exited")
@@ -676,7 +677,7 @@ func TestACopysLeftoverIsNeitherCountedNorKept(t *testing.T) {
 	if err != nil || !slices.Equal(copies, []int{2}) {
 		t.Fatalf("Copies = %v, %v; want [2]", copies, err)
 	}
-	if err := p.RemoveCopy(context.Background(), svc.Slug, 2, 5, nil); err != nil {
+	if err := p.RemoveCopy(context.Background(), slughold.MintForTest(svc.Slug), svc.Slug, 2, 5, nil); err != nil {
 		t.Fatalf("RemoveCopy: %v", err)
 	}
 	if got := managedNames(docker, svc.Slug); len(got) != 0 {

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/moby/moby/api/types/container"
 )
 
@@ -21,7 +22,7 @@ func TestRemoveDesktopContainersTakesOnlyDesktopContainers(t *testing.T) {
 	ctx := context.Background()
 
 	for n := 1; n <= 2; n++ {
-		if _, err := p.Deploy(ctx, DeploySpec{Slug: "cmd-example", Service: commandService, Env: map[string]string{"TOKEN": "t"}, Instance: n}, nil); err != nil {
+		if _, err := p.Deploy(ctx, slughold.MintForTest("cmd-example"), DeploySpec{Slug: "cmd-example", Service: commandService, Env: map[string]string{"TOKEN": "t"}, Instance: n}, nil); err != nil {
 			t.Fatalf("Deploy copy %d: %v", n, err)
 		}
 	}
@@ -124,7 +125,7 @@ func TestAWorkersContainerIsNeverDesktops(t *testing.T) {
 		return DeploySpec{Slug: slug, Service: commandService, Env: map[string]string{"TOKEN": "t"}}
 	}
 	for _, slug := range []string{"cmd-example", "worker-probe"} {
-		if _, err := p.Deploy(ctx, spec(slug), nil); err != nil {
+		if _, err := p.Deploy(ctx, slughold.MintForTest(spec(slug).Slug), spec(slug), nil); err != nil {
 			t.Fatalf("Deploy %s: %v", slug, err)
 		}
 	}
@@ -160,14 +161,19 @@ func TestAWorkersContainerIsNeverDesktops(t *testing.T) {
 		op   func() error
 		says string
 	}{
-		"Stop":        {func() error { return p.Stop(ctx, "worker-probe", 1) }, sayWorker},
-		"Start":       {func() error { return p.Start(ctx, "worker-probe") }, sayWorker},
-		"Restart":     {func() error { return p.Restart(ctx, "worker-probe", 1) }, sayWorker},
-		"Remove":      {func() error { return p.Remove(ctx, "worker-probe", RemoveOptions{}) }, sayWorker},
+		"Stop":    {func() error { return p.Stop(ctx, slughold.MintForTest("worker-probe"), "worker-probe", 1) }, sayWorker},
+		"Start":   {func() error { return p.Start(ctx, slughold.MintForTest("worker-probe"), "worker-probe") }, sayWorker},
+		"Restart": {func() error { return p.Restart(ctx, slughold.MintForTest("worker-probe"), "worker-probe", 1) }, sayWorker},
+		"Remove": {func() error {
+			return p.Remove(ctx, slughold.MintForTest("worker-probe"), "worker-probe", RemoveOptions{})
+		}, sayWorker},
 		"PlanRemoval": {func() error { _, err := p.PlanRemoval(ctx, "worker-probe", nil); return err }, sayWorker},
 		"ReadState":   {func() error { _, _, _, err := p.ReadState(ctx, "worker-probe", []string{"/data"}, 1<<20); return err }, sayWorker},
 		"Logs":        {func() error { _, err := p.Logs(ctx, "worker-probe", 10); return err }, sayWorker},
-		"Deploy":      {func() error { _, err := p.Deploy(ctx, spec("worker-probe"), nil); return err }, sayWorker},
+		"Deploy": {func() error {
+			_, err := p.Deploy(ctx, slughold.MintForTest(spec("worker-probe").Slug), spec("worker-probe"), nil)
+			return err
+		}, sayWorker},
 		"DeployTarget": {func() error {
 			_, err := p.DeployTarget(ctx, "worker-probe")
 			var other *OtherCashPilotError
@@ -186,7 +192,7 @@ func TestAWorkersContainerIsNeverDesktops(t *testing.T) {
 	// A partial restore is deleted only when it is stopped; a stopped worker
 	// container is still not Desktop's to delete.
 	docker.SetState(worker, "exited")
-	if _, err := p.DiscardRestore(ctx, "worker-probe", nil); err == nil || !strings.Contains(err.Error(), worker) {
+	if _, err := p.DiscardRestore(ctx, slughold.MintForTest("worker-probe"), "worker-probe", nil); err == nil || !strings.Contains(err.Error(), worker) {
 		t.Errorf("DiscardRestore of the worker's container: err = %v, want a refusal naming it", err)
 	}
 	for _, call := range docker.Calls() {
@@ -212,7 +218,7 @@ func TestAComposeContainerIsNeverDesktops(t *testing.T) {
 	p := NewDockerProvider()
 	ctx := context.Background()
 	spec := DeploySpec{Slug: "cmd-example", Service: commandService, Env: map[string]string{"TOKEN": "t"}}
-	if _, err := p.Deploy(ctx, spec, nil); err != nil {
+	if _, err := p.Deploy(ctx, slughold.MintForTest(spec.Slug), spec, nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	name := containerName("cmd-example")
@@ -220,9 +226,11 @@ func TestAComposeContainerIsNeverDesktops(t *testing.T) {
 	docker.SetLabel(name, labelDeployedBy, "compose")
 
 	for op, run := range map[string]func() error{
-		"Stop":         func() error { return p.Stop(ctx, "cmd-example", 1) },
-		"Remove":       func() error { return p.Remove(ctx, "cmd-example", RemoveOptions{}) },
-		"Deploy":       func() error { _, err := p.Deploy(ctx, spec, nil); return err },
+		"Stop": func() error { return p.Stop(ctx, slughold.MintForTest("cmd-example"), "cmd-example", 1) },
+		"Remove": func() error {
+			return p.Remove(ctx, slughold.MintForTest("cmd-example"), "cmd-example", RemoveOptions{})
+		},
+		"Deploy":       func() error { _, err := p.Deploy(ctx, slughold.MintForTest(spec.Slug), spec, nil); return err },
 		"DeployTarget": func() error { _, err := p.DeployTarget(ctx, "cmd-example"); return err },
 	} {
 		err := run()
@@ -241,13 +249,13 @@ func TestAnInspectionErrorStopsDesktopContainerActions(t *testing.T) {
 	provider := NewDockerProvider()
 	const slug = "cmd-example"
 	name := containerName(slug)
-	if _, err := provider.Deploy(ctx, DeploySpec{Slug: slug, Service: commandService, Env: map[string]string{"TOKEN": "example"}}, nil); err != nil {
+	if _, err := provider.Deploy(ctx, slughold.MintForTest(slug), DeploySpec{Slug: slug, Service: commandService, Env: map[string]string{"TOKEN": "example"}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	daemon.FailInspect(name)
 	daemon.ResetCalls()
 
-	if err := provider.Stop(ctx, slug, 1); err == nil {
+	if err := provider.Stop(ctx, slughold.MintForTest(slug), slug, 1); err == nil {
 		t.Error("Stop accepted a failed ownership check")
 	}
 	if _, err := provider.Logs(ctx, slug, 10); err == nil {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // TestProxiedCopyFailsClosedLive drives a real Docker daemon: a proxied copy of a
@@ -99,7 +100,7 @@ func TestProxiedCopyFailsClosedLive(t *testing.T) {
 	p := NewDockerProvider()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	exit, err := p.DeployProxied(ctx, ProxiedDeploy{
+	exit, err := p.DeployProxied(ctx, slughold.MintForTest(slug), ProxiedDeploy{
 		Slug: slug, ProxyID: pid, Service: svc,
 		Proxy: ProxySpec{Kind: "socks5", Host: gostIP, Port: 1080, Username: "puser", Password: password},
 	})
@@ -204,7 +205,7 @@ func TestProxiedCopyFailsClosedLive(t *testing.T) {
 		}
 		if out, err := dk("exec", earner, "wget", "-qO-", "-T", "5", "https://api.ipify.org"); err == nil && out != "" {
 			t.Logf("earner back through the restarted tunnel: %s", out)
-			removed, err := p.RemoveProxied(ctx, slug, pid, 2)
+			removed, err := p.RemoveProxied(ctx, slughold.MintForTest(slug), slug, pid, 2)
 			if err != nil || len(removed) != 2 {
 				t.Fatalf("remove: %v %v", removed, err)
 			}

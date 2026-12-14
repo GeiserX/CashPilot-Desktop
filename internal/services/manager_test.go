@@ -13,6 +13,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 	"github.com/zalando/go-keyring"
 	"regexp"
@@ -69,7 +70,7 @@ type fakeProvider struct {
 
 func (f *fakeProvider) Status(context.Context) runtime.Status { return runtime.Status{} }
 
-func (f *fakeProvider) Deploy(_ context.Context, spec runtime.DeploySpec, progress func(string)) (runtime.ContainerInfo, error) {
+func (f *fakeProvider) Deploy(_ context.Context, _ slughold.HeldSlug, spec runtime.DeploySpec, progress func(string)) (runtime.ContainerInfo, error) {
 	f.deployCalls++
 	f.deploySpecs = append(f.deploySpecs, spec)
 	if f.duringDeploy != nil {
@@ -81,18 +82,18 @@ func (f *fakeProvider) Deploy(_ context.Context, spec runtime.DeploySpec, progre
 	return f.deployResult, f.deployErr
 }
 
-func (f *fakeProvider) Start(context.Context, string) error { return f.startErr }
+func (f *fakeProvider) Start(context.Context, slughold.HeldSlug, string) error { return f.startErr }
 
-func (f *fakeProvider) Stop(_ context.Context, _ string, stopTimeoutSeconds int) error {
+func (f *fakeProvider) Stop(_ context.Context, _ slughold.HeldSlug, _ string, stopTimeoutSeconds int) error {
 	f.stopTimeouts = append(f.stopTimeouts, stopTimeoutSeconds)
 	return f.stopErr
 }
 
-func (f *fakeProvider) Restart(_ context.Context, _ string, stopTimeoutSeconds int) error {
+func (f *fakeProvider) Restart(_ context.Context, _ slughold.HeldSlug, _ string, stopTimeoutSeconds int) error {
 	f.restartTimeouts = append(f.restartTimeouts, stopTimeoutSeconds)
 	return f.restartErr
 }
-func (f *fakeProvider) Remove(_ context.Context, _ string, opts runtime.RemoveOptions) error {
+func (f *fakeProvider) Remove(_ context.Context, _ slughold.HeldSlug, _ string, opts runtime.RemoveOptions) error {
 	f.removeOpts = append(f.removeOpts, opts)
 	return f.removeErr
 }

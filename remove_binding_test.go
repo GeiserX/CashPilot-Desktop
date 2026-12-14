@@ -9,6 +9,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/config"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/services"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
@@ -19,7 +20,7 @@ type recordingProvider struct {
 	removeOpts []runtime.RemoveOptions
 }
 
-func (r *recordingProvider) Remove(_ context.Context, _ string, opts runtime.RemoveOptions) error {
+func (r *recordingProvider) Remove(_ context.Context, _ slughold.HeldSlug, _ string, opts runtime.RemoveOptions) error {
 	r.removeOpts = append(r.removeOpts, opts)
 	return nil
 }

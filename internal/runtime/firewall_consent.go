@@ -71,7 +71,11 @@ func (p *NativeProcessProvider) AdminStep(svc catalog.Service, slug string) (Adm
 		return AdminStep{}, fmt.Errorf("refusing native binary path %q: it must stay within the service directory", bin.Bin)
 	}
 	program := filepath.Join(p.baseDir, slug, rel)
-	oldProgram := obsoleteFirewallProgram(p.readRegistry().Entries[slug], program, bin.FirewallBlock)
+	reg, err := p.readRegistry()
+	if err != nil {
+		return AdminStep{}, err
+	}
+	oldProgram := obsoleteFirewallProgram(reg.Entries[slug], program, bin.FirewallBlock)
 	return p.firewallAdminStep(slug, program, bin.FirewallBlock, oldProgram)
 }
 

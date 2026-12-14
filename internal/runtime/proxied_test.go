@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
@@ -790,7 +791,7 @@ func TestListAndCopiesSkipProxiedContainers(t *testing.T) {
 	docker := startHarnessDocker(t)
 	ctx := context.Background()
 	p := NewDockerProvider()
-	if _, err := p.Deploy(ctx, DeploySpec{Slug: "cmd-example", Service: commandService, Env: map[string]string{"TOKEN": "t"}}, nil); err != nil {
+	if _, err := p.Deploy(ctx, slughold.MintForTest("cmd-example"), DeploySpec{Slug: "cmd-example", Service: commandService, Env: map[string]string{"TOKEN": "t"}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	cli, err := dockerClient()
@@ -971,7 +972,7 @@ func TestATestTunnelNeverRestartsAndAStaleOneIsSwept(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.created = time.Now().Add(-time.Minute).Unix()
-	sweepTestTunnels(ctx, f, time.Now())
+	sweepTestTunnels(ctx, f, time.Now(), slughold.New(""))
 	if f.containers["cashpilot-tunnel-test-x"] == nil {
 		t.Fatal("a test that may still run must be left alone")
 	}
@@ -1125,15 +1126,47 @@ func TestTheSweepSkipsAStagedTunnelWhoseDeployIsRunning(t *testing.T) {
 	f.created = time.Now().Add(-2 * staleTestTunnel).Unix()
 	mu := deployLock("earner", 3)
 	mu.Lock()
-	sweepTestTunnels(ctx, f, time.Now())
+	sweepTestTunnels(ctx, f, time.Now(), slughold.New(""))
 	if f.containers["cashpilot-tunnel-earner-p3-next"] == nil {
 		mu.Unlock()
 		t.Fatal("the sweep removed a staged tunnel its deploy still holds")
 	}
 	mu.Unlock()
-	sweepTestTunnels(ctx, f, time.Now())
+	sweepTestTunnels(ctx, f, time.Now(), slughold.New(""))
 	if f.containers["cashpilot-tunnel-earner-p3-next"] != nil {
 		t.Fatal("once the deploy is done the stale staged tunnel is swept")
+	}
+}
+
+// The sweep leaves a stale-looking staged tunnel alone while its service's lock
+// is held, as a deploy of the service in another Desktop process holds it while
+// it waits to swap the tunnel in; once the lock is free the tunnel goes.
+func TestTheSweepSkipsAStagedTunnelWhoseServiceLockIsHeld(t *testing.T) {
+	withTestTunnel(t)
+	f := newFakeTunnelDocker()
+	ctx := context.Background()
+	if _, err := deployProxied(ctx, f, deployRequest()); err != nil {
+		t.Fatal(err)
+	}
+	pid := int64(3)
+	if _, err := f.create(ctx, sidecarCreate("cashpilot-tunnel-earner-p3-next", "earner", &pid, "example/cashpilot-tunnel:1.66.0", "")); err != nil {
+		t.Fatal(err)
+	}
+	f.created = time.Now().Add(-2 * staleTestTunnel).Unix()
+	locks := slughold.New(t.TempDir())
+	_, release, err := locks.TryLock("earner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sweepTestTunnels(ctx, f, time.Now(), locks)
+	if f.containers["cashpilot-tunnel-earner-p3-next"] == nil {
+		release()
+		t.Fatal("the sweep removed a staged tunnel while its service's lock was held")
+	}
+	release()
+	sweepTestTunnels(ctx, f, time.Now(), locks)
+	if f.containers["cashpilot-tunnel-earner-p3-next"] != nil {
+		t.Fatal("once the service's lock is free the stale staged tunnel is swept")
 	}
 }
 

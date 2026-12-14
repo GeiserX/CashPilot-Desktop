@@ -10,6 +10,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/services"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/client"
 )
@@ -113,9 +114,9 @@ func TestCustomServiceDeployIsHardenedIntegration(t *testing.T) {
 	// hardening, so it runs on the default bridge.
 	p.SetIsolationSetting(func() string { return "off" })
 	defer func() {
-		_ = p.Remove(context.Background(), slug, runtime.RemoveOptions{DeleteData: true, AllowCritical: true})
+		_ = p.Remove(context.Background(), slughold.MintForTest(slug), slug, runtime.RemoveOptions{DeleteData: true, AllowCritical: true})
 	}()
-	if _, err := p.Deploy(ctx, runtime.DeploySpec{Slug: slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(ctx, slughold.MintForTest(slug), runtime.DeploySpec{Slug: slug, Service: svc}, nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	name := "cashpilot-" + slug
@@ -145,7 +146,7 @@ func TestCustomServiceDeployIsHardenedIntegration(t *testing.T) {
 	}
 	// The manager passes what the overlay says is critical about it: nothing, so the
 	// user's one "delete its data" answer is enough (services.Manager.Remove).
-	if err := p.Remove(ctx, slug, runtime.RemoveOptions{DeleteData: true, Critical: runtime.CriticalTargets(svc)}); err != nil {
+	if err := p.Remove(ctx, slughold.MintForTest(slug), slug, runtime.RemoveOptions{DeleteData: true, Critical: runtime.CriticalTargets(svc)}); err != nil {
 		t.Fatalf("Remove with its data: %v", err)
 	}
 	if _, err := cli.VolumeInspect(ctx, services.CustomVolumeName(slug), client.VolumeInspectOptions{}); err == nil {

@@ -11,6 +11,8 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/proxies"
+	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
@@ -75,6 +77,18 @@ func TestControlADownTunnelWithARestartPolicyIsLeftToDocker(t *testing.T) {
 	}
 	if len(p.starts) != 0 {
 		t.Fatalf("the app started a tunnel Docker restarts: %v", p.starts)
+	}
+}
+
+func TestStartDownCopyNotesTripWhenStartProxiedTrips(t *testing.T) {
+	m, p, st, id, k := tripSetup(t, "")
+	p.running[k] = false
+	p.startErr = runtime.TunnelTripped()
+	if _, err := m.ProxyTick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if r := record(t, st, id); !r.Tripped {
+		t.Fatalf("expected trip recorded when StartProxied returns TunnelTripped: %+v", r)
 	}
 }
 
@@ -192,7 +206,7 @@ func TestAResetNeverStartsATrippedCopy(t *testing.T) {
 // A trip the start itself meets (the record did not have it yet) is recorded there.
 func TestATripMetByTheCapsStartIsRecorded(t *testing.T) {
 	m, p, st, id, k := tripSetup(t, "")
-	if err := st.SetProxiedCopyCapped(id, "example", true); err != nil {
+	if err := st.SetProxiedCopyCapped(slughold.MintForTest("example"), id, "example", true); err != nil {
 		t.Fatal(err)
 	}
 	p.running[k] = false
@@ -251,4 +265,43 @@ func TestAUDPEarnerGoesOnlyThroughAnExitNode(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A trip the status read sees is recorded only under the service's lock: while
+// another change of the service holds it, the tick leaves the record, and the
+// next tick after the lock is free writes it.
+func TestATripIsRecordedOnlyUnderTheServiceLock(t *testing.T) {
+	m, p, st, id, k := tripSetup(t, "")
+	ctx := context.Background()
+	p.running[k] = false
+	p.tripped = map[string]bool{k: true}
+	_, release, err := m.Locks().TryLock("example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = m.noteTripsOnly(ctx)
+	if r := record(t, st, id); r.Tripped {
+		release()
+		t.Fatalf("the trip was written while the service's lock was held: %+v", r)
+	}
+	release()
+	_, _ = m.noteTripsOnly(ctx)
+	if r := record(t, st, id); !r.Tripped {
+		t.Fatalf("the trip was not recorded once the lock was free: %+v", r)
+	}
+}
+
+// noteTripsOnly runs ProxyTick's status read and its trip records alone, so a
+// test can hold a service's lock without the rest of the tick waiting on it.
+func (m *Manager) noteTripsOnly(ctx context.Context) ([]CapNotice, error) {
+	p, err := m.proxier()
+	if err != nil {
+		return nil, err
+	}
+	status, err := p.ProxiedStatus(ctx)
+	if err != nil {
+		return nil, err
+	}
+	m.noteTrips(ctx, p, status)
+	return nil, nil
 }

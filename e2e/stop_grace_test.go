@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // A Storj node is created with the catalog's stop grace as the container's own stop
@@ -111,7 +112,7 @@ func TestMysteriumIsRefusedWithIsolationOff(t *testing.T) {
 	provider := runtime.NewDockerProvider()
 	provider.SetIsolationSetting(func() string { return "off" })
 	svc, _ := e.Catalog.Get("mysterium")
-	_, err := provider.Deploy(e.ctx(), runtime.DeploySpec{Slug: "mysterium", Service: svc}, nil)
+	_, err := provider.Deploy(e.ctx(), slughold.MintForTest("mysterium"), runtime.DeploySpec{Slug: "mysterium", Service: svc}, nil)
 	if err == nil || !strings.Contains(err.Error(), "only behind the LAN fence") {
 		t.Fatalf("err = %v, want a refusal naming the fence", err)
 	}
@@ -134,7 +135,7 @@ func TestTurningIsolationOffStopsMysteriumAndKeepsItStopped(t *testing.T) {
 		if slug == "honeygain" {
 			creds = honeygainCreds
 		}
-		if _, err := provider.Deploy(e.ctx(), runtime.DeploySpec{Slug: slug, Service: svc, Env: creds}, nil); err != nil {
+		if _, err := provider.Deploy(e.ctx(), slughold.MintForTest(slug), runtime.DeploySpec{Slug: slug, Service: svc, Env: creds}, nil); err != nil {
 			t.Fatalf("deploy %s: %v", slug, err)
 		}
 	}
@@ -151,8 +152,8 @@ func TestTurningIsolationOffStopsMysteriumAndKeepsItStopped(t *testing.T) {
 		t.Fatalf("honeygain state = %q, want it left running", c.State)
 	}
 	for name, err := range map[string]error{
-		"Start":   provider.Start(e.ctx(), "mysterium"),
-		"Restart": provider.Restart(e.ctx(), "mysterium", 5),
+		"Start":   provider.Start(e.ctx(), slughold.MintForTest("mysterium"), "mysterium"),
+		"Restart": provider.Restart(e.ctx(), slughold.MintForTest("mysterium"), "mysterium", 5),
 	} {
 		if err == nil || !strings.Contains(err.Error(), "only behind the LAN fence") {
 			t.Errorf("%s with isolation off: err = %v, want a refusal", name, err)
@@ -163,7 +164,7 @@ func TestTurningIsolationOffStopsMysteriumAndKeepsItStopped(t *testing.T) {
 	}
 
 	setting = "on"
-	if err := provider.Start(e.ctx(), "mysterium"); err != nil {
+	if err := provider.Start(e.ctx(), slughold.MintForTest("mysterium"), "mysterium"); err != nil {
 		t.Fatalf("Start with isolation on: %v", err)
 	}
 	if c, _ := e.Docker.Container("cashpilot-mysterium"); c.State != "running" {

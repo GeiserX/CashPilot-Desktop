@@ -8,6 +8,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // startHarnessDocker points this package's Docker client at the e2e fake daemon.
@@ -54,7 +55,7 @@ func TestDockerCopiesRunUnderTheirOwnNamesAndDeviceNames(t *testing.T) {
 	device := "cashpilot-" + DeviceHostname()
 
 	for n := 1; n <= 3; n++ {
-		info, err := p.Deploy(ctx, DeploySpec{Slug: "cmd-example", Service: commandService, Env: map[string]string{"TOKEN": "t"}, Instance: n}, nil)
+		info, err := p.Deploy(ctx, slughold.MintForTest("cmd-example"), DeploySpec{Slug: "cmd-example", Service: commandService, Env: map[string]string{"TOKEN": "t"}, Instance: n}, nil)
 		if err != nil {
 			t.Fatalf("Deploy copy %d: %v", n, err)
 		}
@@ -90,7 +91,7 @@ func TestDockerCopiesRunUnderTheirOwnNamesAndDeviceNames(t *testing.T) {
 	// ignores the label filter (the fake does).
 	other := commandService
 	other.Slug = "other-example"
-	if _, err := p.Deploy(ctx, DeploySpec{Slug: "other-example", Service: other, Env: map[string]string{"TOKEN": "t"}, Instance: 4}, nil); err != nil {
+	if _, err := p.Deploy(ctx, slughold.MintForTest("other-example"), DeploySpec{Slug: "other-example", Service: other, Env: map[string]string{"TOKEN": "t"}, Instance: 4}, nil); err != nil {
 		t.Fatalf("Deploy other copy: %v", err)
 	}
 	if copies, err := p.Copies(ctx, "cmd-example"); err != nil || !slices.Equal(copies, []int{2, 3}) {
@@ -105,7 +106,7 @@ func TestDockerCopyActionsHitOnlyThatCopy(t *testing.T) {
 	p := NewDockerProvider()
 	ctx := context.Background()
 	for n := 1; n <= 3; n++ {
-		if _, err := p.Deploy(ctx, DeploySpec{Slug: "cmd-example", Service: commandService, Env: map[string]string{"TOKEN": "t"}, Instance: n}, nil); err != nil {
+		if _, err := p.Deploy(ctx, slughold.MintForTest("cmd-example"), DeploySpec{Slug: "cmd-example", Service: commandService, Env: map[string]string{"TOKEN": "t"}, Instance: n}, nil); err != nil {
 			t.Fatalf("Deploy copy %d: %v", n, err)
 		}
 	}
@@ -114,19 +115,19 @@ func TestDockerCopyActionsHitOnlyThatCopy(t *testing.T) {
 		return c.State
 	}
 
-	if err := p.StopCopy(ctx, "cmd-example", 2, 5); err != nil {
+	if err := p.StopCopy(ctx, slughold.MintForTest("cmd-example"), "cmd-example", 2, 5); err != nil {
 		t.Fatalf("StopCopy: %v", err)
 	}
 	if state(1) != "running" || state(2) != "exited" || state(3) != "running" {
 		t.Fatalf("after StopCopy(2) states are %s/%s/%s", state(1), state(2), state(3))
 	}
-	if err := p.StartCopy(ctx, "cmd-example", 2); err != nil || state(2) != "running" {
+	if err := p.StartCopy(ctx, slughold.MintForTest("cmd-example"), "cmd-example", 2); err != nil || state(2) != "running" {
 		t.Fatalf("StartCopy(2) = %v, state %s", err, state(2))
 	}
 	if logs, err := p.LogsCopy(ctx, "cmd-example", 2, 0); err != nil || !strings.Contains(logs, "copy two says hello") {
 		t.Fatalf("LogsCopy(2) = %q, %v", logs, err)
 	}
-	if err := p.RemoveCopy(ctx, "cmd-example", 3, 5, nil); err != nil {
+	if err := p.RemoveCopy(ctx, slughold.MintForTest("cmd-example"), "cmd-example", 3, 5, nil); err != nil {
 		t.Fatalf("RemoveCopy: %v", err)
 	}
 	if _, ok := docker.Container(copyName("cmd-example", 3)); ok {
@@ -138,11 +139,11 @@ func TestDockerCopyActionsHitOnlyThatCopy(t *testing.T) {
 
 	// A copy that does not exist, or copy 1 asked for as a copy, is refused.
 	for name, call := range map[string]func() error{
-		"StopCopy(9)":   func() error { return p.StopCopy(ctx, "cmd-example", 9, 5) },
-		"StartCopy(9)":  func() error { return p.StartCopy(ctx, "cmd-example", 9) },
-		"RemoveCopy(9)": func() error { return p.RemoveCopy(ctx, "cmd-example", 9, 5, nil) },
+		"StopCopy(9)":   func() error { return p.StopCopy(ctx, slughold.MintForTest("cmd-example"), "cmd-example", 9, 5) },
+		"StartCopy(9)":  func() error { return p.StartCopy(ctx, slughold.MintForTest("cmd-example"), "cmd-example", 9) },
+		"RemoveCopy(9)": func() error { return p.RemoveCopy(ctx, slughold.MintForTest("cmd-example"), "cmd-example", 9, 5, nil) },
 		"LogsCopy(9)":   func() error { _, err := p.LogsCopy(ctx, "cmd-example", 9, 10); return err },
-		"StopCopy(1)":   func() error { return p.StopCopy(ctx, "cmd-example", 1, 5) },
+		"StopCopy(1)":   func() error { return p.StopCopy(ctx, slughold.MintForTest("cmd-example"), "cmd-example", 1, 5) },
 	} {
 		if err := call(); err == nil {
 			t.Errorf("%s succeeded", name)
@@ -159,7 +160,7 @@ func TestDockerRefusesACopyOfAServiceWithPortsOrVolumes(t *testing.T) {
 		"ports":   {Name: "P", Slug: "p", Docker: catalog.DockerConfig{Image: "example/p:1", Ports: []string{"8080:8080"}}},
 		"volumes": {Name: "V", Slug: "v", Docker: catalog.DockerConfig{Image: "example/v:1", Volumes: []string{"v-data:/data"}}},
 	} {
-		if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc, Instance: 2}, nil); err == nil {
+		if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc, Instance: 2}, nil); err == nil {
 			t.Errorf("%s: a second copy was deployed", name)
 		}
 	}
@@ -177,7 +178,7 @@ func TestDockerCopyCallsFailWithTheDaemonDown(t *testing.T) {
 	if _, err := p.Copies(ctx, "cmd-example"); err == nil {
 		t.Error("Copies succeeded with the daemon down")
 	}
-	if err := p.StopCopy(ctx, "cmd-example", 2, 5); err == nil {
+	if err := p.StopCopy(ctx, slughold.MintForTest("cmd-example"), "cmd-example", 2, 5); err == nil {
 		t.Error("StopCopy succeeded with the daemon down")
 	}
 }
@@ -191,7 +192,7 @@ func TestACopyOfAServiceWithSharedVolumesIsRefused(t *testing.T) {
 	shared := commandService
 	shared.Slug = "shared-example"
 	shared.Docker.Volumes = []string{"shared-data:/data"}
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: "shared-example", Service: shared, Env: map[string]string{"TOKEN": "t"}, Instance: 2}, nil); err == nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest("shared-example"), DeploySpec{Slug: "shared-example", Service: shared, Env: map[string]string{"TOKEN": "t"}, Instance: 2}, nil); err == nil {
 		t.Fatal("copy 2 of a service with a shared volume was deployed")
 	}
 	if names := docker.Names(); len(names) != 0 {
@@ -219,21 +220,21 @@ func TestRemoveCopyTakesOnlyTheVolumesThatCopyMounts(t *testing.T) {
 	p := NewDockerProvider()
 	ctx := context.Background()
 	for n := 1; n <= 3; n++ {
-		if _, err := p.Deploy(ctx, DeploySpec{Slug: perCopyService.Slug, Service: perCopyService, Env: map[string]string{"TOKEN": "t"}, Instance: n}, nil); err != nil {
+		if _, err := p.Deploy(ctx, slughold.MintForTest(perCopyService.Slug), DeploySpec{Slug: perCopyService.Slug, Service: perCopyService, Env: map[string]string{"TOKEN": "t"}, Instance: n}, nil); err != nil {
 			t.Fatalf("Deploy copy %d: %v", n, err)
 		}
 	}
 	if got := docker.Volumes(); !slices.Equal(got, []string{"percopy-data", "percopy-data-2", "percopy-data-3"}) {
 		t.Fatalf("control: volumes %v, want one per copy", got)
 	}
-	if err := p.RemoveCopy(ctx, perCopyService.Slug, 3, 5, []string{"percopy-data", "percopy-data-2", "percopy-data-3"}); err != nil {
+	if err := p.RemoveCopy(ctx, slughold.MintForTest(perCopyService.Slug), perCopyService.Slug, 3, 5, []string{"percopy-data", "percopy-data-2", "percopy-data-3"}); err != nil {
 		t.Fatalf("RemoveCopy: %v", err)
 	}
 	if got := docker.Volumes(); !slices.Equal(got, []string{"percopy-data", "percopy-data-2"}) {
 		t.Fatalf("after removing copy 3 the volumes are %v, want copy 1's and copy 2's", got)
 	}
 	// nil keeps every volume.
-	if err := p.RemoveCopy(ctx, perCopyService.Slug, 2, 5, nil); err != nil {
+	if err := p.RemoveCopy(ctx, slughold.MintForTest(perCopyService.Slug), perCopyService.Slug, 2, 5, nil); err != nil {
 		t.Fatalf("RemoveCopy(nil): %v", err)
 	}
 	if got := docker.Volumes(); !slices.Equal(got, []string{"percopy-data", "percopy-data-2"}) {
@@ -248,14 +249,14 @@ func TestRemoveCopyLeftOnlySetAsideTakesItsOwnVolume(t *testing.T) {
 	p := NewDockerProvider()
 	ctx := context.Background()
 	for n := 1; n <= 2; n++ {
-		if _, err := p.Deploy(ctx, DeploySpec{Slug: perCopyService.Slug, Service: perCopyService, Env: map[string]string{"TOKEN": "t"}, Instance: n}, nil); err != nil {
+		if _, err := p.Deploy(ctx, slughold.MintForTest(perCopyService.Slug), DeploySpec{Slug: perCopyService.Slug, Service: perCopyService, Env: map[string]string{"TOKEN": "t"}, Instance: n}, nil); err != nil {
 			t.Fatalf("Deploy copy %d: %v", n, err)
 		}
 	}
 	name := copyName(perCopyService.Slug, 2)
 	docker.SetState(name, "exited")
 	docker.Rename(name, name+setAsideSuffix)
-	if err := p.RemoveCopy(ctx, perCopyService.Slug, 2, 5, []string{"percopy-data", "percopy-data-2"}); err != nil {
+	if err := p.RemoveCopy(ctx, slughold.MintForTest(perCopyService.Slug), perCopyService.Slug, 2, 5, []string{"percopy-data", "percopy-data-2"}); err != nil {
 		t.Fatalf("RemoveCopy: %v", err)
 	}
 	if got := docker.Volumes(); !slices.Equal(got, []string{"percopy-data"}) {

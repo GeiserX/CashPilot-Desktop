@@ -1860,6 +1860,13 @@ func (l *deployCredentialsLock) startDeploy(credentialsMu *sync.Mutex) uint64 {
 // register lets a local deploy add the device to the provider account. A deploy
 // sent by the server leaves registration to the server.
 func (a *App) deployService(slug string, values map[string]string, opts services.DeployOptions, register bool) (store.Deployment, *runtime.WalletResult, error) {
+	return a.deployVia(a.ctx, a.services.DeployWallet, slug, values, opts, register)
+}
+
+// deployVia is deployService through deploy: the services' DeployWallet for
+// a deploy the owner asked for, with the app's context, or DeployUpdate for
+// the automatic image update, with the update run's.
+func (a *App) deployVia(ctx context.Context, deploy func(context.Context, string, map[string]string, services.DeployOptions) (store.Deployment, *runtime.WalletResult, error), slug string, values map[string]string, opts services.DeployOptions, register bool) (store.Deployment, *runtime.WalletResult, error) {
 	if err := a.ready(); err != nil {
 		return store.Deployment{}, nil, err
 	}
@@ -1874,7 +1881,7 @@ func (a *App) deployService(slug string, values map[string]string, opts services
 	if err := a.refuseWithoutDocker(slug); err != nil {
 		return store.Deployment{}, nil, err
 	}
-	deployment, walletResult, deployErr := a.services.DeployWallet(a.ctx, slug, creds, opts)
+	deployment, walletResult, deployErr := deploy(ctx, slug, creds, opts)
 	deployErr = gateText(deployErr)
 	// A scale-down whose copy went but whose own volume stayed is a deploy that
 	// worked: it saves and registers as one, then names the volume left on disk.
