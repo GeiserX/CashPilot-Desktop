@@ -147,3 +147,34 @@ func TestTheFleetSweepAnnouncesOnlyAChange(t *testing.T) {
 		t.Fatalf("the dead worker is reaped: got %d devices", len(devices))
 	}
 }
+
+// A worker stored online but silent past its threshold already counts as offline in
+// the window (eligibility), before the sweep flips its row. Its next heartbeat,
+// with the same services, brings them back into use, so it is announced once.
+func TestAStaleOnlineWorkerHeartbeatAnnouncesOnce(t *testing.T) {
+	app := newFleetTestApp(t, "secret-token")
+	silent := time.Now().UTC().Add(-(fleetOfflineAfter + time.Minute)).Format(time.RFC3339)
+	if _, err := app.store.UpsertFleetDevice(store.FleetDevice{Name: "worker-7", Kind: "worker", Status: "online", Services: []string{"storj"}, LastSeen: silent}); err != nil {
+		t.Fatal(err)
+	}
+	n := countDeployments(t)
+	beat := func() {
+		t.Helper()
+		payload := `{"name":"worker-7","url":"http://192.168.1.5:8081","system_info":{"os":"linux","arch":"amd64"},"containers":[{"slug":"storj","status":"running"}]}`
+		req := httptest.NewRequest(http.MethodPost, "/api/workers/heartbeat", strings.NewReader(payload))
+		req.Header.Set("Authorization", "Bearer secret-token")
+		w := httptest.NewRecorder()
+		app.handleWorkerHeartbeat(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("heartbeat: want 200, got %d (%s)", w.Code, w.Body.String())
+		}
+	}
+	beat()
+	if *n != 1 {
+		t.Fatalf("a stale-online worker's heartbeat: want 1 deployment:changed, got %d", *n)
+	}
+	beat()
+	if *n != 1 {
+		t.Fatalf("a fresh repeat: want still 1, got %d", *n)
+	}
+}

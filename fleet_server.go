@@ -369,7 +369,11 @@ func (a *App) recordWorkerHeartbeat(w http.ResponseWriter, body workerHeartbeat,
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not record heartbeat"})
 		return nil
 	}
-	changed = !known || before.Status != device.Status || !sameServiceSet(before.Services, device.Services)
+	// Compare with the status the window last drew, the EFFECTIVE one: a worker stored
+	// "online" but silent past its threshold already counts as offline there
+	// (eligibility), so its heartbeat brings it back even before the sweep flips the row.
+	wasStatus := store.EffectiveFleetStatus(before.Status, before.LastSeen, fleetOfflineAfterFor(before.Kind))
+	changed = !known || wasStatus != device.Status || !sameServiceSet(before.Services, device.Services)
 
 	if kind != "mobile" {
 		// What a lead's commands read: the copies and what the worker can do. A
