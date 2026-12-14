@@ -90,6 +90,9 @@ type App struct {
 	restoreFiles map[string]restoreFile
 	// credentialsMu serializes read-merge-write operations on saved credentials.
 	credentialsMu sync.Mutex
+	// onDeployCredentialRead is a test hook called when prepareDeployCredentials
+	// starts reading saved credentials.
+	onDeployCredentialRead func()
 	// secureVMPlaceMu holds one Secure VM placement at a time, from the stop
 	// of the copy on this computer to its restart, so two placements of an
 	// earner cannot leave it running in both places.
@@ -777,7 +780,7 @@ const (
 	// Collect is a real network round trip (up to ~90s worst case on a stalled
 	// provider), so running the batch through a small worker pool turns the cycle's
 	// cost from the SUM of per-service latencies into roughly the MAX, without
-	// unbounded fan-out against provider APIs or the (SetMaxOpenConns(1)) store.
+	// unbounded fan-out against provider APIs or SQLite write contention.
 	collectConcurrency = 6
 )
 
@@ -1041,6 +1044,10 @@ func (a *App) GetEarningsSummary() (EarningsSummary, error) {
 // stale-graceful: missing rates simply drop a service from the total and set
 // RatesStale, rather than erroring.
 func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSummary {
+	return a.computeEarningsSummaryAt(earnings, time.Now().UTC())
+}
+
+func (a *App) computeEarningsSummaryAt(earnings []store.EarningsRecord, now time.Time) EarningsSummary {
 	disp := "USD"
 	if a.cfg != nil {
 		if c := a.cfg.Config().DisplayCurrency; c != "" {
@@ -1058,7 +1065,7 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 	}
 	a.exchange.EnsureFresh(a.ctx)
 
-	now := time.Now().UTC()
+	now = now.UTC()
 	dayStr := func(offset int) string { return now.AddDate(0, 0, offset).Format("2006-01-02") }
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	beforeMonthStart := monthStart.AddDate(0, 0, -1).Format("2006-01-02")
@@ -1082,7 +1089,7 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 	perPlat := map[series]map[string]store.DailyBalance{}
 	perCur := map[series]string{}
 	daysByPlat := map[series][]string{}
-	for _, b := range a.store.ListDailyBalances(daysBack) {
+	for _, b := range a.store.ListDailyBalancesAt(daysBack, now) {
 		key := series{b.Platform, b.AccountID}
 		if b.AccountID != "" {
 			windowAccounts[b.Platform] = true
@@ -1188,7 +1195,7 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 		activePool[slug] = store.DailyBalance{}
 		creds, err := a.store.GetCredentials(slug)
 		hash, _ := collectors.PoolAddressHash(slug, creds)
-		for _, row := range a.store.ListPoolBalances(slug, daysBack) {
+		for _, row := range a.store.ListPoolBalancesAt(slug, daysBack, now) {
 			k := series{slug, row.AccountID}
 			poolHistory[k] = append(poolHistory[k], row)
 			if err == nil && hash != "" && row.PoolAddressHash == hash {
@@ -2207,8 +2214,8 @@ func (a *App) collectOne(ctx context.Context, slug string) {
 // of one at a time, so the cycle's wall-clock cost is roughly the slowest single
 // collector rather than the sum of all of them; a.emitError/emitEvent are safe to
 // call from multiple goroutines (they only touch the set-once a.ctx and the
-// thread-safe wailsruntime.EventsEmit) and the store serializes concurrent writes
-// itself (SetMaxOpenConns(1)), so no extra locking is needed here. A single-flight
+// thread-safe wailsruntime.EventsEmit) and the store coordinates concurrent writes
+// itself (busy_timeout + retryBusy), so no extra locking is needed here. A single-flight
 // guard (a.collecting) means overlapping triggers — the ticker, a post-deploy kick, a
 // manual refresh — never stack; a run already in progress is skipped rather than
 // queued. One earnings:changed event is emitted after the batch so the dashboard
@@ -2307,7 +2314,11 @@ func (a *App) collectAll(ctx context.Context) {
 	// cheap and idempotent — so no extra timer is needed. A purge failure must not
 	// abort the cycle: log it and carry on, the next cycle simply retries.
 	if _, err := a.store.PurgeOldData(a.retentionDays()); err != nil {
-		a.emitError("store", err)
+		if errors.Is(err, store.ErrRetentionDeferred) {
+			log.Printf("store: data retention deferred: %v", err)
+		} else {
+			a.emitError("store", err)
+		}
 	}
 
 	// Age silent fleet devices out of the online set and reap long-dead ones so
