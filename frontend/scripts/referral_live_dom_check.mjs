@@ -432,6 +432,18 @@ function livePage(services) {
     await until(() => q('[data-view="import"]'), "import button on settings");
     q('[data-view="import"]').click();
     await until(() => q("#import-paste"), "import page");
+    // Review 6335081975 (outside diff): eligibility refresh before first preview
+    // must preserve selected files in #import-files.
+    const dt = new DataTransfer();
+    dt.items.add(new File(["services:\n  earnapp:\n    image: fixture/earnapp:1"], "docker-compose.yml", { type: "text/yaml" }));
+    q("#import-files").files = dt.files;
+    state.inUse = ["mysterium"];
+    await backendChanged();
+    const keptFiles = q("#import-files")?.files;
+    out.importFilesSurviveRedraw = keptFiles?.length === 1 && keptFiles[0].name === "docker-compose.yml";
+    q("#import-files").files = new DataTransfer().files;
+    state.inUse = [];
+    await backendChanged();
     q("#import-paste").value = "services:\n  earnapp:\n    image: fixture/earnapp:1";
     q("#import-preview-btn").click();
     await until(() => q("#import-apply-btn"), "import preview");

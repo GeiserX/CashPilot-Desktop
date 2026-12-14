@@ -47,13 +47,14 @@ let renderedImportPreview: ImportPreview | null = null;
 
 // The import page: the files go to PreviewImport for a dry run, the ticked rows to
 // ApplyImport, and each saved service deploys through the normal DeployService.
-type ImportForm = { picks: [string, boolean][]; extras: [string, string][]; paste: string };
+type ImportForm = { picks: [string, boolean][]; extras: [string, string][]; paste: string; fileInput: HTMLInputElement | null };
 
 function readImportForm(): ImportForm {
   return {
     picks: Array.from(document.querySelectorAll<HTMLInputElement>(".import-pick")).map((el) => [el.dataset.importSlug || "", el.checked]),
     extras: Array.from(document.querySelectorAll<HTMLInputElement>(".import-extra")).map((el) => [`${el.dataset.importSlug}|${el.dataset.importKey}`, el.value]),
     paste: document.querySelector<HTMLTextAreaElement>("#import-paste")?.value || "",
+    fileInput: document.querySelector<HTMLInputElement>("#import-files"),
   };
 }
 
@@ -70,6 +71,10 @@ function restoreImportForm(form: ImportForm) {
   });
   const paste = document.querySelector<HTMLTextAreaElement>("#import-paste");
   if (paste && form.paste) paste.value = form.paste;
+  if (form.fileInput && form.fileInput.files?.length) {
+    const fresh = document.querySelector<HTMLInputElement>("#import-files");
+    if (fresh) fresh.replaceWith(form.fileInput);
+  }
 }
 
 export function renderImportIfShown() {
