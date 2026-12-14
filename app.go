@@ -90,6 +90,9 @@ type App struct {
 	restoreFiles map[string]restoreFile
 	// credentialsMu serializes read-merge-write operations on saved credentials.
 	credentialsMu sync.Mutex
+	// onDeployCredentialRead is a test hook called when prepareDeployCredentials
+	// starts reading saved credentials.
+	onDeployCredentialRead func()
 	// secureVMPlaceMu holds one Secure VM placement at a time, from the stop
 	// of the copy on this computer to its restart, so two placements of an
 	// earner cannot leave it running in both places.

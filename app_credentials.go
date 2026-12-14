@@ -126,6 +126,9 @@ func (a *App) saveCredentials(slug string, values map[string]string) error {
 }
 
 func (a *App) prepareDeployCredentials(slug string, values map[string]string, image *string) (map[string]string, error) {
+	if a.onDeployCredentialRead != nil {
+		a.onDeployCredentialRead()
+	}
 	// Custom services deploy their saved definition without a credential form.
 	var creds map[string]string
 	if !catalog.IsCustomSlug(slug) {

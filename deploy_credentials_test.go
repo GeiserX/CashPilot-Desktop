@@ -71,6 +71,9 @@ func TestDeploySavesTokenAfterAnExplicitSaveAlreadyWriting(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			provider := &credentialOrderProvider{engineProvider: engineProvider{status: runtime.Status{Available: true, Reason: runtime.ReasonRunning}}}
 			app := gateApp(t, provider)
+			readStarted := make(chan struct{})
+			var readOnce sync.Once
+			app.onDeployCredentialRead = func() { readOnce.Do(func() { close(readStarted) }) }
 			var proxyID int64
 			if path == "routed" {
 				client := http.DefaultClient
@@ -121,7 +124,7 @@ func TestDeploySavesTokenAfterAnExplicitSaveAlreadyWriting(t *testing.T) {
 				_, err := app.DeployService(slug, values, nil, nil)
 				deployed <- err
 			}()
-			waitForDeployDuringCredentialWrite(t)
+			waitForDeployDuringCredentialWrite(t, readStarted, deployed)
 			release()
 			if err := <-saved; err != nil {
 				t.Fatalf("Save Credentials: %v", err)
@@ -144,19 +147,26 @@ func TestDeploySavesTokenAfterAnExplicitSaveAlreadyWriting(t *testing.T) {
 	}
 }
 
-func waitForDeployDuringCredentialWrite(t *testing.T) {
+func waitForDeployDuringCredentialWrite(t *testing.T, readStarted <-chan struct{}, deployed <-chan error) {
 	t.Helper()
 	// The held write owns credentialsMu while writing on a pooled connection.
-	// A deploy must wait on credentialsMu before taking its snapshot; with the
-	// bug it bypasses credentialsMu and reads on another pooled connection, so
-	// this wait times out and fails the test.
+	// A deploy must block on credentialsMu inside startDeploy before reading
+	// credentials; if it skips credentialsMu it enters prepareDeployCredentials
+	// immediately and closes readStarted, failing this check at once instead of
+	// waiting out the timeout.
 	buf := make([]byte, 1<<20)
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
+		select {
+		case <-readStarted:
+			t.Fatal("deploy read credentials while explicit credential write was still in progress")
+		case err := <-deployed:
+			t.Fatalf("deploy finished while explicit credential write was still in progress: %v", err)
+		default:
+		}
 		for stack := range strings.SplitSeq(string(buf[:goruntime.Stack(buf, true)]), "\n\n") {
 			header, _, _ := strings.Cut(stack, "\n")
-			if strings.Contains(header, "[sync.Mutex.Lock]") && strings.Contains(stack, "(*deployCredentialsLock).startDeploy") ||
-				strings.Contains(header, "[select]") && strings.Contains(stack, "database/sql.(*DB).conn") && strings.Contains(stack, "(*App).prepareDeployCredentials") {
+			if strings.Contains(header, "[sync.Mutex.Lock]") && strings.Contains(stack, "(*deployCredentialsLock).startDeploy") {
 				return
 			}
 		}
