@@ -351,6 +351,24 @@ func (a *App) recordWorkerHeartbeat(w http.ResponseWriter, body workerHeartbeat,
 	}
 
 	before, known := a.fleetDeviceNamed(kind, name)
+	services := heartbeatServices(body)
+	var report store.FleetReport
+	if kind != "mobile" {
+		report = heartbeatReport(body)
+	}
+	if known && len(a.fleetRemovedCopy) > 0 {
+		suppressed := map[string]bool{}
+		for key := range a.fleetRemovedCopy {
+			if key.deviceID == before.ID {
+				suppressed[key.slug] = true
+				delete(a.fleetRemovedCopy, key)
+			}
+		}
+		if len(suppressed) > 0 {
+			services = slices.DeleteFunc(services, func(slug string) bool { return suppressed[slug] })
+			report.Containers = slices.DeleteFunc(report.Containers, func(c store.FleetContainer) bool { return suppressed[c.Slug] })
+		}
+	}
 	device, err := a.store.UpsertFleetHeartbeat(store.FleetDevice{
 		Name:     name,
 		Kind:     kind,
@@ -358,7 +376,7 @@ func (a *App) recordWorkerHeartbeat(w http.ResponseWriter, body workerHeartbeat,
 		OS:       body.SystemInfo.OS,
 		Arch:     body.SystemInfo.Arch,
 		Status:   "online",
-		Services: heartbeatServices(body),
+		Services: services,
 		LastSeen: time.Now().UTC().Format(time.RFC3339),
 		// Only a public IPv4 is kept, as the web dashboard does: a phone on mobile
 		// data reports its carrier's address, which moves with it.
@@ -378,7 +396,7 @@ func (a *App) recordWorkerHeartbeat(w http.ResponseWriter, body workerHeartbeat,
 	if kind != "mobile" {
 		// What a lead's commands read: the copies and what the worker can do. A
 		// failed write costs the commands one heartbeat, not the heartbeat.
-		if err := a.store.SetFleetReport(kind, name, heartbeatReport(body)); err != nil {
+		if err := a.store.SetFleetReport(kind, name, report); err != nil {
 			a.emitError("fleet-heartbeat", err)
 		}
 	}

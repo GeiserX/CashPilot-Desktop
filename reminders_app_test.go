@@ -260,16 +260,21 @@ func TestARemovedServiceIsNotInUseThroughItsCredentials(t *testing.T) {
 	}
 }
 
-// A worker deploy saves the service's credentials, so it re-adds it.
+// A worker deploy clears a stale removal mark, so it re-adds the service.
 func TestAWorkerDeployClearsTheRemovalMark(t *testing.T) {
-	app := newPayloadTestApp(t, nil)
-	if err := app.store.MarkRemoved("honeygain"); err != nil {
+	app := newLeadApp(t)
+	worker := newFakeDockerWorker(t)
+	enrolWorker(t, app, "garage", worker.srv.URL, nil)
+	if err := app.store.MarkRemoved("plain"); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.saveWorkerCredentials("honeygain", map[string]string{"HONEYGAIN_EMAIL": "someone@example.test", "HONEYGAIN_PASSWORD": "pw"}); err != nil {
+	if _, err := app.DeployToWorker("plain", WorkerDeployRequest{
+		WorkerID: workerID(t, app, "garage"),
+		Values:   map[string]string{"TOKEN": "tok-1"},
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if removed, err := app.store.RemovedSlugs(); err != nil || removed["honeygain"] {
+	if removed, err := app.store.RemovedSlugs(); err != nil || removed["plain"] {
 		t.Fatalf("deployed on a worker, still marked removed: %v, %v", removed, err)
 	}
 }

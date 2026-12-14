@@ -1180,11 +1180,14 @@ func (m *Manager) markRemoved(slug string) error {
 }
 
 // ClearRemovedMark forgets a removal once the user adds slug again. What added it
-// already happened, so a failure is recorded as an event and never undoes it.
-func (m *Manager) ClearRemovedMark(slug string) {
+// already happened, so a failure is recorded as an event and returned for callers
+// that surface cleanup warnings without failing the action.
+func (m *Manager) ClearRemovedMark(slug string) error {
 	if err := m.store.ClearRemoved(slug); err != nil {
 		m.store.RecordEvent(slug, "remove_mark_error", err.Error())
+		return err
 	}
+	return nil
 }
 
 func (m *Manager) Logs(ctx context.Context, slug string, lines int) (string, error) {

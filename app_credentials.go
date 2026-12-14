@@ -197,10 +197,6 @@ func (a *App) saveWorkerCredentials(slug string, values map[string]string) error
 		}
 	}
 	if len(typed) == 0 {
-		// Deployed on a worker with saved credentials: added again (store.MarkRemoved).
-		if a.services != nil {
-			a.services.ClearRemovedMark(slug)
-		}
 		return nil
 	}
 	lock := a.deployCredentialsLock(slug)
@@ -217,7 +213,5 @@ func (a *App) saveWorkerCredentials(slug string, values map[string]string) error
 		return err
 	}
 	lock.explicitSaves++
-	// Deployed on a worker: added again (store.MarkRemoved).
-	a.services.ClearRemovedMark(slug)
 	return nil
 }

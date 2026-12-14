@@ -227,6 +227,9 @@ type eligibility struct {
 	// money: in use, or holding a balance above 0 even after a removal. The
 	// reminders and their inactivity clocks read it; the links never do.
 	money map[string]bool
+	// balances: the DailyBalances rows that decided holding/money, carried so
+	// reminderFacts builds facts from the exact same read without rescanning.
+	balances []store.DailyBalance
 	// err is the first read that failed, for the panels that say "could not check".
 	err error
 }
@@ -312,11 +315,11 @@ func decideEligibility(in eligibilityInputs) eligibility {
 	isRemoved := func(slug string) bool {
 		return in.removed[slug] && !in.running[slug]
 	}
-	isUnknown := func(slug string) bool {
+	isUnknown := func(slug string, candidateInUse bool) bool {
 		if in.unknown[slug] {
 			return true
 		}
-		return in.removedUnknown && !in.running[slug] && (in.configured[slug] || in.holding[slug])
+		return in.removedUnknown && !in.running[slug] && (candidateInUse || in.configured[slug] || in.holding[slug])
 	}
 
 	// One link precedence rule for direct facts and group expansion alike:
@@ -326,7 +329,7 @@ func decideEligibility(in eligibilityInputs) eligibility {
 		case isRemoved(slug):
 			delete(e.inUse, slug)
 			delete(e.unknown, slug)
-		case candidateUnknown || isUnknown(slug):
+		case candidateUnknown || isUnknown(slug, candidateInUse):
 			delete(e.inUse, slug)
 			e.unknown[slug] = true
 		case candidateInUse && !in.missingAccount[slug]:
@@ -409,9 +412,11 @@ func (a *App) eligibility() eligibility {
 			}
 		}
 	}
-	if balances, err := a.store.DailyBalances(a.retentionDays() + 1); err != nil {
+	var balances []store.DailyBalance
+	if rows, err := a.store.DailyBalances(a.retentionDays() + 1); err != nil {
 		fail(err, true)
 	} else {
+		balances = rows
 		// The latest reading of each account: DailyBalances is oldest first.
 		latest := map[string]float64{}
 		for _, b := range balances {
@@ -470,7 +475,9 @@ func (a *App) eligibility() eligibility {
 			in.missingAccount[slug] = true
 		}
 	}
-	return decideEligibility(in)
+	snap := decideEligibility(in)
+	snap.balances = balances
+	return snap
 }
 
 func (a *App) needsAccountFields(slug string) bool {
@@ -527,14 +534,10 @@ func (a *App) reminderFacts(snap eligibility) (map[string]obligations.Facts, map
 		return nil, nil, snap.err
 	}
 	inUse := snap.money
-	balances, err := a.store.DailyBalances(a.retentionDays() + 1)
-	if err != nil {
-		return nil, nil, err
-	}
 
 	// One reading per day per account, oldest first, from successful reads only.
 	byPlatform := map[string][]store.DailyBalance{}
-	for _, b := range balances {
+	for _, b := range snap.balances {
 		byPlatform[b.Platform] = append(byPlatform[b.Platform], b)
 	}
 

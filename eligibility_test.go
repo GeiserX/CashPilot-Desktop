@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
@@ -351,5 +352,125 @@ func TestRemovedGroupMemberStaysNotInUseWithSiblingBalance(t *testing.T) {
 	}
 	if got := stateOf(t, snap, "kryptex-ravencoin"); got != "in use" {
 		t.Fatalf("non-removed sibling kryptex-ravencoin: want in use, got %s", got)
+	}
+}
+
+// Review 6335081975 (4916574714): if RemovedSlugs fails while one group member
+// (kryptex-xmr) is running, non-running siblings (kryptex-xelis) must be unknown,
+// not in use; normal group expansion still works when RemovedSlugs succeeds.
+func TestRemovedCheckFailureHidesGroupDerivedMember(t *testing.T) {
+	run := func(dropRemoved bool) eligibility {
+		app := newAppUnderTest(t).App
+		if err := app.store.UpsertDeployment(store.Deployment{
+			Slug: "kryptex-xmr", ContainerID: "c1", Name: "cashpilot-kryptex-xmr",
+			Image: "img", Status: "running", Runtime: "existing-docker",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if dropRemoved {
+			if _, err := rawDB(t, app.cfg.DataDir()).Exec(`DROP TABLE removed_services`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return app.eligibility()
+	}
+
+	okSnap := run(false)
+	if got := stateOf(t, okSnap, "kryptex-xmr"); got != "in use" {
+		t.Fatalf("healthy removal read, running kryptex-xmr: want in use, got %s", got)
+	}
+	if got := stateOf(t, okSnap, "kryptex-xelis"); got != "in use" {
+		t.Fatalf("healthy removal read, sibling kryptex-xelis: want in use, got %s", got)
+	}
+
+	failSnap := run(true)
+	if got := stateOf(t, failSnap, "kryptex-xmr"); got != "in use" {
+		t.Fatalf("failed removal read, running kryptex-xmr: want in use, got %s", got)
+	}
+	if got := stateOf(t, failSnap, "kryptex-xelis"); got != "unknown" {
+		t.Fatalf("failed removal read, non-running sibling kryptex-xelis: want unknown, got %s", got)
+	}
+}
+
+// Review 6335081975 (4916574729): reminderFacts must build facts from the same
+// balance rows that eligibility read, not from a second DailyBalances query.
+func TestReminderFactsUseSnapshotBalances(t *testing.T) {
+	app := newPayloadTestApp(t, nil)
+	pinReminderDay(t, grassWarnDay)
+	saveBalance(t, app, "mysterium", 5.0)
+	if err := app.store.MarkRemoved("mysterium"); err != nil {
+		t.Fatal(err)
+	}
+	snap := app.eligibility()
+	if !snap.money["mysterium"] {
+		t.Fatalf("want money[mysterium]=true from snapshot, got %+v", snap.money)
+	}
+	// A newer zero-balance reading arrives after eligibility() took the snapshot.
+	saveBalance(t, app, "mysterium", 0)
+	facts, _, err := app.reminderFacts(snap)
+	if err != nil {
+		t.Fatalf("reminderFacts: %v", err)
+	}
+	got, ok := facts["mysterium"]
+	if !ok || got.Balance == nil || *got.Balance != 5.0 {
+		t.Fatalf("reminderFacts must use the snapshot's 5.0 balance, got %+v (present=%v)", got.Balance, ok)
+	}
+}
+
+// Review 6335081975 (4916574696): a manually entered offline Fleet listing must
+// not prevent MarkRemoved when the last real copy is removed, while a previously
+// confirmed offline copy still counts and blocks the mark.
+func TestManualFleetListingDoesNotBlockRemovalMark(t *testing.T) {
+	app := newPayloadTestApp(t, nil)
+	if _, err := app.AddFleetDevice(map[string]string{
+		"name":     "phone-manual",
+		"kind":     "mobile",
+		"services": "honeygain",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	worker, err := app.store.UpsertFleetHeartbeat(store.FleetDevice{
+		Name:     "garage",
+		Kind:     "worker",
+		Status:   "online",
+		Services: []string{"honeygain"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.store.SaveCredentials("honeygain", map[string]string{"HONEYGAIN_EMAIL": "a@example.test", "HONEYGAIN_PASSWORD": "pw"}); err != nil {
+		t.Fatal(err)
+	}
+	app.afterRemoteRemove(worker.ID, "honeygain")
+	if removed, err := app.store.RemovedSlugs(); err != nil || !removed["honeygain"] {
+		t.Fatalf("manual offline phone must not block MarkRemoved: removed=%v err=%v", removed, err)
+	}
+	if got := stateOf(t, app.eligibility(), "honeygain"); got != "not in use" {
+		t.Fatalf("after removing last real copy: want not in use, got %s", got)
+	}
+
+	// Control: a previously confirmed offline worker (valid RFC3339 LastSeen) still blocks MarkRemoved.
+	app2 := newPayloadTestApp(t, nil)
+	if _, err := app2.store.UpsertFleetDevice(store.FleetDevice{
+		Name:     "offline-confirmed",
+		Kind:     "worker",
+		Status:   "offline",
+		LastSeen: time.Now().UTC().Add(-time.Hour).Format(time.RFC3339),
+		Services: []string{"honeygain"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	worker2, err := app2.store.UpsertFleetHeartbeat(store.FleetDevice{
+		Name:     "garage",
+		Kind:     "worker",
+		Status:   "online",
+		Services: []string{"honeygain"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app2.afterRemoteRemove(worker2.ID, "honeygain")
+	if removed, err := app2.store.RemovedSlugs(); err != nil || removed["honeygain"] {
+		t.Fatalf("previously confirmed offline worker must block MarkRemoved: removed=%v err=%v", removed, err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/miners"
 )
@@ -166,8 +167,8 @@ func (s *Store) DropFleetService(id int64, slug string) error {
 func (s *Store) MarkFleetCopy(id int64, slug string, instance int, status string) error {
 	instance = max(instance, 1)
 	return s.writeTx(func(tx *sql.Tx) error {
-		var raw string
-		if err := tx.QueryRow(`SELECT report FROM fleet_devices WHERE id = ?`, id).Scan(&raw); err != nil {
+		var raw, rawServices string
+		if err := tx.QueryRow(`SELECT report, services FROM fleet_devices WHERE id = ?`, id).Scan(&raw, &rawServices); err != nil {
 			return err
 		}
 		var report FleetReport
@@ -196,6 +197,23 @@ func (s *Store) MarkFleetCopy(id int64, slug string, instance int, status string
 		updated, err := json.Marshal(report)
 		if err != nil {
 			return err
+		}
+		if status != "" {
+			var services []string
+			if rawServices != "" {
+				if err := json.Unmarshal([]byte(rawServices), &services); err != nil {
+					return err
+				}
+			}
+			if !slices.Contains(services, slug) {
+				services = append(services, slug)
+				updatedServices, err := json.Marshal(services)
+				if err != nil {
+					return err
+				}
+				_, err = tx.Exec(`UPDATE fleet_devices SET report = ?, services = ? WHERE id = ?`, string(updated), string(updatedServices), id)
+				return err
+			}
 		}
 		_, err = tx.Exec(`UPDATE fleet_devices SET report = ? WHERE id = ?`, string(updated), id)
 		return err

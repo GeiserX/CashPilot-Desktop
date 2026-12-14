@@ -138,6 +138,10 @@ type App struct {
 	// a reap/delete landing mid-sequence could blank a confirmed device's key. Reap
 	// and manual delete take the same lock so they cannot interleave with a heartbeat.
 	fleetMu sync.Mutex
+	// fleetRemovedCopy tracks (deviceID, slug) pairs whose removal was just
+	// acknowledged by a worker, so an in-flight pre-removal heartbeat cannot
+	// resurrect the copy and cancel MarkRemoved. Guarded by fleetMu.
+	fleetRemovedCopy map[fleetCopyKey]bool
 	// workerDeployMu serializes live replacement checks and deploys, including
 	// shared identity checks across workers.
 	workerDeployMu sync.Mutex

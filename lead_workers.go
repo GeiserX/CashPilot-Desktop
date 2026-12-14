@@ -463,17 +463,31 @@ func (a *App) DeployToWorker(slug string, req WorkerDeployRequest) (WorkerDeploy
 	for _, k := range answer.KeptMounts {
 		result.Notes = append(result.Notes, i18n.T("go.app.lead.keptMount", "target", k.Target, "kept", k.Kept, "requested", k.Requested))
 	}
+	a.fleetMu.Lock()
+	delete(a.fleetRemovedCopy, fleetCopyKey{deviceID: target.device.ID, slug: slug})
 	if err := a.store.MarkFleetCopy(target.device.ID, slug, 1, "running"); err != nil {
 		a.emitError("worker-deploy", err)
 	}
-	// Deployed on a worker: clear any stale removal mark even when the form
-	// carried no new credential values (blank values use saved credentials).
+	// Deployed on a worker: clear any stale removal mark once, independently of
+	// whether credentials changed. A clear failure is surfaced as a cleanup warning
+	// without failing the successful worker deploy.
+	var clearErr error
 	if a.services != nil {
-		a.services.ClearRemovedMark(slug)
+		clearErr = a.services.ClearRemovedMark(slug)
 	}
+	a.fleetMu.Unlock()
 	if err := a.saveWorkerCredentials(slug, req.Values); err != nil {
 		result.CredentialWarning = i18n.T("go.app.lead.credentialsNotSaved")
 		a.emitError("credentials", err)
+	}
+	if clearErr != nil {
+		a.emitError("worker-deploy", clearErr)
+		warning := fmt.Sprintf("Could not clear the removal mark for %s: %v", svc.Name, clearErr)
+		if result.CredentialWarning != "" {
+			result.CredentialWarning += "\n\n" + warning
+		} else {
+			result.CredentialWarning = warning
+		}
 	}
 	return result, nil
 }
@@ -558,20 +572,31 @@ func (a *App) CommandWorkerCopy(workerID int64, slug, command string, instance i
 // reads the state, and which services are in use, again. Tests replace it.
 var announceDeployments = func(a *App) { a.emitEvent("deployment:changed") }
 
+type fleetCopyKey struct {
+	deviceID int64
+	slug     string
+}
+
 // afterRemoteRemove records a remove that took every copy of slug off one worker,
 // as a local removal does: the worker's inventory drops slug at once, and once no
 // copy is left here or on any other worker the removal is marked (store.MarkRemoved),
 // so a balance left on the account no longer brings its account links back. A read
 // that fails marks nothing: an unknown copy may still run.
 func (a *App) afterRemoteRemove(deviceID int64, slug string) {
+	a.fleetMu.Lock()
 	if err := a.store.DropFleetService(deviceID, slug); err != nil {
+		a.fleetMu.Unlock()
 		a.emitError("worker-command", err)
 		return
 	}
-	// The worker's inventory changed: the window reads which services are in use again.
-	defer announceDeployments(a)
+	if a.fleetRemovedCopy == nil {
+		a.fleetRemovedCopy = map[fleetCopyKey]bool{}
+	}
+	a.fleetRemovedCopy[fleetCopyKey{deviceID: deviceID, slug: slug}] = true
 	left, err := a.copiesLeft(slug)
 	if err != nil {
+		a.fleetMu.Unlock()
+		announceDeployments(a)
 		a.emitError("worker-command", err)
 		return
 	}
@@ -580,10 +605,24 @@ func (a *App) afterRemoteRemove(deviceID int64, slug string) {
 			a.emitError("worker-command", err)
 		}
 	}
+	a.fleetMu.Unlock()
+	// The worker's inventory changed: the window reads which services are in use again.
+	announceDeployments(a)
+}
+
+// fleetInventoryConfirmed reports whether d's Services list came from a confirmed
+// worker or phone (currently online, or previously seen with a valid RFC3339
+// heartbeat timestamp) rather than a manual offline listing ("not connected yet").
+func fleetInventoryConfirmed(d store.FleetDevice) bool {
+	if d.Status == "online" {
+		return true
+	}
+	_, err := time.Parse(time.RFC3339, d.LastSeen)
+	return err == nil
 }
 
 // copiesLeft reports whether slug still has a copy: a local deployment, or a
-// worker or phone whose inventory lists it, online or not.
+// confirmed worker or phone whose inventory lists it, online or not.
 func (a *App) copiesLeft(slug string) (bool, error) {
 	deployments, err := a.store.Deployments()
 	if err != nil {
@@ -599,6 +638,9 @@ func (a *App) copiesLeft(slug string) (bool, error) {
 		return false, err
 	}
 	for _, d := range devices {
+		if !fleetInventoryConfirmed(d) {
+			continue
+		}
 		if slices.Contains(d.Services, slug) {
 			return true, nil
 		}
