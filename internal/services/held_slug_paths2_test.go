@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -20,10 +21,14 @@ func TestHoldSlugsContextCarriesItsTokens(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release()
-	if got := m.heldSlugsOf(ctx); !slices.Equal(got, []string{"example"}) {
-		t.Fatalf("heldSlugsOf = %v", got)
+	held := func(ctx context.Context) []string {
+		tokens, _ := ctx.Value(heldSlugs{m}).(map[string]HeldSlug)
+		return slices.Sorted(maps.Keys(tokens))
 	}
-	if got := m.heldSlugsOf(context.Background()); len(got) != 0 {
+	if got := held(ctx); !slices.Equal(got, []string{"example"}) {
+		t.Fatalf("the context holds %v", got)
+	}
+	if got := held(context.Background()); len(got) != 0 {
 		t.Fatalf("a plain context holds %v", got)
 	}
 	// example is held, so a lock of it would wait for ever; the carried token
