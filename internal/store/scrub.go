@@ -38,15 +38,30 @@ func (s *Store) ScrubCredential(slug, key string) (removed, busy bool, err error
 	return removed, busy, err
 }
 
-// dropCredentialKey rewrites slug's stored credentials without key. done is false
+// dropCredentialKey rewrites slug's stored credentials without key inside one
+// write transaction (BEGIN IMMEDIATE ... COMMIT) so a concurrent credential
+// save cannot be overwritten, and commits before VACUUM runs. done is false
 // when key was not stored.
 func (s *Store) dropCredentialKey(ctx context.Context, c *sql.Conn, slug, key string) (bool, error) {
+	if _, err := c.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		return false, err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = c.ExecContext(context.Background(), `ROLLBACK`)
+		}
+	}()
+
 	var encrypted string
 	switch err := c.QueryRowContext(ctx, `SELECT value FROM credentials WHERE slug = ?`, slug).Scan(&encrypted); {
 	case err == sql.ErrNoRows:
 		return false, nil
 	case err != nil:
 		return false, err
+	}
+	if s.scrubAfterReadHook != nil {
+		s.scrubAfterReadHook()
 	}
 	raw, err := s.decrypt(encrypted)
 	if err != nil {
@@ -70,5 +85,9 @@ func (s *Store) dropCredentialKey(ctx context.Context, c *sql.Conn, slug, key st
 	if _, err := c.ExecContext(ctx, `UPDATE credentials SET value = ?, updated_at = datetime('now') WHERE slug = ?`, sealed, slug); err != nil {
 		return false, err
 	}
+	if _, err := c.ExecContext(ctx, `COMMIT`); err != nil {
+		return false, err
+	}
+	committed = true
 	return true, nil
 }

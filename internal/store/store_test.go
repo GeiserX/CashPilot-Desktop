@@ -895,8 +895,8 @@ func TestListDailyBalancesTieBreakByID(t *testing.T) {
 	}
 }
 
-// An account switched away from keeps its newest row through the purge, and
-// ListLatestAccountBalances still returns it however old it is.
+// An expired platform keeps its newest row per account through the purge, and
+// an active platform keeps all its rows across all accounts.
 func TestPurgeAndLatestKeepEachAccount(t *testing.T) {
 	s := openTestStore(t)
 	ts := func(daysAgo int) string {
@@ -907,26 +907,32 @@ func TestPurgeAndLatestKeepEachAccount(t *testing.T) {
 		{Platform: "salad", AccountID: "A", Balance: 2, Currency: "USD", CreatedAt: ts(500)},
 		{Platform: "salad", AccountID: "B", Balance: 7, Currency: "USD", CreatedAt: ts(5)},
 		{Platform: "salad", AccountID: "", Error: "down", Currency: "USD", CreatedAt: ts(1)},
+		{Platform: "expired", AccountID: "X", Balance: 3, Currency: "USD", CreatedAt: ts(600)},
+		{Platform: "expired", AccountID: "X", Balance: 4, Currency: "USD", CreatedAt: ts(500)},
+		{Platform: "expired", AccountID: "Y", Balance: 8, Currency: "USD", CreatedAt: ts(450)},
 	} {
 		if _, err := s.SaveEarnings(r); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if n, err := s.PurgeOldData(400); err != nil || n != 1 {
-		t.Fatalf("PurgeOldData = %d, %v; want only account A's older row deleted", n, err)
+		t.Fatalf("PurgeOldData = %d, %v; want only expired account X's older row deleted", n, err)
 	}
 	got := s.ListLatestAccountBalances()
-	if len(got) != 2 || got[0].AccountID != "A" || got[0].Balance != 2 || got[1].AccountID != "B" || got[1].Balance != 7 {
+	if len(got) != 4 ||
+		got[0].Platform != "expired" || got[0].AccountID != "X" || got[0].Balance != 4 ||
+		got[1].Platform != "expired" || got[1].AccountID != "Y" || got[1].Balance != 8 ||
+		got[2].Platform != "salad" || got[2].AccountID != "A" || got[2].Balance != 2 ||
+		got[3].Platform != "salad" || got[3].AccountID != "B" || got[3].Balance != 7 {
 		t.Fatalf("ListLatestAccountBalances = %+v", got)
 	}
 }
 
-// TestPurgeOldData pins the retention purge: with a 400-day window it deletes
-// earnings and runtime_events rows older than the cutoff, KEEPS the most-recent
-// earnings row per platform even when that row is itself older than the cutoff
-// (so a long-stale service still shows its last balance), KEEPS rows newer than
-// the cutoff (even non-latest ones), returns the total number of rows deleted, is
-// idempotent, and does nothing when retention is disabled (retentionDays <= 0).
+// TestPurgeOldData pins the retention purge: platform is the unit, so an active
+// platform keeps all its earnings rows regardless of age; an expired platform
+// (silent for the whole window) deletes older rows while keeping its latest row
+// per (platform, account_id); runtime_events older than the cutoff are deleted;
+// a second run is idempotent; and retentionDays <= 0 is a no-op.
 func TestPurgeOldData(t *testing.T) {
 	s := openTestStore(t)
 
@@ -937,18 +943,16 @@ func TestPurgeOldData(t *testing.T) {
 		return time.Now().UTC().AddDate(0, 0, -daysAgo).Format(time.RFC3339Nano)
 	}
 
-	// "grows" is an active platform; its latest row (ts(5), highest id) is recent.
-	// "stale" has not reported in a long time: its latest row (ts(500), highest id)
-	// is OLDER than the 400-day cutoff and must survive via the keep-latest clause.
-	// Insertion order fixes the AUTOINCREMENT ids, so the last insert per platform
-	// is that platform's latest (MAX(id)).
+	// "grows" is an active platform (has rows inside 400 days), so ALL its rows
+	// survive. "stale" has been silent for >400 days, so its older row (ts(600))
+	// is deleted while its latest row (ts(500)) survives.
 	seed := []EarningsRecord{
-		{Platform: "grows", Balance: 1.0, Currency: "USD", CreatedAt: ts(500)},  // old, not latest -> DELETE
-		{Platform: "grows", Balance: 2.0, Currency: "USD", CreatedAt: ts(450)},  // old, not latest -> DELETE
-		{Platform: "grows", Balance: 2.5, Currency: "USD", CreatedAt: ts(20)},   // newer than cutoff, not latest -> KEEP
-		{Platform: "grows", Balance: 3.0, Currency: "USD", CreatedAt: ts(5)},    // newest -> latest -> KEEP
-		{Platform: "stale", Balance: 10.0, Currency: "USD", CreatedAt: ts(600)}, // old, not latest -> DELETE
-		{Platform: "stale", Balance: 20.0, Currency: "USD", CreatedAt: ts(500)}, // old, but latest -> KEEP
+		{Platform: "grows", Balance: 1.0, Currency: "USD", CreatedAt: ts(500)},  // active platform -> KEEP
+		{Platform: "grows", Balance: 2.0, Currency: "USD", CreatedAt: ts(450)},  // active platform -> KEEP
+		{Platform: "grows", Balance: 2.5, Currency: "USD", CreatedAt: ts(20)},   // active platform -> KEEP
+		{Platform: "grows", Balance: 3.0, Currency: "USD", CreatedAt: ts(5)},    // active platform -> KEEP
+		{Platform: "stale", Balance: 10.0, Currency: "USD", CreatedAt: ts(600)}, // expired, not latest -> DELETE
+		{Platform: "stale", Balance: 20.0, Currency: "USD", CreatedAt: ts(500)}, // expired, latest -> KEEP
 	}
 	for _, r := range seed {
 		if _, err := s.SaveEarnings(r); err != nil {
@@ -1000,27 +1004,23 @@ func TestPurgeOldData(t *testing.T) {
 			countRows("earnings"), countRows("runtime_events"))
 	}
 
-	// Real purge: 3 old earnings (grows ts500, grows ts450, stale ts600) + 1 old
-	// event = 4 rows deleted.
+	// Real purge: 1 old earnings (stale ts600) + 1 old event = 2 rows deleted.
 	deleted, err := s.PurgeOldData(400)
 	if err != nil {
 		t.Fatalf("PurgeOldData(400) error: %v", err)
 	}
-	if deleted != 4 {
-		t.Fatalf("PurgeOldData(400) = %d, want 4 (3 earnings + 1 event)", deleted)
+	if deleted != 2 {
+		t.Fatalf("PurgeOldData(400) = %d, want 2 (1 earnings + 1 event)", deleted)
 	}
 
-	// 3 earnings survive: grows ts20 (2.5), grows ts5 (3.0), stale ts500 (20.0).
-	if got := countRows("earnings"); got != 3 {
-		t.Fatalf("expected 3 surviving earnings rows, got %d", got)
+	// 5 earnings survive: all 4 grows rows + stale ts500 (20.0).
+	if got := countRows("earnings"); got != 5 {
+		t.Fatalf("expected 5 surviving earnings rows, got %d", got)
 	}
 	if got := countRows("runtime_events"); got != 1 {
 		t.Fatalf("expected 1 surviving runtime_event, got %d", got)
 	}
 
-	// The exact surviving balances prove: a row newer than the cutoff survives even
-	// when it is NOT the latest (grows 2.5), and the latest row survives even though
-	// it is older than the cutoff (stale 20.0).
 	survived := map[float64]bool{}
 	rows, err := s.db.Query(`SELECT balance FROM earnings`)
 	if err != nil {
@@ -1035,15 +1035,13 @@ func TestPurgeOldData(t *testing.T) {
 		survived[b] = true
 	}
 	rows.Close()
-	for _, want := range []float64{2.5, 3.0, 20.0} {
+	for _, want := range []float64{1.0, 2.0, 2.5, 3.0, 20.0} {
 		if !survived[want] {
 			t.Fatalf("expected balance %v to survive the purge, survivors=%v", want, survived)
 		}
 	}
-	for _, gone := range []float64{1.0, 2.0, 10.0} {
-		if survived[gone] {
-			t.Fatalf("expected balance %v to be purged, survivors=%v", gone, survived)
-		}
+	if survived[10.0] {
+		t.Fatalf("expected expired non-latest balance 10.0 to be purged, survivors=%v", survived)
 	}
 
 	// The surviving runtime_event is the recent one, not the 2020 row.

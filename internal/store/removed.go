@@ -1,5 +1,7 @@
 package store
 
+import "database/sql"
+
 // removedServicesDDL is created by migrate. A service the user removed keeps its
 // saved credentials, so without this mark the reminders would count it as in use
 // for ever. The web app keeps the same mark (_removed_deployment:<slug>).
@@ -29,12 +31,7 @@ var seedRemovedServicesSQL = `
 // The check, the create and the seed are one transaction: a seed that fails or
 // is cut off leaves no table behind, so the next start seeds again.
 func (s *Store) migrateRemovedServices() error {
-	return retryBusy(func() error {
-		tx, err := s.db.Begin()
-		if err != nil {
-			return err
-		}
-		defer func() { _ = tx.Rollback() }()
+	return s.writeTx(func(tx *sql.Tx) error {
 		var existed int
 		if err := tx.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'removed_services'`).Scan(&existed); err != nil {
 			return err
@@ -45,10 +42,8 @@ func (s *Store) migrateRemovedServices() error {
 		if _, err := tx.Exec(removedServicesDDL); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(seedRemovedServicesSQL); err != nil {
-			return err
-		}
-		return tx.Commit()
+		_, err := tx.Exec(seedRemovedServicesSQL)
+		return err
 	})
 }
 

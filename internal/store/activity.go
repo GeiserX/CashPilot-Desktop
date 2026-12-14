@@ -116,10 +116,10 @@ type ActivitySample struct {
 
 func activityHour(windowEnd int64) int64 { return (windowEnd - 1) / 3600 * 3600 }
 
-// withSecureDelete runs fn on the store's one connection with secure_delete on,
+// withSecureDelete runs fn on a dedicated pooled connection with secure_delete on,
 // so a deleted address is overwritten on disk and not left in a free page.
 func (s *Store) withSecureDelete(fn func(c *sql.Conn) error) error {
-	return retryBusy(func() error {
+	return s.retryBusy(func() error {
 		ctx := context.Background()
 		c, err := s.db.Conn(ctx)
 		if err != nil {
@@ -222,6 +222,11 @@ func (s *Store) PurgeActivity(now time.Time) (busy bool, err error) {
 	cutoff := now.Add(-ActivityRetention).Unix()
 	err = s.withSecureDelete(func(c *sql.Conn) error {
 		ctx := context.Background()
+		tx, err := c.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
 		for _, q := range []struct {
 			sql string
 			arg int64
@@ -231,9 +236,12 @@ func (s *Store) PurgeActivity(now time.Time) (busy bool, err error) {
 			{"DELETE FROM activity_hourly WHERE hour < ?", cutoff},
 			{"DELETE FROM activity_alerts WHERE created_at < ?", cutoff},
 		} {
-			if _, err := c.ExecContext(ctx, q.sql, q.arg); err != nil {
+			if _, err := tx.ExecContext(ctx, q.sql, q.arg); err != nil {
 				return err
 			}
+		}
+		if err := tx.Commit(); err != nil {
+			return err
 		}
 		var cerr error
 		busy, cerr = checkpoint(ctx, c)
@@ -248,14 +256,22 @@ func (s *Store) PurgeActivity(now time.Time) (busy bool, err error) {
 func (s *Store) DeleteActivity(all bool) (busy bool, err error) {
 	err = s.withSecureDelete(func(c *sql.Conn) error {
 		ctx := context.Background()
+		tx, err := c.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
 		tables := []string{"activity_dest_raw"}
 		if all {
 			tables = append(tables, "activity_samples", "activity_hourly", "activity_alerts")
 		}
 		for _, t := range tables {
-			if _, err := c.ExecContext(ctx, "DELETE FROM "+t); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM "+t); err != nil {
 				return err
 			}
+		}
+		if err := tx.Commit(); err != nil {
+			return err
 		}
 		var cerr error
 		busy, cerr = checkpoint(ctx, c)
@@ -446,17 +462,25 @@ type ActivityAlert struct {
 // RaiseActivityAlert stores an alert unless the same kind and subject was
 // raised within cooldown. It reports whether it stored one.
 func (s *Store) RaiseActivityAlert(a ActivityAlert, cooldown time.Duration) (bool, error) {
-	var n int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM activity_alerts WHERE kind = ? AND subject = ? AND created_at > ?`,
-		a.Kind, a.Subject, a.CreatedAt-int64(cooldown.Seconds())).Scan(&n); err != nil {
-		return false, err
-	}
-	if n > 0 {
-		return false, nil
-	}
-	_, err := s.execWrite(`INSERT INTO activity_alerts (kind, subject, message, created_at) VALUES (?, ?, ?, ?)`,
-		a.Kind, a.Subject, a.Message, a.CreatedAt)
-	return err == nil, err
+	var stored bool
+	err := s.writeTx(func(tx *sql.Tx) error {
+		stored = false
+		var n int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM activity_alerts WHERE kind = ? AND subject = ? AND created_at > ?`,
+			a.Kind, a.Subject, a.CreatedAt-int64(cooldown.Seconds())).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			return nil
+		}
+		if _, err := tx.Exec(`INSERT INTO activity_alerts (kind, subject, message, created_at) VALUES (?, ?, ?, ?)`,
+			a.Kind, a.Subject, a.Message, a.CreatedAt); err != nil {
+			return err
+		}
+		stored = true
+		return nil
+	})
+	return stored, err
 }
 
 // ActivityAlerts is every alert raised since since, newest first.
