@@ -431,7 +431,10 @@ func watched(connect func(context.Context) (net.Conn, error)) func(context.Conte
 // peer's reply can wake readLoop while writeLoop is still returning from
 // Write; if writeLoop misses net/http's 50ms maxWriteWaitBeforeConnReuse
 // before reporting the write, readLoop closes the healthy connection and
-// the next request fails with ErrLost.
+// the next request fails with ErrLost. Session requests must stay small
+// (ping, info, list, inspect, remove): a large body sent to a server that
+// answers early and neither reads it nor closes would hold the answer here
+// until the request's context ends.
 type watchedConn struct {
 	net.Conn
 	mu      sync.Mutex
