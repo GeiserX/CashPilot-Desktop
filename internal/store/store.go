@@ -814,7 +814,14 @@ func (s *Store) LatestBalanceCurrency(platform string, pool bool, poolAddressHas
 // because 'Z' > '.'), so the monotonic AUTOINCREMENT id is the deterministic
 // "last written wins" key.
 func (s *Store) ListDailyBalances(daysBack int) []DailyBalance {
-	out, err := s.readDailyBalances(daysBack, false)
+	return s.ListDailyBalancesAt(daysBack, time.Now().UTC())
+}
+
+// ListDailyBalancesAt is ListDailyBalances with the reporting cutoff derived
+// from now (UTC) rather than SQLite's date('now'), so callers that pin a
+// reporting clock read the exact same window across UTC midnight.
+func (s *Store) ListDailyBalancesAt(daysBack int, now time.Time) []DailyBalance {
+	out, err := s.readDailyBalances(daysBack, now, false)
 	if err != nil {
 		return nil
 	}
@@ -825,7 +832,7 @@ func (s *Store) ListDailyBalances(daysBack int) []DailyBalance {
 // read for no earnings history: it returns the error of the query, of any row, and
 // of the read.
 func (s *Store) DailyBalances(daysBack int) ([]DailyBalance, error) {
-	return s.readDailyBalances(daysBack, true)
+	return s.readDailyBalances(daysBack, time.Now().UTC(), true)
 }
 
 // ListLatestAccountBalances returns each account's latest successful reading,
@@ -855,12 +862,19 @@ func (s *Store) ListLatestAccountBalances() []DailyBalance {
 // ListPoolBalances keeps each successful reading so an opening balance and
 // later earnings on the same UTC day stay in the correct address period.
 func (s *Store) ListPoolBalances(slug string, daysBack int) []DailyBalance {
+	return s.ListPoolBalancesAt(slug, daysBack, time.Now().UTC())
+}
+
+// ListPoolBalancesAt is ListPoolBalances with the reporting cutoff derived
+// from now (UTC) rather than SQLite's date('now').
+func (s *Store) ListPoolBalancesAt(slug string, daysBack int, now time.Time) []DailyBalance {
+	since := now.UTC().AddDate(0, 0, -daysBack).Format("2006-01-02")
 	rows, err := s.db.Query(`
 		SELECT platform, currency, date(created_at) AS day, balance, pool_address_hash, fx_rate_usd, account_id
 		FROM earnings
-		WHERE platform = ? AND error = '' AND date(created_at) >= date('now', ?)
+		WHERE platform = ? AND error = '' AND date(created_at) >= ?
 		ORDER BY day, id
-	`, slug, fmt.Sprintf("-%d days", daysBack))
+	`, slug, since)
 	if err != nil {
 		return nil
 	}
@@ -895,20 +909,21 @@ func (s *Store) ListIncomeDailyReadings(end string) ([]DailyBalance, error) {
 	return scanBalances(rows, true)
 }
 
-func (s *Store) readDailyBalances(daysBack int, strict bool) ([]DailyBalance, error) {
+func (s *Store) readDailyBalances(daysBack int, now time.Time, strict bool) ([]DailyBalance, error) {
+	since := now.UTC().AddDate(0, 0, -daysBack).Format("2006-01-02")
 	rows, err := s.db.Query(`
 		SELECT e.platform, e.currency, date(e.created_at) AS day, e.balance, e.pool_address_hash, e.fx_rate_usd, e.account_id
 		FROM earnings e
 		JOIN (
 			SELECT platform, date(created_at) AS day, MAX(id) AS mx
 			FROM earnings
-			WHERE error = '' AND date(created_at) >= date('now', ?)
+			WHERE error = '' AND date(created_at) >= ?
 			GROUP BY platform, date(created_at), account_id
 		) latest
 			ON e.id = latest.mx
 		WHERE e.error = ''
 		ORDER BY day, e.platform, e.id
-	`, fmt.Sprintf("-%d days", daysBack))
+	`, since)
 	if err != nil {
 		return nil, err
 	}

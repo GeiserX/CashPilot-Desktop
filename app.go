@@ -1074,7 +1074,7 @@ func (a *App) computeEarningsSummaryAt(earnings []store.EarningsRecord, now time
 	perPlat := map[series]map[string]store.DailyBalance{}
 	perCur := map[series]string{}
 	daysByPlat := map[series][]string{}
-	for _, b := range a.store.ListDailyBalances(daysBack) {
+	for _, b := range a.store.ListDailyBalancesAt(daysBack, now) {
 		key := series{b.Platform, b.AccountID}
 		if b.AccountID != "" {
 			windowAccounts[b.Platform] = true
@@ -1180,7 +1180,7 @@ func (a *App) computeEarningsSummaryAt(earnings []store.EarningsRecord, now time
 		activePool[slug] = store.DailyBalance{}
 		creds, err := a.store.GetCredentials(slug)
 		hash, _ := collectors.PoolAddressHash(slug, creds)
-		for _, row := range a.store.ListPoolBalances(slug, daysBack) {
+		for _, row := range a.store.ListPoolBalancesAt(slug, daysBack, now) {
 			k := series{slug, row.AccountID}
 			poolHistory[k] = append(poolHistory[k], row)
 			if err == nil && hash != "" && row.PoolAddressHash == hash {

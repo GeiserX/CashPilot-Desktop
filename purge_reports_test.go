@@ -240,3 +240,49 @@ func TestPurgePreservesReportsRandomWindow(t *testing.T) {
 		})
 	}
 }
+
+// computeEarningsSummaryAt derives the SQLite read cutoff from the pinned now
+// rather than SQLite's date('now'), so snapshots pinned just before or just
+// after UTC midnight use the exact window of their pinned date (and fail if
+// readDailyBalances falls back to date('now', ?)).
+func TestComputeEarningsSummaryAtUsesPinnedCutoffAcrossUTCMidnight(t *testing.T) {
+	app, st := newEarningsTestApp(t, `{}`, `{"amount":1,"base":"USD","rates":{"EUR":0.9}}`, nil, true)
+	// Historical UTC midnight boundary far from wall-clock time.Now().
+	beforeMidnight := time.Date(2025, 3, 15, 23, 59, 59, 0, time.UTC)
+	afterMidnight := time.Date(2025, 3, 16, 0, 0, 1, 0, time.UTC)
+
+	seedEarnings(t, st,
+		store.EarningsRecord{Platform: "honeygain", AccountID: "acct-1", Balance: 10, Currency: "USD", CreatedAt: "2025-02-28T12:00:00Z"},
+		store.EarningsRecord{Platform: "honeygain", AccountID: "acct-1", Balance: 12, Currency: "USD", CreatedAt: "2025-03-14T12:00:00Z"},
+		store.EarningsRecord{Platform: "honeygain", AccountID: "acct-1", Balance: 15, Currency: "USD", CreatedAt: "2025-03-15T12:00:00Z"},
+	)
+
+	// Two snapshots pinned to beforeMidnight must match and reflect the 2025-03 window.
+	snapBefore1 := app.computeEarningsSummaryAt(st.ListLatestEarnings(), beforeMidnight)
+	snapBefore2 := app.computeEarningsSummaryAt(st.ListLatestEarnings(), beforeMidnight)
+	if !reflect.DeepEqual(snapBefore1, snapBefore2) {
+		t.Fatalf("beforeMidnight snapshots differ: %+v vs %+v", snapBefore1, snapBefore2)
+	}
+	if snapBefore1.Month != 5 {
+		t.Fatalf("beforeMidnight Month = %v, want 5 (store cutoff must use pinned now, not date('now'))", snapBefore1.Month)
+	}
+	if last := snapBefore1.Daily[len(snapBefore1.Daily)-1]; last.Day != "Mar 15" || last.Amount != 3 {
+		t.Fatalf("beforeMidnight last Daily = %+v, want {Day:Mar 15 Amount:3}", last)
+	}
+
+	// Two snapshots pinned to afterMidnight must match and advance the chart by 1 day.
+	snapAfter1 := app.computeEarningsSummaryAt(st.ListLatestEarnings(), afterMidnight)
+	snapAfter2 := app.computeEarningsSummaryAt(st.ListLatestEarnings(), afterMidnight)
+	if !reflect.DeepEqual(snapAfter1, snapAfter2) {
+		t.Fatalf("afterMidnight snapshots differ: %+v vs %+v", snapAfter1, snapAfter2)
+	}
+	if snapAfter1.Month != 5 {
+		t.Fatalf("afterMidnight Month = %v, want 5", snapAfter1.Month)
+	}
+	if last := snapAfter1.Daily[len(snapAfter1.Daily)-1]; last.Day != "Mar 16" || last.Amount != 0 {
+		t.Fatalf("afterMidnight last Daily = %+v, want {Day:Mar 16 Amount:0}", last)
+	}
+	if prev := snapAfter1.Daily[len(snapAfter1.Daily)-2]; prev.Day != "Mar 15" || prev.Amount != 3 {
+		t.Fatalf("afterMidnight prev Daily = %+v, want {Day:Mar 15 Amount:3}", prev)
+	}
+}
