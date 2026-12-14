@@ -1706,7 +1706,12 @@ func (a *App) AddFleetDevice(values map[string]string) (FleetState, error) {
 		kind = "worker"
 	}
 	services := splitList(values["services"])
-	_, err := a.store.UpsertFleetDevice(store.FleetDevice{
+	// Adding by hand an existing (kind, name) rewrites that row as offline. If it was
+	// online, its services stop counting as in use, so the window is told. The lock
+	// keeps a heartbeat from landing between the read and the write.
+	a.fleetMu.Lock()
+	before, known := a.fleetDeviceNamed(kind, name)
+	after, err := a.store.UpsertFleetDevice(store.FleetDevice{
 		Name:     name,
 		Kind:     kind,
 		Endpoint: strings.TrimSpace(values["endpoint"]),
@@ -1716,10 +1721,23 @@ func (a *App) AddFleetDevice(values map[string]string) (FleetState, error) {
 		Services: services,
 		LastSeen: "not connected yet",
 	})
+	a.fleetMu.Unlock()
 	if err != nil {
 		return FleetState{}, err
 	}
+	if known && !sameServiceSet(liveFleetServices(before), liveFleetServices(after)) {
+		announceDeployments(a)
+	}
 	return a.GetFleetState()
+}
+
+// liveFleetServices is what a device adds to the in-use set (eligibility): its
+// services while it is effectively online, and nothing otherwise.
+func liveFleetServices(d store.FleetDevice) []string {
+	if store.EffectiveFleetStatus(d.Status, d.LastSeen, fleetOfflineAfterFor(d.Kind)) != "online" {
+		return nil
+	}
+	return d.Services
 }
 
 func (a *App) RemoveFleetDevice(id int64) (FleetState, error) {

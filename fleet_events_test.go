@@ -178,3 +178,33 @@ func TestAStaleOnlineWorkerHeartbeatAnnouncesOnce(t *testing.T) {
 		t.Fatalf("a fresh repeat: want still 1, got %d", *n)
 	}
 }
+
+// Adding by hand a worker that is already there and online rewrites it offline:
+// its services stop counting as in use, so the window is told. Adding a new device,
+// or re-adding one that is offline, changes nothing in use and says nothing.
+func TestAddingByHandOverAnOnlineWorkerAnnounces(t *testing.T) {
+	app := newPayloadTestApp(t, nil)
+	now := time.Now().UTC().Format(time.RFC3339)
+	if _, err := app.store.UpsertFleetDevice(store.FleetDevice{Name: "garage", Kind: "worker", Status: "online", Services: []string{"honeygain"}, LastSeen: now}); err != nil {
+		t.Fatal(err)
+	}
+	n := countDeployments(t)
+	add := func(name string) {
+		t.Helper()
+		if _, err := app.AddFleetDevice(map[string]string{"name": name, "kind": "worker", "services": "honeygain"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("attic")
+	if *n != 0 {
+		t.Fatalf("a new device added offline: want no deployment:changed, got %d", *n)
+	}
+	add("garage")
+	if *n != 1 {
+		t.Fatalf("re-adding an online worker by hand: want 1 deployment:changed, got %d", *n)
+	}
+	add("garage")
+	if *n != 1 {
+		t.Fatalf("re-adding it again, already offline: want still 1, got %d", *n)
+	}
+}
