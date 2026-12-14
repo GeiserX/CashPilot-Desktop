@@ -1094,8 +1094,8 @@ honeygain.collector.credential_hint:
   text: "Użyj e-maila i hasła swojego konta Honeygain."
   source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
-  text: "30% w trybie Honeygain"
-  source: "8ceb9f8116af"
+  text: "Do 25% w trybie Honeygain"
+  source: "8d71464e9c90"
 honeygain.referral.bonus.referee:
   text: "$3 bonusu za rejestrację z tego linku"
   source: "9ee5d2215305"
@@ -3035,14 +3035,20 @@ proxyrack.rating.pros.4.text:
   text: "ProxyRack podaje, że prowadzi sieci proxy od 2014 roku."
   source: "473ccf850af5"
 repocket.description:
-  text: "Repocket pozwala zarabiać dochód pasywny, udostępniając nieużywaną przepustowość internetu. Najwięcej zarabiają IP domowe; IP z VPS i centrów danych są akceptowane po niższych stawkach. Kontener Docker potrzebuje tylko klucza API z panelu Repocket.\n"
-  source: "7063606e435d"
+  text: "Repocket pozwala zarabiać dochód pasywny, udostępniając nieużywaną przepustowość internetu. Najwięcej zarabiają IP domowe; IP z VPS i centrów danych są akceptowane po niższych stawkach. Kontener Docker uwierzytelnia się e-mailem konta i kluczem API z panelu Repocket.\n"
+  source: "5ce6c22f2c04"
 repocket.short_description:
   text: "Udostępnianie przepustowości z logowaniem kluczem API"
   source: "b9d78adb614b"
+repocket.docker.env.RP_EMAIL.label:
+  text: "E-mail"
+  source: "969ccbd3cf63"
 repocket.docker.env.RP_API_KEY.label:
   text: "Klucz API (UUIDv4, nie hasło)"
   source: "97ec806e0e5a"
+repocket.docker.env.RP_EMAIL.description:
+  text: "E-mail Twojego konta Repocket"
+  source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
   text: "Twój klucz API Repocket — zaloguj się na panelu Repocket i skopiuj klucz API widoczny na stronie Bandwidth sharing w sekcji „Use this API key with Docker” (to NIE jest hasło do konta). Potrzebujesz konta? Zarejestruj się przez <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   source: "f2a1eb6e3863"
