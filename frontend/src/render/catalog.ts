@@ -96,7 +96,9 @@ export function outdatedBadge(service: Pick<Service, "custom"> | undefined): str
   return `<span class="badge warn" title="${title}">${ht("catalog.outdated.badge")}</span>`;
 }
 
-export function catalogRow(service: Service, deployment: Deployment | undefined, outdated: boolean, inUse: InUse = false): string {
+// With no in-use state the row is unknown, like dailyRewardBlock and serviceFacts:
+// no referral signup and no code.
+export function catalogRow(service: Service, deployment: Deployment | undefined, outdated: boolean, inUse: InUse = null): string {
   const deployed = Boolean(deployment);
   // In use, a referral provider's row offers no signup (signupLink).
   const signupUrl = signupLink(service, inUse);

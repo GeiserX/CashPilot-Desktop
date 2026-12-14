@@ -512,6 +512,15 @@ for (const service of withReferral) {
     const first = real.renderProvidersStep([mysterium], snapshot);
     check(`no read (${JSON.stringify(snapshot)}): the first-run list offers no MystNodes signup`, !first.includes(escapeText(mysterium.referral.signupUrl.trim())), first.slice(0, 200));
   }
+  // A catalog row drawn with no state at all: neither the signup nor the code to type.
+  const rows = withReferral.map((service) => real.catalogRow(service, undefined, false)).join("");
+  check("no read: a catalog row with no state shows no referral signup", signupsShown(rows).length === 0, signupsShown(rows).map((s) => s.slug).join(","));
+  const coded = withReferral.filter((service) => (service.referral.codeEntry || "").trim());
+  const codesShown = coded.filter((service) => real.catalogRow(service, undefined, false).includes("data-copy-text"));
+  check("no read: a catalog row with no state shows no code to type", coded.length > 0 && codesShown.length === 0, `${codesShown.map((s) => s.slug).join(",")} of ${coded.length}`);
+  const notInUseRows = withReferral.map((service) => real.catalogRow(service, undefined, false, false)).join("");
+  check("CONTROL: not in use, every catalog row shows its referral signup", signupsShown(notInUseRows).length === withReferral.length, `${signupsShown(notInUseRows).length}/${withReferral.length}`);
+  check("CONTROL: not in use, a coded row shows its code", coded.every((service) => real.catalogRow(service, undefined, false, false).includes("data-copy-text")));
   const card = withReferral.map((service) => real.renderWizardServiceSetup(service)).join("");
   check("no read: the setup card shows no referral signup", signupsShown(card).length === 0, signupsShown(card).map((s) => s.slug).join(","));
   const known = real.renderCatalogTable(withReferral, [], [], []);

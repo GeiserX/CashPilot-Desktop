@@ -464,16 +464,16 @@ check(
 
 // The catalog row: Dawn is manual-only, so its row has only Visit, which opens the
 // signup page. The code must sit beside it, or a signup from the row credits nobody.
-const dawnRow = catalogRow({...dawn, manualOnly: true}, undefined, false);
+const dawnRow = catalogRow({...dawn, manualOnly: true}, undefined, false, false);
 check("a manual-only row with a typed code keeps its referral Visit", dawnRow.includes('data-url="https://dawninternet.com/?code=2QLQV97F">Visit</button>'), dawnRow);
 check(
   "a manual-only row with a typed code shows the code beside Visit",
   dawnRow.indexOf(">Visit</button>") < dawnRow.indexOf('data-copy-text="2QLQV97F"') && dawnRow.includes(">Code 2QLQV97F</button>"),
   dawnRow,
 );
-const dockerDawnRow = catalogRow({...dawn, manualOnly: false}, undefined, false);
+const dockerDawnRow = catalogRow({...dawn, manualOnly: false}, undefined, false, false);
 check("a Sign up row with a typed code shows the code beside Sign up", dockerDawnRow.includes(">Code 2QLQV97F</button>"), dockerDawnRow);
-check("a row whose link carries its code asks nobody to type it", !catalogRow(honeygain, undefined, false).includes("data-copy-text"));
+check("a row whose link carries its code asks nobody to type it", !catalogRow(honeygain, undefined, false, false).includes("data-copy-text"));
 
 // ---------------------------------------------------------------------------
 // The device link: after a deploy, a provider that pays a device only once its id
