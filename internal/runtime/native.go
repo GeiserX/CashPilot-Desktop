@@ -681,6 +681,7 @@ func (p *NativeProcessProvider) supervise(mp *managedProcess) {
 	defer close(mp.doneCh)
 	backoff := p.backoffMin
 	restarts := 0
+	var lastErr error // the last failed respawn's, named when the supervisor gives up
 	for {
 		cmd := mp.getCmd()
 		runStart := time.Now()
@@ -700,7 +701,11 @@ func (p *NativeProcessProvider) supervise(mp *managedProcess) {
 		restarts++
 		if p.maxRestarts > 0 && restarts > p.maxRestarts {
 			// The supervisor is giving up — the earner is now down until user action.
-			p.emit(mp.slug, "restart_error", fmt.Sprintf("gave up after %d restarts", p.maxRestarts))
+			detail := fmt.Sprintf("gave up after %d restarts", p.maxRestarts)
+			if lastErr != nil {
+				detail += ": " + lastErr.Error()
+			}
+			p.emit(mp.slug, "restart_error", detail)
 			return
 		}
 		if cmd != nil && time.Since(runStart) >= p.backoffMax {
@@ -721,6 +726,7 @@ func (p *NativeProcessProvider) supervise(mp *managedProcess) {
 			if mp.isStopping() {
 				return
 			}
+			lastErr = err
 			// Exec failed (e.g. transient). Clear cmd so the next iteration treats it
 			// as another crash, backs off further, and retries — still bounded.
 			mp.setCmd(nil)
@@ -801,7 +807,15 @@ func (p *NativeProcessProvider) respawnHeld(h slughold.HeldSlug, mp *managedProc
 	if err := p.startOnce(mp); err != nil {
 		return false, err
 	}
-	p.updatePID(mp)
+	if err := p.updatePID(mp); err != nil {
+		// As launchProcess: a child the registry does not name would outlive
+		// the app untracked. It goes, and the respawn counts as a failed one.
+		if cmd := mp.getCmd(); cmd != nil && cmd.Process != nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+		return false, err
+	}
 	return true, nil
 }
 
@@ -1488,15 +1502,21 @@ func (p *NativeProcessProvider) loadRegistryLocked() (*nativeRegistry, error) {
 		return reg, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read the native registry: %w", err)
+		return nil, p.registryUnreadable(err)
 	}
 	if err := json.Unmarshal(raw, reg); err != nil {
-		return nil, fmt.Errorf("decode the native registry: %w", err)
+		return nil, p.registryUnreadable(err)
 	}
 	if reg.Entries == nil {
 		reg.Entries = map[string]*nativeRegistryEntry{}
 	}
 	return reg, nil
+}
+
+// registryUnreadable is the error for a registry that exists and cannot be read
+// or decoded. It names the file and what to do, as a person sees it.
+func (p *NativeProcessProvider) registryUnreadable(err error) error {
+	return errors.New(i18n.T("go.runtime.native.registryUnreadable", "path", p.statePath, "error", err.Error()))
 }
 
 // mutateRegistry read-modify-writes the registry under regMu, persisting atomically
@@ -1558,7 +1578,7 @@ func (p *NativeProcessProvider) persistRunning(mp *managedProcess, desc registry
 // The identity must be refreshed alongside the pid: a respawn is a brand-new process
 // with its own exe path and creation time, so keeping the prior identity would make the
 // running service fail its own identity check.
-func (p *NativeProcessProvider) updatePID(mp *managedProcess) {
+func (p *NativeProcessProvider) updatePID(mp *managedProcess) error {
 	pid := 0
 	if cmd := mp.getCmd(); cmd != nil && cmd.Process != nil {
 		pid = cmd.Process.Pid
@@ -1572,11 +1592,9 @@ func (p *NativeProcessProvider) updatePID(mp *managedProcess) {
 			e.StartedAt = time.Now().UTC().Format(time.RFC3339)
 			e.Desired = "running"
 		}
-	}); err == nil {
-		mp.setRecorded(procIdentity{pid: pid, created: createTime})
-	} else {
-		// Non-fatal: the process IS running. Note it in the service's own log so the
-		// respawn still succeeds; List will re-derive liveness from the pid next tick.
-		fmt.Fprintf(mp.log, "cashpilot: warning: could not persist native registry: %v\n", err)
+	}); err != nil {
+		return err
 	}
+	mp.setRecorded(procIdentity{pid: pid, created: createTime})
+	return nil
 }

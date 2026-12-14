@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -161,5 +163,114 @@ func TestAStartOverAStoppedEntryWhoseWriteFailsLeavesNoChild(t *testing.T) {
 	p.mu.Unlock()
 	if left != nil {
 		t.Fatal("the provider still supervises the child of the failed Start")
+	}
+}
+
+// eventLog records a provider's supervisor events.
+type eventLog struct {
+	mu     sync.Mutex
+	events []string
+}
+
+func (l *eventLog) record(slug, event, detail string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.events = append(l.events, event+": "+detail)
+}
+
+func (l *eventLog) find(prefix string) (string, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, e := range l.events {
+		if strings.HasPrefix(e, prefix) {
+			return e, true
+		}
+	}
+	return "", false
+}
+
+// supervisorGivingUp is a provider whose supervisor gives up after two failed
+// respawns, with its events recorded.
+func supervisorGivingUp(t *testing.T) (*NativeProcessProvider, *eventLog) {
+	t.Helper()
+	p := NewNativeProcessProvider(t.TempDir())
+	p.backoffMin = 10 * time.Millisecond
+	p.backoffMax = 40 * time.Millisecond
+	p.maxRestarts = 2
+	p.stopTimeout = 3 * time.Second
+	p.SetSlugLocks(slughold.New(filepath.Join(t.TempDir(), "locks")))
+	events := &eventLog{}
+	p.SetEventRecorder(events.record)
+	return p, events
+}
+
+// A respawn whose pid write fails would run a child the registry on disk
+// does not name. The child goes, and the respawn counts as a failed one:
+// after maxRestarts of them the supervisor gives up, and no child is left.
+func TestARespawnWhosePidWriteFailsLeavesNoChildAndCountsAsFailed(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("pgrep finds the child")
+	}
+	p, events := supervisorGivingUp(t)
+	mp, pid := supervisedEarner(t, p, "held")
+	t.Cleanup(func() { _ = p.Remove(context.Background(), slughold.MintForTest("held"), "held", RemoveOptions{}) })
+	binPath := mustRegistry(t, p).Entries["held"].BinPath
+
+	failRegistryWrites(t, p)
+	proc, err := os.FindProcess(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = proc.Kill()
+	select {
+	case <-mp.doneCh:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the supervisor never gave up: a respawn whose pid write failed counted as a good one")
+	}
+	if e, ok := events.find("restarted"); ok {
+		t.Fatalf("event %q: a respawn whose pid write failed counted as a restart", e)
+	}
+	if _, ok := events.find("restart_error: gave up after 2 restarts"); !ok {
+		t.Fatalf("events %v, want the supervisor to give up after 2 restarts", events.events)
+	}
+	if runningFrom(t, binPath) {
+		t.Fatal("a respawned child the registry does not name still runs")
+	}
+}
+
+// The registry cannot be read for good. The supervisor gives up, and its
+// event names the file and what to do about it, which is what the person
+// sees in the service's history.
+func TestTheSupervisorsGiveUpNamesTheUnreadableRegistry(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("the child is killed by Unix signal")
+	}
+	p, events := supervisorGivingUp(t)
+	mp, pid := supervisedEarner(t, p, "held")
+	t.Cleanup(func() {
+		_ = os.Remove(p.statePath)
+		_ = p.Remove(context.Background(), slughold.MintForTest("held"), "held", RemoveOptions{})
+	})
+	if err := os.WriteFile(p.statePath, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	proc, err := os.FindProcess(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = proc.Kill()
+	select {
+	case <-mp.doneCh:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the supervisor never gave up")
+	}
+	e, ok := events.find("restart_error: gave up")
+	if !ok {
+		t.Fatalf("events %v, want the supervisor to give up", events.events)
+	}
+	for _, want := range []string{p.statePath, "move that file aside"} {
+		if !strings.Contains(e, want) {
+			t.Fatalf("give-up event %q does not say %q", e, want)
+		}
 	}
 }
