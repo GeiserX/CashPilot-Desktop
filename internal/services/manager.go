@@ -120,6 +120,7 @@ var (
 	_ logsMatcher        = (*runtime.DockerProvider)(nil)
 	_ engineRemover      = (*runtime.Bound)(nil)
 	_ adminStepper       = (*runtime.NativeProcessProvider)(nil)
+	_ ImageChecker       = (*runtime.DockerProvider)(nil)
 )
 
 func (m *Manager) shareLocks(provider runtime.Provider) {

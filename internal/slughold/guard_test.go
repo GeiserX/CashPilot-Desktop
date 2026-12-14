@@ -167,6 +167,12 @@ func change(h HeldSlug, slug string) error { return l.Check(h, slug) }
 func passedOn(h HeldSlug, slug string) { _ = change(h, slug) }
 
 func verified(h HeldSlug, slug string) error { return slughold.Verify(h, slug) }
+
+var fileZero slughold.HeldSlug
+
+var fileLit = HeldSlug{}
+
+func namedResult() (h HeldSlug, release func()) { return }
 `
 	sc := newScanner(t, "")
 	f, err := parser.ParseFile(sc.fset, "planted.go", src, 0)
@@ -186,6 +192,9 @@ func verified(h HeldSlug, slug string) error { return slughold.Verify(h, slug) }
 		"zero makes a zero HeldSlug",
 		"zeroVar makes a zero HeldSlug",
 		"a func literal in inClosure takes a HeldSlug and never checks it or passes it on",
+		"the file scope makes a zero HeldSlug",
+		"the file scope makes a zero HeldSlug",
+		"namedResult names a HeldSlug result",
 	}
 	for _, w := range want {
 		if !slices.ContainsFunc(found, func(f string) bool { return strings.Contains(f, w) }) {
@@ -298,28 +307,52 @@ func (sc *scanner) scan(t *testing.T, path string, files []*ast.File, cgo bool) 
 			}
 		}
 	}
+	// zeros finds a zero token in n, made in where: a composite literal, a
+	// var with no value, or a named result, which a bare return gives back
+	// as it is.
+	zeros := func(where string, n ast.Node) {
+		ast.Inspect(n, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.CompositeLit:
+				if isHeld(info.TypeOf(x)) {
+					found = append(found, at(x)+": "+where+" makes a zero HeldSlug; only a Locker makes a token")
+				}
+			case *ast.ValueSpec:
+				if x.Type != nil && isHeld(info.TypeOf(x.Type)) && len(x.Values) == 0 {
+					found = append(found, at(x)+": "+where+" makes a zero HeldSlug; only a Locker makes a token")
+				}
+			case *ast.FuncType:
+				if x.Results == nil {
+					return true
+				}
+				for _, field := range x.Results.List {
+					if len(field.Names) > 0 && isHeld(info.TypeOf(field.Type)) {
+						found = append(found, at(field)+": "+where+" names a HeldSlug result, a zero token until it is set")
+					}
+				}
+			}
+			return true
+		})
+	}
 	for _, f := range files {
 		for _, decl := range f.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Body == nil {
+			if !ok {
+				zeros("the file scope", decl)
+				continue
+			}
+			zeros(fn.Name.Name, fn.Type)
+			if fn.Body == nil {
 				continue
 			}
 			check(fn.Name.Name, fn.Type, fn.Body)
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				switch x := n.(type) {
-				case *ast.FuncLit:
+				if x, ok := n.(*ast.FuncLit); ok {
 					check("a func literal in "+fn.Name.Name, x.Type, x.Body)
-				case *ast.CompositeLit:
-					if isHeld(info.TypeOf(x)) {
-						found = append(found, at(x)+": "+fn.Name.Name+" makes a zero HeldSlug; only a Locker makes a token")
-					}
-				case *ast.ValueSpec:
-					if x.Type != nil && isHeld(info.TypeOf(x.Type)) && len(x.Values) == 0 {
-						found = append(found, at(x)+": "+fn.Name.Name+" makes a zero HeldSlug; only a Locker makes a token")
-					}
 				}
 				return true
 			})
+			zeros(fn.Name.Name, fn.Body)
 		}
 	}
 	return found, takers
@@ -353,7 +386,11 @@ func passedAsToken(info *types.Info, body *ast.BlockStmt, obj types.Object, isHe
 		if !ok {
 			return true
 		}
-		sig, ok := types.Unalias(info.TypeOf(call.Fun)).Underlying().(*types.Signature)
+		fun := info.TypeOf(call.Fun)
+		if fun == nil {
+			return true // a call the checker could not type, such as one into cgo
+		}
+		sig, ok := types.Unalias(fun).Underlying().(*types.Signature)
 		if !ok {
 			return true // a conversion
 		}
