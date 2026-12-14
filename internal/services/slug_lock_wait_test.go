@@ -65,7 +65,7 @@ func TestTwoSlugsNeverShareALockFile(t *testing.T) {
 	slugs := []string{"ab", "AB", "x-4142", "x-ab", "x-782d6162", "custom-example"}
 	paths := map[string]string{}
 	for _, slug := range slugs {
-		path := m.slugLockPath(slug)
+		path := m.Locks().Path(slug)
 		if other, ok := paths[path]; ok {
 			t.Fatalf("%q and %q share %s", other, slug, path)
 		}
@@ -116,9 +116,9 @@ func TestHoldSlugsStopsWaitingWhenItsContextEnds(t *testing.T) {
 				t.Fatal("HoldSlugs kept waiting after its context ended")
 			}
 			for _, m := range []*Manager{p.a, p.b} {
-				free, err := m.lockSlug(context.Background(), "example", false)
-				if err != nil {
-					t.Fatalf("example stayed held: %v", err)
+				_, free, ok := m.tryLockSlug("example")
+				if !ok {
+					t.Fatal("example stayed held")
 				}
 				free()
 			}

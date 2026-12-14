@@ -152,13 +152,27 @@ func (s *Store) oneRow(query string, args ...any) error {
 	return nil
 }
 
-// DeleteProxy drops a proxy and its copy records.
+// ErrProxyInUse is a proxy a copy still runs through, which DeleteProxy keeps.
+var ErrProxyInUse = errors.New("a copy still runs through this proxy")
+
+// DeleteProxy drops a proxy no copy record names. The check and the delete are
+// one statement, so a copy another Desktop process records at the same time
+// (AddProxiedCopy) either keeps the proxy or finds it gone, and never loses
+// its record to the delete. ErrProxyInUse is a proxy a record names.
 func (s *Store) DeleteProxy(id int64) error {
-	if err := s.oneRow(`DELETE FROM proxies WHERE id = ?`, id); err != nil {
+	res, err := s.execWrite(`DELETE FROM proxies WHERE id = ? AND NOT EXISTS (SELECT 1 FROM proxied_copies WHERE proxy_id = ?)`, id, id)
+	if err != nil {
 		return err
 	}
-	_, err := s.execWrite(`DELETE FROM proxied_copies WHERE proxy_id = ?`, id)
-	return err
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+	if _, found, err := s.GetProxy(id); err != nil {
+		return err
+	} else if found {
+		return ErrProxyInUse
+	}
+	return ErrProxyNotFound
 }
 
 // GetProxy returns one proxy.
@@ -212,6 +226,27 @@ func (s *Store) SaveProxiedCopy(proxyID int64, slug string, acknowledged []strin
 		ON CONFLICT(proxy_id, slug) DO UPDATE SET stopped_by_cap = 0, stopped_by_owner = 0, tripped = 0, acknowledged = excluded.acknowledged
 	`, proxyID, slug, strings.Join(acknowledged, ","))
 	return err
+}
+
+// AddProxiedCopy is SaveProxiedCopy of a copy through a proxy that is still
+// stored: the check and the write are one statement, so a DeleteProxy in
+// another Desktop process lands before it (ErrProxyNotFound) or after it
+// (ErrProxyInUse), never in between.
+func (s *Store) AddProxiedCopy(proxyID int64, slug string, acknowledged []string) error {
+	res, err := s.execWrite(`
+		INSERT INTO proxied_copies(proxy_id, slug, stopped_by_cap, created_at, acknowledged)
+		SELECT ?, ?, 0, datetime('now'), ? WHERE EXISTS (SELECT 1 FROM proxies WHERE id = ?)
+		ON CONFLICT(proxy_id, slug) DO UPDATE SET stopped_by_cap = 0, stopped_by_owner = 0, tripped = 0, acknowledged = excluded.acknowledged
+	`, proxyID, slug, strings.Join(acknowledged, ","), proxyID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrProxyNotFound
+	}
+	return nil
 }
 
 // SetProxiedCopyOwnerStopped marks whether the owner stopped a copy.

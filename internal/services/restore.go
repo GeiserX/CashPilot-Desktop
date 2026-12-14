@@ -108,11 +108,19 @@ func (m *Manager) refuseHeld(slug, what string) error {
 // in between. The hold on disk is written before anything is made and lifted only
 // when the data read back right, or when the undo removed everything it made.
 func (m *Manager) Restore(ctx context.Context, slug string, credentials map[string]string, archives map[string][]byte) (runtime.RestoreResult, error) {
-	releaseLock, lockErr := m.lockDeploy(slug)
+	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
 	if lockErr != nil {
 		return runtime.RestoreResult{}, lockErr
 	}
 	defer releaseLock()
+	return m.restore(ctx, h, slug, credentials, archives)
+}
+
+// restore is Restore under slug's lock.
+func (m *Manager) restore(ctx context.Context, h HeldSlug, slug string, credentials map[string]string, archives map[string][]byte) (runtime.RestoreResult, error) {
+	if err := m.held(h, slug); err != nil {
+		return runtime.RestoreResult{}, err
+	}
 	svc, provider, _, err := m.restoreTarget(slug)
 	if err != nil {
 		return runtime.RestoreResult{}, err
@@ -171,11 +179,19 @@ func (m *Manager) UnfinishedRestores() ([]store.RestoreHold, error) {
 // container and the volumes it made, never a volume another program put under the
 // same name. Then Deploy and Start accept the service again.
 func (m *Manager) DiscardRestore(ctx context.Context, slug string) error {
-	releaseLock, lockErr := m.lockDeploy(slug)
+	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
 	if lockErr != nil {
 		return lockErr
 	}
 	defer releaseLock()
+	return m.discardRestore(ctx, h, slug)
+}
+
+// discardRestore is DiscardRestore under slug's lock.
+func (m *Manager) discardRestore(ctx context.Context, h HeldSlug, slug string) error {
+	if err := m.held(h, slug); err != nil {
+		return err
+	}
 	hold, err := m.store.RestoreHeld(slug)
 	if err != nil {
 		return err

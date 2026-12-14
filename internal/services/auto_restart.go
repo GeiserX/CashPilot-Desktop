@@ -76,6 +76,21 @@ func (o *ownerStops) since(slug string, t time.Time) bool {
 // undone. It is health.Restarter; the health check holds the 6-hour wait.
 func (m *Manager) RestartStuck(ctx context.Context, slug string, listedAt time.Time, reason string) error {
 	defer m.stops.lock(slug)()
+	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
+	return m.restartStuck(ctx, h, slug, listedAt, reason)
+}
+
+// restartStuck is RestartStuck under slug's lock. The checks run here, so a
+// Stop of this process or another one that finished before the lock was taken
+// is seen, and one asked for now waits for the restart.
+func (m *Manager) restartStuck(ctx context.Context, h HeldSlug, slug string, listedAt time.Time, reason string) error {
+	if err := m.held(h, slug); err != nil {
+		return err
+	}
 	if m.stops.since(slug, listedAt) {
 		log.Printf("services: left %s stopped: the owner stopped it", slug)
 		return nil
@@ -87,7 +102,7 @@ func (m *Manager) RestartStuck(ctx context.Context, slug string, listedAt time.T
 		log.Printf("services: left %s alone: it is not running now", slug)
 		return nil
 	}
-	if err := m.Restart(ctx, slug); err != nil {
+	if err := m.restart(ctx, h, slug); err != nil {
 		return err
 	}
 	m.store.RecordEvent(slug, "auto_restarted", reason)
@@ -172,7 +187,31 @@ func (m *Manager) CopyLogsMatching(ctx context.Context, slug string, instance in
 // wait, per copy.
 func (m *Manager) RestartStuckCopy(ctx context.Context, slug string, instance int, proxyID int64, listedAt time.Time, reason string) error {
 	if proxyID > 0 {
-		return m.restartStuckProxied(ctx, slug, proxyID, reason)
+		h, releaseLock, lockErr := m.lockSlug(ctx, slug)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer releaseLock()
+		return m.restartStuckProxied(ctx, h, slug, proxyID, reason)
+	}
+	if _, err := m.copier(slug, instance); err != nil {
+		return err
+	}
+	key := copyStopKey(slug, instance)
+	defer m.stops.lock(key)()
+	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
+	return m.restartStuckCopy(ctx, h, slug, instance, listedAt, reason)
+}
+
+// restartStuckCopy is RestartStuckCopy of copy instance under slug's lock,
+// with its checks run there.
+func (m *Manager) restartStuckCopy(ctx context.Context, h HeldSlug, slug string, instance int, listedAt time.Time, reason string) error {
+	if err := m.held(h, slug); err != nil {
+		return err
 	}
 	copier, err := m.copier(slug, instance)
 	if err != nil {
@@ -183,7 +222,6 @@ func (m *Manager) RestartStuckCopy(ctx context.Context, slug string, instance in
 		return fmt.Errorf("this runtime cannot restart copy %d of %s", instance, slug)
 	}
 	key := copyStopKey(slug, instance)
-	defer m.stops.lock(key)()
 	if m.stops.since(key, listedAt) {
 		log.Printf("services: left %s copy %d stopped: the owner stopped it", slug, instance)
 		return nil
@@ -206,14 +244,14 @@ func (m *Manager) RestartStuckCopy(ctx context.Context, slug string, instance in
 }
 
 // restartStuckProxied restarts the earner of slug's copy through proxy id where it
-// is, under the copy's lock, which the owner's Stop and Start and the cap's stop
+// is, under the service's lock, which the owner's Stop and Start and the cap's stop
 // also take. The runtime refuses a copy whose tunnel is stopped, which is how the
 // owner and the cap stop one, so neither stop is undone; a capped proxy is refused
 // here as well.
-func (m *Manager) restartStuckProxied(ctx context.Context, slug string, id int64, reason string) error {
-	mu := m.copyLock(id, slug)
-	mu.Lock()
-	defer mu.Unlock()
+func (m *Manager) restartStuckProxied(ctx context.Context, h HeldSlug, slug string, id int64, reason string) error {
+	if err := m.held(h, slug); err != nil {
+		return err
+	}
 	_, s, err := m.loadProxy(id)
 	if err != nil {
 		return err

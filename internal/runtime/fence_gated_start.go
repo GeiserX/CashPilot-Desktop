@@ -15,6 +15,7 @@ import (
 	"github.com/moby/moby/client"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // Fence-gated earners (Mysterium) get no Docker restart policy. With one, Docker
@@ -301,11 +302,31 @@ func (f *fence) startGated(ctx context.Context, cli fenceAPI) error {
 	}
 	var failed []string
 	refused := map[string]bool{}
+	locks := f.slugs.get()
 	for _, c := range items {
 		if !f.waitsForFence(c, stopped) {
 			continue
 		}
-		if _, err := cli.ContainerStart(ctx, c.ID, client.ContainerStartOptions{}); err != nil {
+		// Only tried: the caller holds reconcileMu, which a deploy holding the
+		// service's lock may wait for. A service whose lock is taken is being
+		// changed, and the next reconcile looks at it again. A lock that fails
+		// is no holder: the node is not started and the failure is reported.
+		slug := c.Labels[LabelService]
+		h, release, err := locks.TryLock(slug)
+		if slughold.Busy(err) {
+			continue
+		}
+		if err != nil {
+			failed = append(failed, fmt.Sprintf("%s (%v)", containerLabel(c), err))
+			refused[containerLabel(c)] = true
+			continue
+		}
+		err = f.startWaiting(ctx, h, cli, slug, c.ID)
+		release()
+		if errors.Is(err, errNotWaiting) {
+			continue
+		}
+		if err != nil {
 			failed = append(failed, fmt.Sprintf("%s (%v)", containerLabel(c), err))
 			refused[containerLabel(c)] = true
 		}
@@ -315,6 +336,38 @@ func (f *fence) startGated(ctx context.Context, cli fenceAPI) error {
 		return errors.New(i18n.T("go.runtime.fence.startGatedFailed", "names", strings.Join(failed, ", ")))
 	}
 	return nil
+}
+
+// errNotWaiting is a node that, read again under its service's lock, no
+// longer waits for the fence: stopped by the user, started, or gone.
+var errNotWaiting = errors.New("no longer waits for the fence")
+
+// startWaiting starts node id of slug under slug's lock, which h holds. The
+// record of the user's stops and the node are read again there first, so a
+// Stop another Desktop process made while this reconcile listed is kept.
+func (f *fence) startWaiting(ctx context.Context, h slughold.HeldSlug, cli fenceAPI, slug, id string) error {
+	if err := f.slugs.get().Check(h, slug); err != nil {
+		return err
+	}
+	stopped, err := f.userStopped()
+	if err != nil {
+		return err
+	}
+	items, err := f.listManaged(ctx, cli)
+	if err != nil {
+		return err
+	}
+	for _, c := range items {
+		if c.ID != id {
+			continue
+		}
+		if !f.waitsForFence(c, stopped) {
+			return errNotWaiting
+		}
+		_, err := cli.ContainerStart(ctx, id, client.ContainerStartOptions{})
+		return err
+	}
+	return errNotWaiting
 }
 
 // pinGatedRestart moves each fence-gated container that still has a Docker restart
