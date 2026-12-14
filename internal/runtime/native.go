@@ -229,13 +229,29 @@ type managedProcess struct {
 	res     catalog.ResourceLimits
 	log     *rotatingLogWriter
 
-	mu       sync.Mutex // guards cmd/stopping
+	mu       sync.Mutex // guards cmd/stopping/recorded
 	cmd      *exec.Cmd
 	stopping bool
+	// recorded is the pid this supervisor last wrote to the registry. A
+	// registry pid that differs is a process another change started, which
+	// this supervisor must not replace.
+	recorded int
 
 	stopOnce sync.Once
 	stopCh   chan struct{} // closed on deliberate stop (wakes the backoff sleep)
 	doneCh   chan struct{} // closed when the supervisor goroutine exits
+}
+
+func (mp *managedProcess) recordedPID() int {
+	mp.mu.Lock()
+	defer mp.mu.Unlock()
+	return mp.recorded
+}
+
+func (mp *managedProcess) setRecorded(pid int) {
+	mp.mu.Lock()
+	mp.recorded = pid
+	mp.mu.Unlock()
 }
 
 func (mp *managedProcess) requestStop() { mp.stopOnce.Do(func() { close(mp.stopCh) }) }
@@ -696,12 +712,23 @@ func (p *NativeProcessProvider) respawn(mp *managedProcess) (bool, error) {
 	return p.respawnHeld(h, mp)
 }
 
-// respawnHeld is respawn under mp's service's lock, which h holds.
+// respawnHeld is respawn under mp's service's lock, which h holds. It starts
+// nothing unless mp still owns the service: this provider still supervises
+// mp, and the registry wants it running with the pid mp last recorded. A
+// Restart, Deploy or Start since the exit, in this process or another one,
+// has its own process running and recorded; starting another would run two.
 func (p *NativeProcessProvider) respawnHeld(h slughold.HeldSlug, mp *managedProcess) (bool, error) {
 	if err := slughold.Verify(h, mp.slug); err != nil {
 		return false, err
 	}
-	if e, ok := p.readRegistry().Entries[mp.slug]; !ok || e.Desired == "stopped" {
+	p.mu.Lock()
+	current := p.procs[mp.slug] == mp
+	p.mu.Unlock()
+	if !current {
+		return false, nil
+	}
+	e, ok := p.readRegistry().Entries[mp.slug]
+	if !ok || e.Desired == "stopped" || e.PID != mp.recordedPID() {
 		return false, nil
 	}
 	if err := p.startOnce(mp); err != nil {
@@ -1415,12 +1442,17 @@ func (p *NativeProcessProvider) mutateRegistry(fn func(*nativeRegistry)) error {
 	return os.Rename(tmp, p.statePath)
 }
 
-func (p *NativeProcessProvider) persistRunning(mp *managedProcess, desc registryDesc) error {
+func (p *NativeProcessProvider) persistRunning(mp *managedProcess, desc registryDesc) (err error) {
 	pid := 0
 	if cmd := mp.getCmd(); cmd != nil && cmd.Process != nil {
 		pid = cmd.Process.Pid
 	}
 	exePath, createTime := p.processIdentity(pid)
+	defer func() {
+		if err == nil {
+			mp.setRecorded(pid)
+		}
+	}()
 	return p.mutateRegistry(func(reg *nativeRegistry) {
 		reg.Entries[mp.slug] = &nativeRegistryEntry{
 			Slug:          mp.slug,
@@ -1458,7 +1490,9 @@ func (p *NativeProcessProvider) updatePID(mp *managedProcess) {
 			e.StartedAt = time.Now().UTC().Format(time.RFC3339)
 			e.Desired = "running"
 		}
-	}); err != nil {
+	}); err == nil {
+		mp.setRecorded(pid)
+	} else {
 		// Non-fatal: the process IS running. Note it in the service's own log so the
 		// respawn still succeeds; List will re-derive liveness from the pid next tick.
 		fmt.Fprintf(mp.log, "cashpilot: warning: could not persist native registry: %v\n", err)
