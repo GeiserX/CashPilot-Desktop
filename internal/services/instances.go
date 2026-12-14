@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/filelock"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 )
@@ -116,14 +117,34 @@ func (m *Manager) copier(slug string, n int) (runtime.CopyProvider, error) {
 }
 
 func (m *Manager) StopCopy(ctx context.Context, slug string, n int) error {
+	return m.stopCopy(ctx, slug, n, true)
+}
+
+// stopCopy is StopCopy. Without wait it takes no lock another holder keeps:
+// it answers filelock.ErrBusy and changes nothing (HoldDirect).
+func (m *Manager) stopCopy(ctx context.Context, slug string, n int, wait bool) error {
 	copier, err := m.copier(slug, n)
 	if err != nil {
 		return err
 	}
-	// As Stop: under the lock an automatic restart of this copy takes, and recorded,
-	// so a restart asked for before it does not undo it.
+	// As Stop: under the lock an automatic restart of this copy takes, and recorded
+	// once the service's lock is taken, so a restart asked for before it does not
+	// undo it, and a stop the lock refuses holds no restart back.
 	key := copyStopKey(slug, n)
-	defer m.stops.lock(key)()
+	if wait {
+		defer m.stops.lock(key)()
+	} else {
+		release, ok := m.stops.tryLock(key)
+		if !ok {
+			return filelock.ErrBusy
+		}
+		defer release()
+	}
+	releaseLock, lockErr := m.lockSlug(ctx, slug, wait)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
 	m.stops.record(key)
 	if err := copier.StopCopy(ctx, slug, n, m.stopTimeout(slug)); err != nil {
 		m.store.RecordEvent(slug, "stop_error", fmt.Sprintf("copy %d: %v", n, err))
@@ -138,6 +159,11 @@ func (m *Manager) StartCopy(ctx context.Context, slug string, n int) error {
 	if err != nil {
 		return err
 	}
+	releaseLock, lockErr := m.lockDeploy(slug)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
 	if err := m.startAllowed(slug); err != nil {
 		m.store.RecordEvent(slug, "start_error", fmt.Sprintf("copy %d: %v", n, err))
 		return err

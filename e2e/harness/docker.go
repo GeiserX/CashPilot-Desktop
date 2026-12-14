@@ -161,7 +161,10 @@ type Docker struct {
 	beforeCall map[string]func()
 	// volumeFiles are the files in named volumes, by volume and path from its root
 	// (docker_files.go); generatorOutput is what a wallet generator prints.
-	volumeFiles     map[string]map[string]VolumeFile
+	volumeFiles map[string]map[string]VolumeFile
+	// imageFiles are files outside any volume in every container of an
+	// image, by image and path (SetImageFile).
+	imageFiles      map[string]map[string]VolumeFile
 	generatorOutput string
 	// created is every container ever created, as it was created, removed ones
 	// included (Created).

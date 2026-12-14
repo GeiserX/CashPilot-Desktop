@@ -114,5 +114,8 @@ func (d *Docker) runExec(run *execRun) (string, byte, int) {
 			return string(f.Data), 1, 0
 		}
 	}
+	if f, found := d.imageFiles[c.Image][run.cmd[1]]; found {
+		return string(f.Data), 1, 0
+	}
 	return "cat: " + run.cmd[1] + ": No such file or directory\n", 2, 1
 }

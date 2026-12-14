@@ -267,9 +267,14 @@ func (l *hostCopyLister) list(ctx context.Context, engine string, s *enginesessi
 		if !ok {
 			continue
 		}
+		ours, owner := IsDesktopContainer(c.Labels), ""
+		if ours {
+			owner = c.Labels[LabelService]
+		}
 		l.scan.Copies = append(l.scan.Copies, allow.HostCopy{
+			Owner:  owner,
 			Engine: engine, Addr: addr, ID: c.ID, Name: name, Slug: slug, State: string(c.State),
-			Ours: IsDesktopContainer(c.Labels), Context: how.Context, Config: how.Config, CertPath: how.CertPath, TLSVerify: how.TLSVerify,
+			Ours: ours, Context: how.Context, Config: how.Config, CertPath: how.CertPath, TLSVerify: how.TLSVerify,
 			Podman: l.podman && strings.HasPrefix(addr, "unix://"), Socket: how.Socket, Daemon: how.Daemon,
 		})
 	}

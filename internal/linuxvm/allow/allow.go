@@ -155,13 +155,19 @@ type HostCopy struct {
 	Engine string
 	// Addr is the address the list dialled: Engine, or the resolved
 	// engine's own at the time of the list.
-	Addr  string
-	ID    string
-	Name  string
+	Addr string
+	ID   string
+	Name string
+	// Slug is the allowlisted earner the container is a copy of (IsHostCopy).
 	Slug  string
 	State string
 	// Ours is a container Desktop made (Ours), which Desktop may remove.
 	Ours bool
+	// Owner is the service of Desktop's the container belongs to, from its
+	// cashpilot.service label, when Ours: the service whose lock a change
+	// of it takes. It is not Slug when a custom service runs an earner's
+	// image. "" when not Ours.
+	Owner string
 	// Context is the Docker context that named the resolved engine over
 	// tcp when DOCKER_HOST did not, and Config is the Docker CLI config
 	// folder whose context store holds it. Both are "" on a unix socket and
@@ -183,6 +189,14 @@ type HostCopy struct {
 	Socket SocketID
 	// Daemon is the ID the engine gave the list (EngineRef.Daemon).
 	Daemon string
+}
+
+// Service is the service whose lock guards c: Owner, else Slug.
+func (c HostCopy) Service() string {
+	if c.Owner != "" {
+		return c.Owner
+	}
+	return c.Slug
 }
 
 // Ref is the engine the list read c on: its address, socket file and ID.
