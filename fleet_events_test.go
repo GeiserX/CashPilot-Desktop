@@ -207,4 +207,14 @@ func TestAddingByHandOverAnOnlineWorkerAnnounces(t *testing.T) {
 	if *n != 1 {
 		t.Fatalf("re-adding it again, already offline: want still 1, got %d", *n)
 	}
+	// A worker stored online but silent past its threshold already counts as offline
+	// in the window, so rewriting it offline by hand changes nothing in use.
+	silent := time.Now().UTC().Add(-(fleetOfflineAfter + time.Minute)).Format(time.RFC3339)
+	if _, err := app.store.UpsertFleetDevice(store.FleetDevice{Name: "loft", Kind: "worker", Status: "online", Services: []string{"honeygain"}, LastSeen: silent}); err != nil {
+		t.Fatal(err)
+	}
+	add("loft")
+	if *n != 1 {
+		t.Fatalf("re-adding a stale-online worker by hand: want still 1, got %d", *n)
+	}
 }
