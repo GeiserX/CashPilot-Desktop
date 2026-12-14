@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/moby/moby/client"
 )
 
@@ -45,11 +46,13 @@ func TestFenceIntegration(t *testing.T) {
 
 	p := &DockerProvider{}
 	p.SetIsolationSetting(func() string { return "on" })
-	info, err := p.Deploy(ctx, DeploySpec{Slug: slug, Service: svc}, nil)
+	info, err := p.Deploy(ctx, slughold.MintForTest(slug), DeploySpec{Slug: slug, Service: svc}, nil)
 	if err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	t.Cleanup(func() { _ = p.Remove(context.Background(), slug, RemoveOptions{DeleteData: true, AllowCritical: true}) })
+	t.Cleanup(func() {
+		_ = p.Remove(context.Background(), slughold.MintForTest(slug), slug, RemoveOptions{DeleteData: true, AllowCritical: true})
+	})
 
 	live, err := cli.ContainerInspect(ctx, info.ContainerID, client.ContainerInspectOptions{})
 	if err != nil {

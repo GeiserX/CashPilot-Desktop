@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // Proxies the owner runs copies of services through (internal/proxies). The
@@ -219,7 +221,10 @@ func (s *Store) ListProxies() ([]Proxy, error) {
 // SaveProxiedCopy records a copy of slug through a proxy, with the owner's ticks it
 // was added with. Adding it again replaces them and clears every stop mark: the
 // owner's deploy runs it.
-func (s *Store) SaveProxiedCopy(proxyID int64, slug string, acknowledged []string) error {
+func (s *Store) SaveProxiedCopy(h slughold.HeldSlug, proxyID int64, slug string, acknowledged []string) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	_, err := s.execWrite(`
 		INSERT INTO proxied_copies(proxy_id, slug, stopped_by_cap, created_at, acknowledged)
 		VALUES(?, ?, 0, datetime('now'), ?)
@@ -232,7 +237,10 @@ func (s *Store) SaveProxiedCopy(proxyID int64, slug string, acknowledged []strin
 // stored: the check and the write are one statement, so a DeleteProxy in
 // another Desktop process lands before it (ErrProxyNotFound) or after it
 // (ErrProxyInUse), never in between.
-func (s *Store) AddProxiedCopy(proxyID int64, slug string, acknowledged []string) error {
+func (s *Store) AddProxiedCopy(h slughold.HeldSlug, proxyID int64, slug string, acknowledged []string) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	res, err := s.execWrite(`
 		INSERT INTO proxied_copies(proxy_id, slug, stopped_by_cap, created_at, acknowledged)
 		SELECT ?, ?, 0, datetime('now'), ? WHERE EXISTS (SELECT 1 FROM proxies WHERE id = ?)
@@ -250,26 +258,38 @@ func (s *Store) AddProxiedCopy(proxyID int64, slug string, acknowledged []string
 }
 
 // SetProxiedCopyOwnerStopped marks whether the owner stopped a copy.
-func (s *Store) SetProxiedCopyOwnerStopped(proxyID int64, slug string, stopped bool) error {
+func (s *Store) SetProxiedCopyOwnerStopped(h slughold.HeldSlug, proxyID int64, slug string, stopped bool) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	_, err := s.execWrite(`UPDATE proxied_copies SET stopped_by_owner = ? WHERE proxy_id = ? AND slug = ?`, boolInt(stopped), proxyID, slug)
 	return err
 }
 
 // SetProxiedCopyTripped records that a copy's tunnel watchdog stopped it. A tripped
 // copy is no longer the cap's to start, so its cap mark goes with it.
-func (s *Store) SetProxiedCopyTripped(proxyID int64, slug string) error {
+func (s *Store) SetProxiedCopyTripped(h slughold.HeldSlug, proxyID int64, slug string) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	_, err := s.execWrite(`UPDATE proxied_copies SET tripped = 1, stopped_by_cap = 0 WHERE proxy_id = ? AND slug = ?`, proxyID, slug)
 	return err
 }
 
 // ClearProxiedCopyStops clears every stop mark of a copy, after its owner's Start.
-func (s *Store) ClearProxiedCopyStops(proxyID int64, slug string) error {
+func (s *Store) ClearProxiedCopyStops(h slughold.HeldSlug, proxyID int64, slug string) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	_, err := s.execWrite(`UPDATE proxied_copies SET stopped_by_cap = 0, stopped_by_owner = 0, tripped = 0 WHERE proxy_id = ? AND slug = ?`, proxyID, slug)
 	return err
 }
 
 // SetProxiedCopyCapped marks whether the cap (rather than the owner) stopped a copy.
-func (s *Store) SetProxiedCopyCapped(proxyID int64, slug string, capped bool) error {
+func (s *Store) SetProxiedCopyCapped(h slughold.HeldSlug, proxyID int64, slug string, capped bool) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	v := 0
 	if capped {
 		v = 1
@@ -279,13 +299,19 @@ func (s *Store) SetProxiedCopyCapped(proxyID int64, slug string, capped bool) er
 }
 
 // DeleteProxiedCopy drops one copy record.
-func (s *Store) DeleteProxiedCopy(proxyID int64, slug string) error {
+func (s *Store) DeleteProxiedCopy(h slughold.HeldSlug, proxyID int64, slug string) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	_, err := s.execWrite(`DELETE FROM proxied_copies WHERE proxy_id = ? AND slug = ?`, proxyID, slug)
 	return err
 }
 
 // DeleteProxiedCopiesOf drops every copy record of a service, when it is removed.
-func (s *Store) DeleteProxiedCopiesOf(slug string) error {
+func (s *Store) DeleteProxiedCopiesOf(h slughold.HeldSlug, slug string) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	_, err := s.execWrite(`DELETE FROM proxied_copies WHERE slug = ?`, slug)
 	return err
 }

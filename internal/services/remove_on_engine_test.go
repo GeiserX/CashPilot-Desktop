@@ -16,6 +16,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
 	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
@@ -319,7 +320,7 @@ func TestRemoveOnEngineRefusesWhatIsNotOnAnEngine(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := r.st.SaveProxiedCopy(id, "example", nil); err != nil {
+		if err := r.st.SaveProxiedCopy(slughold.MintForTest("example"), id, "example", nil); err != nil {
 			t.Fatal(err)
 		}
 		if _, _, err := r.st.SetRoute("example", id); err != nil {

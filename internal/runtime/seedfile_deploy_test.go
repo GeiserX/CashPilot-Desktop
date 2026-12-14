@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 )
@@ -43,7 +44,7 @@ func TestADeployMovesTheReplacedContainersSeedIntoItsFile(t *testing.T) {
 		t.Fatalf("create the old node: %v", err)
 	}
 
-	info, err := p.Deploy(context.Background(), siaSpec(&WalletRequest{Mode: WalletKeep}), nil)
+	info, err := p.Deploy(context.Background(), slughold.MintForTest(siaSpec(&WalletRequest{Mode: WalletKeep}).Slug), siaSpec(&WalletRequest{Mode: WalletKeep}), nil)
 	if err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
@@ -72,7 +73,7 @@ func TestADeployMovesTheReplacedContainersSeedIntoItsFile(t *testing.T) {
 // touched, and before anything is created on a fresh one.
 func TestARefusedWalletStepTouchesNoContainer(t *testing.T) {
 	docker, p, _ := rollbackDaemon(t)
-	if _, err := p.Deploy(context.Background(), siaSpec(&WalletRequest{Mode: WalletKeep}), nil); walletCode(err) != "wallet_missing" {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(siaSpec(&WalletRequest{Mode: WalletKeep}).Slug), siaSpec(&WalletRequest{Mode: WalletKeep}), nil); walletCode(err) != "wallet_missing" {
 		t.Fatalf("a fresh deploy with no wallet: %v", err)
 	}
 	if names := managedNames(docker, "sia-hostd"); len(names) != 0 {
@@ -80,11 +81,11 @@ func TestARefusedWalletStepTouchesNoContainer(t *testing.T) {
 	}
 
 	docker.SetGeneratorOutput(generatorOutput)
-	if _, err := p.Deploy(context.Background(), siaSpec(&WalletRequest{Mode: WalletGenerate}), nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(siaSpec(&WalletRequest{Mode: WalletGenerate}).Slug), siaSpec(&WalletRequest{Mode: WalletGenerate}), nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	before, _ := docker.Container("cashpilot-sia-hostd")
-	_, err := p.Deploy(context.Background(), siaSpec(&WalletRequest{Mode: WalletImport, Phrase: testPhraseA}), nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(siaSpec(&WalletRequest{Mode: WalletImport, Phrase: testPhraseA}).Slug), siaSpec(&WalletRequest{Mode: WalletImport, Phrase: testPhraseA}), nil)
 	if walletCode(err) != "wallet_exists" {
 		t.Fatalf("pasting another wallet over the node's: %v", err)
 	}
@@ -106,7 +107,7 @@ func TestARefusedCreateOrStartTakesTheNewWalletBackOut(t *testing.T) {
 			} else {
 				docker.FailStartOfNext("cashpilot-sia-hostd", portRefusal)
 			}
-			_, err := p.Deploy(context.Background(), siaSpec(&WalletRequest{Mode: WalletGenerate}), nil)
+			_, err := p.Deploy(context.Background(), slughold.MintForTest(siaSpec(&WalletRequest{Mode: WalletGenerate}).Slug), siaSpec(&WalletRequest{Mode: WalletGenerate}), nil)
 			if err == nil || !strings.Contains(err.Error(), "port is already allocated") {
 				t.Fatalf("Deploy = %v, want Docker's refusal", err)
 			}
@@ -116,7 +117,7 @@ func TestARefusedCreateOrStartTakesTheNewWalletBackOut(t *testing.T) {
 			if f, ok := docker.VolumeFile("sia-hostd-data", "hostd.yml"); ok && strings.Contains(string(f.Data), "recoveryPhrase") {
 				t.Fatalf("the refused deploy left its wallet in the file: %q", f.Data)
 			}
-			info, err := p.Deploy(context.Background(), siaSpec(&WalletRequest{Mode: WalletGenerate}), nil)
+			info, err := p.Deploy(context.Background(), slughold.MintForTest(siaSpec(&WalletRequest{Mode: WalletGenerate}).Slug), siaSpec(&WalletRequest{Mode: WalletGenerate}), nil)
 			if err != nil || info.Wallet == nil || info.Wallet.Phrase != testPhraseB {
 				t.Fatalf("the retry did not make and show a new wallet: %+v, %v", info.Wallet, err)
 			}
@@ -130,7 +131,7 @@ func TestARestoreCreateOfASeedFileServiceIsRefused(t *testing.T) {
 	docker, p, _ := rollbackDaemon(t)
 	spec := siaSpec(nil)
 	spec.CreateOnly = true
-	if _, err := p.Deploy(context.Background(), spec, nil); err == nil || !strings.Contains(err.Error(), "nothing was restored") {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(spec.Slug), spec, nil); err == nil || !strings.Contains(err.Error(), "nothing was restored") {
 		t.Fatalf("a restore create of Sia was not refused: %v", err)
 	}
 	if names := managedNames(docker, "sia-hostd"); len(names) != 0 {

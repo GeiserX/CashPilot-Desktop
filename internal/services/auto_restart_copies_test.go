@@ -10,6 +10,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/health"
 	"github.com/GeiserX/CashPilot-Desktop/internal/proxies"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // The manager is what the windowed check reads and restarts every copy through.
@@ -24,7 +25,10 @@ type restartingCopies struct {
 	restarted []int
 }
 
-func (f *restartingCopies) RestartCopy(_ context.Context, _ string, n, _ int) error {
+func (f *restartingCopies) RestartCopy(_ context.Context, h HeldSlug, slug string, n, _ int) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	f.restarted = append(f.restarted, n)
 	return nil
 }
@@ -93,7 +97,10 @@ type restartingProxies struct {
 	err       error
 }
 
-func (f *restartingProxies) RestartProxied(_ context.Context, slug string, id int64, _ int) error {
+func (f *restartingProxies) RestartProxied(_ context.Context, h HeldSlug, slug string, id int64, _ int) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	f.restarted = append(f.restarted, key(slug, id))
 	return f.err
 }

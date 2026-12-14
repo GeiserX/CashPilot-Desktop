@@ -103,6 +103,25 @@ type slugLocking interface {
 	SetSlugLocks(*slughold.Locker)
 }
 
+// The Docker provider has every optional part a Manager asks a provider for
+// with a type assertion. A signature that drifts from it (a change that gains
+// its token in the runtime but not here) fails the build, not a restart at
+// run time that finds "this runtime cannot".
+var (
+	_ slugLocking        = (*runtime.DockerProvider)(nil)
+	_ copyRestarter      = (*runtime.DockerProvider)(nil)
+	_ proxiedRestarter   = (*runtime.DockerProvider)(nil)
+	_ copyLogsMatcher    = (*runtime.DockerProvider)(nil)
+	_ proxiedLogsMatcher = (*runtime.DockerProvider)(nil)
+	_ shapeReader        = (*runtime.DockerProvider)(nil)
+	_ failedStartLister  = (*runtime.DockerProvider)(nil)
+	_ copyLister         = (*runtime.DockerProvider)(nil)
+	_ lastRunReader      = (*runtime.DockerProvider)(nil)
+	_ logsMatcher        = (*runtime.DockerProvider)(nil)
+	_ engineRemover      = (*runtime.Bound)(nil)
+	_ adminStepper       = (*runtime.NativeProcessProvider)(nil)
+)
+
 func (m *Manager) shareLocks(provider runtime.Provider) {
 	if p, ok := provider.(slugLocking); ok {
 		p.SetSlugLocks(m.Locks())
@@ -573,7 +592,7 @@ func (m *Manager) deploy(ctx context.Context, h HeldSlug, slug string, credentia
 		}
 	}
 	m.store.RecordEvent(slug, "pull_start", deploySource(ctx, provider, svc, runtimeKind))
-	info, err := provider.Deploy(ctx, runtime.DeploySpec{Slug: slug, Service: svc, Env: credentials, Wallet: wallet, AdminApproval: opts.AdminApproval, ExpectedContainer: opts.ExpectedContainer, FollowTag: opts.FollowTag, SettleSeconds: opts.SettleSeconds, ExpectImage: opts.ExpectImage}, func(message string) {
+	info, err := provider.Deploy(ctx, h, runtime.DeploySpec{Slug: slug, Service: svc, Env: credentials, Wallet: wallet, AdminApproval: opts.AdminApproval, ExpectedContainer: opts.ExpectedContainer, FollowTag: opts.FollowTag, SettleSeconds: opts.SettleSeconds, ExpectImage: opts.ExpectImage}, func(message string) {
 		m.store.RecordEvent(slug, "runtime_progress", message)
 	})
 	if err != nil {
@@ -627,7 +646,7 @@ func (m *Manager) deploy(ctx context.Context, h HeldSlug, slug string, credentia
 
 	var copies []runtime.ContainerInfo
 	for n := 2; n <= instances; n++ {
-		copyInfo, err := provider.Deploy(ctx, runtime.DeploySpec{Slug: slug, Service: svc, Env: credentials, Instance: n}, func(message string) {
+		copyInfo, err := provider.Deploy(ctx, h, runtime.DeploySpec{Slug: slug, Service: svc, Env: credentials, Instance: n}, func(message string) {
 			m.store.RecordEvent(slug, "runtime_progress", message)
 		})
 		if err != nil {
@@ -649,7 +668,7 @@ func (m *Manager) deploy(ctx context.Context, h HeldSlug, slug string, credentia
 			// A copy scaled away takes its own volume_per_copy volumes with it: they
 			// hold only that copy's device id. Copy 1's are never among them.
 			var left *runtime.VolumesLeftError
-			if err := copier.RemoveCopy(ctx, slug, n, m.stopTimeout(slug), svc.Docker.OwnCopyVolumes(n)); errors.As(err, &left) {
+			if err := copier.RemoveCopy(ctx, h, slug, n, m.stopTimeout(slug), svc.Docker.OwnCopyVolumes(n)); errors.As(err, &left) {
 				// The copy is gone; only its volume stayed. Recorded, and the
 				// scale-down goes on, as the web worker's remove_instance does,
 				// and the deploy answers with it at the end.
@@ -696,7 +715,7 @@ func (m *Manager) stop(ctx context.Context, h HeldSlug, slug string) error {
 	if id, ok := m.Route(slug); ok {
 		return m.stopProxied(ctx, h, slug, id)
 	}
-	if err := m.providerForSlug(slug).Stop(ctx, slug, m.stopTimeout(slug)); err != nil {
+	if err := m.providerForSlug(slug).Stop(ctx, h, slug, m.stopTimeout(slug)); err != nil {
 		m.store.RecordEvent(slug, "stop_error", err.Error())
 		return err
 	}
@@ -732,7 +751,7 @@ func (m *Manager) start(ctx context.Context, h HeldSlug, slug string) error {
 		m.store.RecordEvent(slug, "start_error", err.Error())
 		return err
 	}
-	if err := m.providerForSlug(slug).Start(ctx, slug); err != nil {
+	if err := m.providerForSlug(slug).Start(ctx, h, slug); err != nil {
 		err = m.namedAdminApproval(slug, err)
 		m.store.RecordEvent(slug, "start_error", err.Error())
 		return err
@@ -770,7 +789,7 @@ func (m *Manager) restart(ctx context.Context, h HeldSlug, slug string) error {
 		m.store.RecordEvent(slug, "restart_error", err.Error())
 		return err
 	}
-	if err := m.providerForSlug(slug).Restart(ctx, slug, m.stopTimeout(slug)); err != nil {
+	if err := m.providerForSlug(slug).Restart(ctx, h, slug, m.stopTimeout(slug)); err != nil {
 		err = m.namedAdminApproval(slug, err)
 		m.store.RecordEvent(slug, "restart_error", err.Error())
 		return err
@@ -890,10 +909,10 @@ var ErrNotOnEngine = fmt.Errorf("the service has no container of its own on a Do
 // engineRemover is what a removal sends to one engine: the Docker provider
 // bound to a session's client (runtime.Bound).
 type engineRemover interface {
-	Remove(ctx context.Context, slug string, opts runtime.RemoveOptions) error
+	Remove(ctx context.Context, h HeldSlug, slug string, opts runtime.RemoveOptions) error
 	Copies(ctx context.Context, slug string) ([]int, error)
-	RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int, volumes []string) error
-	RemoveAllProxied(ctx context.Context, slug string) ([]string, error)
+	RemoveCopy(ctx context.Context, h HeldSlug, slug string, n, stopTimeoutSeconds int, volumes []string) error
+	RemoveAllProxied(ctx context.Context, h HeldSlug, slug string) ([]string, error)
 }
 
 // remove is Remove, and RemoveOnEngine when gen is set, under slug's lock.
@@ -950,7 +969,7 @@ func (m *Manager) remove(ctx context.Context, h HeldSlug, slug string, deleteDat
 	// remover, copier and removeProxied send the removal's steps: to the
 	// provider, or on a removal on one engine to the provider bound to it.
 	var remover interface {
-		Remove(ctx context.Context, slug string, opts runtime.RemoveOptions) error
+		Remove(ctx context.Context, h HeldSlug, slug string, opts runtime.RemoveOptions) error
 	} = provider
 	var copier copyLister
 	if cp, ok := provider.(runtime.CopyProvider); ok {
@@ -960,10 +979,10 @@ func (m *Manager) remove(ctx context.Context, h HeldSlug, slug string, deleteDat
 	if bound != nil {
 		remover, copier = bound, bound
 		removeProxied = func(ctx context.Context, slug string) error {
-			if _, err := bound.RemoveAllProxied(ctx, slug); err != nil {
+			if _, err := bound.RemoveAllProxied(ctx, h, slug); err != nil {
 				return err
 			}
-			return m.store.DeleteProxiedCopiesOf(slug)
+			return m.store.DeleteProxiedCopiesOf(h, slug)
 		}
 	}
 	// A delete the critical-data check refuses must cost nothing, so it is asked
@@ -1002,7 +1021,7 @@ func (m *Manager) remove(ctx context.Context, h HeldSlug, slug string, deleteDat
 		}
 		for _, n := range copies {
 			var left *runtime.VolumesLeftError
-			err := copier.RemoveCopy(ctx, slug, n, opts.StopTimeout, m.copyVolumesToDelete(slug, n, deleteData))
+			err := copier.RemoveCopy(ctx, h, slug, n, opts.StopTimeout, m.copyVolumesToDelete(slug, n, deleteData))
 			if errors.As(err, &left) {
 				// The copy is gone and the removal goes on, but the owner asked for
 				// the data to go, so the volume left on disk is reported at the end.
@@ -1024,7 +1043,7 @@ func (m *Manager) remove(ctx context.Context, h HeldSlug, slug string, deleteDat
 	// (securevm_linuxdeps.go). An engine that cannot be reached is no answer:
 	// that error still stops here and keeps the row.
 	gone := false
-	if err := remover.Remove(ctx, slug, opts); err != nil {
+	if err := remover.Remove(ctx, h, slug, opts); err != nil {
 		if !cerrdefs.IsNotFound(err) {
 			m.store.RecordEvent(slug, "remove_error", err.Error())
 			return withVolumesLeft(err, volumesLeft)
@@ -1085,7 +1104,7 @@ func (m *Manager) copyVolumesToDelete(slug string, n int, deleteData bool) []str
 // copyLister is the part of runtime.CopyProvider a removal uses.
 type copyLister interface {
 	Copies(ctx context.Context, slug string) ([]int, error)
-	RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int, volumes []string) error
+	RemoveCopy(ctx context.Context, h HeldSlug, slug string, n, stopTimeoutSeconds int, volumes []string) error
 }
 
 // onEngine opens the session of a removal on the engine ref names, and binds

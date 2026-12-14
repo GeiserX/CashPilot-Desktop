@@ -132,7 +132,7 @@ func (m *Manager) restore(ctx context.Context, h HeldSlug, slug string, credenti
 	}
 	held := false
 	m.store.RecordEvent(slug, "restore_start", "")
-	res, err := provider.RestoreState(ctx, runtime.RestoreRequest{
+	res, err := provider.RestoreState(ctx, h, runtime.RestoreRequest{
 		Spec:     runtime.DeploySpec{Slug: slug, Service: svc, Env: credentials},
 		Archives: archives,
 		Hold: func(volumes map[string]string) error {
@@ -203,7 +203,7 @@ func (m *Manager) discardRestore(ctx context.Context, h HeldSlug, slug string) e
 	if !ok {
 		return errors.New(i18n.T("go.services.restore.unsupported"))
 	}
-	if _, err := provider.DiscardRestore(ctx, slug, hold.Volumes); err != nil {
+	if _, err := provider.DiscardRestore(ctx, h, slug, hold.Volumes); err != nil {
 		m.store.RecordEvent(slug, "restore_error", err.Error())
 		return fmt.Errorf("%s: %w", i18n.T("go.services.restore.partialNotDeleted", "slug", slug), err)
 	}

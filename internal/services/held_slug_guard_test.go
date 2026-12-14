@@ -11,23 +11,17 @@ import (
 	"testing"
 )
 
-// changesAService are the calls that change a service: its containers, its
-// deployment row, its route, its proxied copies' records or a restore's hold.
-// A call of one of them on the Manager itself (m.Stop) is a public entry
-// point, which takes the lock; every other one goes to a runtime or the store.
+// changesAService are the store writers that change a service and take no
+// token themselves: its deployment row, its route, its copies' count, its
+// custom image and a restore's hold. The runtime's changes and the proxied
+// copies' store writers take a HeldSlug, so the compiler refuses a call of
+// one without it (internal/slughold's TestAChangeWithoutATokenDoesNotBuild);
+// these are left for this test. A call of one of them on the Manager itself
+// is a public entry point, which takes the lock.
 var changesAService = []string{
-	// runtime
-	"Deploy", "Stop", "Start", "Restart", "Remove", "RemoveCopy", "StopCopy",
-	"StartCopy", "RestartCopy", "DeployProxied", "StopProxied", "StartProxied",
-	"RestartProxied", "RemoveProxied", "RemoveAllProxied", "RestoreState",
-	"DiscardRestore",
-	// store
 	"UpsertDeployment", "RecordDeployment", "DeleteDeployment",
 	"RemoveDeploymentGeneration", "SetInstances", "SetCustomImage", "SetRoute",
-	"DeleteRoute", "AddProxiedCopy", "SaveProxiedCopy", "DeleteProxiedCopy",
-	"DeleteProxiedCopiesOf", "SetProxiedCopyOwnerStopped",
-	"SetProxiedCopyCapped", "ClearProxiedCopyStops", "HoldRestore",
-	"ReleaseRestore", "DeleteCustomService",
+	"DeleteRoute", "HoldRestore", "ReleaseRestore", "DeleteCustomService",
 }
 
 // Every function of this package that changes a service takes the HeldSlug

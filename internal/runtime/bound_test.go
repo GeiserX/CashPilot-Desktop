@@ -10,6 +10,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
 	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // openCalls are the only requests a session sends before an act: the ping
@@ -65,13 +66,13 @@ func TestBoundStaysOnItsEngine(t *testing.T) {
 	if copies, err := on.Copies(ctx, "repocket"); err != nil || !slices.Equal(copies, []int{2}) {
 		t.Fatalf("Copies = %v, %v", copies, err)
 	}
-	if err := on.RemoveCopy(ctx, "repocket", 2, 1, nil); err != nil {
+	if err := on.RemoveCopy(ctx, slughold.MintForTest("repocket"), "repocket", 2, 1, nil); err != nil {
 		t.Fatal(err)
 	}
-	if removed, err := on.RemoveAllProxied(ctx, "repocket"); err != nil || !slices.Equal(removed, []string{"cashpilot-repocket-p1"}) {
+	if removed, err := on.RemoveAllProxied(ctx, slughold.MintForTest("repocket"), "repocket"); err != nil || !slices.Equal(removed, []string{"cashpilot-repocket-p1"}) {
 		t.Fatalf("RemoveAllProxied = %q, %v", removed, err)
 	}
-	if err := on.Remove(ctx, "repocket", RemoveOptions{Critical: map[string]string{}}); err != nil {
+	if err := on.Remove(ctx, slughold.MintForTest("repocket"), "repocket", RemoveOptions{Critical: map[string]string{}}); err != nil {
 		t.Fatal(err)
 	}
 	if names := a.Names(); len(names) != 0 {

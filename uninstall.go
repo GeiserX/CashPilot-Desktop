@@ -16,6 +16,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/setupresume"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/winvm"
 )
 
@@ -193,21 +194,32 @@ func safeDataDir(dir string) error {
 // removeNativeEarners stops every native earner in the registry and removes it
 // the way the app's Remove button does: the process, its folder under
 // native\<slug>, and its Windows Firewall rule (one admin prompt when a rule
-// exists).
+// exists). Each removal holds the service's lock, the one the app takes, so
+// it never runs beside a change the app is still making.
 func removeNativeEarners(ctx context.Context, appDir string) ([]string, error) {
 	native := runtime.NewNativeProcessProvider(appDir)
 	infos, err := native.List(ctx)
 	if err != nil {
 		return nil, err
 	}
+	locks := slughold.ForDataDir(filepath.Join(appDir, "data"))
 	var removed []string
 	var errs []error
 	for _, info := range infos {
-		if err := native.Remove(ctx, info.Slug, runtime.RemoveOptions{}); err != nil {
+		if err := removeNativeEarner(ctx, native, locks, info.Slug); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", info.Slug, err))
 			continue
 		}
 		removed = append(removed, info.Slug)
 	}
 	return removed, errors.Join(errs...)
+}
+
+func removeNativeEarner(ctx context.Context, native *runtime.NativeProcessProvider, locks *slughold.Locker, slug string) error {
+	h, release, err := locks.Lock(ctx, slug)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return native.Remove(ctx, h, slug, runtime.RemoveOptions{})
 }

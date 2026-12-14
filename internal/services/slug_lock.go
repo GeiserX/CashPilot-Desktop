@@ -5,8 +5,6 @@ import (
 	"errors"
 	"log"
 	"maps"
-	"path/filepath"
-	"slices"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
@@ -63,11 +61,10 @@ func (m *Manager) Locks() *slughold.Locker {
 	m.deployLocksMu.Lock()
 	defer m.deployLocksMu.Unlock()
 	if m.deployLocks == nil {
-		dir := ""
+		m.deployLocks = slughold.New("")
 		if m.store != nil && m.store.Dir() != "" {
-			dir = filepath.Join(m.store.Dir(), "locks")
+			m.deployLocks = slughold.ForDataDir(m.store.Dir())
 		}
-		m.deployLocks = slughold.New(dir)
 	}
 	return m.deployLocks
 }
@@ -86,9 +83,25 @@ func (m *Manager) tryLockSlug(slug string) (HeldSlug, func(), bool) {
 		if !errors.Is(err, slughold.ErrBusy) {
 			log.Printf("services: %v", err)
 		}
-		return HeldSlug{}, nil, false
+		return h, nil, false // the zero token TryLock gives on a failure
 	}
 	return h, release, true
+}
+
+// errSlugBusy is a lock lockOrTrySlug did not wait for.
+var errSlugBusy = errors.New("another change holds this service")
+
+// lockOrTrySlug is lockSlug when wait is set, and tryLockSlug otherwise,
+// which fails with errSlugBusy when it does not get the lock.
+func (m *Manager) lockOrTrySlug(ctx context.Context, slug string, wait bool) (HeldSlug, func(), error) {
+	if wait {
+		return m.lockSlug(ctx, slug)
+	}
+	h, release, ok := m.tryLockSlug(slug)
+	if !ok {
+		return h, nil, errSlugBusy
+	}
+	return h, release, nil
 }
 
 // held is nil when h holds slug's lock now. Every function that changes a
@@ -122,10 +135,4 @@ func (m *Manager) lockUnlessHeld(ctx context.Context, slug string) (HeldSlug, fu
 		}
 	}
 	return m.lockSlug(ctx, slug)
-}
-
-// heldSlugsOf names the slugs ctx carries tokens for, sorted.
-func (m *Manager) heldSlugsOf(ctx context.Context) []string {
-	held, _ := ctx.Value(heldSlugs{m}).(map[string]HeldSlug)
-	return slices.Sorted(maps.Keys(held))
 }

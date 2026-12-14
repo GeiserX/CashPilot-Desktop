@@ -11,6 +11,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/proxies"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
@@ -192,7 +193,7 @@ func TestAResetNeverStartsATrippedCopy(t *testing.T) {
 // A trip the start itself meets (the record did not have it yet) is recorded there.
 func TestATripMetByTheCapsStartIsRecorded(t *testing.T) {
 	m, p, st, id, k := tripSetup(t, "")
-	if err := st.SetProxiedCopyCapped(id, "example", true); err != nil {
+	if err := st.SetProxiedCopyCapped(slughold.MintForTest("example"), id, "example", true); err != nil {
 		t.Fatal(err)
 	}
 	p.running[k] = false

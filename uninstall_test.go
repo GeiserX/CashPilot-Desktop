@@ -6,10 +6,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/bgservice"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // uninstallFake records which steps the cleanup ran, in order.
@@ -167,5 +170,44 @@ func TestUninstallSaysWhenTheSecureVMStays(t *testing.T) {
 func TestUninstallMainRefusesAnUnparsedCommandLine(t *testing.T) {
 	if code := runUninstallMain(true, true, errors.New("flag provided but not defined: -x")); code != 2 {
 		t.Fatalf("exit %d, want 2", code)
+	}
+}
+
+// The uninstall removes a native earner under the lock the app takes for that
+// service, so it never removes one beside a change the app is still making:
+// while another holder keeps the lock, the earner stays, until the wait ends.
+func TestUninstallRemovesANativeEarnerUnderItsServicesLock(t *testing.T) {
+	appDir := t.TempDir()
+	folder := filepath.Join(appDir, "native", "example")
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	registry := `{"entries":{"example":{"slug":"example"}}}`
+	if err := os.WriteFile(filepath.Join(appDir, "native", "state.json"), []byte(registry), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The app's Locker on the same data folder: a second Locker shares only
+	// the flock, as another process does.
+	app := slughold.ForDataDir(filepath.Join(appDir, "data"))
+	_, release, err := app.Lock(context.Background(), "example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	removed, err := removeNativeEarners(ctx, appDir)
+	if !errors.Is(err, context.DeadlineExceeded) || len(removed) != 0 {
+		t.Fatalf("removeNativeEarners while the app holds the lock = %v, %v; want it to wait and remove nothing", removed, err)
+	}
+	if _, err := os.Stat(folder); err != nil {
+		t.Fatalf("the earner was removed while the app held its lock: %v", err)
+	}
+	release()
+	removed, err = removeNativeEarners(context.Background(), appDir)
+	if err != nil || !slices.Equal(removed, []string{"example"}) {
+		t.Fatalf("removeNativeEarners after the release = %v, %v", removed, err)
+	}
+	if _, err := os.Stat(folder); !os.IsNotExist(err) {
+		t.Fatalf("the earner's folder is still there: %v", err)
 	}
 }

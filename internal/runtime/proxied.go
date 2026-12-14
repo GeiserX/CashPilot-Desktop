@@ -237,17 +237,17 @@ func IsNoProxiedCopy(err error) bool {
 
 // ProxyProvider is a runtime that can run proxied copies (Docker only).
 type ProxyProvider interface {
-	DeployProxied(ctx context.Context, req ProxiedDeploy) (Exit, error)
+	DeployProxied(ctx context.Context, h slughold.HeldSlug, req ProxiedDeploy) (Exit, error)
 	// StopProxied reports whether the copy was running: Docker answers a stop of a
 	// stopped container with success, and the cap must tell the two apart.
-	StopProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int) (bool, error)
+	StopProxied(ctx context.Context, h slughold.HeldSlug, slug string, proxyID int64, stopTimeoutSeconds int) (bool, error)
 	// StartProxied writes spec, the proxy as stored now, into the tunnel before it
 	// starts, so an edit (a new password, key, port or exit node) reaches the copy.
 	// unlessTripped (any start no owner asked for) refuses a copy whose tunnel
 	// watchdog stopped it, with an error IsTunnelTripped reports.
-	StartProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int, spec ProxySpec, ownIP string, unlessTripped bool) (Exit, error)
-	RemoveProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int) ([]string, error)
-	RemoveAllProxied(ctx context.Context, slug string) ([]string, error)
+	StartProxied(ctx context.Context, h slughold.HeldSlug, slug string, proxyID int64, stopTimeoutSeconds int, spec ProxySpec, ownIP string, unlessTripped bool) (Exit, error)
+	RemoveProxied(ctx context.Context, h slughold.HeldSlug, slug string, proxyID int64, stopTimeoutSeconds int) ([]string, error)
+	RemoveAllProxied(ctx context.Context, h slughold.HeldSlug, slug string) ([]string, error)
 	ProxiedStatus(ctx context.Context) ([]ProxiedCopy, error)
 	// ReadProxied is ProxiedStatus that changes nothing: it starts no earner and
 	// sweeps no tunnel, for readers that only report (the heartbeat, the usage graphs).
@@ -1905,12 +1905,18 @@ func testProxy(ctx context.Context, d tunnelDocker, spec ProxySpec, ownIP string
 // DeployProxied deploys (or replaces) the proxied copy of req.Slug through req.ProxyID.
 // The old pair goes first, the sidecar starts and proves an exit, and only then is the
 // earner created inside its namespace.
-func (p *DockerProvider) DeployProxied(ctx context.Context, req ProxiedDeploy) (Exit, error) {
+func (p *DockerProvider) DeployProxied(ctx context.Context, h slughold.HeldSlug, req ProxiedDeploy) (Exit, error) {
+	if err := slughold.Verify(h, req.Slug); err != nil {
+		return Exit{}, err
+	}
 	return withTunnelDocker(&p.fence, func(d tunnelDocker) (Exit, error) { return deployProxied(ctx, d, req) })
 }
 
 // StopProxied stops the earner, then its tunnel, and reports whether either was running.
-func (p *DockerProvider) StopProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int) (bool, error) {
+func (p *DockerProvider) StopProxied(ctx context.Context, h slughold.HeldSlug, slug string, proxyID int64, stopTimeoutSeconds int) (bool, error) {
+	if err := slughold.Verify(h, slug); err != nil {
+		return false, err
+	}
 	return withTunnelDocker(&p.fence, func(d tunnelDocker) (bool, error) {
 		return stopProxied(ctx, d, slug, proxyID, stopTimeoutSeconds)
 	})
@@ -1918,7 +1924,10 @@ func (p *DockerProvider) StopProxied(ctx context.Context, slug string, proxyID i
 
 // StartProxied writes spec into the tunnel, starts it, waits for its exit, then
 // starts the earner (see startProxied).
-func (p *DockerProvider) StartProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int, spec ProxySpec, ownIP string, unlessTripped bool) (Exit, error) {
+func (p *DockerProvider) StartProxied(ctx context.Context, h slughold.HeldSlug, slug string, proxyID int64, stopTimeoutSeconds int, spec ProxySpec, ownIP string, unlessTripped bool) (Exit, error) {
+	if err := slughold.Verify(h, slug); err != nil {
+		return Exit{}, err
+	}
 	return withTunnelDocker(&p.fence, func(d tunnelDocker) (Exit, error) {
 		return startProxied(ctx, d, slug, proxyID, stopTimeoutSeconds, spec, ownIP, unlessTripped)
 	})
@@ -1926,7 +1935,10 @@ func (p *DockerProvider) StartProxied(ctx context.Context, slug string, proxyID 
 
 // RestartProxied restarts the running earner of a proxied copy inside its ready
 // tunnel, and nothing else (see restartProxied).
-func (p *DockerProvider) RestartProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int) error {
+func (p *DockerProvider) RestartProxied(ctx context.Context, h slughold.HeldSlug, slug string, proxyID int64, stopTimeoutSeconds int) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	_, err := withTunnelDocker(&p.fence, func(d tunnelDocker) (struct{}, error) {
 		return struct{}{}, restartProxied(ctx, d, slug, proxyID, stopTimeoutSeconds)
 	})
@@ -1939,7 +1951,10 @@ func (p *DockerProvider) ProxiedLogsMatching(ctx context.Context, slug string, p
 }
 
 // RemoveProxied removes the earner, then its tunnel and the tunnel's secret volume.
-func (p *DockerProvider) RemoveProxied(ctx context.Context, slug string, proxyID int64, stopTimeoutSeconds int) ([]string, error) {
+func (p *DockerProvider) RemoveProxied(ctx context.Context, h slughold.HeldSlug, slug string, proxyID int64, stopTimeoutSeconds int) ([]string, error) {
+	if err := slughold.Verify(h, slug); err != nil {
+		return nil, err
+	}
 	return withTunnelDocker(&p.fence, func(d tunnelDocker) ([]string, error) {
 		return removeProxied(ctx, d, slug, proxyID, stopTimeoutSeconds)
 	})
@@ -1947,7 +1962,10 @@ func (p *DockerProvider) RemoveProxied(ctx context.Context, slug string, proxyID
 
 // RemoveAllProxied removes every proxied copy of slug and its tunnel, when the
 // service itself is removed.
-func (p *DockerProvider) RemoveAllProxied(ctx context.Context, slug string) ([]string, error) {
+func (p *DockerProvider) RemoveAllProxied(ctx context.Context, h slughold.HeldSlug, slug string) ([]string, error) {
+	if err := slughold.Verify(h, slug); err != nil {
+		return nil, err
+	}
 	return withTunnelDocker(&p.fence, func(d tunnelDocker) ([]string, error) { return removeAllProxied(ctx, d, slug) })
 }
 

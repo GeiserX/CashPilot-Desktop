@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/moby/moby/client"
 )
 
@@ -24,7 +25,10 @@ type Bound struct {
 func (p *DockerProvider) On(cli *client.Client) Bound { return Bound{p: p, cli: cli} }
 
 // Remove is DockerProvider.Remove on the bound client.
-func (b Bound) Remove(ctx context.Context, slug string, opts RemoveOptions) error {
+func (b Bound) Remove(ctx context.Context, h slughold.HeldSlug, slug string, opts RemoveOptions) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	return b.p.removeWith(ctx, b.cli, slug, opts)
 }
 
@@ -34,11 +38,17 @@ func (b Bound) Copies(ctx context.Context, slug string) ([]int, error) {
 }
 
 // RemoveCopy is DockerProvider.RemoveCopy on the bound client.
-func (b Bound) RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int, volumes []string) error {
+func (b Bound) RemoveCopy(ctx context.Context, h slughold.HeldSlug, slug string, n, stopTimeoutSeconds int, volumes []string) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	return b.p.removeCopyWith(ctx, b.cli, slug, n, stopTimeoutSeconds, volumes)
 }
 
 // RemoveAllProxied is DockerProvider.RemoveAllProxied on the bound client.
-func (b Bound) RemoveAllProxied(ctx context.Context, slug string) ([]string, error) {
+func (b Bound) RemoveAllProxied(ctx context.Context, h slughold.HeldSlug, slug string) ([]string, error) {
+	if err := slughold.Verify(h, slug); err != nil {
+		return nil, err
+	}
 	return removeAllProxied(ctx, liveTunnelDocker{cli: b.cli, fence: &b.p.fence}, slug)
 }
