@@ -193,8 +193,11 @@ func TestLockAllTakesAllOrNone(t *testing.T) {
 		t.Fatalf("LockAll = %v %v", held, err)
 	}
 	release()
-	if _, _, err := l.TryLock("a"); err != nil {
+	// Release it again: Windows cannot delete the temp folder while a lock file is open.
+	if _, rel, err := l.TryLock("a"); err != nil {
 		t.Fatalf("a stayed held after the release: %v", err)
+	} else {
+		rel()
 	}
 
 	l2 := New(dir)
