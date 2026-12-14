@@ -97,6 +97,8 @@ The target structure and the order of the split are in
 diff -r -x '*.png' /tmp/screens-before /tmp/screens-after
 ```
 
+**Trap: headless Chrome's timers stop on the Catalog view.** While the Catalog is open, `setTimeout` callbacks stop firing in headless Chrome, so any wait that polls with a timer there never ends. The symptom is a DOM check that hangs until its 120 s Chrome timeout and fails with no assertion message. We have not found the cause. The workaround in `scripts/referral_live_dom_check.mjs`: a check only passes through the Catalog, to click a row, and makes its assertions on the setup card or another view. Do the same in any new `*_dom_check.mjs`.
+
 CI runs typecheck → render checks → `vite build` on every PR. Before this, the
 frontend was only built during a release, so a broken one reached main and was
 found at tag time.
