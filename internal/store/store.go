@@ -199,7 +199,9 @@ func (s *Store) scanWrite(query string, args []any, dest ...any) error {
 }
 
 // writeTx runs fn inside one SQLite transaction, retrying on SQLITE_BUSY and
-// waiting on any active retention purge via retryBusy.
+// waiting on any active retention purge via retryBusy. Because s.db.Begin uses
+// a deferred BEGIN, read-then-write callers rely on retryBusy retrying
+// SQLITE_BUSY_SNAPSHOT (517, primary code 5) when another writer commits first.
 func (s *Store) writeTx(fn func(*sql.Tx) error) error {
 	return s.retryBusy(func() error {
 		tx, err := s.db.Begin()
@@ -293,23 +295,23 @@ func (s *Store) Close() error {
 }
 
 func (s *Store) SaveCredentials(slug string, values map[string]string) error {
-	raw, err := json.Marshal(values)
-	if err != nil {
-		return err
-	}
-	encrypted, err := s.encrypt(raw)
-	if err != nil {
-		return err
-	}
-	return s.writeCredentials(slug, values, encrypted)
+	return s.SaveCredentialsKeeping(slug, values, "")
+}
+
+// SaveCredentialsKeeping stores values for slug. When keepKey is non-empty and
+// the previously stored blob still holds a non-empty value for keepKey, it is
+// carried over inside the same write transaction so a concurrent ScrubCredential
+// cannot have its scrubbed key restored by a stale pre-transaction read.
+func (s *Store) SaveCredentialsKeeping(slug string, values map[string]string, keepKey string) error {
+	return s.writeCredentials(slug, values, keepKey, false)
 }
 
 // DeleteCredentials removes what is stored for slug. Nothing stored is not an error.
 func (s *Store) DeleteCredentials(slug string) error {
-	return s.writeCredentials(slug, nil, "")
+	return s.writeCredentials(slug, nil, "", true)
 }
 
-func (s *Store) writeCredentials(slug string, values map[string]string, encrypted string) error {
+func (s *Store) writeCredentials(slug string, values map[string]string, keepKey string, del bool) error {
 	return s.writeTx(func(tx *sql.Tx) error {
 		var previous string
 		if err := tx.QueryRow(`
@@ -322,10 +324,24 @@ func (s *Store) writeCredentials(slug string, values map[string]string, encrypte
 		if previous != "" {
 			current, readErr = s.decodeCredentials(previous)
 		}
+		toStore := values
+		if !del && keepKey != "" && readErr == nil && current[keepKey] != "" {
+			toStore = make(map[string]string, len(values)+1)
+			maps.Copy(toStore, values)
+			toStore[keepKey] = current[keepKey]
+		}
 		var err error
-		if encrypted == "" {
+		if del {
 			_, err = tx.Exec(`DELETE FROM credentials WHERE slug = ?`, slug)
 		} else {
+			raw, merr := json.Marshal(toStore)
+			if merr != nil {
+				return merr
+			}
+			encrypted, eerr := s.encrypt(raw)
+			if eerr != nil {
+				return eerr
+			}
 			_, err = tx.Exec(`
 				INSERT INTO credentials(slug, value, updated_at)
 				VALUES(?, ?, datetime('now'))
@@ -337,7 +353,7 @@ func (s *Store) writeCredentials(slug string, values map[string]string, encrypte
 		}
 		// Keep pre-change readings in history without using their currency for
 		// new cash-outs. IDs also distinguish changes within the same second.
-		if readErr != nil || !maps.Equal(current, values) {
+		if readErr != nil || !maps.Equal(current, toStore) {
 			if _, err := tx.Exec(`
 				INSERT INTO earnings_currency_cutoffs(platform, after_id)
 				SELECT ?, COALESCE(MAX(id), 0) FROM earnings WHERE platform = ?
@@ -1239,11 +1255,10 @@ func (s *Store) DeleteFleetDevice(id int64) error {
 // grace), and one already "offline" whose last_seen is older than reapAfter is deleted
 // (the ~1h reap). It returns how many rows were offlined and how many were reaped.
 //
-// last_seen is written by UpsertFleetHeartbeat / fleet_server as an RFC3339 timestamp
-// WITHOUT a fractional part, so it is fixed-length and UTC; formatting the cutoffs the
-// same way makes the lexicographic string comparison a correct chronological order. A
-// non-timestamp placeholder such as AddFleetDevice's "not connected yet" sorts above
-// any real cutoff, so a never-connected device is never swept.
+// last_seen is compared in fixed-width UTC via strftime('%Y-%m-%dT%H:%M:%f', ...),
+// so RFC3339, RFC3339Nano, and offset timestamps order chronologically. A
+// non-timestamp placeholder such as AddFleetDevice's "not connected yet" yields
+// NULL from strftime and never matches, so a never-connected device is never swept.
 //
 // mobileOfflineAfter applies to kind "mobile": a phone reports from Android's
 // WorkManager, whose shortest period is 15 minutes, so the workers' grace would

@@ -455,9 +455,11 @@ func TestPurgeLeavesAccountRegistryUntouched(t *testing.T) {
 }
 
 // RFC3339Nano trims trailing zeros, so "2025-01-01T00:00:00.11Z" sorts below
-// "2025-01-01T00:00:00.1Z" as raw text even though .11 is 10ms AFTER .1.
-// Comparing both sides at fixed precision in SQL must classify the platform as
-// active and keep its older rows.
+// "2025-01-01T00:00:00.1Z" as raw text even though .11 is 10ms AFTER .1; and
+// "2025-01-01T01:00:00+02:00" sorts ABOVE "2025-01-01T00:00:00.1Z" as raw text
+// even though its UTC instant (2024-12-31T23:00:00Z) is BEFORE the cutoff.
+// Comparing both sides at fixed UTC precision in SQL must keep "frac" active
+// (2 rows) and expire "offset" (deleting its older row, keeping 1 latest row).
 func TestPurgeFractionalSecondTimestampOrder(t *testing.T) {
 	s := openTestStore(t)
 	// Cutoff = 2025-01-01T00:00:00.1Z (retentionDays = 30 from 2025-01-31T00:00:00.1Z).
@@ -467,9 +469,10 @@ func TestPurgeFractionalSecondTimestampOrder(t *testing.T) {
 	for _, r := range []EarningsRecord{
 		{Platform: "frac", AccountID: "a1", Balance: 1, Currency: "USD", CreatedAt: "2024-06-01T00:00:00Z"},
 		{Platform: "frac", AccountID: "a1", Balance: 2, Currency: "USD", CreatedAt: "2025-01-01T00:00:00.11Z"},
-		// Offset timestamp (+02:00) representing 2025-01-01T00:00:00.15Z (inside window).
+		// Offset timestamp (+02:00) representing 2024-12-31T23:00:00Z (outside window,
+		// even though raw text "2025-01-01T01:00:00+02:00" > "2025-01-01T00:00:00.1Z").
 		{Platform: "offset", AccountID: "a2", Balance: 3, Currency: "USD", CreatedAt: "2024-06-01T00:00:00Z"},
-		{Platform: "offset", AccountID: "a2", Balance: 4, Currency: "USD", CreatedAt: "2025-01-01T02:00:00.15+02:00"},
+		{Platform: "offset", AccountID: "a2", Balance: 4, Currency: "USD", CreatedAt: "2025-01-01T01:00:00+02:00"},
 	} {
 		if _, err := s.SaveEarnings(r); err != nil {
 			t.Fatal(err)
@@ -480,10 +483,20 @@ func TestPurgeFractionalSecondTimestampOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PurgeOldData: %v", err)
 	}
-	if n != 0 {
-		t.Fatalf("PurgeOldData deleted = %d, want 0 (both .11Z and +02:00 rows are >= .1Z cutoff)", n)
+	if n != 1 {
+		t.Fatalf("PurgeOldData deleted = %d, want 1 (offset's older row only)", n)
 	}
-	if got := countTableRows(t, s, "earnings"); got != 4 {
-		t.Fatalf("earnings count = %d, want 4", got)
+	var fracCount, offsetCount int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM earnings WHERE platform = 'frac'`).Scan(&fracCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM earnings WHERE platform = 'offset'`).Scan(&offsetCount); err != nil {
+		t.Fatal(err)
+	}
+	if fracCount != 2 {
+		t.Fatalf("frac count = %d, want 2 (.11Z is >= .1Z cutoff)", fracCount)
+	}
+	if offsetCount != 1 {
+		t.Fatalf("offset count = %d, want 1 (+02:00 is 23:00Z prior day, < cutoff)", offsetCount)
 	}
 }

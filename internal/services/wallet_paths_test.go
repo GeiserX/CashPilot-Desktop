@@ -63,9 +63,9 @@ func TestSavingTheFormKeepsOnlyALegacySeed(t *testing.T) {
 
 	typed := siaValues()
 	typed["HOSTD_WALLET_SEED"] = walletTestPhrase
-	toSave, err := m.CredentialsToSave("sia-hostd", typed)
-	if err != nil {
-		t.Fatalf("CredentialsToSave: %v", err)
+	toSave, keepKey := m.CredentialsToSave("sia-hostd", typed)
+	if keepKey != "HOSTD_WALLET_SEED" {
+		t.Fatalf("keepKey = %q, want HOSTD_WALLET_SEED", keepKey)
 	}
 	if _, ok := toSave["HOSTD_WALLET_SEED"]; ok || toSave["HOSTD_API_PASSWORD"] == "" {
 		t.Fatalf("a typed seed would be stored, or the settings were lost: %v", toSave)
@@ -79,17 +79,20 @@ func TestSavingTheFormKeepsOnlyALegacySeed(t *testing.T) {
 	if err := st.SaveCredentials("sia-hostd", legacy); err != nil {
 		t.Fatalf("SaveCredentials: %v", err)
 	}
-	toSave, err = m.CredentialsToSave("sia-hostd", siaValues())
-	if err != nil || toSave["HOSTD_WALLET_SEED"] != otherWalletPhrase {
-		t.Fatalf("saving the form would drop the only stored copy before a deploy moved it: %v", err)
+	toSave, keepKey = m.CredentialsToSave("sia-hostd", siaValues())
+	if err := st.SaveCredentialsKeeping("sia-hostd", toSave, keepKey); err != nil {
+		t.Fatalf("SaveCredentialsKeeping: %v", err)
+	}
+	stored, err := st.GetCredentials("sia-hostd")
+	if err != nil || stored["HOSTD_WALLET_SEED"] != otherWalletPhrase {
+		t.Fatalf("saving the form would drop the only stored copy before a deploy moved it: %v, %v", stored, err)
 	}
 
 	plain := map[string]string{"EMAIL": "a@b.c"}
 	for _, slug := range []string{"honeygain", "no-such-service"} {
-		if got, err := m.CredentialsToSave(slug, plain); err != nil || got["EMAIL"] != "a@b.c" {
-			t.Fatalf("%s: CredentialsToSave = %v, %v", slug, got, err)
+		if got, k := m.CredentialsToSave(slug, plain); k != "" || got["EMAIL"] != "a@b.c" {
+			t.Fatalf("%s: CredentialsToSave = %v, %q", slug, got, k)
 		}
-
 	}
 }
 
