@@ -566,11 +566,11 @@ func (f *fence) reattach(ctx context.Context, cli fenceAPI, netID string, earner
 		if e.Running || !staleEndpoint(e, netID) {
 			continue
 		}
-		h, release, ok := f.tryHold("reattach", e.Slug)
+		hctx, h, release, ok := f.tryHold(ctx, "reattach", e.Slug)
 		if !ok {
 			continue
 		}
-		done, err := f.reattachHeld(ctx, h, cli, netID, e.Slug, e.ID)
+		done, err := f.reattachHeld(hctx, h, cli, netID, e.Slug, e.ID)
 		release()
 		if err == nil && done {
 			moved = append(moved, e.Name)
@@ -582,8 +582,6 @@ func (f *fence) reattach(ctx context.Context, cli fenceAPI, netID string, earner
 // reattachHeld is reattach's move of container id of slug, under slug's lock,
 // which h holds. It reports whether it moved the container.
 func (f *fence) reattachHeld(ctx context.Context, h slughold.HeldSlug, cli fenceAPI, netID, slug, id string) (bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, heldChangeBound)
-	defer cancel()
 	c, ok, err := f.managedNow(ctx, h, cli, slug, id)
 	if err != nil || !ok {
 		return false, err
@@ -1196,12 +1194,12 @@ func (f *fence) stopGated(ctx context.Context, cli fenceAPI, keep func(fenceEarn
 		}
 		name := strings.TrimPrefix(firstName(c.Names), "/")
 		slug := c.Labels[LabelService]
-		h, release, ok := f.tryHold("stop", slug)
+		hctx, h, release, ok := f.tryHold(ctx, "stop", slug)
 		if !ok {
 			failed = append(failed, name)
 			continue
 		}
-		err := f.stopGatedHeld(ctx, h, cli, slug, c.ID, keep)
+		err := f.stopGatedHeld(hctx, h, cli, slug, c.ID, keep)
 		release()
 		if err != nil {
 			failed = append(failed, name)
@@ -1230,8 +1228,6 @@ func (f *fence) stopsGated(c container.Summary, keep func(fenceEarner) bool) boo
 // stopGatedHeld is stopGated's stop of container id of slug, under slug's
 // lock, which h holds: only if it is still one stopGated stops.
 func (f *fence) stopGatedHeld(ctx context.Context, h slughold.HeldSlug, cli fenceAPI, slug, id string, keep func(fenceEarner) bool) error {
-	ctx, cancel := context.WithTimeout(ctx, heldChangeBound)
-	defer cancel()
 	c, ok, err := f.managedNow(ctx, h, cli, slug, id)
 	if err != nil || !ok || !f.stopsGated(c, keep) {
 		return err

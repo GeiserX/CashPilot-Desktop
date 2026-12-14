@@ -69,14 +69,15 @@ func (p *DockerProvider) RecoverSetAside(ctx context.Context) {
 			continue
 		}
 		slug := c.Labels[LabelService]
-		h, release, err := locks.Lock(ctx, slug)
+		// ctx is the recovery's whole budget already; the bound is its ceiling.
+		hctx, h, release, err := locks.LockWithin(ctx, slug, setAsideBudget)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
 			}
 			continue
 		}
-		_, _ = p.settleSetAside(ctx, h, cli, slug, base)
+		_, _ = p.settleSetAside(hctx, h, cli, slug, base)
 		release()
 	}
 }

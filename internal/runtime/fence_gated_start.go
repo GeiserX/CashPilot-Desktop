@@ -310,11 +310,11 @@ func (f *fence) startGated(ctx context.Context, cli fenceAPI) error {
 		// service's lock may wait for. A service whose lock is taken is being
 		// changed, and the next reconcile looks at it again.
 		slug := c.Labels[LabelService]
-		h, release, ok := f.tryHold("start", slug)
+		hctx, h, release, ok := f.tryHold(ctx, "start", slug)
 		if !ok {
 			continue
 		}
-		err = f.startWaiting(ctx, h, cli, slug, c.ID)
+		err = f.startWaiting(hctx, h, cli, slug, c.ID)
 		release()
 		if errors.Is(err, errNotWaiting) {
 			continue
@@ -334,8 +334,6 @@ func (f *fence) startGated(ctx context.Context, cli fenceAPI) error {
 // pinHeld is pinGatedRestart's change of container id (name) of slug, under
 // slug's lock, which h holds.
 func (f *fence) pinHeld(ctx context.Context, h slughold.HeldSlug, cli fenceAPI, slug, id, name string) error {
-	ctx, cancel := context.WithTimeout(ctx, heldChangeBound)
-	defer cancel()
 	if err := f.slugs.get().Check(h, slug); err != nil {
 		return err
 	}
@@ -371,17 +369,19 @@ var ownChangeBeforeHold = func(change, slug string) {}
 // keep it. It is longer than any stop grace period a node asks for.
 var heldChangeBound = 5 * time.Minute
 
-// tryHold takes slug's lock for change, one the fence makes on its own, only if
-// nobody holds it now. The fence runs under reconcileMu, which a deploy that
-// holds the lock may wait for, so it never waits for one; a lock that cannot
-// be taken at all is left as one a holder keeps.
-func (f *fence) tryHold(change, slug string) (slughold.HeldSlug, func(), bool) {
+// tryHold takes slug's lock for change, one the provider makes on its own,
+// only if nobody holds it now. The fence runs under reconcileMu, which a
+// deploy that holds the lock may wait for, so it never waits for one; a lock
+// that cannot be taken at all is left as one a holder keeps. The change runs
+// with the context it returns, which ends heldChangeBound after the lock was
+// taken, and at release.
+func (f *fence) tryHold(ctx context.Context, change, slug string) (context.Context, slughold.HeldSlug, func(), bool) {
 	ownChangeBeforeHold(change, slug)
-	h, release, err := f.slugs.get().TryLock(slug)
+	hctx, h, release, err := f.slugs.get().TryLockWithin(ctx, slug, heldChangeBound)
 	if err != nil {
-		return h, nil, false
+		return ctx, h, nil, false
 	}
-	return h, release, true
+	return hctx, h, release, true
 }
 
 // managedNow is container id of slug as the engine lists it now, read under
@@ -410,8 +410,6 @@ var errNotWaiting = errors.New("no longer waits for the fence")
 // record of the user's stops and the node are read again there first, so a
 // Stop another Desktop process made while this reconcile listed is kept.
 func (f *fence) startWaiting(ctx context.Context, h slughold.HeldSlug, cli fenceAPI, slug, id string) error {
-	ctx, cancel := context.WithTimeout(ctx, heldChangeBound)
-	defer cancel()
 	if err := f.slugs.get().Check(h, slug); err != nil {
 		return err
 	}
@@ -461,11 +459,11 @@ func (f *fence) pinGatedRestart(ctx context.Context, cli fenceAPI) error {
 		}
 		name := containerLabel(c)
 		slug := c.Labels[LabelService]
-		h, release, ok := f.tryHold("pin", slug)
+		hctx, h, release, ok := f.tryHold(ctx, "pin", slug)
 		if !ok {
 			continue
 		}
-		err := f.pinHeld(ctx, h, cli, slug, c.ID, name)
+		err := f.pinHeld(hctx, h, cli, slug, c.ID, name)
 		release()
 		if err != nil {
 			failed = append(failed, fmt.Sprintf("%s (%v)", name, err))

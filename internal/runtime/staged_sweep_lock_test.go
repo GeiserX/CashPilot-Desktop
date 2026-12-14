@@ -141,3 +141,50 @@ func TestTheStagedSweepHasABoundOfItsOwn(t *testing.T) {
 	// The stop's 2 s grace is part of the bound.
 	sweepWithHungStop(t, context.Background())
 }
+
+// hungStarts is the fake whose earner starts the daemon never answers: each
+// waits for its context.
+type hungStarts struct{ *fakeTunnelDocker }
+
+func (f hungStarts) start(ctx context.Context, _ string) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func setHeldChangeBound(t *testing.T, d time.Duration) {
+	t.Helper()
+	prev := heldChangeBound
+	heldChangeBound = d
+	t.Cleanup(func() { heldChangeBound = prev })
+}
+
+// The status read starts an earner whose tunnel is ready again, under the
+// service's lock. A start the daemon never answers ends at the bound the
+// lock came with, though the read itself has no deadline, and the lock is
+// free again.
+func TestTheStatusReadsStartEndsAtTheLocksBound(t *testing.T) {
+	withTestTunnel(t)
+	setHeldChangeBound(t, 100*time.Millisecond)
+	f := newFakeTunnelDocker()
+	if _, err := deployProxied(context.Background(), f, deployRequest()); err != nil {
+		t.Fatal(err)
+	}
+	f.containers["cashpilot-earner-p3"].state = "exited"
+	dir := filepath.Join(t.TempDir(), "locks")
+	locks := slughold.New(dir)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = readProxiedUnder(context.Background(), hungStarts{f}, true, locks)
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the status read still holds the service's lock on a start the daemon never answers")
+	}
+	_, release, err := slughold.New(dir).TryLock("earner")
+	if err != nil {
+		t.Fatalf("the service's lock after the read: %v", err)
+	}
+	release()
+}

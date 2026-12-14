@@ -1664,11 +1664,11 @@ func sweepTestTunnels(ctx context.Context, d tunnelDocker, now time.Time, locks 
 				}
 				slug := c.Labels[LabelService]
 				ownChangeBeforeHold("staged", slug)
-				h, release, err := locks.TryLock(slug)
+				hctx, h, release, err := locks.TryLockWithin(ctx, slug, heldChangeBound)
 				if err != nil {
 					continue
 				}
-				sweepStagedHeld(ctx, h, d, slug, id, c.ID, summaryName(c))
+				sweepStagedHeld(hctx, h, d, slug, id, c.ID, summaryName(c))
 				release()
 			}
 		}
@@ -1826,8 +1826,8 @@ func readProxiedUnder(ctx context.Context, d tunnelDocker, act bool, locks *slug
 	for _, k := range keys {
 		cp, wants := readCopy(ctx, d, k, pairs[k], act)
 		if act && wants {
-			if h, release, err := locks.TryLock(k.slug); err == nil {
-				if acted, ok := actOnCopy(ctx, h, locks, d, k); ok {
+			if hctx, h, release, err := locks.TryLockWithin(ctx, k.slug, heldChangeBound); err == nil {
+				if acted, ok := actOnCopy(hctx, h, locks, d, k); ok {
 					cp = acted
 				}
 				release()
