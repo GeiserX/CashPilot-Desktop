@@ -972,7 +972,7 @@ func TestATestTunnelNeverRestartsAndAStaleOneIsSwept(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.created = time.Now().Add(-time.Minute).Unix()
-	sweepTestTunnels(ctx, f, time.Now())
+	sweepTestTunnels(ctx, f, time.Now(), slughold.New(""))
 	if f.containers["cashpilot-tunnel-test-x"] == nil {
 		t.Fatal("a test that may still run must be left alone")
 	}
@@ -1126,13 +1126,13 @@ func TestTheSweepSkipsAStagedTunnelWhoseDeployIsRunning(t *testing.T) {
 	f.created = time.Now().Add(-2 * staleTestTunnel).Unix()
 	mu := deployLock("earner", 3)
 	mu.Lock()
-	sweepTestTunnels(ctx, f, time.Now())
+	sweepTestTunnels(ctx, f, time.Now(), slughold.New(""))
 	if f.containers["cashpilot-tunnel-earner-p3-next"] == nil {
 		mu.Unlock()
 		t.Fatal("the sweep removed a staged tunnel its deploy still holds")
 	}
 	mu.Unlock()
-	sweepTestTunnels(ctx, f, time.Now())
+	sweepTestTunnels(ctx, f, time.Now(), slughold.New(""))
 	if f.containers["cashpilot-tunnel-earner-p3-next"] != nil {
 		t.Fatal("once the deploy is done the stale staged tunnel is swept")
 	}

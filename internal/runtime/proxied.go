@@ -1624,7 +1624,12 @@ const staleTestTunnel = 5 * time.Minute
 // sweepTestTunnels removes Test tunnels older than staleTestTunnel, and staged
 // tunnels as old: a deploy is past its ready timeout by then, so the deploy that
 // staged it died, and it holds the proxy login while no status read reports it.
-func sweepTestTunnels(ctx context.Context, d tunnelDocker, now time.Time) {
+//
+// A staged tunnel is removed under its service's lock, taken only if nobody
+// holds it now: a deploy of the copy, in this Desktop process or another one,
+// holds it while it waits to swap the tunnel in, however long it waits. Under
+// the lock the tunnel is looked up again, and only the one the list saw goes.
+func sweepTestTunnels(ctx context.Context, d tunnelDocker, now time.Time, locks *slughold.Locker) {
 	if staged, err := d.list(ctx, LabelManaged+"=true", LabelRuntime+"="+desktopRuntime, LabelRole+"="+RoleTunnel, LabelProxy); err == nil {
 		for _, c := range staged {
 			if c.Labels[LabelProxy] != "" && strings.HasSuffix(summaryName(c), stagedSuffix) && now.Sub(time.Unix(c.Created, 0)) >= staleTestTunnel {
@@ -1632,13 +1637,14 @@ func sweepTestTunnels(ctx context.Context, d tunnelDocker, now time.Time) {
 				if perr != nil {
 					continue
 				}
-				// A deploy of this copy in this app may still be waiting to swap it in.
-				mu := deployLock(c.Labels[LabelService], id)
-				if !mu.TryLock() {
+				slug := c.Labels[LabelService]
+				ownChangeBeforeHold("staged", slug)
+				h, release, err := locks.TryLock(slug)
+				if err != nil {
 					continue
 				}
-				removeQuietly(d, c.ID, 2)
-				mu.Unlock()
+				sweepStagedHeld(ctx, h, d, slug, id, c.ID, summaryName(c))
+				release()
 			}
 		}
 	}
@@ -1656,6 +1662,26 @@ func sweepTestTunnels(ctx context.Context, d tunnelDocker, now time.Time) {
 		}
 		removeQuietly(d, c.ID, 2)
 	}
+}
+
+// sweepStagedHeld removes staged tunnel id (name) of slug's copy through
+// proxyID, under slug's lock, which h holds: only if the name still holds
+// that container.
+func sweepStagedHeld(ctx context.Context, h slughold.HeldSlug, d tunnelDocker, slug string, proxyID int64, id, name string) {
+	if slughold.Verify(h, slug) != nil {
+		return
+	}
+	// A deploy of this copy in this app, which took the service's lock before,
+	// may still be waiting to swap it in.
+	mu := deployLock(slug, proxyID)
+	if !mu.TryLock() {
+		return
+	}
+	defer mu.Unlock()
+	if ins, found, err := d.inspect(ctx, name); err != nil || !found || ins.ID != id {
+		return
+	}
+	removeQuietly(d, id, 2)
 }
 
 // sweepGates removes a gate, or a gate's network, older than staleTestTunnel whose
@@ -1748,7 +1774,7 @@ func proxiedPairs(found []container.Summary) map[copyKey]map[string]container.Su
 // taken is only read, and the next pass acts on it.
 func readProxiedUnder(ctx context.Context, d tunnelDocker, act bool, locks *slughold.Locker) ([]ProxiedCopy, error) {
 	if act {
-		sweepTestTunnels(ctx, d, time.Now())
+		sweepTestTunnels(ctx, d, time.Now(), locks)
 	}
 	proxiedSwap.Lock()
 	defer proxiedSwap.Unlock()
