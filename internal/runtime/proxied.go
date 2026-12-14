@@ -984,11 +984,11 @@ func removeQuietlyWithin(ctx context.Context, d tunnelDocker, id string, timeout
 // detachedCleanup is the context of a cleanup that a cancelled change still
 // runs (a put-back, a rollback's removal): no caller's cancel ends it, but it
 // ends after d, so a daemon that stops answering cannot keep the caller's
-// service lock for ever. Its timer releases it then.
-func detachedCleanup(d time.Duration) context.Context {
-	ctx, cancel := context.WithTimeout(context.Background(), d)
-	time.AfterFunc(d, cancel)
-	return ctx
+// service lock for ever. The caller cancels it once its call is done, so its
+// timer does not stay for all of d. Make it when the cleanup runs, never
+// earlier: d counts from here (TestDetachedCleanupIsMadeWhereItRuns).
+func detachedCleanup(d time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), d)
 }
 
 // cleanupSlack is how long a cleanup's Docker calls get beyond the stop's own

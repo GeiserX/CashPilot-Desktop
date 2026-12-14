@@ -470,7 +470,12 @@ func (p *DockerProvider) Deploy(ctx context.Context, h slughold.HeldSlug, spec D
 	if problem := fenceGateProblem(svc, hostConfig, fenced, facts.OSType, p.fence.Status().Mode); problem != "" {
 		return ContainerInfo{}, errors.New(problem)
 	}
-	defer p.fence.refreshOutside(detachedCleanup(heldChangeBound), cli)
+	defer func() {
+		// Its bound starts when the deploy ends, not when it starts.
+		ctx, cancel := detachedCleanup(heldChangeBound)
+		defer cancel()
+		p.fence.refreshOutside(ctx, cli)
+	}()
 
 	// From here to the end no other deploy of this name, and no recovery, runs:
 	// either would take this deploy's replacement for a leftover. After the
@@ -577,7 +582,9 @@ func (p *DockerProvider) Deploy(ctx context.Context, h slughold.HeldSlug, spec D
 		}
 		if _, err := cli.ContainerStop(ctx, live.Container.ID, client.ContainerStopOptions{Timeout: &stopTimeout}); err != nil {
 			// A fresh context: a cancelled deploy's stop may still have happened.
-			still, ierr := cli.ContainerInspect(detachedCleanup(cleanupSlack), live.Container.ID, client.ContainerInspectOptions{})
+			inspectCtx, cancel := detachedCleanup(cleanupSlack)
+			still, ierr := cli.ContainerInspect(inspectCtx, live.Container.ID, client.ContainerInspectOptions{})
+			cancel()
 			// The daemon goes on with a stop the client gave up on, for up to the grace
 			// period: wait for it, so the node is not left stopped behind our back.
 			if ierr == nil && ctx.Err() != nil && runsOrRestarts(still.Container) {
@@ -618,7 +625,9 @@ func (p *DockerProvider) Deploy(ctx context.Context, h slughold.HeldSlug, spec D
 		if createdID != "" {
 			// Best-effort, so a failed deploy does not orphan a managed container in
 			// "created" state. A fresh context, so a cancelled deploy still cleans up.
-			_, rmErr := cli.ContainerRemove(detachedCleanup(cleanupSlack), createdID, client.ContainerRemoveOptions{Force: true})
+			rmCtx, cancel := detachedCleanup(cleanupSlack)
+			_, rmErr := cli.ContainerRemove(rmCtx, createdID, client.ContainerRemoveOptions{Force: true})
+			cancel()
 			if rmErr != nil && !cerrdefs.IsNotFound(rmErr) && setAside {
 				return refusedReplacement{err: err, restored: i18n.T("go.runtime.deploy.previousKept", "aside", aside, "name", name, "error", rmErr)}
 			}
@@ -648,7 +657,10 @@ func (p *DockerProvider) Deploy(ctx context.Context, h slughold.HeldSlug, spec D
 		// arrived). One of ours under the name that does not run is that one.
 		madeID := ""
 		if setAside {
-			if made, ierr := cli.ContainerInspect(detachedCleanup(cleanupSlack), name, client.ContainerInspectOptions{}); ierr == nil &&
+			inspectCtx, cancel := detachedCleanup(cleanupSlack)
+			made, ierr := cli.ContainerInspect(inspectCtx, name, client.ContainerInspectOptions{})
+			cancel()
+			if ierr == nil &&
 				made.Container.ID != live.Container.ID && made.Container.Config != nil && made.Container.State != nil &&
 				!made.Container.State.Running && !made.Container.State.Restarting &&
 				made.Container.Config.Labels[LabelService] == config.Labels[LabelService] &&
@@ -695,7 +707,9 @@ func (p *DockerProvider) Deploy(ctx context.Context, h slughold.HeldSlug, spec D
 		// old one back), it stays, so the next app start undoes the update. One that
 		// cannot be taken away only makes the next start undo an update that passed.
 		defer func() {
-			left, err := cli.ContainerInspect(detachedCleanup(cleanupSlack), aside, client.ContainerInspectOptions{})
+			inspectCtx, cancel := detachedCleanup(cleanupSlack)
+			left, err := cli.ContainerInspect(inspectCtx, aside, client.ContainerInspectOptions{})
+			cancel()
 			if (err == nil && left.Container.ID == live.Container.ID) || (err != nil && !cerrdefs.IsNotFound(err)) {
 				return
 			}
@@ -725,7 +739,10 @@ func (p *DockerProvider) Deploy(ctx context.Context, h slughold.HeldSlug, spec D
 		// custom service's anonymous ones (an image's VOLUME with no data path) go,
 		// since the replacement has fresh ones. One that cannot be removed only
 		// stays as a leftover: the next deploy or app start removes it.
-		if _, err := cli.ContainerRemove(detachedCleanup(cleanupSlack), live.Container.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: custom}); err != nil && !cerrdefs.IsNotFound(err) && progress != nil {
+		rmCtx, cancel := detachedCleanup(cleanupSlack)
+		_, err := cli.ContainerRemove(rmCtx, live.Container.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: custom})
+		cancel()
+		if err != nil && !cerrdefs.IsNotFound(err) && progress != nil {
 			progress(i18n.T("go.runtime.deploy.removeAsideFailed", "aside", aside, "error", err))
 		}
 		// After an update that passed its check, the old build goes too, unless
@@ -944,7 +961,9 @@ func runsOrRestarts(c container.InspectResponse) bool {
 func waitStopped(cli *client.Client, id string, limit time.Duration) (client.ContainerInspectResult, error) {
 	deadline := time.Now().Add(limit)
 	for {
-		now, err := cli.ContainerInspect(detachedCleanup(cleanupSlack), id, client.ContainerInspectOptions{})
+		inspectCtx, cancel := detachedCleanup(cleanupSlack)
+		now, err := cli.ContainerInspect(inspectCtx, id, client.ContainerInspectOptions{})
+		cancel()
 		if err != nil || !runsOrRestarts(now.Container) || time.Now().After(deadline) {
 			return now, err
 		}
