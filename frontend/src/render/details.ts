@@ -43,6 +43,15 @@ export type Fact = { label: string; value: string };
 export type Balance = { amount: number; currency: string };
 
 /**
+ * The owner catalog prose expands its addresses for. Prose shows in every state, so
+ * a referral provider's names no address: its signup is drawn by the signup
+ * section, and only while not in use (fields.ts does the same for field help).
+ */
+function proseOwner(service: Service): Service | null {
+  return hasReferralLink(service) ? null : service;
+}
+
+/**
  * The sentence that says where this provider's credentials live.
  *
  * The catalog writes it with links in it, for a web page that inserts it as markup.
@@ -52,7 +61,7 @@ export type Balance = { amount: number; currency: string };
  * hint is better than a card with an empty grey box.
  */
 export function credentialHint(service: Service): string {
-  const hint = stripHtml(service.collector?.credentialHint || "", service).trim();
+  const hint = stripHtml(service.collector?.credentialHint || "", proseOwner(service)).trim();
   if (!hint) return "";
   return `<p class="tip credential-hint">${escapeHtml(hint)}</p>`;
 }
@@ -148,7 +157,7 @@ export function disclosureFacts(service: Service): Fact[] {
 }
 
 function text(value: string | undefined | null, service: Service): string {
-  return stripHtml(String(value || ""), service).trim() || UNKNOWN;
+  return stripHtml(String(value || ""), proseOwner(service)).trim() || UNKNOWN;
 }
 
 /**
@@ -308,14 +317,14 @@ function dailyRewardWhere(claim: string | undefined): string {
  */
 export function dailyRewardBlock(service: Service, inUse: InUse = false): string {
   const reward = service.dailyReward;
-  const what = stripHtml(reward?.what || "", service).trim();
+  const what = stripHtml(reward?.what || "", proseOwner(service)).trim();
   if (!reward?.exists || !what) return "";
   const facts: Fact[] = [];
   const often = dailyRewardWindow(service);
   if (often) facts.push({ label: t("details.dailyRewardOften"), value: often });
   const where = dailyRewardWhere(reward.claim);
   if (where) facts.push({ label: t("details.dailyRewardWhere"), value: where });
-  const how = stripHtml(reward.how || "", service).trim();
+  const how = stripHtml(reward.how || "", proseOwner(service)).trim();
   if (how) facts.push({ label: t("details.dailyRewardHow"), value: how });
   // Before the service is in use, a provider with a referral link offers only
   // that link, so no claim page beside it (accountLink).

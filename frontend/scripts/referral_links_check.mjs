@@ -475,6 +475,44 @@ for (const service of withReferral) {
     providerLinks(real, withField, surfaces(real, withField, false).setup).some((link) => link.url === signup), signup);
 }
 
+// The other catalog prose (credential hint, disclosure facts, daily reward) shows in
+// every state too, so the same holds there: its referral link keeps its words and
+// shows no address. Drawn straight from details.ts, in every state.
+for (const service of withReferral) {
+  const signup = service.referral.signupUrl.trim();
+  const prose = `Get it from <a href="${escapeText(signup)}">this link</a> first.`;
+  const withProse = { ...service,
+    collector: { ...(service.collector || {}), credentialHint: prose },
+    disclosure: { sells: prose, thirdPartyTraffic: prose, ispRisk: prose, accountRules: prose },
+    dailyReward: { exists: true, what: prose, how: prose, window: "day", claim: "dashboard", url: "", site: "" } };
+  const drawn = [
+    ["credential hint", real.credentialHint(withProse)],
+    ["disclosure facts", JSON.stringify(real.disclosureFacts(withProse))],
+    ...[false, true, null].map((inUse) => [`daily reward (${inUse})`, real.dailyRewardBlock(withProse, inUse)]),
+  ];
+  for (const [where, html] of drawn) {
+    check(`prose, ${where}: ${service.slug} shows no referral address`, !html.includes(signup) && !html.includes(escapeText(signup)), html.slice(0, 200));
+    check(`prose, ${where}: ${service.slug} keeps the link's words`, html.includes("this link"), html.slice(0, 200));
+  }
+}
+
+// No read at all (a caller with no snapshot, an AppState missing inUse) is unknown,
+// never "not in use": no referral signup on the catalog, the sign-up list or the card.
+{
+  const signupsShown = (html) => withReferral.filter((service) => html.includes(escapeText(service.referral.signupUrl.trim())));
+  for (const snapshot of [undefined, null]) {
+    const table = real.renderCatalogTable(withReferral, [], [], snapshot);
+    check(`no read (${snapshot}): the catalog shows no referral signup`, signupsShown(table).length === 0, signupsShown(table).map((s) => s.slug).join(","));
+    const list = real.signupProviders(withReferral, snapshot).filter((p) => withReferral.some((s) => s.slug === p.service.slug));
+    check(`no read (${snapshot}): the sign-up list offers no referral provider`, list.length === 0, list.map((p) => p.service.slug).join(","));
+  }
+  const card = withReferral.map((service) => real.renderWizardServiceSetup(service)).join("");
+  check("no read: the setup card shows no referral signup", signupsShown(card).length === 0, signupsShown(card).map((s) => s.slug).join(","));
+  const known = real.renderCatalogTable(withReferral, [], [], []);
+  check("an empty read (nothing in use) still shows the referral signups", signupsShown(known).length === withReferral.length, `${signupsShown(known).length}/${withReferral.length}`);
+  check("an empty read still offers referral providers on the sign-up list", real.signupProviders(withReferral, []).length > 0);
+}
+
 // --- providers without a referral link keep their plain link ------------------------
 
 const base = {
@@ -508,7 +546,7 @@ const MUTATIONS = {
   "unknown shows the signup": ["domain.js", 'return inUse === false ? service.referral.signupUrl.trim() : "";', 'return inUse !== true ? service.referral.signupUrl.trim() : "";'],
   "account link before use": ["domain.js", 'return service && hasReferralLink(service) && inUse !== true ? "" : link;', "return link;"],
   "unknown shows the account links": ["domain.js", 'return service && hasReferralLink(service) && inUse !== true ? "" : link;', 'return service && hasReferralLink(service) && inUse === false ? "" : link;'],
-  "cached alert keeps its link": ["attention.js", "const inUse = useStateOf(input.inUse ?? [], slug);", "const inUse = true;"],
+  "cached alert keeps its link": ["attention.js", "const inUse = useStateOf(input.inUse, slug);", "const inUse = true;"],
   // The device step as it was: drawn right after a deploy, always as in use.
   "device step ignores the state": ["details.js", "if (!link || !id || inUse !== true)", "if (!link || !id)",
     "const url = accountLink(service, link.url, inUse)", "const url = accountLink(service, link.url, true)"],
@@ -516,7 +554,7 @@ const MUTATIONS = {
   "visible signup in the card text": ["wizard.js", "${ratingBlock(service)}", "${ratingBlock(service)}<p>Sign up at ${service.referral?.signupUrl}</p>"],
   "website fallback": ["wizard.js", '(hasReferralLink(service) ? "" : service.website)', "service.website"],
   "single-quoted account link": ["wizard.js", "${signupButton(service, used)}", "${signupButton(service, used)}<button data-url='${service.cashout?.dashboardUrl}'>Dashboard</button>"],
-  "aliased dashboard link": ["wizard.js", "const used = inUse === undefined ? false : inUse;", "const used = inUse === undefined ? false : inUse;\n    const url = service.cashout?.dashboardUrl;\n    const aliased = url ? `<button data-url=\"${url}\">Open</button>` : \"\";"],
+  "aliased dashboard link": ["wizard.js", "const used = inUse ?? null;", "const used = inUse ?? null;\n    const url = service.cashout?.dashboardUrl;\n    const aliased = url ? `<button data-url=\"${url}\">Open</button>` : \"\";"],
   "primary citation": ["citation.js", 'fee: "btn btn-ghost btn-sm"', 'fee: "btn btn-primary btn-sm"'],
 };
 // The alias needs a place on the card to land.
@@ -550,7 +588,7 @@ for (const [name, [file, old, replacement, ...more]] of Object.entries(MUTATIONS
 // Negative controls for the node step: a deploy alone counting as in use must
 // change what the deployed-with-no-account step draws.
 const NODE_MUTATIONS = {
-  "wizard: a deploy alone counts as in use": ["wizard.js", "const used = inUse === undefined ? false : inUse;", "const used = inUse || Boolean(deployed);"],
+  "wizard: a deploy alone counts as in use": ["wizard.js", "const used = inUse ?? null;", "const used = inUse || Boolean(deployed);"],
   "catalog row: a deploy alone counts as in use": ["catalog.js", "const signupUrl = signupLink(service, inUse);", "const signupUrl = signupLink(service, inUse || deployed);"],
 };
 for (const [name, [file, old, replacement]] of Object.entries(NODE_MUTATIONS)) {

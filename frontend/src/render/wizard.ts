@@ -105,8 +105,8 @@ export function renderWizardServiceSetup(
   // (AppState.inUse). The dashboard never repeats the page Create account opens.
   const earning = breakdown?.find((item) => item.platform === service.slug);
   const balance = earning && !earning.error ? {amount: earning.balance, currency: earning.currency} : null;
-  // Absent (a caller with no read) is not in use; null is unknown: no provider link.
-  const used: InUse = inUse === undefined ? false : inUse;
+  // Absent (a caller with no read) is unknown, as null is: no provider link.
+  const used: InUse = inUse ?? null;
   const signupUrl = signupLink(service, used);
   // The website is no account page: a referral provider without a dashboard URL
   // gets no second button, in use or not.

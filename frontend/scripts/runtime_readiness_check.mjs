@@ -98,6 +98,8 @@ async function openApp(key, initialRuntime, firstRunComplete, hostCheck, binding
     createElement: () => new Element(),
     querySelector: (selector) => selector === "#app" ? root : root.querySelector(selector),
     querySelectorAll: (selector) => root.querySelectorAll(selector),
+    // main.ts opens every link and copies every code through one listener here.
+    addEventListener: () => {},
   };
   Object.defineProperty(globalThis, "navigator", { value: { userAgent: "Windows NT 10.0" }, configurable: true });
   Object.defineProperty(globalThis, "performance", { value: { now: () => now }, configurable: true });

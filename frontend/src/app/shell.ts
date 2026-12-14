@@ -1,13 +1,11 @@
 // The page chrome every screen draws: the window bar, the top bar, the page head
 // and foot, and the wiring they all share (navigation, links, copy buttons, the
 // currency picker, the window buttons).
-import { BrowserOpenURL, Quit, WindowMinimise, WindowToggleMaximise } from "../../wailsjs/runtime/runtime";
+import { Quit, WindowMinimise, WindowToggleMaximise } from "../../wailsjs/runtime/runtime";
 import { DismissReleaseNotice, SaveSettings } from "../../wailsjs/go/main/App";
 import { gatePage as chromeGatePage, withChrome as chromeWithChrome, windowPlatform, type WindowPlatform } from "../render/chrome";
-import { wireCopyText } from "../render/copy";
 import { escapeHtml } from "../render/format";
 import { ht } from "../render/i18n";
-import { wireOpenLinks } from "../render/open_links";
 import { notificationMessage } from "../render/reminders";
 import { releaseNoticeChange, renderReleaseNotice } from "../render/release_notice";
 import { runtimeState } from "../render/runtime_state";
@@ -167,7 +165,6 @@ function updateReleaseNotice(current: AppState) {
   if (!fresh) return;
   if (existing) existing.replaceWith(fresh);
   else topbarEl.after(fresh);
-  wireOpenLinks(fresh, BrowserOpenURL);
   wireReleaseDismiss(fresh);
 }
 
@@ -200,9 +197,7 @@ export function wireShellNav(scope: ParentNode = document) {
       }
     });
   });
-  wireOpenLinks(scope, BrowserOpenURL);
   wireReleaseDismiss(scope);
-  wireCopyText(scope, (text) => navigator.clipboard.writeText(text), (error) => showErrorToast({scope: "clipboard", error: String(error)}));
   scope.querySelector<HTMLSelectElement>("#currency-select")?.addEventListener("change", async (event) => {
     const currency = (event.target as HTMLSelectElement).value;
     await SaveSettings({displayCurrency: currency});

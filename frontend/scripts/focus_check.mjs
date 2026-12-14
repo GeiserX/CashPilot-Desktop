@@ -86,7 +86,7 @@ const screensOn = (platform) => ({
     slug: "honeygain", name: "Honeygain", category: "bandwidth", status: "active", website: "https://www.honeygain.com",
     referral: { signupUrl: "https://dashboard.honeygain.com/ref/SERGIB4014", code: "SERGIB4014" },
     requirements: { containerProhibited: false },
-  }] }),
+  }], inUse: [] }),
 });
 
 for (const platform of PLATFORMS) {

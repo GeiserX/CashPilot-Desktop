@@ -190,9 +190,11 @@ const repocketLike = {...honeygain, slug: "repocket", website: "https://repocket
   cashout: {...honeygain.cashout, dashboardUrl: "https://app.repocket.com/dashboard/wallet"}};
 const dashboardHint = credentialHint({...repocketLike, collector: {credentialHint:
   'Sign up with <a href="https://link.repocket.com/b1zM" onclick="alert(1)">this link</a> or <a href="javascript:alert(2)">"here"</a>.'}});
+// The hint shows in every state, in use too, so a referral provider's names no
+// address: its signup is drawn by the signup section, only while not in use.
 check(
-  "a hint shows the referral link, unchanged, beside its text",
-  dashboardHint.includes("this link (https://link.repocket.com/b1zM)"),
+  "a hint keeps a referral link's words and shows no address",
+  dashboardHint.includes("Sign up with this link or") && !dashboardHint.includes("link.repocket.com"),
   dashboardHint,
 );
 const bitpingHint = credentialHint({...honeygain, slug: "bitping", website: "https://bitping.com",
@@ -209,7 +211,7 @@ check(
 );
 check(
   "a hint never carries the link's markup, handler or unsafe scheme",
-  !/<a\b|href=|onclick|javascript:/i.test(dashboardHint) && dashboardHint.includes("this link (https://link.repocket.com/b1zM) or &quot;here&quot;."),
+  !/<a\b|href=|onclick|javascript:/i.test(dashboardHint) && dashboardHint.includes("this link or &quot;here&quot;."),
   dashboardHint,
 );
 

@@ -48,7 +48,7 @@ export function signupProviders(services: Service[] | null | undefined, inUse?: 
     const ref = service.referral;
     if (ref?.account === false) continue;
     // In use, a referral provider offers no signup (signupLink).
-    const signupUrl = signupLink(service, useStateOf(inUse ?? [], service.slug));
+    const signupUrl = signupLink(service, useStateOf(inUse, service.slug));
     if (!signupUrl) continue;
     const hasReferral = Boolean(ref?.code && ref?.signupUrl);
     const r = service.ratingResult;

@@ -93,7 +93,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     const name = nameOf(slug);
     // The card can outlive the service: rechecked against the in-use decision here,
     // so a removed referral provider gets no account link.
-    const inUse = useStateOf(input.inUse ?? [], slug);
+    const inUse = useStateOf(input.inUse, slug);
     const support = svc && /^https:\/\//.test(svc.supportUrl || "") ? accountLink({ referral: svc.referral } as Pick<Service, "referral">, svc.supportUrl, inUse) : "";
     items.push({
       level: "fail",

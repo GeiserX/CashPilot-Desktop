@@ -142,7 +142,7 @@ export function renderCatalogTable(services: Service[], deployments: Deployment[
   const rest = services.filter((svc) => !deployedBy.has(svc.slug));
   const group = (title: string, list: Service[]) => list.length
     ? `<tr class="group-row"><th colspan="5">${escapeHtml(title)} <span class="count">${list.length}</span></th></tr>
-       ${list.map((svc) => catalogRow(svc, deployedBy.get(svc.slug), outdatedSet.has(svc.slug), useStateOf(inUse ?? [], svc.slug))).join("")}`
+       ${list.map((svc) => catalogRow(svc, deployedBy.get(svc.slug), outdatedSet.has(svc.slug), useStateOf(inUse, svc.slug))).join("")}`
     : "";
   if (!services.length) return `<p class="block-empty">${ht("catalog.noMatch")}</p>`;
   return `

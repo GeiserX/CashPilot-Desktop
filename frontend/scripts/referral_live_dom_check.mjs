@@ -8,7 +8,12 @@
 //   save:         saving an account (MystNodes) swaps the links; the typed values stay;
 //   worker-only:  a deploy to a worker (Honeygain) swaps them too;
 //   unknown:      a read that could not decide shows no provider link at all;
-//   balance:      a read that finds a balance puts the service in use.
+//   balance:      a read that finds a balance puts the service in use;
+//   first change: the first change after start redraws the open Catalog;
+//   stale read:   a read that answers after a newer one is dropped;
+//   failed read:  a read that fails after a save leaves every link unknown;
+//   fleet:        removing a worker's copy from Fleet takes the service out of use.
+// Every button a redraw draws opens its link (or copies its code) when clicked.
 //
 // The catalog URLs come from services/*.yml, character for character. Then each
 // mutation breaks one part of the redraw in the built bundle, and each must turn
@@ -55,6 +60,8 @@ const services = [
   provider("mysterium", [{ key: "MYST_EMAIL", label: "Account email", required: true }]),
   provider("honeygain", [{ key: "HONEYGAIN_EMAIL", label: "Email", required: true }]),
 ];
+// EarnApp's code also sits beside its signup with a Copy button (referral.code_entry).
+services[0].referral.codeEntry = services[0].referral.code;
 for (const service of services) assert.ok(service.referral.signupUrl && service.referral.code && service.cashout.dashboardUrl, `${service.slug}: catalog values read`);
 assert.ok(services[0].deviceLink, "earnapp: device link read");
 
@@ -71,10 +78,42 @@ function livePage(services) {
   };
   const events = {};
   const typed = {};
+  // hold: the next GetAppState reads the state at once but answers only when
+  // released; failNext: the next one fails.
+  const control = { hold: null, failNext: false };
+  const opened = [];
+  const copied = [];
   window.confirm = () => true;
-  window.runtime = { EventsOnMultiple(name, fn) { events[name] = fn; } };
+  window.runtime = { EventsOnMultiple(name, fn) { events[name] = fn; }, BrowserOpenURL(url) { opened.push(url); } };
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { async writeText(text) { copied.push(text); } } });
   window.go = { main: { App: new Proxy({
-    async GetAppState() { return structuredClone(state); },
+    async GetAppState() {
+      if (control.failNext) {
+        control.failNext = false;
+        throw new Error("read failed");
+      }
+      const snapshot = structuredClone(state);
+      const hold = control.hold;
+      control.hold = null;
+      if (hold) await hold;
+      return snapshot;
+    },
+    async GetFleetState() {
+      const services = state.workerTargets[0].services;
+      return {
+        workers: 1, mobiles: 0, online: 1, services: services.length, uiUrl: "", localApiUrl: "", apiKey: "", apiListening: true, workerSnippet: "", mobileSnippet: "",
+        reach: { open: true, hubOff: false, thisPcOnly: false, notListening: false, listen: "" },
+        devices: [{ id: 23, name: "garage", kind: "worker", endpoint: "", os: "linux", arch: "amd64", status: "online", services, lastSeen: "", createdAt: "" }],
+        workerCommands: { "23": { reason: "", copies: services.map((slug) => ({ slug, status: "running", instance: 1, managed: true })) } },
+      };
+    },
+    async CommandWorkerCopy(workerId, slug, command) {
+      if (command === "remove") {
+        state.workerTargets[0].services = state.workerTargets[0].services.filter((item) => item !== slug);
+        state.inUse = state.inUse.filter((item) => item !== slug);
+      }
+      return "done";
+    },
     async GetCredentials() { return { values: {}, savedSecrets: {} }; },
     async DeployAdminStep() { return { needed: false }; },
     async SaveCredentials(slug, values) {
@@ -117,6 +156,15 @@ function livePage(services) {
   const dashboard = (slug) => [...card(slug).querySelectorAll("[data-url]")].some((el) => el.dataset.url === service(slug).cashout.dashboardUrl);
   const reward = (slug) => [...card(slug).querySelectorAll("[data-daily-reward] [data-url]")].length > 0;
   const status = (slug) => q(`[data-deploy-panel="${slug}"] [data-deploy-notice]`)?.dataset.deployNotice;
+  /** Click the card's (or the node's) button for url: it must open that url, once. */
+  const opens = (url, from) => {
+    const button = [...from.querySelectorAll("[data-url]")].find((el) => el.dataset.url === url);
+    if (!button) return false;
+    const before = opened.length;
+    button.click();
+    return opened.length === before + 1 && opened.at(-1) === url;
+  };
+
   async function open(slug) {
     q('[data-view="catalog"]').click();
     await until(() => q(`[data-service="${slug}"]`), `catalog row ${slug}`);
@@ -134,6 +182,13 @@ function livePage(services) {
     const uuid = "sdk-node-" + "a".repeat(32);
     await open("earnapp");
     out.beforeDeploySignup = signup("earnapp") && !dashboard("earnapp");
+    // The first in-use change after start redraws the open card too.
+    state.inUse = ["earnapp"];
+    await backendChanged();
+    out.firstChangeRedraws = !signup("earnapp") && dashboard("earnapp");
+    state.inUse = [];
+    await backendChanged();
+    out.firstChangeBack = signup("earnapp") && !dashboard("earnapp");
     q('[data-wizard-env="EARNAPP_UUID"]', card("earnapp")).value = uuid;
     q('[data-wizard-action="deploy"]', card("earnapp")).click();
     const deviceUrl = service("earnapp").deviceLink.url.replace("${EARNAPP_UUID}", uuid);
@@ -142,6 +197,8 @@ function livePage(services) {
     out.deployNoSignup = !signup("earnapp");
     out.deployDashboard = dashboard("earnapp");
     out.deployKeepsInput = q('[data-wizard-env="EARNAPP_UUID"]', card("earnapp")).value === uuid;
+    // The buttons the redraw drew work.
+    out.deployDashboardOpens = opens(service("earnapp").cashout.dashboardUrl, card("earnapp"));
 
     // The next read cannot decide: the note stays, its device step and every link go.
     state.inUseUnknown = ["earnapp"];
@@ -162,6 +219,12 @@ function livePage(services) {
     out.removalDropsNote = status("earnapp") !== "ok";
     out.removalSignupBack = signup("earnapp") && !dashboard("earnapp");
     out.removalKeepsInput = q('[data-wizard-env="EARNAPP_UUID"]', card("earnapp")).value === uuid;
+    out.removalSignupOpens = opens(service("earnapp").referral.signupUrl, card("earnapp"));
+    const code = service("earnapp").referral.codeEntry;
+    const copy = q(`[data-copy-text="${code}"]`, card("earnapp"));
+    copy?.click();
+    await pause();
+    out.removalCopyCode = copied.at(-1) === code && copied.length === 1;
 
     // A read with a balance puts it in use (the backend's decision) while the card is open.
     state.inUse = [...state.inUse, "earnapp"];
@@ -175,12 +238,23 @@ function livePage(services) {
     out.beforeSaveSignup = signup("mysterium") && !dashboard("mysterium");
     q('[data-wizard-env="MYST_EMAIL"]', card("mysterium")).value = "me@example.com";
     q('[data-wizard-env="MYST_EMAIL"]', card("mysterium")).dataset.edited = "true";
+    // A backend event's read starts before the save and answers after the save's
+    // own read: it must not bring the signup back.
+    let release;
+    control.hold = new Promise((resolve) => { release = resolve; });
+    events["deployment:changed"]?.();
+    await pause();
     q('[data-wizard-action="save"]', card("mysterium")).click();
     await until(() => q('[data-output-slug="mysterium"]')?.textContent.startsWith("Credentials saved."), "save note");
     await until(() => !signup("mysterium"), "links after save").catch(() => {});
     out.saveNoSignup = !signup("mysterium");
     out.saveDashboard = dashboard("mysterium");
+    out.saveDashboardOpens = opens(service("mysterium").cashout.dashboardUrl, card("mysterium"));
     out.saveKeepsInput = q('[data-wizard-env="MYST_EMAIL"]', card("mysterium")).value === "me@example.com";
+    release();
+    await pause();
+    await pause();
+    out.staleReadDropped = !signup("mysterium") && dashboard("mysterium");
 
     // A deploy to a worker only.
     await open("honeygain");
@@ -194,6 +268,15 @@ function livePage(services) {
     await until(() => !signup("honeygain"), "links after the worker deploy").catch(() => {});
     out.workerNoSignup = !signup("honeygain");
     out.workerDashboard = dashboard("honeygain") && reward("honeygain");
+    out.workerRewardOpens = opens(service("honeygain").dailyReward.url, card("honeygain"));
+
+    // The read after a save fails: in use is unknown now, so no provider link at all.
+    control.failNext = true;
+    q('[data-wizard-action="save"]', card("honeygain")).click();
+    await until(() => (q('[data-output-slug="honeygain"]')?.textContent || "").length > "Credentials saved.".length, "save note with the failed read").catch(() => {});
+    out.failedReadUnknown = !signup("honeygain") && !dashboard("honeygain") && !reward("honeygain");
+    await backendChanged();
+    out.failedReadRecovers = !signup("honeygain") && dashboard("honeygain");
 
     // The next read cannot decide: no provider link at all.
     state.inUse = state.inUse.filter((slug) => slug !== "honeygain");
@@ -201,6 +284,21 @@ function livePage(services) {
     await backendChanged();
     const hg = service("honeygain");
     out.unknownNoLinks = ![hg.referral.signupUrl, hg.cashout.dashboardUrl, hg.dailyReward.url].some((url) => [...card("honeygain").querySelectorAll("[data-url]")].some((el) => el.dataset.url === url) || has("honeygain", url));
+
+    // Removing the worker's last copy from the Fleet page takes it out of use.
+    state.inUseUnknown = [];
+    state.inUse = [...state.inUse, "honeygain"];
+    await backendChanged();
+    out.fleetBeforeNoSignup = !signup("honeygain") && dashboard("honeygain");
+    q('[data-view="fleet"]').click();
+    const remove = '[data-worker-copy="remove"][data-slug="honeygain"]';
+    await until(() => q(remove), "the worker copy on Fleet");
+    q(remove).click();
+    await until(() => !q(remove), "the copy gone").catch(() => {});
+    await pause();
+    // Headless Chrome's timers stall on the Catalog, so open() only passes through it.
+    await open("honeygain");
+    out.remoteRemovalSignupBack = signup("honeygain") && !dashboard("honeygain");
     return out;
   }
   window.addEventListener("load", async () => {
@@ -248,6 +346,9 @@ try {
     // As it was: drawn right after a deploy, always as in use.
     "the device step ignores the state": [/if \(!link \|\| !id \|\| inUse !== true\) return "";([\s\S]*?accountLink\(service, link\.url, )inUse\)/, 'if (!link || !id) return "";$1true)', ["unknownDropsDeviceStep"]],
     "no redraw on a backend change": ["if (linksChanged) {", "if (false) {", ["removalSignupBack", "balanceSwapsLinks", "unknownNoLinks"]],
+    "a stale read lands": ["if (scope === \"all\" && request < lastFullRead) return;", "", ["staleReadDropped"]],
+    "a failed read keeps the old use": [/(if \(scope === "all" && state && request > lastFullRead\) \{)/, "$1 if (true) throw error;", ["failedReadUnknown"]],
+    "no read after a fleet removal": [/if \(command === "remove"\) await loadAppState(?:\$\d+)?\(\)\.catch\(\(\) => \{\s*\}\);/, "", ["remoteRemovalSignupBack"]],
     "unknown reads as not in use": ["if (snap.inUseAllUnknown || (snap.inUseUnknown || []).includes(slug)) return null;", "", ["unknownNoLinks"]],
   };
   let failed = 0;
