@@ -197,11 +197,20 @@ func (m *Manager) RestartCopy(ctx context.Context, slug string, n int) error {
 	if _, err := m.copier(slug, n); err != nil {
 		return err
 	}
+	// As StopCopy: the stop is the owner's, so a health check that read the
+	// copy before it does not restart the copy a second time.
+	key := copyStopKey(slug, n)
+	releaseStops, err := m.stops.lock(ctx, key)
+	if err != nil {
+		return err
+	}
+	defer releaseStops()
 	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
 	if lockErr != nil {
 		return lockErr
 	}
 	defer releaseLock()
+	m.stops.record(key)
 	if err := m.stopCopy(ctx, h, slug, n); err != nil {
 		return err
 	}

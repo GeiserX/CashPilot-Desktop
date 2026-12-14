@@ -69,3 +69,22 @@ func TestARestartOfACopyDoesNotUndoAStopThatCameBetweenItsSteps(t *testing.T) {
 		}
 	}
 }
+
+// A health check read copy 2 before the owner restarted it by hand. The
+// owner's restart stops the copy, so the check's automatic restart sees that
+// stop and leaves the copy alone instead of restarting it a second time.
+func TestAnAutomaticRestartAfterAManualRestartOfACopyLeavesItAlone(t *testing.T) {
+	_, st := newTestStoreInDir(t)
+	f := newRestartingCopies(copy2Running)
+	m := NewManager(f, newTestCatalog(t), st)
+	listedAt := time.Now()
+	if err := m.RestartCopy(context.Background(), "example", 2); err != nil {
+		t.Fatalf("RestartCopy: %v", err)
+	}
+	if err := m.RestartStuckCopy(context.Background(), "example", 2, 0, listedAt, "stuck"); err != nil {
+		t.Fatalf("RestartStuckCopy: %v", err)
+	}
+	if len(f.restarted) != 0 {
+		t.Fatalf("copy restarts after the manual one = %v, want none", f.restarted)
+	}
+}
