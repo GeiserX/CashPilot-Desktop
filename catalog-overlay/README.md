@@ -91,6 +91,7 @@ compares it, so an LF and a CRLF checkout give the same value. A plain
 
 | Delta | Where | Why |
 | --- | --- | --- |
+| Hold on mysterium: `referral.account_fields: [email, password]` | `hold/services/bandwidth/mysterium.yml` | A MystNodes node runs before it is on an account. The field keeps the referral signup on the card until the MystNodes sign-in is saved. The web PR that adds it has not merged yet. |
 | `native:` block on mysterium | `append/bandwidth/mysterium.yml` | Desktop can run a service as a supervised native process with no container runtime. The web app deploys through Docker on a worker and has no such runtime. |
 | `guest:` block on wipter and passiveapp | `append/depin/wipter.yml`, `append/depin/passiveapp.yml` | Marks the desktop-only apps that may run inside the Secure VM (`docs/design/secure-windows-vm.md`). The web app has no Secure VM. |
 | `guest.macos:` blocks on wipter, grass, teneo and theta-edge | `append/depin/*.yml` | How each app installs and signs in inside the macOS Secure VM (`docs/design/secure-macos-vm.md`). |

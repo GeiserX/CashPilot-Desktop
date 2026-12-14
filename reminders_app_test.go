@@ -586,11 +586,16 @@ func TestEveryAccountFieldIsARequiredCollectorField(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	marked := 0
 	for _, svc := range cat.List() {
 		for _, name := range svc.Referral.AccountFields {
+			marked++
 			if collectors.AccountFieldKey(svc.Slug, name) == "" {
 				t.Errorf("%s: account_fields %q matches no required collector field", svc.Slug, name)
 			}
 		}
+	}
+	if marked == 0 {
+		t.Fatal("no service names account_fields")
 	}
 }

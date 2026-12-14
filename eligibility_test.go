@@ -11,9 +11,9 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
-// withTestReferralCatalog overlays referral.account_fields and referral.account_group
-// onto a copy of the embedded main catalog for tests that exercise those optional
-// catalog mechanisms before CashPilot main declares them on individual services.
+// withTestReferralCatalog overlays referral.account_group
+// onto a copy of the embedded main catalog for tests that exercise that optional
+// catalog mechanism before CashPilot main declares it on individual services.
 func withTestReferralCatalog(t *testing.T, app *App) {
 	t.Helper()
 	mfs := fstest.MapFS{}
@@ -27,8 +27,6 @@ func withTestReferralCatalog(t *testing.T, app *App) {
 		}
 		text := string(data)
 		switch path {
-		case "services/bandwidth/mysterium.yml":
-			text = strings.Replace(text, "\nreferral:\n", "\nreferral:\n  account_fields: [email, password]\n", 1)
 		case "services/mining/kryptex-xmr.yml",
 			"services/mining/kryptex-etc.yml",
 			"services/mining/kryptex-ravencoin.yml",
