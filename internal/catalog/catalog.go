@@ -180,6 +180,12 @@ type Referral struct {
 	// SignupURL "Visit", never "Create account" or "Sign up". nil means an account
 	// is needed.
 	Account *bool `json:"account" yaml:"account"`
+	// AccountFields names the collector credentials that put a running node on
+	// its account (MystNodes: email, password). The node runs before anyone
+	// claims it, so until every one is saved the service is not in use and its
+	// card keeps the referral signup (App.servicesInUse). Each name matches the
+	// collector field whose key ends in "_<NAME>" (collectors.AccountFieldKey).
+	AccountFields []string `json:"-" yaml:"account_fields"`
 	// Referrer and Referee state the split when the code is a setting rather than
 	// a signup bonus (unMineable's "#code" after the worker name). Parsed for
 	// parity and never sent to the frontend: the web UI shows only Bonus, and the

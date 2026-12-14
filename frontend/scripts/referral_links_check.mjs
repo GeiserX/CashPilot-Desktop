@@ -201,11 +201,14 @@ function citationClasses(source) {
 const runtimeOk = { available: true, nativeAvailable: true, message: "" };
 
 /** Every surface that can draw a link to the provider, in one state. */
-function surfaces(m, service, inUse, { disabled = false } = {}) {
+function surfaces(m, service, inUse, { disabled = false, deployed = inUse } = {}) {
   const used = inUse ? [service.slug] : [];
+  // Deployed and in use differ for a node whose account is not saved yet
+  // (referral.account_fields): Go's servicesInUse decides, the renderers follow.
+  const deployment = deployed && !inUse ? { slug: service.slug, status: "running" } : undefined;
   const out = {
-    setup: m.renderWizardServiceSetup(service, {}, "desktop", null, null, null, null, null, null, {}, inUse, null, null, undefined, null, inUse),
-    catalog: m.catalogRow(service, undefined, false, inUse),
+    setup: m.renderWizardServiceSetup(service, {}, "desktop", null, null, null, null, null, null, {}, deployed, null, null, undefined, null, inUse),
+    catalog: m.catalogRow(service, deployment, false, inUse),
     providers: m.renderProvidersStep([service], used),
   };
   // The disabled-account card: from a collection while the service ran, and it
@@ -277,6 +280,31 @@ function walk(m, service) {
   });
 }
 
+/**
+ * A node that runs before it is on an account (MystNodes): not deployed, deployed
+ * with the account empty (not in use: Go's servicesInUse), the account saved (in
+ * use), removed, not in use. The disabled card needs a collection, so a saved account.
+ */
+const NODE_STEPS = [
+  { deployed: false, inUse: false, disabled: false },
+  { deployed: true, inUse: false, disabled: false },
+  { deployed: true, inUse: true, disabled: true },
+  { deployed: false, inUse: false, disabled: true },
+  { deployed: false, inUse: false, disabled: false },
+];
+
+function nodeWalk(m, service) {
+  return NODE_STEPS.map(({ deployed, inUse, disabled }) => {
+    const drawn = surfaces(m, service, inUse, { disabled, deployed });
+    return Object.fromEntries(Object.entries(drawn).map(([surface, html]) => [surface, [...new Set(providerLinks(m, service, html).map((l) => l.url))].sort()]));
+  });
+}
+
+function expectedNodeWalk(service) {
+  const [off, on, removed] = expectedWalk(service);
+  return [off, off, on, removed, off];
+}
+
 function expectedWalk(service) {
   const signup = [service.referral.signupUrl.trim()];
   const listed = service.status === "active" || service.status === "beta";
@@ -331,6 +359,17 @@ for (const slug of ["honeygain", "earnapp", "proxybase-xyz", "mysterium", "iproy
   });
 }
 
+// A deployed node with its account empty keeps the signup; the saved account swaps it.
+const mysterium = catalog.find((s) => s.slug === "mysterium");
+// The marker stays in Go (json:"-"): the frontend only ever sees AppState.inUse.
+const nodeFields = readService(readFileSync(files.find((file) => file.endsWith("/mysterium.yml")), "utf8")).referral.account_fields;
+check("MystNodes names its account fields", nodeFields === "[email, password]", nodeFields);
+const nodeSeen = nodeWalk(real, mysterium);
+const nodeWant = expectedNodeWalk(mysterium);
+["not deployed", "deployed, account empty", "account saved", "removed", "not in use again"].forEach((step, i) => {
+  check(`mysterium ${step}: exactly the expected links`, JSON.stringify(nodeSeen[i]) === JSON.stringify(nodeWant[i]), `got ${JSON.stringify(nodeSeen[i])}\n      want ${JSON.stringify(nodeWant[i])}`);
+});
+
 // Field help shows in every state, in use too, so a referral link in it shows its
 // words and no address (render/fields.ts). The signup section draws the referral
 // link instead, and it must keep the URL exactly as the catalog has it: its code
@@ -347,7 +386,7 @@ for (const service of withReferral) {
   for (const inUse of [false, true]) {
     const html = surfaces(real, withField, inUse).setup;
     const state = inUse ? "in use" : "not in use";
-    check(`field help, ${state}: ${service.slug} shows no referral address`, !html.includes(signup.replace(/^https?:\/\//, "")) || !inUse && !html.includes(escapeText(`this link (${signup})`)), signup);
+    check(`field help, ${state}: ${service.slug} shows no referral address`, !html.includes(escapeText(`this link (${signup})`)), signup);
     check(`field help, ${state}: ${service.slug} keeps the link's words`, html.includes("this link"), signup);
   }
   check(`signup: ${service.slug} keeps its referral link unchanged beside that field help`,
@@ -410,6 +449,28 @@ for (const [name, [file, old, replacement]] of Object.entries(MUTATIONS)) {
     const broken = await load(dir);
     const red = await matrix(broken, sample, citation);
     check(`control "${name}" turns the matrix red`, red.length > 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// Negative controls for the node step: a deploy alone counting as in use must
+// change what the deployed-with-no-account step draws.
+const NODE_MUTATIONS = {
+  "wizard: a deploy alone counts as in use": ["wizard.js", "const used = Boolean(inUse);", "const used = Boolean(inUse) || Boolean(deployed);"],
+  "catalog row: a deploy alone counts as in use": ["catalog.js", "const signupUrl = signupLink(service, inUse);", "const signupUrl = signupLink(service, inUse || deployed);"],
+};
+for (const [name, [file, old, replacement]] of Object.entries(NODE_MUTATIONS)) {
+  const dir = mkdtempSync(join(tmpdir(), "cp-matrix-"));
+  try {
+    cpSync(BUILD, dir, { recursive: true });
+    const path = join(dir, "render", file);
+    const source = readFileSync(path, "utf8");
+    check(`control "${name}" still applies`, source.split(old).length === 2, `${file}: ${old}`);
+    writeFileSync(path, source.replace(old, replacement));
+    const broken = await load(dir);
+    const step = nodeWalk(broken, mysterium)[1];
+    check(`control "${name}" turns the node step red`, JSON.stringify(step) !== JSON.stringify(nodeWant[1]), JSON.stringify(step));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

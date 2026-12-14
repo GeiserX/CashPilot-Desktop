@@ -2,6 +2,7 @@ package collectors
 
 import (
 	"sort"
+	"strings"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 )
@@ -128,4 +129,17 @@ func FieldSlugs() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// AccountFieldKey is the key of slug's collector field for a catalog
+// referral.account_fields name: the required field whose key ends in
+// "_<NAME>" ("email" is MYSTNODES_EMAIL for mysterium). "" when none matches.
+func AccountFieldKey(slug, name string) string {
+	suffix := "_" + strings.ToUpper(strings.TrimSpace(name))
+	for _, field := range Fields(slug) {
+		if field.Required && strings.HasSuffix(field.Key, suffix) {
+			return field.Key
+		}
+	}
+	return ""
 }

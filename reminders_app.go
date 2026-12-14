@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/collectors"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/obligations"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
@@ -265,7 +266,39 @@ func (a *App) servicesInUse() (map[string]bool, error) {
 			inUse[slug] = true
 		}
 	}
+	// A node that runs before it is on an account (referral.account_fields,
+	// MystNodes) is in use only once every account field is saved: until then
+	// its card keeps the referral signup. The web does the same (_off_account).
+	for slug := range inUse {
+		if err := a.dropOffAccount(inUse, slug); err != nil {
+			return nil, err
+		}
+	}
 	return inUse, nil
+}
+
+// dropOffAccount removes slug from inUse when its catalog names account fields
+// and one of them is not saved. An unknown name never counts as saved.
+func (a *App) dropOffAccount(inUse map[string]bool, slug string) error {
+	if a.catalog == nil {
+		return nil
+	}
+	svc, ok := a.catalog.Get(slug)
+	if !ok || len(svc.Referral.AccountFields) == 0 {
+		return nil
+	}
+	credentials, err := a.store.GetCredentials(slug)
+	if err != nil {
+		return err
+	}
+	for _, name := range svc.Referral.AccountFields {
+		key := collectors.AccountFieldKey(slug, name)
+		if key == "" || strings.TrimSpace(credentials[key]) == "" {
+			delete(inUse, slug)
+			return nil
+		}
+	}
+	return nil
 }
 
 // inUseSlugs is servicesInUse for AppState, sorted. A failed read leaves it
