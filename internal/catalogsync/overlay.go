@@ -6,20 +6,24 @@
 // truth and so that reviewing a sync commit shows what the web catalog actually
 // changed. Re-serialising the YAML would reflow every folded block and drop every
 // blank line, burying one real change in five hundred cosmetic ones. So the upstream
-// bytes are copied verbatim and the overlay is applied as two narrow, exactly
+// bytes are copied verbatim and the overlay is applied as three narrow, exactly
 // specified edits:
 //
 //   - an image pin replaces the single physical line that holds docker.image, whose
 //     position is found by parsing the YAML (never by pattern-matching the text);
-//   - an append adds a whole top-level block to the end of the file.
+//   - an append adds a whole top-level block to the end of the file;
+//   - a hold keeps one whole web file at a reviewed Desktop version while the web
+//     fix for it waits to merge, and stops the sync the moment the web file changes.
 //
-// Anything a future slice needs beyond those two should be a third named operation
+// Anything a future slice needs beyond those three should be a fourth named operation
 // with its own guard, not a general-purpose merge: a merge that can silently rewrite
 // any field is exactly how a vendored copy drifts without anyone noticing.
 package catalogsync
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -50,6 +54,31 @@ type Overlay struct {
 	// text appended to the vendored file. When the web catalog has no such file, the
 	// text is written on its own as a Desktop-only entry.
 	Appends map[string][]byte
+	// Holds maps a path in the web repository ("services/bandwidth/repocket.yml",
+	// "app/importers/sources.yml") to the version Desktop keeps instead of it.
+	Holds map[string]Hold
+}
+
+// Hold is one web file Desktop keeps at its own reviewed version, because the web
+// version is wrong and the web fix has not merged yet. It is the whole file, not a
+// patch: the held bytes are what Desktop ships.
+//
+// A hold is tied to the exact web file it answers. WebSHA256 is the sha256 of that
+// web file (LF line endings). When the web file changes, the sync stops instead of
+// guessing: either the web fix landed and the hold must go, or the web changed
+// something else and the held file must be rebuilt on top of it.
+type Hold struct {
+	WebSHA256 string `yaml:"web_sha256"`
+	// PR is the web pull request that carries the fix. When it merges, the hold goes.
+	PR string `yaml:"pr"`
+	// Why says what is wrong in the web file and how that was established.
+	Why string `yaml:"why"`
+	// Body is the held file, read from catalog-overlay/hold/<path>.
+	Body []byte `yaml:"-"`
+}
+
+type overlayHoldsFile struct {
+	Holds map[string]Hold `yaml:"holds"`
 }
 
 type overlayPinsFile struct {
@@ -59,7 +88,7 @@ type overlayPinsFile struct {
 // LoadOverlay reads catalog-overlay/ from disk. A missing directory is an empty
 // overlay, which is a legitimate state (no declared deltas), not an error.
 func LoadOverlay(dir string) (*Overlay, error) {
-	ov := &Overlay{ImagePins: map[string]ImagePin{}, Appends: map[string][]byte{}}
+	ov := &Overlay{ImagePins: map[string]ImagePin{}, Appends: map[string][]byte{}, Holds: map[string]Hold{}}
 
 	raw, err := os.ReadFile(filepath.Join(dir, "image-pins.yml"))
 	switch {
@@ -98,7 +127,103 @@ func LoadOverlay(dir string) (*Overlay, error) {
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
+	if err := loadHolds(dir, ov); err != nil {
+		return nil, err
+	}
 	return ov, nil
+}
+
+// loadHolds reads holds.yml and the held files under hold/. A declaration without
+// its file, or a file without its declaration, is refused: either one is a hold
+// that nobody can review.
+func loadHolds(dir string, ov *Overlay) error {
+	raw, err := os.ReadFile(filepath.Join(dir, "holds.yml"))
+	switch {
+	case err == nil:
+		var parsed overlayHoldsFile
+		if err := yaml.Unmarshal(raw, &parsed); err != nil {
+			return fmt.Errorf("parse %s/holds.yml: %w", dir, err)
+		}
+		for webPath, h := range parsed.Holds {
+			if len(h.WebSHA256) != sha256.Size*2 {
+				return fmt.Errorf("%s/holds.yml: %s needs web_sha256, the sha256 of the web file it holds back", dir, webPath)
+			}
+			body, err := os.ReadFile(filepath.Join(dir, "hold", filepath.FromSlash(webPath)))
+			if err != nil {
+				return fmt.Errorf("%s/holds.yml declares %s but its held file is unreadable: %w", dir, webPath, err)
+			}
+			h.Body = NormaliseEOL(body)
+			ov.Holds[webPath] = h
+		}
+	case os.IsNotExist(err):
+	default:
+		return err
+	}
+
+	holdRoot := filepath.Join(dir, "hold")
+	err = filepath.WalkDir(holdRoot, func(p string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil || d.IsDir() {
+			return walkErr
+		}
+		rel, err := filepath.Rel(holdRoot, p)
+		if err != nil {
+			return err
+		}
+		if _, ok := ov.Holds[filepath.ToSlash(rel)]; !ok {
+			return fmt.Errorf("%s holds %s but holds.yml does not declare it", holdRoot, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+// HoldSHA256 is the web_sha256 a hold records for a web file: the sha256 of its bytes
+// with CRLF turned into LF, as ApplyHolds compares it. An LF checkout and a CRLF
+// checkout of the same file give the same hash.
+func HoldSHA256(body []byte) string {
+	sum := sha256.Sum256(NormaliseEOL(body))
+	return hex.EncodeToString(sum[:])
+}
+
+// ApplyHolds swaps each held web file for Desktop's version, in place. web is keyed
+// by the path in the web repository. It fails, naming every hold at fault, when:
+//
+//   - the web file is gone: there is nothing left to hold back;
+//   - the web file is no longer the one the hold answers: the web fix may have
+//     landed, or the web changed something else that the held copy would hide;
+//   - the held file equals the web file: the hold does nothing and must go.
+func ApplyHolds(web map[string][]byte, holds map[string]Hold) error {
+	var problems []string
+	paths := make([]string, 0, len(holds))
+	for p := range holds {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	for _, p := range paths {
+		h := holds[p]
+		body, ok := web[p]
+		if !ok {
+			problems = append(problems, fmt.Sprintf("%s: held, but the web ref has no such file (or it is not vendored); drop the hold", p))
+			continue
+		}
+		body = NormaliseEOL(body)
+		if got := HoldSHA256(body); got != strings.ToLower(h.WebSHA256) {
+			problems = append(problems, fmt.Sprintf("%s: the web file changed since the hold (sha256 %s, hold answers %s). If %s merged, drop the hold; otherwise rebuild the held file on the new web file and update web_sha256", p, got, h.WebSHA256, h.PR))
+			continue
+		}
+		if bytes.Equal(body, h.Body) {
+			problems = append(problems, fmt.Sprintf("%s: the held file equals the web file; drop the hold", p))
+			continue
+		}
+		web[p] = h.Body
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("catalog-overlay holds disagree with the web repository:\n  %s", strings.Join(problems, "\n  "))
+	}
+	return nil
 }
 
 // Apply returns what the vendored services/ tree must contain: every upstream file

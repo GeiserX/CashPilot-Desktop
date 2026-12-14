@@ -67,8 +67,18 @@ func main() {
 	)
 	flag.StringVar(&procnetPath, "procnet", procnetPath, "where the Activity helper's script is vendored; empty skips it")
 	flag.StringVar(&sourcesPath, "sources", sourcesPath, "where the import mapping is vendored; empty skips it")
+	holdSHA := flag.String("hold-sha", "", "print the web_sha256 a hold records for this web file (CRLF read as LF) and exit")
 	flag.Parse()
 
+	if *holdSHA != "" {
+		body, err := os.ReadFile(*holdSHA)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "catalogsync: %v\n", err)
+			os.Exit(exitFailure)
+		}
+		fmt.Println(catalogsync.HoldSHA256(body))
+		return
+	}
 	if err := run(*src, *ref, *out, *overlay, *check); err != nil {
 		fmt.Fprintf(os.Stderr, "catalogsync: %v\n", err)
 		os.Exit(exitCodeFor(err))
@@ -165,6 +175,9 @@ func run(src, ref, out, overlayDir string, check bool) error {
 	if err != nil {
 		return err
 	}
+	if err := applyHolds(upstream, extra, vendor, overlay.Holds); err != nil {
+		return err
+	}
 
 	want, err := catalogsync.Apply(upstream, overlay)
 	if err != nil {
@@ -188,8 +201,8 @@ func run(src, ref, out, overlayDir string, check bool) error {
 				return err
 			}
 		}
-		fmt.Printf("catalogsync: %s -> %s (%d files, %d overlay pins, %d overlay appends)\n",
-			origin, out, len(want), len(overlay.ImagePins), len(overlay.Appends))
+		fmt.Printf("catalogsync: %s -> %s (%d files, %d overlay pins, %d overlay appends, %d overlay holds)\n",
+			origin, out, len(want), len(overlay.ImagePins), len(overlay.Appends), len(overlay.Holds))
 		return nil
 	}
 
@@ -222,6 +235,46 @@ func run(src, ref, out, overlayDir string, check bool) error {
 	b.WriteString("web catalog, review the diff, and commit it. If a difference is deliberate,\n")
 	b.WriteString("declare it in catalog-overlay/ instead of editing services/ by hand.")
 	return &driftError{detail: b.String()}
+}
+
+// applyHolds swaps the held web files, catalog entries and vendored singles alike,
+// for Desktop's versions before anything else reads them. A hold is keyed by its
+// path in the web repository, so the catalog's entries are seen under services/.
+func applyHolds(upstream, extra map[string][]byte, vendor []single, holds map[string]catalogsync.Hold) error {
+	// A single turned off with an empty path (-sources "", -procnet "") is not
+	// vendored, so its hold has nothing to answer; leave it out. An enabled single
+	// whose web file is missing still reaches ApplyHolds and is refused.
+	for _, f := range singles() {
+		if _, held := holds[f.web]; held && f.local == "" {
+			kept := make(map[string]catalogsync.Hold, len(holds))
+			for p, h := range holds {
+				if p != f.web {
+					kept[p] = h
+				}
+			}
+			holds = kept
+		}
+	}
+	if len(holds) == 0 {
+		return nil
+	}
+	web := map[string][]byte{}
+	for rel, body := range upstream {
+		web["services/"+rel] = body
+	}
+	for _, f := range vendor {
+		web[f.web] = extra[f.web]
+	}
+	if err := catalogsync.ApplyHolds(web, holds); err != nil {
+		return err
+	}
+	for rel := range upstream {
+		upstream[rel] = web["services/"+rel]
+	}
+	for _, f := range vendor {
+		extra[f.web] = web[f.web]
+	}
+	return nil
 }
 
 // readDir reads every .yml file under root into a map keyed by slash-separated path
