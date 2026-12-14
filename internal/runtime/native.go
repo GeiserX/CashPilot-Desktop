@@ -749,6 +749,14 @@ func (p *NativeProcessProvider) respawnHeld(h slughold.HeldSlug, mp *managedProc
 	if !ok || e.Desired == "stopped" || identityOf(e) != mp.recordedIdentity() {
 		return false, nil
 	}
+	// With no creation time on record (sampling it failed), the pid alone is
+	// all there is. mp's own child has exited, so a live process under that
+	// pid is someone else's, and an unknown time never vouches for it.
+	if e.CreateTime == 0 && e.PID > 0 {
+		if _, _, alive := p.statFn(e.PID); alive {
+			return false, nil
+		}
+	}
 	if err := p.startOnce(mp); err != nil {
 		return false, err
 	}

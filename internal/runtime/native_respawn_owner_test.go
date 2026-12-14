@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
 	"testing"
@@ -232,4 +233,57 @@ func TestARedeployWhoseRegistryWriteFailedIsStillRespawned(t *testing.T) {
 			t.Fatal("the supervisor never respawned its child")
 		}
 	}
+}
+
+// The supervisor's child had a pid but no creation time on record (sampling
+// it failed). It died, and the OS gave its pid to another live process. An
+// unknown creation time matches nothing: the supervisor starts no second
+// copy beside a process it cannot tell apart from its own.
+func TestAnUnknownCreationTimeDoesNotVouchForAReusedPid(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("the child is killed by Unix signal")
+	}
+	p := NewNativeProcessProvider(t.TempDir())
+	p.backoffMin = 10 * time.Millisecond
+	p.backoffMax = 40 * time.Millisecond
+	p.stopTimeout = 3 * time.Second
+	p.SetSlugLocks(slughold.New(filepath.Join(t.TempDir(), "locks")))
+	supervised, pid := supervisedEarner(t, p, "held")
+	t.Cleanup(func() { _ = p.Remove(context.Background(), slughold.MintForTest("held"), "held", RemoveOptions{}) })
+
+	// Another live process, standing in for the one the OS gave the pid to.
+	other := exec.Command("sleep", "60")
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = other.Process.Kill(); _ = other.Wait() })
+	reused := other.Process.Pid
+
+	_, release, err := p.slugs.get().Lock(context.Background(), "held")
+	if err != nil {
+		t.Fatal(err)
+	}
+	proc, err := os.FindProcess(pid)
+	if err != nil {
+		release()
+		t.Fatal(err)
+	}
+	_ = proc.Kill()
+	if !waitFor(t, 5*time.Second, func() bool { return !p.procAlive(supervised) }) {
+		release()
+		t.Fatal("the killed child still runs")
+	}
+	// The record and the registry as a failed sampling leaves them, under the
+	// pid the other process holds now.
+	supervised.setRecorded(procIdentity{pid: reused})
+	if err := p.mutateRegistry(func(reg *nativeRegistry) {
+		e := reg.Entries["held"]
+		e.PID, e.CreateTime, e.Desired = reused, 0, "running"
+	}); err != nil {
+		release()
+		t.Fatal(err)
+	}
+	release()
+
+	waitSupervisorEnd(t, supervised, "its pid went to another live process")
 }
