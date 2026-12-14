@@ -189,6 +189,25 @@ func (m *Manager) startCopy(ctx context.Context, h HeldSlug, slug string, n int)
 	return nil
 }
 
+// RestartCopy stops copy n of slug and starts it again under one hold of the
+// service's lock. A stop from another process waits until the copy is up
+// again and then stops it, so a restart never undoes a stop that came
+// between its two steps.
+func (m *Manager) RestartCopy(ctx context.Context, slug string, n int) error {
+	if _, err := m.copier(slug, n); err != nil {
+		return err
+	}
+	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
+	if err := m.stopCopy(ctx, h, slug, n); err != nil {
+		return err
+	}
+	return m.startCopy(ctx, h, slug, n)
+}
+
 func (m *Manager) LogsCopy(ctx context.Context, slug string, n, lines int) (string, error) {
 	copier, err := m.copier(slug, n)
 	if err != nil {
