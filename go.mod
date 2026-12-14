@@ -8,8 +8,8 @@ require (
 	github.com/containerd/errdefs v1.0.0
 	github.com/docker/go-connections v0.8.2
 	github.com/google/uuid v1.6.0
-	github.com/moby/moby/api v1.57.0
-	github.com/moby/moby/client v0.6.3
+	github.com/moby/moby/api v1.57.1
+	github.com/moby/moby/client v0.6.4
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/wailsapp/wails/v2 v2.17.1
 	github.com/yusufpapurcu/wmi v1.2.4
