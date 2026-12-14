@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hmac"
@@ -19,6 +20,7 @@ import (
 	mrand "math/rand/v2"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/config"
@@ -32,6 +34,18 @@ type Store struct {
 	accountKey []byte
 	// dir is the data folder the store was opened in (Dir).
 	dir string
+
+	purgeRunMu       sync.Mutex
+	purgeMu          sync.Mutex
+	purgeDone        chan struct{}
+	retentionWarning string
+
+	// Test-only overrides (zero values use production defaults).
+	purgeBudget          time.Duration
+	writeRetryBudget     time.Duration
+	purgeNow             func() time.Time
+	purgeAfterDeleteHook func(ctx context.Context, conn *sql.Conn, deletedIDs *[]int64) error
+	scrubAfterReadHook   func()
 }
 
 type Deployment struct {
@@ -142,16 +156,17 @@ type FleetDevice struct {
 // and never get in, however long the timeout. That is what the Windows CI runner
 // did: 400 writes took 41 s and two of them timed out behind the other writer.
 //
-// So the driver's wait is kept short (busyTimeoutDSN) and the store retries the
+// So the driver's wait is kept short (sqliteDSN) and the store retries the
 // whole statement itself with a random pause between attempts (execWrite). Every
 // attempt restarts SQLite's dense early polls at a new phase, which is what
 // breaks the lock-step; the total wait stays bounded by writeRetryBudget so a
 // truly stuck database still surfaces as an error instead of a hang.
 //
-// The timeout goes in the connection string rather than in a PRAGMA statement
-// because the pool may replace a broken connection at any time, and the
-// replacement has to come back with the timeout already on it.
-const busyTimeoutDSN = "?_pragma=busy_timeout(250)"
+// The pragmas go in the connection string rather than in PRAGMA statements
+// because the pool opens multiple connections (so reads do not block behind a
+// write transaction or retention purge) and may replace a broken connection at
+// any time; busy_timeout is first so journal_mode(WAL) inherits it on open.
+const sqliteDSN = "?_pragma=busy_timeout(250)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)"
 
 // writeRetryBudget bounds how long execWrite keeps retrying a busy database. A
 // write takes about a millisecond, so this is never reached unless another copy
@@ -163,10 +178,10 @@ const writeRetryBudget = 30 * time.Second
 const writeRetryPause = 50 * time.Millisecond
 
 // execWrite runs a statement that takes the write lock, retrying while SQLite
-// reports the database busy. See busyTimeoutDSN for why the retry lives here.
+// reports the database busy. See sqliteDSN for why the retry lives here.
 func (s *Store) execWrite(query string, args ...any) (sql.Result, error) {
 	var res sql.Result
-	err := retryBusy(func() error {
+	err := s.retryBusy(func() error {
 		var err error
 		res, err = s.db.Exec(query, args...)
 		return err
@@ -178,18 +193,50 @@ func (s *Store) execWrite(query string, args ...any) (sql.Result, error) {
 // (INSERT ... RETURNING). It scans into dest under the same retry, so a fresh
 // fleet device cannot be lost to a busy lock any more than an earnings row can.
 func (s *Store) scanWrite(query string, args []any, dest ...any) error {
-	return retryBusy(func() error {
+	return s.retryBusy(func() error {
 		return s.db.QueryRow(query, args...).Scan(dest...)
+	})
+}
+
+// writeTx runs fn inside one SQLite transaction, retrying on SQLITE_BUSY and
+// waiting on any active retention purge via retryBusy. Because s.db.Begin uses
+// a deferred BEGIN, read-then-write callers rely on retryBusy retrying
+// SQLITE_BUSY_SNAPSHOT (517, primary code 5) when another writer commits first.
+func (s *Store) writeTx(fn func(*sql.Tx) error) error {
+	return s.retryBusy(func() error {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if err := fn(tx); err != nil {
+			return err
+		}
+		return tx.Commit()
 	})
 }
 
 // retryBusy runs op until it returns anything other than SQLITE_BUSY or the
 // retry budget is spent, pausing a random slice of writeRetryPause in between.
-func retryBusy(op func() error) error {
-	deadline := time.Now().Add(writeRetryBudget)
+// Writers wait on an active retention purge gate before starting (and when
+// retried on SQLITE_BUSY during a purge) so they wait instead of failing.
+func (s *Store) retryBusy(op func() error) error {
+	budget := s.writeRetryBudget
+	if budget <= 0 {
+		budget = writeRetryBudget
+	}
+	s.waitPurge()
+	deadline := time.Now().Add(budget)
 	for {
 		err := op()
-		if !isBusy(err) || time.Now().After(deadline) {
+		if !isBusy(err) {
+			return err
+		}
+		if s.waitPurge() {
+			deadline = time.Now().Add(budget)
+			continue
+		}
+		if time.Now().After(deadline) {
 			return err
 		}
 		time.Sleep(time.Duration(mrand.Int64N(int64(writeRetryPause))))
@@ -210,11 +257,10 @@ func Open(dataDir string) (*Store, error) {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", filepath.Join(dataDir, "cashpilot-desktop.db")+busyTimeoutDSN)
+	db, err := sql.Open("sqlite", filepath.Join(dataDir, "cashpilot-desktop.db")+sqliteDSN)
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(1)
 
 	key, err := config.MasterKey(filepath.Dir(dataDir))
 	if err != nil {
@@ -249,30 +295,24 @@ func (s *Store) Close() error {
 }
 
 func (s *Store) SaveCredentials(slug string, values map[string]string) error {
-	raw, err := json.Marshal(values)
-	if err != nil {
-		return err
-	}
-	encrypted, err := s.encrypt(raw)
-	if err != nil {
-		return err
-	}
-	return s.writeCredentials(slug, values, encrypted)
+	return s.SaveCredentialsKeeping(slug, values, "")
+}
+
+// SaveCredentialsKeeping stores values for slug. When keepKey is non-empty and
+// the previously stored blob still holds a non-empty value for keepKey, it is
+// carried over inside the same write transaction so a concurrent ScrubCredential
+// cannot have its scrubbed key restored by a stale pre-transaction read.
+func (s *Store) SaveCredentialsKeeping(slug string, values map[string]string, keepKey string) error {
+	return s.writeCredentials(slug, values, keepKey, false)
 }
 
 // DeleteCredentials removes what is stored for slug. Nothing stored is not an error.
 func (s *Store) DeleteCredentials(slug string) error {
-	return s.writeCredentials(slug, nil, "")
+	return s.writeCredentials(slug, nil, "", true)
 }
 
-func (s *Store) writeCredentials(slug string, values map[string]string, encrypted string) error {
-	return retryBusy(func() error {
-		tx, err := s.db.Begin()
-		if err != nil {
-			return err
-		}
-		defer func() { _ = tx.Rollback() }()
-
+func (s *Store) writeCredentials(slug string, values map[string]string, keepKey string, del bool) error {
+	return s.writeTx(func(tx *sql.Tx) error {
 		var previous string
 		if err := tx.QueryRow(`
 			SELECT COALESCE((SELECT value FROM credentials WHERE slug = ?), '')
@@ -284,9 +324,24 @@ func (s *Store) writeCredentials(slug string, values map[string]string, encrypte
 		if previous != "" {
 			current, readErr = s.decodeCredentials(previous)
 		}
-		if encrypted == "" {
+		toStore := values
+		if !del && keepKey != "" && readErr == nil && current[keepKey] != "" {
+			toStore = make(map[string]string, len(values)+1)
+			maps.Copy(toStore, values)
+			toStore[keepKey] = current[keepKey]
+		}
+		var err error
+		if del {
 			_, err = tx.Exec(`DELETE FROM credentials WHERE slug = ?`, slug)
 		} else {
+			raw, merr := json.Marshal(toStore)
+			if merr != nil {
+				return merr
+			}
+			encrypted, eerr := s.encrypt(raw)
+			if eerr != nil {
+				return eerr
+			}
 			_, err = tx.Exec(`
 				INSERT INTO credentials(slug, value, updated_at)
 				VALUES(?, ?, datetime('now'))
@@ -298,7 +353,7 @@ func (s *Store) writeCredentials(slug string, values map[string]string, encrypte
 		}
 		// Keep pre-change readings in history without using their currency for
 		// new cash-outs. IDs also distinguish changes within the same second.
-		if readErr != nil || !maps.Equal(current, values) {
+		if readErr != nil || !maps.Equal(current, toStore) {
 			if _, err := tx.Exec(`
 				INSERT INTO earnings_currency_cutoffs(platform, after_id)
 				SELECT ?, COALESCE(MAX(id), 0) FROM earnings WHERE platform = ?
@@ -307,7 +362,7 @@ func (s *Store) writeCredentials(slug string, values map[string]string, encrypte
 				return err
 			}
 		}
-		return tx.Commit()
+		return nil
 	})
 }
 
@@ -523,12 +578,8 @@ func (s *Store) DeleteDeployment(slug string) error {
 // lands right after the delete keeps no removal mark.
 func (s *Store) RemoveDeploymentGeneration(slug, gen string) (bool, error) {
 	var deleted bool
-	err := retryBusy(func() error {
-		tx, err := s.db.Begin()
-		if err != nil {
-			return err
-		}
-		defer func() { _ = tx.Rollback() }()
+	err := s.writeTx(func(tx *sql.Tx) error {
+		deleted = false
 		res, err := tx.Exec(`DELETE FROM deployments WHERE slug = ? AND generation = ?`, slug, gen)
 		if err != nil {
 			return err
@@ -542,9 +593,6 @@ func (s *Store) RemoveDeploymentGeneration(slug, gen string) (bool, error) {
 				SELECT ?, datetime('now') WHERE NOT EXISTS (SELECT 1 FROM deployments WHERE slug = ?)`, slug, slug); err != nil {
 				return err
 			}
-		}
-		if err := tx.Commit(); err != nil {
-			return err
 		}
 		deleted = n > 0
 		return nil
@@ -627,33 +675,27 @@ func (s *Store) SaveEarnings(record EarningsRecord) (EarningsRecord, error) {
 func (s *Store) SaveEarningsIfCredentialsMatch(record EarningsRecord, selector string, matches func(map[string]string) bool) (EarningsRecord, bool, error) {
 	var saved EarningsRecord
 	matched := false
-	err := retryBusy(func() error {
-		tx, err := s.db.Begin()
-		if err != nil {
-			return err
-		}
-		defer func() { _ = tx.Rollback() }()
-
+	err := s.writeTx(func(tx *sql.Tx) error {
+		matched = false
 		if matches != nil {
 			current, err := s.getCredentials(record.Platform, tx.QueryRow)
 			if err != nil || !matches(current) {
 				return err
 			}
 		}
-		if record.Error == "" {
+		rec := record
+		if rec.Error == "" {
 			if selector == "" {
 				return errors.New("missing account selector for successful balance")
 			}
-			record.AccountID, err = s.accountID(tx, record.Platform, selector)
+			var err error
+			rec.AccountID, err = s.accountID(tx, rec.Platform, selector)
 			if err != nil {
 				return err
 			}
 		}
-		result, err := saveEarnings(record, tx.Exec)
+		result, err := saveEarnings(rec, tx.Exec)
 		if err != nil {
-			return err
-		}
-		if err := tx.Commit(); err != nil {
 			return err
 		}
 		saved, matched = result, true
@@ -772,7 +814,14 @@ func (s *Store) LatestBalanceCurrency(platform string, pool bool, poolAddressHas
 // because 'Z' > '.'), so the monotonic AUTOINCREMENT id is the deterministic
 // "last written wins" key.
 func (s *Store) ListDailyBalances(daysBack int) []DailyBalance {
-	out, err := s.readDailyBalances(daysBack, false)
+	return s.ListDailyBalancesAt(daysBack, time.Now().UTC())
+}
+
+// ListDailyBalancesAt is ListDailyBalances with the reporting cutoff derived
+// from now (UTC) rather than SQLite's date('now'), so callers that pin a
+// reporting clock read the exact same window across UTC midnight.
+func (s *Store) ListDailyBalancesAt(daysBack int, now time.Time) []DailyBalance {
+	out, err := s.readDailyBalances(daysBack, now, false)
 	if err != nil {
 		return nil
 	}
@@ -783,7 +832,7 @@ func (s *Store) ListDailyBalances(daysBack int) []DailyBalance {
 // read for no earnings history: it returns the error of the query, of any row, and
 // of the read.
 func (s *Store) DailyBalances(daysBack int) ([]DailyBalance, error) {
-	return s.readDailyBalances(daysBack, true)
+	return s.readDailyBalances(daysBack, time.Now().UTC(), true)
 }
 
 // ListLatestAccountBalances returns each account's latest successful reading,
@@ -813,12 +862,19 @@ func (s *Store) ListLatestAccountBalances() []DailyBalance {
 // ListPoolBalances keeps each successful reading so an opening balance and
 // later earnings on the same UTC day stay in the correct address period.
 func (s *Store) ListPoolBalances(slug string, daysBack int) []DailyBalance {
+	return s.ListPoolBalancesAt(slug, daysBack, time.Now().UTC())
+}
+
+// ListPoolBalancesAt is ListPoolBalances with the reporting cutoff derived
+// from now (UTC) rather than SQLite's date('now').
+func (s *Store) ListPoolBalancesAt(slug string, daysBack int, now time.Time) []DailyBalance {
+	since := now.UTC().AddDate(0, 0, -daysBack).Format("2006-01-02")
 	rows, err := s.db.Query(`
 		SELECT platform, currency, date(created_at) AS day, balance, pool_address_hash, fx_rate_usd, account_id
 		FROM earnings
-		WHERE platform = ? AND error = '' AND date(created_at) >= date('now', ?)
+		WHERE platform = ? AND error = '' AND date(created_at) >= ?
 		ORDER BY day, id
-	`, slug, fmt.Sprintf("-%d days", daysBack))
+	`, slug, since)
 	if err != nil {
 		return nil
 	}
@@ -853,20 +909,21 @@ func (s *Store) ListIncomeDailyReadings(end string) ([]DailyBalance, error) {
 	return scanBalances(rows, true)
 }
 
-func (s *Store) readDailyBalances(daysBack int, strict bool) ([]DailyBalance, error) {
+func (s *Store) readDailyBalances(daysBack int, now time.Time, strict bool) ([]DailyBalance, error) {
+	since := now.UTC().AddDate(0, 0, -daysBack).Format("2006-01-02")
 	rows, err := s.db.Query(`
 		SELECT e.platform, e.currency, date(e.created_at) AS day, e.balance, e.pool_address_hash, e.fx_rate_usd, e.account_id
 		FROM earnings e
 		JOIN (
 			SELECT platform, date(created_at) AS day, MAX(id) AS mx
 			FROM earnings
-			WHERE error = '' AND date(created_at) >= date('now', ?)
+			WHERE error = '' AND date(created_at) >= ?
 			GROUP BY platform, date(created_at), account_id
 		) latest
 			ON e.id = latest.mx
 		WHERE e.error = ''
 		ORDER BY day, e.platform, e.id
-	`, fmt.Sprintf("-%d days", daysBack))
+	`, since)
 	if err != nil {
 		return nil, err
 	}
@@ -928,7 +985,7 @@ func (s *Store) HealthScores(days int) map[string]HealthScore {
 			SUM(CASE WHEN event = 'health_up' THEN 1 ELSE 0 END) AS ups,
 			SUM(CASE WHEN event = 'health_down' THEN 1 ELSE 0 END) AS downs
 		FROM runtime_events
-		WHERE created_at >= datetime('now', ?)
+		WHERE strftime('%Y-%m-%dT%H:%M:%f', created_at) >= strftime('%Y-%m-%dT%H:%M:%f', datetime('now', ?))
 		GROUP BY slug
 	`, fmt.Sprintf("-%d days", days))
 	if err != nil {
@@ -989,48 +1046,6 @@ func clampScore(v int) int {
 // deliberately uses the full-precision percentage, not this rounded value.
 func round1(v float64) float64 {
 	return math.Round(v*10) / 10
-}
-
-// PurgeOldData deletes earnings and runtime_events rows older than the cutoff,
-// but NEVER the most-recent earnings row per platform and account (so ListLatestEarnings and
-// the dashboard breakdown keep working for a service that hasn't updated in a
-// long time). Returns the number of rows deleted. A retentionDays <= 0 is a no-op
-// (retention disabled).
-func (s *Store) PurgeOldData(retentionDays int) (int64, error) {
-	if retentionDays <= 0 {
-		return 0, nil
-	}
-	// created_at is stored as RFC3339Nano (see SaveEarnings); format the cutoff the
-	// same way so the string comparison below is apples-to-apples.
-	cutoff := time.Now().UTC().AddDate(0, 0, -retentionDays).Format(time.RFC3339Nano)
-
-	// Keep the most-recent row per platform and account regardless of age: a
-	// service, or an account the owner switched away from, that has not reported
-	// in longer than the retention window must keep its last-known balance for
-	// ListLatestEarnings, the dashboard breakdown and the account references.
-	earningsRes, err := s.execWrite(`
-		DELETE FROM earnings
-		WHERE created_at < ? AND id NOT IN (SELECT MAX(id) FROM earnings GROUP BY platform, account_id)
-	`, cutoff)
-	if err != nil {
-		return 0, err
-	}
-	deleted, _ := earningsRes.RowsAffected()
-
-	// runtime_events.created_at is written as datetime('now') ("YYYY-MM-DD HH:MM:SS",
-	// UTC) — NOT the RFC3339Nano the earnings cutoff above uses — so its cutoff must be
-	// computed with SQLite datetime() in that same format (mirroring HealthScores).
-	// Comparing it against the RFC3339Nano `cutoff` mis-sorts same-day rows (a space
-	// sorts below the 'T' separator), purging up to ~a day of in-window events early.
-	eventsRes, err := s.execWrite(
-		`DELETE FROM runtime_events WHERE created_at < datetime('now', ?)`,
-		fmt.Sprintf("-%d days", retentionDays),
-	)
-	if err != nil {
-		return deleted, err
-	}
-	events, _ := eventsRes.RowsAffected()
-	return deleted + events, nil
 }
 
 func (s *Store) UpsertFleetDevice(device FleetDevice) (FleetDevice, error) {
@@ -1255,11 +1270,10 @@ func (s *Store) DeleteFleetDevice(id int64) error {
 // grace), and one already "offline" whose last_seen is older than reapAfter is deleted
 // (the ~1h reap). It returns how many rows were offlined and how many were reaped.
 //
-// last_seen is written by UpsertFleetHeartbeat / fleet_server as an RFC3339 timestamp
-// WITHOUT a fractional part, so it is fixed-length and UTC; formatting the cutoffs the
-// same way makes the lexicographic string comparison a correct chronological order. A
-// non-timestamp placeholder such as AddFleetDevice's "not connected yet" sorts above
-// any real cutoff, so a never-connected device is never swept.
+// last_seen is compared in fixed-width UTC via strftime('%Y-%m-%dT%H:%M:%f', ...),
+// so RFC3339, RFC3339Nano, and offset timestamps order chronologically. A
+// non-timestamp placeholder such as AddFleetDevice's "not connected yet" yields
+// NULL from strftime and never matches, so a never-connected device is never swept.
 //
 // mobileOfflineAfter applies to kind "mobile": a phone reports from Android's
 // WorkManager, whose shortest period is 15 minutes, so the workers' grace would
@@ -1270,24 +1284,31 @@ func (s *Store) SweepStaleFleetDevices(offlineAfter, mobileOfflineAfter, reapAft
 	mobileCutoff := now.Add(-mobileOfflineAfter).Format(time.RFC3339)
 	reapCutoff := now.Add(-reapAfter).Format(time.RFC3339)
 
-	offRes, err := s.execWrite(`
-		UPDATE fleet_devices SET status = 'offline', updated_at = datetime('now')
-		WHERE status != 'offline'
-		  AND ((kind = 'mobile' AND last_seen < ?) OR (kind != 'mobile' AND last_seen < ?))
-	`, mobileCutoff, offlineCutoff)
-	if err != nil {
-		return 0, 0, err
-	}
-	offlined, _ = offRes.RowsAffected()
+	err = s.writeTx(func(tx *sql.Tx) error {
+		offlined, reaped = 0, 0
+		offRes, err := tx.Exec(`
+			UPDATE fleet_devices SET status = 'offline', updated_at = datetime('now')
+			WHERE status != 'offline'
+			  AND ((kind = 'mobile' AND strftime('%Y-%m-%dT%H:%M:%f', last_seen) < strftime('%Y-%m-%dT%H:%M:%f', ?))
+			    OR (kind != 'mobile' AND strftime('%Y-%m-%dT%H:%M:%f', last_seen) < strftime('%Y-%m-%dT%H:%M:%f', ?)))
+		`, mobileCutoff, offlineCutoff)
+		if err != nil {
+			return err
+		}
+		offlined, _ = offRes.RowsAffected()
 
-	reapRes, err := s.execWrite(`
-		DELETE FROM fleet_devices WHERE status = 'offline' AND last_seen < ?
-	`, reapCutoff)
-	if err != nil {
-		return offlined, 0, err
-	}
-	reaped, _ = reapRes.RowsAffected()
-	return offlined, reaped, nil
+		reapRes, err := tx.Exec(`
+			DELETE FROM fleet_devices
+			WHERE status = 'offline'
+			  AND strftime('%Y-%m-%dT%H:%M:%f', last_seen) < strftime('%Y-%m-%dT%H:%M:%f', ?)
+		`, reapCutoff)
+		if err != nil {
+			return err
+		}
+		reaped, _ = reapRes.RowsAffected()
+		return nil
+	})
+	return offlined, reaped, err
 }
 
 // EffectiveFleetStatus returns the status a fleet device should DISPLAY given how long
@@ -1327,7 +1348,6 @@ func scanDeployment(row scanner) (Deployment, error) {
 func (s *Store) migrate() error {
 	_, err := s.execWrite(`
 		PRAGMA journal_mode=WAL;
-		PRAGMA foreign_keys=ON;
 		CREATE TABLE IF NOT EXISTS credentials (
 			slug TEXT PRIMARY KEY,
 			value TEXT NOT NULL,
@@ -1417,7 +1437,7 @@ func (s *Store) migrate() error {
 		WHERE id NOT IN (
 			SELECT id FROM (
 				SELECT id, ROW_NUMBER() OVER (
-					PARTITION BY kind, name ORDER BY last_seen DESC, id DESC
+					PARTITION BY kind, name ORDER BY strftime('%Y-%m-%dT%H:%M:%f', last_seen) DESC, id DESC
 				) AS rn
 				FROM fleet_devices
 			) WHERE rn = 1
