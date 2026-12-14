@@ -15,7 +15,7 @@ referral:
   signup_url: "https://dashboard.honeygain.com/ref/SERGIB4014"
   code: "SERGIB4014"
   bonus:
-    referrer: "30% in Honeygain mode"
+    referrer: "Up to 25% in Honeygain mode"
     referee: "$3 sign-up bonus with this link"
 
 docker:
@@ -69,12 +69,7 @@ requirements:
     source: "https://support.honeygain.com/hc/en-us/articles/30688484350492-Does-Honeygain-work-with-VPNs"
 
 payment:
-  # Honeygain mode pays PayPal through Tipalti; JumpTask mode pays gift cards
-  # through GIFQ. No crypto: JumpTask turned its JMPT token into fixed-rate
-  # credits on 2026-08-10. Source:
-  # https://support.honeygain.com/hc/en-us/articles/30688374419228-What-are-the-payout-methods
-  # (checked 2026-12-09).
-  methods: [paypal, giftcard]
+  methods: [paypal, crypto]
   minimum_payout: "$20"
   currency: USD
   frequency: "On request"
