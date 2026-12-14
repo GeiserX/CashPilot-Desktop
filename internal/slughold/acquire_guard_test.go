@@ -68,12 +68,11 @@ func (sc *scanner) bareLocks(t *testing.T, path string, files []*ast.File, cgo b
 	}
 	var typeErrs []error
 	conf := types.Config{Importer: sc.imports, FakeImportC: cgo, Error: func(err error) { typeErrs = append(typeErrs, err) }}
-	pkg, err := conf.Check(path, sc.fset, files, info)
+	_, err := conf.Check(path, sc.fset, files, info)
 	if err != nil && !cgo {
 		t.Fatalf("%s does not type-check: %v", path, typeErrs[0])
 	}
 	found := map[string][]string{}
-	held := heldType(pkg)
 	// bare is whether callee takes a lock with no deadline: one of bareLock, or
 	// a method of an interface that answers as the bare forms do, a token (or
 	// tokens) first, which hides a Locker behind dispatch.
@@ -82,14 +81,14 @@ func (sc *scanner) bareLocks(t *testing.T, path string, files []*ast.File, cgo b
 			return true
 		}
 		sig, _ := callee.Type().(*types.Signature)
-		if held == nil || sig == nil || sig.Recv() == nil || !types.IsInterface(sig.Recv().Type()) || sig.Results().Len() == 0 {
+		if sig == nil || sig.Recv() == nil || !types.IsInterface(sig.Recv().Type()) || sig.Results().Len() == 0 {
 			return false
 		}
 		first := sig.Results().At(0).Type()
 		if m, ok := first.(*types.Map); ok {
 			first = m.Elem()
 		}
-		return types.Identical(first, held)
+		return isHeldSlug(first)
 	}
 	refs := func(encl string, n ast.Node) {
 		// Every reference counts: a call, a method value or a method expression.
@@ -256,5 +255,47 @@ func bounded(ctx context.Context) {
 	}
 	if len(found) != len(want) {
 		t.Errorf("the scan found bare locks in %d functions, want %d: %v", len(found), len(want), found)
+	}
+}
+
+// TestTheLockScanFindsALockThroughAnotherPackage plants a lock behind an
+// interface that one package exports, and a caller in a second package that
+// never imports slughold: the scan must still find the bare lock.
+func TestTheLockScanFindsALockThroughAnotherPackage(t *testing.T) {
+	const lib = `package plantedlib
+
+import "github.com/GeiserX/CashPilot-Desktop/internal/slughold"
+
+type ExportedLocker interface {
+	TryLock(slug string) (slughold.HeldSlug, func(), error)
+}
+
+type Token = slughold.HeldSlug
+
+type AliasLocker interface {
+	TryLock(slug string) (Token, func(), error)
+}
+`
+	const src = `package plantedcross
+
+import "example.com/plantedlib"
+
+func viaOtherPackage(x plantedlib.ExportedLocker) { _, release, _ := x.TryLock("a"); release() }
+
+func viaOtherAlias(x plantedlib.AliasLocker) { _, release, _ := x.TryLock("a"); release() }
+`
+	sc := newScanner(t, "").planted(t, "example.com/plantedlib", lib)
+	f, err := parser.ParseFile(sc.fset, "plantedcross.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := sc.bareLocks(t, "example.com/plantedcross", []*ast.File{f}, false)
+	for _, w := range []string{"example.com/plantedcross.viaOtherPackage", "example.com/plantedcross.viaOtherAlias"} {
+		if len(found[w]) != 1 {
+			t.Errorf("the scan found %d bare locks in %s, want 1: %v", len(found[w]), w, found)
+		}
+	}
+	if len(found) != 2 {
+		t.Errorf("the scan found bare locks in %d functions, want 2: %v", len(found), found)
 	}
 }
