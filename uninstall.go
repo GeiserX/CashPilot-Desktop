@@ -134,13 +134,19 @@ func runUninstall(ctx context.Context, s uninstallSteps, removeEarners, deleteDa
 		say(i18n.T("go.app.uninstall.containersKept"))
 	}
 
+	// nativeLeft is set when a native earner could not be removed, for example
+	// because the app still held its lock. Its files, its registry entry and the
+	// name of its firewall rule live in the data folder, so the folder stays for a
+	// later run to finish the removal.
+	var nativeLeft error
 	if removeEarners || deleteData {
 		names, err := s.removeNative(ctx)
 		if len(names) > 0 {
 			say(i18n.T("go.app.uninstall.nativeRemoved", "n", len(names), "names", strings.Join(names, ", ")))
 		}
 		if err != nil {
-			fail(i18n.T("go.app.uninstall.nativeFailed", "error", err))
+			nativeLeft = errors.New(i18n.T("go.app.uninstall.nativeFailed", "error", err))
+			fail(nativeLeft.Error())
 		}
 	}
 
@@ -150,7 +156,10 @@ func runUninstall(ctx context.Context, s uninstallSteps, removeEarners, deleteDa
 		} else {
 			say(i18n.T("go.app.uninstall.secretsRemoved"))
 		}
-		if err := safeDataDir(s.appDir); err != nil {
+		if nativeLeft != nil {
+			fail(i18n.T("go.app.uninstall.dataRefused", "error", nativeLeft))
+			say(i18n.T("go.app.uninstall.dataKept", "path", s.appDir))
+		} else if err := safeDataDir(s.appDir); err != nil {
 			fail(i18n.T("go.app.uninstall.dataRefused", "error", err))
 		} else if err := s.removeAll(s.appDir); err != nil {
 			fail(i18n.T("go.app.uninstall.dataFailed", "path", s.appDir, "error", err))

@@ -116,9 +116,32 @@ func TestUninstallRunsEveryStepWhenOneFails(t *testing.T) {
 		if !strings.Contains(out.String(), "FAILED:") {
 			t.Errorf("%s failing: no FAILED line:\n%s", broken, out.String())
 		}
-		last := f.calls[len(f.calls)-1]
-		if last != "data" {
+		last, want := f.calls[len(f.calls)-1], "data"
+		if broken == "native" {
+			// The data folder holds what a later run needs to finish the removal.
+			want = "secrets"
+		}
+		if last != want {
 			t.Errorf("%s failing: the cleanup stopped at %s; steps %v", broken, last, f.calls)
+		}
+	}
+}
+
+// A native earner the cleanup could not remove keeps the data folder: its files,
+// its registry entry and its firewall rule's name are in it, and a later run
+// needs them to finish. The keys still go.
+func TestUninstallKeepsTheDataFolderWhenANativeEarnerStays(t *testing.T) {
+	f := &uninstallFake{failStep: "native"}
+	var out bytes.Buffer
+	if code := runUninstall(context.Background(), f.steps(t, &out), false, true); code != 1 {
+		t.Fatalf("exit %d, want 1; output:\n%s", code, out.String())
+	}
+	if got, want := strings.Join(f.calls, ","), "helper-stop,helper-status,runonce,native,secrets"; got != want {
+		t.Fatalf("steps %s, want %s", got, want)
+	}
+	for _, line := range []string{"did not delete the data folder", "native broke", "Kept your data in"} {
+		if !strings.Contains(out.String(), line) {
+			t.Errorf("output lacks %q:\n%s", line, out.String())
 		}
 	}
 }
