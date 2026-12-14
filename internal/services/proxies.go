@@ -428,7 +428,11 @@ func refuseNonDocker(svc catalog.Service, dep store.Deployment) error {
 // copy's record and its start. acknowledged are the owner's ticks
 // (proxies.Acknowledgements): the copy is refused without each one it needs.
 func (m *Manager) DeployProxied(ctx context.Context, slug string, id int64, acknowledged ...string) (ProxiedResult, error) {
-	defer m.lockDeploy(slug)()
+	releaseLock, lockErr := m.lockDeploy(slug)
+	if lockErr != nil {
+		return ProxiedResult{}, lockErr
+	}
+	defer releaseLock()
 	_, s, err := m.loadProxy(id)
 	if err != nil {
 		return ProxiedResult{}, err
@@ -644,7 +648,11 @@ func (m *Manager) StartProxied(ctx context.Context, slug string, id int64) error
 // RemoveProxied removes a proxied copy and its record. It holds the service's deploy
 // lock, so it never lands between a deploy's copy record and the copy's start.
 func (m *Manager) RemoveProxied(ctx context.Context, slug string, id int64) error {
-	defer m.lockDeploy(slug)()
+	releaseLock, lockErr := m.lockDeploy(slug)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
 	return m.removeProxied(ctx, slug, id)
 }
 

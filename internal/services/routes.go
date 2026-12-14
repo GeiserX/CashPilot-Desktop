@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/filelock"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 )
 
@@ -137,15 +138,14 @@ func (m *Manager) HoldDirect(ctx context.Context) []string {
 		name := u.Slug
 		if u.Instance > 1 {
 			name = fmt.Sprintf("%s-%d", u.Slug, u.Instance)
-			err = m.StopCopy(ctx, u.Slug, u.Instance)
+			err = m.stopCopy(ctx, u.Slug, u.Instance, false)
 		} else {
-			err = m.providerForSlug(u.Slug).Stop(ctx, u.Slug, m.stopTimeout(u.Slug))
-			if err == nil {
-				if dep, ok, derr := m.store.GetDeployment(u.Slug); derr == nil && ok {
-					dep.Status = "stopped"
-					_ = m.store.UpsertDeployment(dep)
-				}
-			}
+			err = m.holdDirect(ctx, u.Slug)
+		}
+		if errors.Is(err, filelock.ErrBusy) {
+			// Another change holds the service: the next pass stops it. The
+			// fence's guard runs after this pass, so it never waits here.
+			continue
 		}
 		if err != nil {
 			m.store.RecordEvent(u.Slug, "stop_error", err.Error())
@@ -155,6 +155,25 @@ func (m *Manager) HoldDirect(ctx context.Context) []string {
 		stopped = append(stopped, name)
 	}
 	return stopped
+}
+
+// holdDirect is HoldDirect's stop of slug's first copy, under its lock, as
+// Stop. It never waits for the lock: one another holder keeps is
+// filelock.ErrBusy, and nothing changes.
+func (m *Manager) holdDirect(ctx context.Context, slug string) error {
+	releaseLock, lockErr := m.lockSlug(ctx, slug, false)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
+	if err := m.providerForSlug(slug).Stop(ctx, slug, m.stopTimeout(slug)); err != nil {
+		return err
+	}
+	if dep, ok, err := m.store.GetDeployment(slug); err == nil && ok {
+		dep.Status = "stopped"
+		_ = m.store.UpsertDeployment(dep)
+	}
+	return nil
 }
 
 // Route returns the proxy slug is routed through and whether it runs as that route:
@@ -200,7 +219,11 @@ func (m *Manager) Routes() map[string]int64 {
 // It holds the service's deploy lock throughout, as DeployWith does, so that rollback
 // never undoes another deploy's route.
 func (m *Manager) DeployRouted(ctx context.Context, slug string, credentials map[string]string, id int64, acknowledged ...string) (ProxiedResult, error) {
-	defer m.lockDeploy(slug)()
+	releaseLock, lockErr := m.lockDeploy(slug)
+	if lockErr != nil {
+		return ProxiedResult{}, lockErr
+	}
+	defer releaseLock()
 	svc, ok := m.catalog.Get(slug)
 	if !ok {
 		return ProxiedResult{}, errors.New(i18n.T("go.services.unknownService", "slug", slug))

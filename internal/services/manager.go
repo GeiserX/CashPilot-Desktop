@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	goruntime "runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -50,6 +52,9 @@ type Manager struct {
 	// so this is where the dashboard reads the others from.
 	mu     sync.Mutex
 	copies map[string][]runtime.ContainerInfo
+	// listed are the slugs the last Refresh read, whose locks the next one
+	// tries before it reads (Refresh). Guarded by mu.
+	listed map[string]bool
 
 	// customMu serialises creating, editing and deleting custom services, so two
 	// saves cannot pick the same slug.
@@ -64,34 +69,13 @@ type Manager struct {
 	// failedStarts is when StartFailedStarts last tried each container (failed_starts.go).
 	failedStarts failedStartState
 
-	// deployLocks holds one lock per slug, taken for the whole of DeployWith,
-	// DeployRouted and DeployProxied (lockDeploy): each reads the service's route and
-	// deployment, then writes them after a pull or a tunnel start, so two deploys of
-	// one service in flight could each decide on what the other is about to change.
-	// Remove and RemoveProxied take it too, so a removal never lands between a
-	// deploy's record and its start.
+	// deployLocks holds this process's half of each slug's lock (slug_lock.go).
 	deployLocksMu sync.Mutex
-	deployLocks   map[string]*sync.Mutex
+	deployLocks   map[string]slugMutex
 
 	// stops is when the owner last stopped each service, so an automatic restart
 	// does not start it again (auto_restart.go).
 	stops ownerStops
-}
-
-// lockDeploy takes slug's deploy lock and returns its release.
-func (m *Manager) lockDeploy(slug string) func() {
-	m.deployLocksMu.Lock()
-	if m.deployLocks == nil {
-		m.deployLocks = map[string]*sync.Mutex{}
-	}
-	l := m.deployLocks[slug]
-	if l == nil {
-		l = &sync.Mutex{}
-		m.deployLocks[slug] = l
-	}
-	m.deployLocksMu.Unlock()
-	l.Lock()
-	return l.Unlock
 }
 
 // NewManager builds a Manager whose registry holds the given provider under
@@ -397,7 +381,11 @@ func (m *Manager) DeployWallet(ctx context.Context, slug string, credentials map
 			return store.Deployment{}, nil, errors.New(i18n.T("go.services.update.stopped", "slug", slug))
 		}
 	}
-	defer m.lockDeploy(slug)()
+	releaseLock, lockErr := m.lockDeploy(slug)
+	if lockErr != nil {
+		return store.Deployment{}, nil, lockErr
+	}
+	defer releaseLock()
 	svc, ok := m.catalog.Get(slug)
 	if !ok {
 		return store.Deployment{}, nil, errors.New(i18n.T("go.services.unknownService", "slug", slug))
@@ -653,10 +641,20 @@ func (m *Manager) Stop(ctx context.Context, slug string) error {
 	// Before the stop, under the lock an automatic restart takes: a restart in
 	// flight finishes first, and one that comes after sees this Stop.
 	defer m.stops.lock(slug)()
-	m.stops.record(slug)
 	if id, ok := m.Route(slug); ok {
+		m.stops.record(slug)
 		return m.StopProxied(ctx, slug, id)
 	}
+	// As Start: the stop and the status it writes are one change of the
+	// service, so a deploy or a removal never lands between them. A stop the
+	// lock refuses is not recorded: the service still runs, so a restart or
+	// an update checked before it goes on.
+	releaseLock, lockErr := m.lockDeploy(slug)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
+	m.stops.record(slug)
 	if err := m.providerForSlug(slug).Stop(ctx, slug, m.stopTimeout(slug)); err != nil {
 		m.store.RecordEvent(slug, "stop_error", err.Error())
 		return err
@@ -675,7 +673,11 @@ func (m *Manager) Start(ctx context.Context, slug string) error {
 	}
 	// A restore holds the deploy lock from before its hold is on disk until its data
 	// read back, so a start never lands on the container it is still writing.
-	defer m.lockDeploy(slug)()
+	releaseLock, lockErr := m.lockDeploy(slug)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
 	if err := m.startAllowed(slug); err != nil {
 		m.store.RecordEvent(slug, "start_error", err.Error())
 		return err
@@ -700,7 +702,11 @@ func (m *Manager) Restart(ctx context.Context, slug string) error {
 		}
 		return m.StartProxied(ctx, slug, id)
 	}
-	defer m.lockDeploy(slug)() // as Start: never while a restore writes the service
+	releaseLock, lockErr := m.lockDeploy(slug) // as Start: never while a restore writes the service
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
 	if err := m.startAllowed(slug); err != nil {
 		m.store.RecordEvent(slug, "restart_error", err.Error())
 		return err
@@ -773,24 +779,20 @@ var ErrDeploymentSuperseded = errors.New("the deployment was removed, or deploye
 // Generation is gen, on the Docker engine ref names: its address, the socket
 // file a list read there and the ID it gave.
 //
-// Under the service's deploy lock it reads the row again. With no row, or a
-// row of another generation, it returns ErrDeploymentSuperseded and touches
-// nothing: no container, no event, no removal mark. Otherwise it removes as
-// Remove does, with two differences. The service's own container goes by
-// the ID the row names, not by its name, so a container a later deploy made
-// under the same name is never the one removed; a row with no ID goes by
-// name. Copies 2 and up and proxied copies still go by their names, as Remove
-// takes them: a deploy of the slug in another process, between the row read
-// and those steps, can lose its copies and proxied copies. The deploy lock
-// holds only within this process. And the row goes only while it is still
-// generation gen, with the removal mark in the same transaction, and no mark
-// once a row of the slug is there again (store.RemoveDeploymentGeneration).
-// Every deploy gives the row a new generation (store.RecordDeployment), and
-// so does a refresh that writes another container's ID into the row
-// (store.UpsertDeployment), so when another process removed it, or deployed
-// again, in between, the new row stays, and the removal returns ErrDeploymentSuperseded with no event
-// and no mark. An empty gen reads no row and deletes the row whatever it
-// is, as Remove does.
+// Under the service's lock (slug_lock.go), which every Desktop process on
+// this data folder takes for any change of the service, it reads the row
+// again. With no row, or a row of another generation, it returns
+// ErrDeploymentSuperseded and touches nothing: no container, no event, no
+// removal mark. Otherwise it removes as Remove does, all under that lock, so
+// no deploy, proxied copy or refresh of the service lands in the middle. The
+// service's own container goes by the ID the row names; a row with no ID
+// goes by name. Every deploy gives the row a new generation
+// (store.RecordDeployment), and so does a refresh that writes another
+// container's ID into the row (store.UpsertDeployment), so a removal that
+// read the row before another process removed it, or deployed again, leaves
+// the new row and returns ErrDeploymentSuperseded. An empty gen reads no row
+// and deletes the row whatever it is, as Remove does. A caller that holds the
+// slug's lock already passes the context HoldSlugs gave it.
 //
 // With an address in ref, the removal runs on one session on the engine
 // Desktop resolves (runtime.OpenEngine), opened after the row read: every
@@ -828,7 +830,11 @@ type engineRemover interface {
 // remove is Remove, and RemoveOnEngine when gen is set. With on, the
 // removal goes on one session on the engine on names (RemoveOnEngine).
 func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCritical bool, gen string, on *allow.EngineRef) error {
-	defer m.lockDeploy(slug)()
+	releaseLock, lockErr := m.lockUnlessHeld(ctx, slug)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
 	// volumesLeft are copies' own volumes Docker refused to delete: the removal
 	// finishes, then reports them, so the owner knows what stayed on disk.
 	var volumesLeft []error
@@ -1179,18 +1185,74 @@ func (m *Manager) List(ctx context.Context) ([]runtime.ContainerInfo, error) {
 	return union, nil
 }
 
+// Refresh reads every provider's units and records them: each service's first
+// copy in its row, and copies 2..N for the dashboard.
+//
+// It writes a service only under the service's lock (slug_lock.go), taken
+// before the read, so what it writes is what the runtime held while no deploy,
+// removal or status change of the service ran. It never waits for a lock: a
+// service whose lock another change holds keeps its row and copies as they
+// are, and the next refresh records it. The locks are tried for the services
+// with a row and the ones the last refresh read. A service the read finds
+// with neither, its lock is tried then, and once one is taken, the runtime is
+// read again, so that service too is written from a read under its lock.
 func (m *Manager) Refresh(ctx context.Context) ([]store.Deployment, error) {
+	held := map[string]func(){}
+	defer func() {
+		for _, release := range held {
+			release()
+		}
+	}()
+	busy := map[string]bool{}
+	hold := func(slug string) {
+		if slug == "" || busy[slug] || held[slug] != nil {
+			return
+		}
+		if release, ok := m.tryLockDeploy(slug); ok {
+			held[slug] = release
+		} else {
+			busy[slug] = true
+		}
+	}
+	for _, dep := range m.store.ListDeployments() {
+		hold(dep.Slug)
+	}
+	m.mu.Lock()
+	known := slices.Collect(maps.Keys(m.listed))
+	m.mu.Unlock()
+	for _, slug := range known {
+		hold(slug)
+	}
 	listings, listed, err := m.collectListings(ctx)
 	if !listed && err != nil {
 		return nil, err
 	}
+	again := false
+	for _, listing := range listings {
+		for _, info := range listing.infos {
+			if info.Slug != "" && held[info.Slug] == nil && !busy[info.Slug] {
+				hold(info.Slug)
+				again = again || held[info.Slug] != nil
+			}
+		}
+	}
+	if again {
+		if listings, listed, err = m.collectListings(ctx); !listed && err != nil {
+			return nil, err
+		}
+	}
 
 	total := 0
 	active := make(map[string]bool)
+	seen := make(map[string]bool)
 	copies := make(map[string][]runtime.ContainerInfo)
 	for _, listing := range listings {
 		for _, info := range listing.infos {
 			total++
+			seen[info.Slug] = true
+			if held[info.Slug] == nil {
+				continue
+			}
 			// Copies 2..N share their service's slug; the row is the first copy's.
 			if info.Instance > 1 {
 				copies[info.Slug] = append(copies[info.Slug], info)
@@ -1206,10 +1268,8 @@ func (m *Manager) Refresh(ctx context.Context) ([]store.Deployment, error) {
 				CPUPercent:  info.CPUPercent,
 				MemoryMB:    info.MemoryMB,
 			}
-			if dep.Slug != "" {
-				active[dep.Slug] = true
-				_ = m.store.UpsertDeployment(dep)
-			}
+			active[dep.Slug] = true
+			_ = m.store.UpsertDeployment(dep)
 		}
 	}
 	// Only reconcile away stale records when at least one provider actually
@@ -1220,11 +1280,17 @@ func (m *Manager) Refresh(ctx context.Context) ([]store.Deployment, error) {
 		sort.Slice(copies[slug], func(i, j int) bool { return copies[slug][i].Instance < copies[slug][j].Instance })
 	}
 	m.mu.Lock()
+	for slug, units := range m.copies {
+		if held[slug] == nil {
+			copies[slug] = units
+		}
+	}
 	m.copies = copies
+	m.listed = seen
 	m.mu.Unlock()
 	if total > 0 {
 		for _, dep := range m.store.ListDeployments() {
-			if !active[dep.Slug] {
+			if held[dep.Slug] != nil && !active[dep.Slug] {
 				_ = m.store.DeleteDeployment(dep.Slug)
 				m.store.RecordEvent(dep.Slug, "missing_from_runtime", "removed stale deployment record")
 			}

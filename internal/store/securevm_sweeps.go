@@ -25,7 +25,8 @@ const securevmSweepsDDL = `
 		others TEXT NOT NULL DEFAULT '[]',
 		skipped TEXT NOT NULL DEFAULT '[]',
 		done INTEGER NOT NULL DEFAULT 0,
-		owed TEXT NOT NULL DEFAULT '[]'
+		owed TEXT NOT NULL DEFAULT '[]',
+		late TEXT NOT NULL DEFAULT '[]'
 	);
 `
 
@@ -36,7 +37,10 @@ const securevmSweepsDDL = `
 // the services a sweep still owes: their deployment row did not go. Any
 // Desktop process that reads the record takes them on, done or not, until
 // one settles them. Settled is only written: the entries the writer settled,
-// which leave Owed.
+// which leave Owed. Late are the slugs a sweep left a copy of Desktop's of,
+// such as one deployed while it ran under a lock it did not hold: a sweep runs
+// again while one is there, done or not. Cleared is only written: the slugs
+// the writer held and found no copy of Desktop's of, which leave Late.
 type SecureVMSweep struct {
 	InstallID string
 	SweptAt   time.Time
@@ -46,6 +50,8 @@ type SecureVMSweep struct {
 	Done      bool
 	Owed      []SweepOwed
 	Settled   []SweepOwed
+	Late      []string
+	Cleared   []string
 }
 
 // SweepOwed is one removal a sweep owes the services. Addr is the address of
@@ -121,6 +127,7 @@ func parseOwed(raw string) ([]SweepOwed, error) {
 // leaves only once a process settled it, and a write that carries an entry
 // another process settled since brings it back: its next removal finds the
 // row gone or replaced and settles it (services.ErrDeploymentSuperseded).
+// Late becomes the row's slugs and the record's, without its Cleared ones.
 func (s *Store) RecordSecureVMSweep(rec SecureVMSweep) error {
 	if rec.SweptAt.IsZero() {
 		rec.SweptAt = time.Now()
@@ -139,7 +146,7 @@ func (s *Store) RecordSecureVMSweep(rec SecureVMSweep) error {
 	if rec.Done {
 		done = 1
 	}
-	return s.sweepOwedTx(rec.InstallID, func(tx *sql.Tx, row []SweepOwed) error {
+	return s.sweepOwedTx(rec.InstallID, func(tx *sql.Tx, row []SweepOwed, rowLate []string) error {
 		owed := []SweepOwed{}
 		for _, o := range append(row, rec.Owed...) {
 			if o.Slug != "" && !slices.Contains(rec.Settled, o) && !slices.Contains(owed, o) {
@@ -147,14 +154,22 @@ func (s *Store) RecordSecureVMSweep(rec SecureVMSweep) error {
 			}
 		}
 		slices.SortFunc(owed, CompareOwed)
-		_, err := tx.Exec(`INSERT INTO securevm_sweeps (install_id, swept_at, removed, others, skipped, done, owed) VALUES (?, ?, ?, ?, ?, ?, ?)
+		late := []string{}
+		for _, slug := range append(rowLate, rec.Late...) {
+			if slug != "" && !slices.Contains(rec.Cleared, slug) {
+				late = append(late, slug)
+			}
+		}
+		late = slices.Compact(slices.Sorted(slices.Values(late)))
+		_, err := tx.Exec(`INSERT INTO securevm_sweeps (install_id, swept_at, removed, others, skipped, done, owed, late) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(install_id) DO UPDATE SET
 			removed = `+sweepUnion("removed")+`,
 			others = `+sweepUnion("others")+`,
 			skipped = `+sweepUnion("skipped")+`,
 			done = MAX(securevm_sweeps.done, excluded.done),
-			owed = excluded.owed`,
-			rec.InstallID, rec.SweptAt.Unix(), list(strs(rec.Removed)), list(strs(rec.Others)), list(strs(rec.Skipped)), done, list(owed))
+			owed = excluded.owed,
+			late = excluded.late`,
+			rec.InstallID, rec.SweptAt.Unix(), list(strs(rec.Removed)), list(strs(rec.Others)), list(strs(rec.Skipped)), done, list(owed), list(late))
 		return err
 	})
 }
@@ -168,24 +183,28 @@ func (s *Store) OweSecureVMSweep(installID string, owed []SweepOwed) error {
 }
 
 // sweepOwedTx runs write in one transaction with installID's owed entries
-// as the row holds them (none without a row), and commits. A busy database,
+// and late slugs as the row holds them (none without a row), and commits. A busy database,
 // or a write by another process since the read, runs it again.
-func (s *Store) sweepOwedTx(installID string, write func(tx *sql.Tx, row []SweepOwed) error) error {
+func (s *Store) sweepOwedTx(installID string, write func(tx *sql.Tx, row []SweepOwed, late []string) error) error {
 	return retryBusy(func() error {
 		tx, err := s.db.Begin()
 		if err != nil {
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
-		raw := "[]"
-		if err := tx.QueryRow(`SELECT owed FROM securevm_sweeps WHERE install_id = ?`, installID).Scan(&raw); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		raw, rawLate := "[]", "[]"
+		if err := tx.QueryRow(`SELECT owed, late FROM securevm_sweeps WHERE install_id = ?`, installID).Scan(&raw, &rawLate); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 		row, err := parseOwed(raw)
 		if err != nil {
 			return err
 		}
-		if err := write(tx, row); err != nil {
+		late, err := parseLate(rawLate)
+		if err != nil {
+			return err
+		}
+		if err := write(tx, row, late); err != nil {
 			return err
 		}
 		return tx.Commit()
@@ -204,13 +223,13 @@ func sweepUnion(column string) string {
 // GetSecureVMSweep is the sweep recorded for installID, and whether there is one.
 func (s *Store) GetSecureVMSweep(installID string) (SecureVMSweep, bool, error) {
 	var (
-		rec                            SecureVMSweep
-		at                             int64
-		removed, others, skipped, owed string
-		done                           int
+		rec                                  SecureVMSweep
+		at                                   int64
+		removed, others, skipped, owed, late string
+		done                                 int
 	)
-	err := s.db.QueryRow(`SELECT install_id, swept_at, removed, others, skipped, done, owed FROM securevm_sweeps WHERE install_id = ?`, installID).
-		Scan(&rec.InstallID, &at, &removed, &others, &skipped, &done, &owed)
+	err := s.db.QueryRow(`SELECT install_id, swept_at, removed, others, skipped, done, owed, late FROM securevm_sweeps WHERE install_id = ?`, installID).
+		Scan(&rec.InstallID, &at, &removed, &others, &skipped, &done, &owed, &late)
 	if errors.Is(err, sql.ErrNoRows) {
 		return SecureVMSweep{}, false, nil
 	}
@@ -229,5 +248,24 @@ func (s *Store) GetSecureVMSweep(installID string) (SecureVMSweep, bool, error) 
 	if rec.Owed, err = parseOwed(owed); err != nil {
 		return SecureVMSweep{}, false, err
 	}
+	if rec.Late, err = parseLate(late); err != nil {
+		return SecureVMSweep{}, false, err
+	}
 	return rec, true, nil
+}
+
+// parseLate reads a row's late slugs. An item that is not a slug is skipped.
+func parseLate(raw string) ([]string, error) {
+	var items []json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &items); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, item := range items {
+		var slug string
+		if json.Unmarshal(item, &slug) == nil && slug != "" {
+			out = append(out, slug)
+		}
+	}
+	return out, nil
 }
