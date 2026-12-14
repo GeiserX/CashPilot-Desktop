@@ -68,33 +68,58 @@ func (sc *scanner) bareLocks(t *testing.T, path string, files []*ast.File, cgo b
 	}
 	var typeErrs []error
 	conf := types.Config{Importer: sc.imports, FakeImportC: cgo, Error: func(err error) { typeErrs = append(typeErrs, err) }}
-	if _, err := conf.Check(path, sc.fset, files, info); err != nil && !cgo {
+	pkg, err := conf.Check(path, sc.fset, files, info)
+	if err != nil && !cgo {
 		t.Fatalf("%s does not type-check: %v", path, typeErrs[0])
 	}
 	found := map[string][]string{}
+	held := heldType(pkg)
+	// bare is whether callee takes a lock with no deadline: one of bareLock, or
+	// a method of an interface that answers as the bare forms do, a token (or
+	// tokens) first, which hides a Locker behind dispatch.
+	bare := func(callee *types.Func) bool {
+		if bareLock[short(callee.FullName())] {
+			return true
+		}
+		sig, _ := callee.Type().(*types.Signature)
+		if held == nil || sig == nil || sig.Recv() == nil || !types.IsInterface(sig.Recv().Type()) || sig.Results().Len() == 0 {
+			return false
+		}
+		first := sig.Results().At(0).Type()
+		if m, ok := first.(*types.Map); ok {
+			first = m.Elem()
+		}
+		return types.Identical(first, held)
+	}
+	refs := func(encl string, n ast.Node) {
+		// Every reference counts: a call, a method value or a method expression.
+		ast.Inspect(n, func(n ast.Node) bool {
+			sel, ok := n.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			if callee, _ := info.Uses[sel.Sel].(*types.Func); callee != nil && bare(callee) {
+				found[encl] = append(found[encl], sc.fset.Position(sel.Pos()).String()+" "+short(callee.FullName()))
+			}
+			return true
+		})
+	}
 	for _, f := range files {
 		for _, decl := range f.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Body == nil {
+			if !ok {
+				// A package-level var can hold a bare form as a value.
+				refs("the file scope of "+short(path), decl)
+				continue
+			}
+			if fn.Body == nil {
 				continue
 			}
 			obj, _ := info.Defs[fn.Name].(*types.Func)
 			if obj == nil {
 				continue
 			}
-			encl := short(obj.FullName())
-			// Every reference counts, a call or a method value.
-			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				sel, ok := n.(*ast.SelectorExpr)
-				if !ok {
-					return true
-				}
-				callee, _ := info.Uses[sel.Sel].(*types.Func)
-				if callee != nil && bareLock[short(callee.FullName())] {
-					found[encl] = append(found[encl], sc.fset.Position(sel.Pos()).String()+" "+short(callee.FullName()))
-				}
-				return true
-			})
+			refs(short(obj.FullName()), fn.Body)
 		}
 	}
 	return found
@@ -182,6 +207,22 @@ func methodValue() { take := l.TryLock; _ = take }
 
 func inClosure() func() { return func() { _, release, _ := l.TryLock("a"); release() } }
 
+var sneakyTryLock = (*slughold.Locker).TryLock
+
+var sneakyLock = l.Lock
+
+type locker interface {
+	TryLock(slug string) (slughold.HeldSlug, func(), error)
+}
+
+func viaInterface(x locker) { _, release, _ := x.TryLock("a"); release() }
+
+type lockerAll interface {
+	LockAll(ctx context.Context, slugs []string) (map[string]slughold.HeldSlug, func(), error)
+}
+
+func viaInterfaceAll(ctx context.Context, x lockerAll) { _, release, _ := x.LockAll(ctx, nil); release() }
+
 func bounded(ctx context.Context) {
 	_, _, release, _ := l.TryLockWithin(ctx, "a", time.Second)
 	release()
@@ -197,10 +238,20 @@ func bounded(ctx context.Context) {
 		t.Fatal(err)
 	}
 	found := sc.bareLocks(t, "example.com/planted", []*ast.File{f}, false)
-	want := []string{"example.com/planted.bare", "example.com/planted.bareTry", "example.com/planted.bareAll", "example.com/planted.methodValue", "example.com/planted.inClosure"}
-	for _, w := range want {
-		if len(found[w]) != 1 {
-			t.Errorf("the scan found %d bare locks in %s, want 1: %v", len(found[w]), w, found)
+	want := map[string]int{
+		"example.com/planted.bare":            1,
+		"example.com/planted.bareTry":         1,
+		"example.com/planted.bareAll":         1,
+		"example.com/planted.methodValue":     1,
+		"example.com/planted.inClosure":       1,
+		"example.com/planted.viaInterface":    1,
+		"example.com/planted.viaInterfaceAll": 1,
+		// sneakyTryLock and sneakyLock.
+		"the file scope of example.com/planted": 2,
+	}
+	for w, n := range want {
+		if len(found[w]) != n {
+			t.Errorf("the scan found %d bare locks in %s, want %d: %v", len(found[w]), w, n, found)
 		}
 	}
 	if len(found) != len(want) {
