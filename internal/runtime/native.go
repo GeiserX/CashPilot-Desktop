@@ -1504,6 +1504,11 @@ func (p *NativeProcessProvider) loadRegistryLocked() (*nativeRegistry, error) {
 	if err != nil {
 		return nil, p.registryUnreadable(err)
 	}
+	// A bare null decodes into the empty registry above without an error, but the
+	// registry never writes it, so it is as unreadable as broken JSON.
+	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return nil, p.registryUnreadable(errors.New("the file holds null"))
+	}
 	if err := json.Unmarshal(raw, reg); err != nil {
 		return nil, p.registryUnreadable(err)
 	}

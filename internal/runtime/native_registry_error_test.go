@@ -50,28 +50,32 @@ func runningFrom(t *testing.T, binPath string) bool {
 }
 
 // Only a registry that does not exist reads as empty. One that cannot be
-// decoded is an error, and a write leaves it as it is instead of putting a
-// registry with one entry in its place.
+// decoded, or holds a bare null the registry never writes, is an error, and a
+// write leaves it as it is instead of putting a registry with one entry in its
+// place.
 func TestAnUnreadableRegistryIsAnErrorAndIsNotWrittenOver(t *testing.T) {
-	p := NewNativeProcessProvider(t.TempDir())
-	if reg, err := p.readRegistry(); err != nil || len(reg.Entries) != 0 {
-		t.Fatalf("absent registry = %v, %v; want empty, nil", reg, err)
-	}
-	if err := os.MkdirAll(p.baseDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	garbage := []byte("{not json")
-	if err := os.WriteFile(p.statePath, garbage, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if reg, err := p.readRegistry(); err == nil {
-		t.Fatalf("a registry that does not decode read as %+v, nil", reg)
-	}
-	if err := p.mutateRegistry(func(reg *nativeRegistry) { reg.Entries["x"] = &nativeRegistryEntry{Slug: "x"} }); err == nil {
-		t.Fatal("a write over a registry that does not decode succeeded")
-	}
-	if got, _ := os.ReadFile(p.statePath); string(got) != string(garbage) {
-		t.Fatalf("the registry is now %q; the write replaced the entries it could not read", got)
+	for name, garbage := range map[string]string{"broken JSON": "{not json", "null": "null\n"} {
+		t.Run(name, func(t *testing.T) {
+			p := NewNativeProcessProvider(t.TempDir())
+			if reg, err := p.readRegistry(); err != nil || len(reg.Entries) != 0 {
+				t.Fatalf("absent registry = %v, %v; want empty, nil", reg, err)
+			}
+			if err := os.MkdirAll(p.baseDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p.statePath, []byte(garbage), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if reg, err := p.readRegistry(); err == nil {
+				t.Fatalf("a registry holding %q read as %+v, nil", garbage, reg)
+			}
+			if err := p.mutateRegistry(func(reg *nativeRegistry) { reg.Entries["x"] = &nativeRegistryEntry{Slug: "x"} }); err == nil {
+				t.Fatalf("a write over a registry holding %q succeeded", garbage)
+			}
+			if got, _ := os.ReadFile(p.statePath); string(got) != garbage {
+				t.Fatalf("the registry is now %q; the write replaced the entries it could not read", got)
+			}
+		})
 	}
 }
 
