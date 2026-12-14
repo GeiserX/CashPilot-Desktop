@@ -1,6 +1,6 @@
 WAILS ?= $(shell go env GOPATH)/bin/wails
 
-.PHONY: dev build shim test test-race e2e check generate catalog-sync catalog-check
+.PHONY: dev build shim test test-race e2e check generate catalog-sync catalog-check lint-deps
 
 dev:
 	$(WAILS) dev
@@ -43,12 +43,20 @@ generate:
 # the Desktop-only deltas. Set SRC=../CashPilot to use a local checkout.
 # Both then run the referral text lint (vendored from the web repository) on
 # services/: beside a referral link the catalog names no other way to the provider.
-catalog-sync:
+PYTHON ?= python3
+
+# The lint needs PyYAML. Check for it first, so catalog-sync never rewrites
+# services/ and then stops at "import yaml".
+lint-deps:
+	@$(PYTHON) -c 'import yaml' 2>/dev/null || { \
+		echo "The referral text lint needs PyYAML: $(PYTHON) -m pip install pyyaml==6.0.3"; exit 1; }
+
+catalog-sync: lint-deps
 	@# Also vendors app/procnet.py, app/importers/sources.yml and
 	@# scripts/referral_text_lint.py byte for byte.
 	go run ./cmd/catalogsync $(if $(SRC),-src $(SRC),)
-	python3 scripts/referral_text_lint.py services
+	$(PYTHON) scripts/referral_text_lint.py services
 
-catalog-check:
+catalog-check: lint-deps
 	go run ./cmd/catalogsync -check $(if $(SRC),-src $(SRC),)
-	python3 scripts/referral_text_lint.py services
+	$(PYTHON) scripts/referral_text_lint.py services
