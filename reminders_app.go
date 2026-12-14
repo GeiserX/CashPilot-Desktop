@@ -48,8 +48,8 @@ func (a *App) remindersServer() (joined bool, serverURL string) {
 
 // reminders evaluates the panel for GetAppState. An error is logged and shown as
 // Unknown, so the rest of the dashboard still loads.
-func (a *App) reminders() RemindersView {
-	view, err := a.remindersView()
+func (a *App) reminders(snap eligibility) RemindersView {
+	view, err := a.remindersViewWith(snap)
 	if err != nil {
 		log.Printf("reminders: could not check: %v", err)
 	}
@@ -57,12 +57,18 @@ func (a *App) reminders() RemindersView {
 }
 
 func (a *App) remindersView() (RemindersView, error) {
+	return a.remindersViewWith(a.eligibility())
+}
+
+// remindersViewWith is the panel from snap, the snapshot the caller's other
+// surfaces read (GetAppState shares one read with the cards and the bell).
+func (a *App) remindersViewWith(snap eligibility) (RemindersView, error) {
 	view := RemindersView{Items: []obligations.Item{}, Muted: []obligations.Muted{}}
 	if joined, server := a.remindersServer(); joined {
 		view.Joined, view.ServerURL = true, server
 		return view, nil
 	}
-	ev, _, err := a.evaluateReminders(reminderNow())
+	ev, _, err := a.evaluateReminders(reminderNow(), snap)
 	if err != nil {
 		view.Unknown = true
 		return view, err
@@ -94,7 +100,7 @@ func (a *App) ReminderAction(slug, rule, action, occurrence string, days int) (R
 		return RemindersView{}, obligations.ErrUnknownReminder
 	}
 	now := reminderNow()
-	ev, state, err := a.evaluateReminders(now)
+	ev, state, err := a.evaluateReminders(now, a.eligibility())
 	if err != nil {
 		return RemindersView{}, err
 	}
@@ -111,7 +117,7 @@ func (a *App) ReminderAction(slug, rule, action, occurrence string, days int) (R
 // evaluateReminders evaluates every reminder now and stores the clock starts seen
 // for the first time. The panel calls it on each read, so there is no cache to go
 // stale and nothing to restore after a restart.
-func (a *App) evaluateReminders(now time.Time) (obligations.Evaluation, map[obligations.Key]obligations.State, error) {
+func (a *App) evaluateReminders(now time.Time, snap eligibility) (obligations.Evaluation, map[obligations.Key]obligations.State, error) {
 	rows, err := a.store.ListObligationState()
 	if err != nil {
 		return obligations.Evaluation{}, nil, err
@@ -123,7 +129,7 @@ func (a *App) evaluateReminders(now time.Time) (obligations.Evaluation, map[obli
 			DoneAt: r.DoneAt, SnoozedUntil: r.SnoozedUntil, Muted: r.Muted,
 		}
 	}
-	facts, accounts, err := a.reminderFacts()
+	facts, accounts, err := a.reminderFacts(snap)
 	if err != nil {
 		return obligations.Evaluation{}, nil, err
 	}
@@ -155,6 +161,13 @@ func (a *App) evaluateReminders(now time.Time) (obligations.Evaluation, map[obli
 	// The rules' ids and dates are the same in every language; only their title,
 	// loss and how-to text are translated, and the panel shows those.
 	ev := obligations.Evaluate(a.catalog.Localized(a.catalog.List(), i18n.Current()), facts, state, now)
+	// A reminder of a referral provider not surely in use (removed with a balance
+	// left, or unknown) keeps its text and loses its link.
+	for i := range ev.Items {
+		if svc, ok := a.catalog.Get(ev.Items[i].Slug); ok && !snap.linkShown(svc) {
+			ev.Items[i].URL = ""
+		}
+	}
 	for _, anchor := range ev.Anchors {
 		if err := a.store.SetObligationAccountAnchor(anchor.Slug, anchor.Rule, accounts[anchor.Slug], anchor.At, anchor.Censored); err != nil {
 			return obligations.Evaluation{}, nil, err
@@ -199,130 +212,247 @@ func deadlineNotifications(view RemindersView) []Notification {
 	return out
 }
 
-// servicesInUse is the one in-use decision every surface reads: the reminders
-// below, and every renderer through AppState.InUse, which shows a referral
-// provider's signup only before use and its account links only after. In use:
-// deployed here, run by a worker or phone that reports to this computer and is
-// online, with saved credentials (a service collected without being deployed
-// here) unless the user removed it since, or holding a balance above 0, even
-// after it was removed, because an inactivity clock starts when it stops.
-func (a *App) servicesInUse() (map[string]bool, error) {
-	// The strict reads: a failed read is "could not check", never "not in use".
-	deployments, err := a.store.Deployments()
-	if err != nil {
-		return nil, err
-	}
-	devices, err := a.store.FleetDevices()
-	if err != nil {
-		return nil, err
-	}
-	balances, err := a.store.DailyBalances(a.retentionDays() + 1)
-	if err != nil {
-		return nil, err
-	}
-	withCredentials, err := a.store.CredentialSlugs()
-	if err != nil {
-		return nil, err
-	}
-	// A removal keeps the credentials, so they alone do not make it in use.
-	removed, err := a.store.RemovedSlugs()
-	if err != nil {
-		return nil, err
-	}
-
-	inUse := map[string]bool{}
-	for _, d := range deployments {
-		inUse[d.Slug] = true
-	}
-	for _, slug := range withCredentials {
-		if removed[slug] {
-			continue
-		}
-		credentials, err := a.store.GetCredentials(slug)
-		if err != nil {
-			return nil, err
-		}
-		// As on the web, only a complete credential set counts. A saved row whose
-		// required fields are blank or missing is not a service in use.
-		if a.credsConfigured(slug, credentials) {
-			inUse[slug] = true
-		}
-	}
-	for _, d := range devices {
-		if store.EffectiveFleetStatus(d.Status, d.LastSeen, fleetOfflineAfterFor(d.Kind)) != "online" {
-			continue
-		}
-		for _, slug := range d.Services {
-			inUse[slug] = true
-		}
-	}
-	// The latest reading of each account: DailyBalances is oldest first.
-	latest := map[string]float64{}
-	for _, b := range balances {
-		latest[b.Platform] = b.Balance
-	}
-	for slug, balance := range latest {
-		if balance > 0 {
-			inUse[slug] = true
-		}
-	}
-	// A node that runs before it is on an account (referral.account_fields,
-	// MystNodes) is in use only once every account field is saved: until then
-	// its card keeps the referral signup. The web does the same (_off_account).
-	for slug := range inUse {
-		if err := a.dropOffAccount(inUse, slug); err != nil {
-			return nil, err
-		}
-	}
-	return inUse, nil
+// eligibility is one read of what this computer uses: the in-use decision every
+// surface reads. GetAppState takes one per read and shares it with the reminders,
+// so the cards, the bell and Money waiting never judge different reads. A referral
+// provider's account links show only for a slug in inUse, its referral signup only
+// for a slug surely not in use (state false); a slug an input could not decide is
+// unknown (state nil) and shows neither.
+type eligibility struct {
+	inUse   map[string]bool
+	unknown map[string]bool
+	// allUnknown: a read every slug depends on failed, so every slug not in
+	// inUse is unknown.
+	allUnknown bool
+	// money: in use, or holding a balance above 0 even after a removal. The
+	// reminders and their inactivity clocks read it; the links never do.
+	money map[string]bool
+	// err is the first read that failed, for the panels that say "could not check".
+	err error
 }
 
-// dropOffAccount removes slug from inUse when its catalog names account fields
-// and one of them is not saved. An unknown name never counts as saved.
-func (a *App) dropOffAccount(inUse map[string]bool, slug string) error {
-	if a.catalog == nil {
+// state is true (in use), false (surely not) or nil (unknown).
+func (e eligibility) state(slug string) *bool {
+	yes, no := true, false
+	switch {
+	case e.inUse[slug]:
+		return &yes
+	case e.allUnknown || e.unknown[slug]:
 		return nil
+	default:
+		return &no
 	}
-	svc, ok := a.catalog.Get(slug)
-	if !ok || len(svc.Referral.AccountFields) == 0 {
-		return nil
-	}
-	credentials, err := a.store.GetCredentials(slug)
-	if err != nil {
-		return err
-	}
-	for _, name := range svc.Referral.AccountFields {
-		key := collectors.AccountFieldKey(slug, name)
-		if key == "" || strings.TrimSpace(credentials[key]) == "" {
-			delete(inUse, slug)
-			return nil
-		}
-	}
-	return nil
 }
 
-// inUseSlugs is servicesInUse for AppState, sorted. A failed read leaves it
-// empty: every referral provider then shows its signup, never an account link.
-func (a *App) inUseSlugs() []string {
-	inUse, err := a.servicesInUse()
-	if err != nil {
-		return []string{}
-	}
-	out := make([]string, 0, len(inUse))
-	for slug := range inUse {
+// linkShown reports whether an account link of svc may show: always for a
+// provider without a referral link, else only while it is surely in use.
+func (e eligibility) linkShown(svc catalog.Service) bool {
+	return !catalog.HasReferralLink(svc) || e.inUse[svc.Slug]
+}
+
+func (e eligibility) sorted(set map[string]bool) []string {
+	out := make([]string, 0, len(set))
+	for slug := range set {
 		out = append(out, slug)
 	}
 	sort.Strings(out)
 	return out
 }
 
-// reminderFacts is what the engine needs for every catalog service this computer
-// uses (servicesInUse). It also returns the account of each service's latest reading.
-func (a *App) reminderFacts() (map[string]obligations.Facts, map[string]string, error) {
-	inUse, err := a.servicesInUse()
-	if err != nil {
-		return nil, nil, err
+// eligibility reads every input of the in-use decision once and decides it. In
+// use: deployed here, run by a worker or phone that reports to this computer and
+// is online, with saved credentials (a service collected without being deployed
+// here), or holding a balance above 0. A removal (store.MarkRemoved) beats the
+// credentials and the balance: the links follow the removal, while the balance
+// still drives the reminders (money). A node that runs before it is on an account
+// (referral.account_fields, MystNodes) is in use only once every account field is
+// saved. Services on one provider account (referral.account_group) are in use
+// together. A read that fails never means "not in use": it makes the slugs it
+// decides unknown.
+func (a *App) eligibility() eligibility {
+	e := eligibility{inUse: map[string]bool{}, unknown: map[string]bool{}, money: map[string]bool{}}
+	fail := func(err error, all bool) {
+		if e.err == nil {
+			e.err = err
+		}
+		if all {
+			e.allUnknown = true
+		}
 	}
+	running := map[string]bool{}
+	if deployments, err := a.store.Deployments(); err != nil {
+		fail(err, true)
+	} else {
+		for _, d := range deployments {
+			running[d.Slug] = true
+		}
+	}
+	if devices, err := a.store.FleetDevices(); err != nil {
+		fail(err, true)
+	} else {
+		for _, d := range devices {
+			if store.EffectiveFleetStatus(d.Status, d.LastSeen, fleetOfflineAfterFor(d.Kind)) != "online" {
+				continue
+			}
+			for _, slug := range d.Services {
+				running[slug] = true
+			}
+		}
+	}
+	holding := map[string]bool{}
+	if balances, err := a.store.DailyBalances(a.retentionDays() + 1); err != nil {
+		fail(err, true)
+	} else {
+		// The latest reading of each account: DailyBalances is oldest first.
+		latest := map[string]float64{}
+		for _, b := range balances {
+			latest[b.Platform] = b.Balance
+		}
+		for slug, balance := range latest {
+			if balance > 0 {
+				holding[slug] = true
+			}
+		}
+	}
+	configured := map[string]bool{}
+	if withCredentials, err := a.store.CredentialSlugs(); err != nil {
+		fail(err, true)
+	} else {
+		for _, slug := range withCredentials {
+			credentials, err := a.store.GetCredentials(slug)
+			if err != nil {
+				fail(err, false)
+				e.unknown[slug] = true
+				continue
+			}
+			// As on the web, only a complete credential set counts.
+			if a.credsConfigured(slug, credentials) {
+				configured[slug] = true
+			}
+		}
+	}
+	removed, err := a.store.RemovedSlugs()
+	if err != nil {
+		fail(err, false)
+		// Unknown removals: what only credentials or a balance put in use is unknown.
+		for slug := range configured {
+			if !running[slug] {
+				e.unknown[slug] = true
+			}
+		}
+		for slug := range holding {
+			if !running[slug] {
+				e.unknown[slug] = true
+			}
+		}
+		removed = map[string]bool{}
+	}
+	for slug := range running {
+		e.inUse[slug] = true
+	}
+	for _, set := range []map[string]bool{configured, holding} {
+		for slug := range set {
+			if !removed[slug] && !e.unknown[slug] {
+				e.inUse[slug] = true
+			}
+		}
+	}
+	for slug := range running {
+		e.money[slug] = true
+	}
+	for slug := range holding {
+		e.money[slug] = true
+	}
+	for slug := range configured {
+		if !removed[slug] {
+			e.money[slug] = true
+		}
+	}
+	both := map[string]bool{}
+	for _, set := range []map[string]bool{e.inUse, e.money} {
+		for slug := range set {
+			both[slug] = true
+		}
+	}
+	for slug := range both {
+		on, err := a.onAccount(slug)
+		if err != nil {
+			fail(err, false)
+			if e.inUse[slug] {
+				e.unknown[slug] = true
+			}
+		}
+		if err != nil || !on {
+			delete(e.inUse, slug)
+			delete(e.money, slug)
+		}
+	}
+	for _, members := range a.accountGroups() {
+		used, unsure := false, e.allUnknown
+		for _, slug := range members {
+			used = used || e.inUse[slug]
+			unsure = unsure || e.unknown[slug]
+		}
+		for _, slug := range members {
+			if used {
+				e.inUse[slug] = true
+			} else if unsure {
+				e.unknown[slug] = true
+			}
+		}
+	}
+	for slug := range e.inUse {
+		delete(e.unknown, slug)
+	}
+	return e
+}
+
+// accountGroups maps referral.account_group to its catalog slugs.
+func (a *App) accountGroups() map[string][]string {
+	groups := map[string][]string{}
+	if a.catalog == nil {
+		return groups
+	}
+	for _, svc := range a.catalog.List() {
+		if group := strings.TrimSpace(svc.Referral.AccountGroup); group != "" {
+			groups[group] = append(groups[group], svc.Slug)
+		}
+	}
+	return groups
+}
+
+// onAccount reports whether slug is on its account: true when its catalog names
+// no account fields, else only when every one is saved. An unknown name never
+// counts as saved.
+func (a *App) onAccount(slug string) (bool, error) {
+	if a.catalog == nil {
+		return true, nil
+	}
+	svc, ok := a.catalog.Get(slug)
+	if !ok || len(svc.Referral.AccountFields) == 0 {
+		return true, nil
+	}
+	credentials, err := a.store.GetCredentials(slug)
+	if err != nil {
+		return false, err
+	}
+	for _, name := range svc.Referral.AccountFields {
+		key := collectors.AccountFieldKey(slug, name)
+		if key == "" || strings.TrimSpace(credentials[key]) == "" {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// reminderFacts is what the engine needs for every catalog service this computer
+// uses or holds a balance at (eligibility.money). It also returns the account of
+// each service's latest reading. A snapshot with a failed read is "could not check".
+func (a *App) reminderFacts(snap eligibility) (map[string]obligations.Facts, map[string]string, error) {
+	if snap.err != nil {
+		return nil, nil, snap.err
+	}
+	inUse := snap.money
 	balances, err := a.store.DailyBalances(a.retentionDays() + 1)
 	if err != nil {
 		return nil, nil, err

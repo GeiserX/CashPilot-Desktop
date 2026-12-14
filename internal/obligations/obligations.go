@@ -480,9 +480,16 @@ func settle(item *Item, row State, today time.Time, warnDays []int, recheck bool
 	return true
 }
 
+// defaultURL is where a reminder sends the user: the account dashboard, or the
+// website. A referral provider never falls back to its website: that page signs a
+// new user up without the referral, and a user with an account needs the
+// dashboard. With no dashboard in the catalog it gets no link.
 func defaultURL(svc catalog.Service) string {
 	if svc.Cashout.DashboardURL != "" {
 		return svc.Cashout.DashboardURL
+	}
+	if catalog.HasReferralLink(svc) {
+		return ""
 	}
 	return svc.Website
 }

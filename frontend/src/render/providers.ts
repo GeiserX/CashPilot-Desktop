@@ -16,7 +16,7 @@
 
 import type { Service } from "../wails";
 import { codeEntryCopy } from "./details.js"; // .js so the emitted ESM resolves in Node
-import { signupLink } from "./domain.js";
+import { signupLink, type UseSnapshot, useStateOf } from "./domain.js";
 import { kindLabel } from "./catalog.js";
 import { escapeHtml } from "./format.js";
 import { gradeBadge } from "./rating.js";
@@ -39,9 +39,8 @@ export interface SignupProvider {
  * container, with an account to create and a link to open. A service the user
  * added from an image is not a provider anyone reviewed, so it is left out.
  */
-export function signupProviders(services: Service[] | null | undefined, inUse?: string[] | null): SignupProvider[] {
+export function signupProviders(services: Service[] | null | undefined, inUse?: UseSnapshot | string[] | null): SignupProvider[] {
   const out: SignupProvider[] = [];
-  const used = new Set(inUse || []);
   for (const service of services || []) {
     if (service.custom) continue;
     if (service.status !== "active" && service.status !== "beta") continue;
@@ -49,7 +48,7 @@ export function signupProviders(services: Service[] | null | undefined, inUse?: 
     const ref = service.referral;
     if (ref?.account === false) continue;
     // In use, a referral provider offers no signup (signupLink).
-    const signupUrl = signupLink(service, used.has(service.slug));
+    const signupUrl = signupLink(service, useStateOf(inUse ?? [], service.slug));
     if (!signupUrl) continue;
     const hasReferral = Boolean(ref?.code && ref?.signupUrl);
     const r = service.ratingResult;
@@ -97,7 +96,7 @@ function providerRow(p: SignupProvider): string {
  * referral link, then Skip and Continue. Both buttons only move on; nothing is
  * saved and nothing is sent.
  */
-export function renderProvidersStep(services: Service[] | null | undefined, inUse?: string[] | null): string {
+export function renderProvidersStep(services: Service[] | null | undefined, inUse?: UseSnapshot | string[] | null): string {
   const providers = signupProviders(services, inUse);
   const list = providers.length
     ? `<div class="onboarding-providers" role="list">${providers.map(providerRow).join("")}</div>`

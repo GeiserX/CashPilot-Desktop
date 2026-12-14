@@ -495,6 +495,11 @@ type AppState struct {
 	// every renderer reads: a referral provider shows its signup only before use and
 	// its account links only after.
 	InUse []string `json:"inUse"`
+	// InUseUnknown lists the services an input could not decide, and
+	// InUseAllUnknown says a read every service depends on failed. Such a
+	// service shows no account link and no referral signup.
+	InUseUnknown    []string `json:"inUseUnknown"`
+	InUseAllUnknown bool     `json:"inUseAllUnknown"`
 	// ServiceDetails carries each collector's optional per-service JSON detail blob
 	// keyed by slug (e.g. the MystNodes per-node earnings breakdown). The frontend
 	// parses the raw JSON per service; the backend stores and forwards it opaquely.
@@ -791,8 +796,11 @@ func (a *App) GetAppState() (AppState, error) {
 	// Docker's status with the native runtime's part added (host_check.go), so the
 	// frontend can proceed, and say honestly what runs, on Docker OR native.
 	runtimeStatus := a.runtimeStatus(visible)
+	// One in-use read for every surface: the cards' links, the bell, and Money
+	// waiting with its fixed dates in the bell (eligibility).
+	snap := a.eligibility()
 	// Evaluated once: the Money waiting panel, and its fixed dates in the bell.
-	reminders := a.reminders()
+	reminders := a.reminders(snap)
 	return AppState{
 		Config:  a.cfg.Config(),
 		Runtime: runtimeStatus,
@@ -807,7 +815,9 @@ func (a *App) GetAppState() (AppState, error) {
 		Summary:          a.computeEarningsSummary(earnings),
 		Health:           a.store.HealthScores(7),
 		ProducerStates:   a.producerStates(deployments),
-		InUse:            a.inUseSlugs(),
+		InUse:            snap.sorted(snap.inUse),
+		InUseUnknown:     snap.sorted(snap.unknown),
+		InUseAllUnknown:  snap.allUnknown,
 		ServiceDetails:   a.store.ListServiceDetails(),
 		Fleet:            a.fleetView(),
 		Pairing:          a.pairingStatus(),

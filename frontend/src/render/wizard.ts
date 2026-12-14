@@ -19,7 +19,7 @@
 
 import { credentialCheckControl } from "./credential_check.js";
 import type { CollectorField, RouteState, ScalingLimit, Service, ServiceEarning, SessionConsent, WorkerTarget } from "../wails";
-import { accountLink, signupLink } from "./domain.js";
+import { accountLink, type InUse, signupLink } from "./domain.js";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht } from "./i18n.js";
 import { fieldGuidance, fieldMark, serviceFormFields } from "./fields.js";
@@ -96,7 +96,7 @@ export function renderWizardServiceSetup(
   whereDraft?: number | null,
   deployFeedback?: DeployFeedback,
   credentialChecks?: string[] | null,
-  inUse?: boolean,
+  inUse?: InUse,
 ): string {
   // A custom service runs its saved definition: no credentials, no Image box.
   if (service.custom) return renderCustomServiceCard(service, scaling, instances, deployFeedback);
@@ -105,7 +105,8 @@ export function renderWizardServiceSetup(
   // (AppState.inUse). The dashboard never repeats the page Create account opens.
   const earning = breakdown?.find((item) => item.platform === service.slug);
   const balance = earning && !earning.error ? {amount: earning.balance, currency: earning.currency} : null;
-  const used = Boolean(inUse);
+  // Absent (a caller with no read) is not in use; null is unknown: no provider link.
+  const used: InUse = inUse === undefined ? false : inUse;
   const signupUrl = signupLink(service, used);
   // The website is no account page: a referral provider without a dashboard URL
   // gets no second button, in use or not.
@@ -128,12 +129,14 @@ export function renderWizardServiceSetup(
         <span class="pill">${service.manualOnly ? ht("wizard.pill.manual") : ht("wizard.pill.docker")}</span>
       </div>
       ${thirdPartyBadge(service)}
+      <div data-link-parts="${escapeHtml(service.slug)}">
       <div class="signup-strip">
         ${signupButton(service, used)}
         ${dashboardUrl ? `<button class="secondary" data-url="${escapeHtml(dashboardUrl)}">${ht("wizard.providerDashboard")}</button>` : ""}
         ${gated ? "" : `<button class="secondary" data-url="https://geiserx.github.io/CashPilot/guides/${escapeHtml(service.slug)}/">${pool ? ht("wizard.webGuide") : ht("wizard.guide")}</button>`}
       </div>
       ${referralNote(service, used)}
+      </div>
       ${ratingBlock(service)}
       ${gated
         ? `<div data-session-slot="${escapeHtml(service.slug)}">${renderSessionSlot(service, consent)}</div>`

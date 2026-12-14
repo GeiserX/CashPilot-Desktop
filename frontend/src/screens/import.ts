@@ -7,7 +7,8 @@ import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireChrome, wireShe
 import { activeView, drewDocker, state } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { cancelledText, deployErrorText, type DeployFeedback, runCheckedDeploy } from "../render/deploy_consent";
-import { deviceLinkText } from "../render/details";
+import { deviceLinkText, deviceLinkValues } from "../render/details";
+import { useStateOf } from "../render/domain";
 import { serviceFormFields } from "../render/fields";
 import { ht, t } from "../render/i18n";
 import { IMPORT_MAX_BYTES, IMPORT_MAX_FILES, importChoices, importFilesProblem, renderImportInput, renderImportPreview, renderImportSaved } from "../render/importer";
@@ -29,7 +30,9 @@ let importResult: ImportResult | null = null;
 let importDeployed: string[] = [];
 
 // The device-link step of each deployed import, shown under it (slug -> text).
-let importLinks: Record<string, string> = {};
+// The device step's inputs per deployed slug; the step itself is drawn from the
+// current state on every draw (deviceLinkText), so a removal takes it away.
+let importLinks: Record<string, Record<string, string>> = {};
 
 let importDeploys: Record<string, DeployFeedback> = {};
 
@@ -95,7 +98,7 @@ export function renderImport(current: AppState) {
           ${pageHead(t("main.import.title"), `<button class="compact-btn" data-view="settings">${ht("main.import.backToSettings")}</button>`)}
           ${renderImportInput(importSource)}
           ${importPreview ? renderImportPreview(importPreview) : ""}
-          ${importResult && importResult.saved.length ? renderImportSaved(importResult, importPreview, importDeployed, importLinks, importDeploys, importWaitsForDocker(current), current.services || []) : ""}
+          ${importResult && importResult.saved.length ? renderImportSaved(importResult, importPreview, importDeployed, importLinkTexts(current), importDeploys, importWaitsForDocker(current), current.services || []) : ""}
         </main>
         ${pageFoot()}
       </div>
@@ -206,6 +209,13 @@ async function runImportApply() {
   }
 }
 
+function importLinkTexts(current: AppState): Record<string, string> {
+  return Object.fromEntries(Object.entries(importLinks).map(([slug, values]) => [slug, deviceLinkText(
+    current.services?.find((service) => service.slug === slug), values,
+    current.addedDevices?.[slug] || "", current.retryingDevices?.[slug] || "", useStateOf(current, slug),
+  )]).filter(([, text]) => text));
+}
+
 async function runImportDeploy(slug: string) {
   if (!slug || importDeploying.has(slug)) return;
   importDeploying.add(slug);
@@ -251,9 +261,9 @@ async function runImportDeploy(slug: string) {
     if (outcome.kind !== "done" || outcome.answer.kind !== "ok" || statuses !== importDeploys) return;
     await loadAppState().catch(() => {});
     const creds = await GetCredentials(slug).catch(() => null);
-    const link = deviceLinkText(state?.services?.find((service) => service.slug === slug), creds?.values || {}, state?.addedDevices?.[slug] || "", state?.retryingDevices?.[slug] || "");
-    if (link && statuses === importDeploys) {
-      importLinks = { ...importLinks, [slug]: link };
+    const values = deviceLinkValues(state?.services?.find((service) => service.slug === slug), creds?.values || {});
+    if (Object.keys(values).length && statuses === importDeploys) {
+      importLinks = { ...importLinks, [slug]: values };
       renderImportIfShown();
     }
   } catch (error) {

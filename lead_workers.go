@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -541,7 +542,56 @@ func (a *App) CommandWorkerCopy(workerID int64, slug, command string, instance i
 	if err := a.store.MarkFleetCopy(target.device.ID, slug, instance, status); err != nil {
 		a.emitError("worker-command", err)
 	}
+	if command == workerapi.CommandRemove && instance == 1 {
+		a.afterRemoteRemove(target.device.ID, slug)
+	}
 	return i18n.T("go.app.lead.commandDone", "instance", instance, "slug", slug, "worker", target.device.Name, "command", command), nil
+}
+
+// afterRemoteRemove records a remove that took every copy of slug off one worker,
+// as a local removal does: the worker's inventory drops slug at once, and once no
+// copy is left here or on any other worker the removal is marked (store.MarkRemoved),
+// so a balance left on the account no longer brings its account links back. A read
+// that fails marks nothing: an unknown copy may still run.
+func (a *App) afterRemoteRemove(deviceID int64, slug string) {
+	if err := a.store.DropFleetService(deviceID, slug); err != nil {
+		a.emitError("worker-command", err)
+		return
+	}
+	left, err := a.copiesLeft(slug)
+	if err != nil {
+		a.emitError("worker-command", err)
+		return
+	}
+	if !left {
+		if err := a.store.MarkRemoved(slug); err != nil {
+			a.emitError("worker-command", err)
+		}
+	}
+}
+
+// copiesLeft reports whether slug still has a copy: a local deployment, or a
+// worker or phone whose inventory lists it, online or not.
+func (a *App) copiesLeft(slug string) (bool, error) {
+	deployments, err := a.store.Deployments()
+	if err != nil {
+		return false, err
+	}
+	for _, d := range deployments {
+		if d.Slug == slug {
+			return true, nil
+		}
+	}
+	devices, err := a.store.FleetDevices()
+	if err != nil {
+		return false, err
+	}
+	for _, d := range devices {
+		if slices.Contains(d.Services, slug) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // workerContext bounds a call made with no app context (tests).

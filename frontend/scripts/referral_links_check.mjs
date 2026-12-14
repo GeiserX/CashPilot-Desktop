@@ -93,6 +93,41 @@ function readService(text) {
   return { top, ...nested };
 }
 
+/**
+ * The env fields of one service file (docker.env), with their real label and
+ * description: quoted, plain, or folded (">", "|") over the lines under it.
+ */
+function readEnv(text) {
+  const lines = text.split("\n");
+  const out = [];
+  let inDocker = false;
+  let inEnv = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^[a-z_]+:/.test(line)) { inDocker = line.startsWith("docker:"); inEnv = false; continue; }
+    if (!inDocker) continue;
+    if (/^ {2}[a-z_]+:/.test(line)) { inEnv = /^ {2}env:\s*$/.test(line); continue; }
+    if (!inEnv) continue;
+    const item = line.match(/^ {4}- ([a-z_]+):(.*)$/);
+    const field = item || line.match(/^ {6}([a-z_]+):(.*)$/);
+    if (!field) continue;
+    if (item) out.push({ key: "", label: "", required: false, secret: false, description: "" });
+    const entry = out[out.length - 1];
+    if (!entry) continue;
+    let value = field[2].trim();
+    if (value === ">" || value === "|" || value === ">-" || value === "|-") {
+      const body = [];
+      while (i + 1 < lines.length && (/^ {8,}\S/.test(lines[i + 1]) || lines[i + 1].trim() === "")) body.push(lines[++i].trim());
+      value = body.join(value.startsWith(">") ? " " : "\n").trim();
+    } else {
+      value = scalar(value);
+    }
+    if (field[1] === "secret" || field[1] === "required") entry[field[1]] = value === "true";
+    else entry[field[1]] = value;
+  }
+  return out.filter((entry) => entry.key);
+}
+
 function yamlFiles(dir) {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
@@ -103,7 +138,8 @@ function yamlFiles(dir) {
 
 /** A catalog entry in the shape ListServices() returns, from one service file. */
 function toService(file, registrableDomain) {
-  const { top, referral, cashout, docker, daily_reward: reward, device_link: device, mining } = readService(readFileSync(file, "utf8"));
+  const text = readFileSync(file, "utf8");
+  const { top, referral, cashout, docker, daily_reward: reward, device_link: device, mining } = readService(text);
   const account = referral.account === "false" ? false : null;
   return {
     name: top.name || "",
@@ -122,7 +158,8 @@ function toService(file, registrableDomain) {
       bonus: { referrer: "", referee: "" },
       account,
     },
-    docker: { image: docker.image || "", env: [], ports: [], volumes: [] },
+    // The real fields, so their help text is drawn as the card draws it.
+    docker: { image: docker.image || "", env: readEnv(text), ports: [], volumes: [] },
     requirements: { residentialIp: true },
     cashout: { method: "redirect", dashboardUrl: cashout.dashboard_url || "", minAmount: 0, currency: "USD", notes: "" },
     dailyReward: reward.exists === "true"
@@ -200,16 +237,23 @@ function citationClasses(source) {
 
 const runtimeOk = { available: true, nativeAvailable: true, message: "" };
 
+/** The AppState snapshot for one slug in one state: true, false or null (unknown). */
+function snapshotOf(slug, inUse) {
+  return { inUse: inUse === true ? [slug] : [], inUseUnknown: inUse === null ? [slug] : [], inUseAllUnknown: false };
+}
+
+const STATE_NAMES = new Map([[false, "not in use"], [true, "in use"], [null, "unknown"]]);
+
 /** Every surface that can draw a link to the provider, in one state. */
-function surfaces(m, service, inUse, { disabled = false, deployed = inUse } = {}) {
-  const used = inUse ? [service.slug] : [];
+function surfaces(m, service, inUse, { disabled = false, deployed = inUse === true } = {}) {
+  const snap = snapshotOf(service.slug, inUse);
   // Deployed and in use differ for a node whose account is not saved yet
-  // (referral.account_fields): Go's servicesInUse decides, the renderers follow.
-  const deployment = deployed && !inUse ? { slug: service.slug, status: "running" } : undefined;
+  // (referral.account_fields): Go's eligibility decides, the renderers follow.
+  const deployment = deployed && inUse !== true ? { slug: service.slug, status: "running" } : undefined;
   const out = {
     setup: m.renderWizardServiceSetup(service, {}, "desktop", null, null, null, null, null, null, {}, deployed, null, null, undefined, null, inUse),
     catalog: m.catalogRow(service, deployment, false, inUse),
-    providers: m.renderProvidersStep([service], used),
+    providers: m.renderProvidersStep([service], snap),
   };
   // The disabled-account card: from a collection while the service ran, and it
   // can outlive the service.
@@ -220,36 +264,64 @@ function surfaces(m, service, inUse, { disabled = false, deployed = inUse } = {}
       deployments: [],
       earnings: [],
       producerStates: { [service.slug]: { slug: service.slug, state: "account_disabled", reasons: ["disabled"] } },
-      inUse: used,
+      inUse: snap,
     });
     out.disabled = m.renderAttention(items, 0, 0);
   }
-  // The device step shows right after a deploy, so only in use.
-  if (inUse && service.deviceLink) out.device = m.deviceLinkText(service, { [service.deviceLink.idEnv]: "X" });
+  // The device step is drawn in every state: it gates itself on the state.
+  if (service.deviceLink) out.device = m.deviceLinkText(service, { [service.deviceLink.idEnv]: "X" }, "", "", inUse);
   return out;
 }
 
-/** Every violation of the two states, and of the citation rule, on one service's surfaces. */
+/**
+ * What a person reads on a surface: its text and the attributes a screen reader or
+ * a tooltip shows (title, aria-label, placeholder, alt, value). A link address
+ * written there is a link the user can copy, so it counts like a button.
+ */
+function visibleText(html) {
+  const attrs = [...html.matchAll(/\s(?:title|aria-label|placeholder|alt|value)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)].map((match) => match[1] ?? match[2]);
+  const text = html.replace(/<[^>]*>/g, " ");
+  return [text, ...attrs].join("\n").replaceAll("&amp;", "&").replaceAll("&quot;", '"').replaceAll("&#39;", "'");
+}
+
+/** True when the text holds this address as a whole URL, not as the start of a longer one. */
+function mentions(text, url) {
+  if (!url) return false;
+  for (let at = text.indexOf(url); at >= 0; at = text.indexOf(url, at + 1)) {
+    const next = text[at + url.length];
+    if (next === undefined || !/[\w\/?#%=&.-]/.test(next) || (next === "." && !/\w/.test(text[at + url.length + 1] || ""))) return true;
+  }
+  return false;
+}
+
+/** Every violation of the three states, and of the citation rule, on one service's surfaces. */
 function violations(m, service, inUse, drawn, allowed) {
   const problems = [];
   const signup = (service.referral?.signupUrl || "").trim();
   for (const [surface, html] of Object.entries(drawn)) {
-    const where = `${service.slug}|${surface}|${inUse ? "in use" : "not in use"}`;
+    const where = `${service.slug}|${surface}|${STATE_NAMES.get(inUse)}`;
     for (const link of links(html).filter((l) => l.citation)) {
       const set = [...link.classes].sort().join(" ");
       if (!allowed.has(set) || link.classes.some((name) => PRIMARY.has(name))) problems.push(`${where}: a citation drawn with class "${set}"`);
     }
     if (!hasReferral(service)) continue;
     const urls = providerLinks(m, service, html).map((link) => link.url);
-    if (inUse) {
+    const text = visibleText(html);
+    const accounts = accountUrls(service);
+    if (inUse === true) {
       for (const url of urls) {
         if (url === signup) problems.push(`${where}: in use, but shows the referral signup ${url}`);
-        else if (!accountUrls(service).has(url)) problems.push(`${where}: in use, ${url} is not one of its account links`);
+        else if (!accounts.has(url)) problems.push(`${where}: in use, ${url} is not one of its account links`);
       }
-    } else {
+      if (mentions(text, signup)) problems.push(`${where}: in use, but the referral signup ${signup} is on the page`);
+    } else if (inUse === false) {
       const stray = [...new Set(urls.filter((url) => url !== signup))];
       if (stray.length) problems.push(`${where}: not in use, links beside the referral signup: ${stray.join(" , ")}`);
       if (surface === "setup" && !urls.includes(signup)) problems.push(`${where}: not in use, the referral signup is missing`);
+      for (const url of accounts) if (url !== signup && mentions(text, url)) problems.push(`${where}: not in use, but the account link ${url} is on the page`);
+    } else {
+      if (urls.length) problems.push(`${where}: unknown, but links to the provider: ${[...new Set(urls)].join(" , ")}`);
+      for (const url of [signup, ...accounts]) if (mentions(text, url)) problems.push(`${where}: unknown, but ${url} is on the page`);
     }
   }
   return problems;
@@ -262,20 +334,26 @@ async function matrix(m, catalog, citationSource) {
   const problems = [];
   if (!allowed.size) problems.push("citation.ts: no class map found, so no citation can be checked");
   for (const service of catalog) {
-    for (const inUse of [false, true]) {
+    for (const inUse of [false, true, null]) {
       problems.push(...violations(m, service, inUse, surfaces(m, service, inUse, { disabled: true }), allowed));
     }
   }
   return problems;
 }
 
-/** The exact provider links of each surface, per step: not in use, in use, removed, not in use. */
+/** The exact provider links of each surface, per step: not in use, in use, unknown, removed, not in use. */
+const WALK = ["not in use", "in use", "unknown", "removed", "not in use again"];
+/** JSON with sorted keys, so two walks compare by content, not key order. */
+function canon(value) {
+  return JSON.stringify(value, (_, v) => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v);
+}
+
 function walk(m, service) {
-  const steps = [false, true, false, false];
+  const steps = [false, true, null, false, false];
   // The disabled-account card is cached from the collection while the service ran:
   // it is there from the in-use step on, also after the removal.
   return steps.map((inUse, index) => {
-    const drawn = surfaces(m, service, inUse, { disabled: index >= 1 && index <= 2 });
+    const drawn = surfaces(m, service, inUse, { disabled: index >= 1 && index <= 3 });
     return Object.fromEntries(Object.entries(drawn).map(([surface, html]) => [surface, [...new Set(providerLinks(m, service, html).map((l) => l.url))].sort()]));
   });
 }
@@ -301,7 +379,7 @@ function nodeWalk(m, service) {
 }
 
 function expectedNodeWalk(service) {
-  const [off, on, removed] = expectedWalk(service);
+  const [off, on, , removed] = expectedWalk(service);
   return [off, off, on, removed, off];
 }
 
@@ -311,6 +389,8 @@ function expectedWalk(service) {
   // The catalog row offers the signup as Sign up or Visit; the first-run list only
   // providers with an account to create.
   const off = { setup: signup, catalog: signup, providers: listed && service.referral.account !== false ? signup : [] };
+  // The device step is drawn in every state and is empty unless in use.
+  if (service.deviceLink) off.device = [];
   const on = {
     setup: [...new Set([service.cashout.dashboardUrl, service.dailyReward?.url].filter(Boolean))].sort(),
     catalog: [],
@@ -318,7 +398,9 @@ function expectedWalk(service) {
     disabled: service.supportUrl ? [service.supportUrl] : [],
   };
   if (service.deviceLink) on.device = [deviceUrl(service)];
-  return [off, on, { ...off, disabled: [] }, off];
+  // Unknown: no link to the provider anywhere, the cached disabled card included.
+  const unknown = Object.fromEntries(Object.keys(on).map((surface) => [surface, []]));
+  return [off, on, unknown, { ...off, disabled: [] }, off];
 }
 
 const { registrableDomain } = await import(pathToFileURL(join(BUILD, "render", "details.js")).href);
@@ -354,8 +436,8 @@ for (const slug of ["honeygain", "earnapp", "proxybase-xyz", "mysterium", "iproy
   const service = catalog.find((s) => s.slug === slug);
   const seen = walk(real, service);
   const want = expectedWalk(service);
-  ["not in use", "in use", "removed", "not in use again"].forEach((step, i) => {
-    check(`${slug} ${step}: exactly the expected links`, JSON.stringify(seen[i]) === JSON.stringify(want[i]), `got ${JSON.stringify(seen[i])}\n      want ${JSON.stringify(want[i])}`);
+  WALK.forEach((step, i) => {
+    check(`${slug} ${step}: exactly the expected links`, canon(seen[i]) === canon(want[i]), `got ${JSON.stringify(seen[i])}\n      want ${JSON.stringify(want[i])}`);
   });
 }
 
@@ -367,7 +449,7 @@ check("MystNodes names its account fields", nodeFields === "[email, password]", 
 const nodeSeen = nodeWalk(real, mysterium);
 const nodeWant = expectedNodeWalk(mysterium);
 ["not deployed", "deployed, account empty", "account saved", "removed", "not in use again"].forEach((step, i) => {
-  check(`mysterium ${step}: exactly the expected links`, JSON.stringify(nodeSeen[i]) === JSON.stringify(nodeWant[i]), `got ${JSON.stringify(nodeSeen[i])}\n      want ${JSON.stringify(nodeWant[i])}`);
+  check(`mysterium ${step}: exactly the expected links`, canon(nodeSeen[i]) === canon(nodeWant[i]), `got ${JSON.stringify(nodeSeen[i])}\n      want ${JSON.stringify(nodeWant[i])}`);
 });
 
 // Field help shows in every state, in use too, so a referral link in it shows its
@@ -422,19 +504,26 @@ for (const inUse of [false, true]) {
 // --- mutation controls: each break of the renderers must turn the matrix red --------
 
 const MUTATIONS = {
-  "signup kept in use": ["domain.js", 'return inUse ? "" : service.referral.signupUrl.trim();', "return service.referral.signupUrl.trim();"],
-  "account link before use": ["domain.js", 'return service && hasReferralLink(service) && !inUse ? "" : link;', "return link;"],
-  "cached alert keeps its link": ["attention.js", "const inUse = (input.inUse || []).includes(slug);", "const inUse = true;"],
+  "signup kept in use": ["domain.js", 'return inUse === false ? service.referral.signupUrl.trim() : "";', "return service.referral.signupUrl.trim();"],
+  "unknown shows the signup": ["domain.js", 'return inUse === false ? service.referral.signupUrl.trim() : "";', 'return inUse !== true ? service.referral.signupUrl.trim() : "";'],
+  "account link before use": ["domain.js", 'return service && hasReferralLink(service) && inUse !== true ? "" : link;', "return link;"],
+  "unknown shows the account links": ["domain.js", 'return service && hasReferralLink(service) && inUse !== true ? "" : link;', 'return service && hasReferralLink(service) && inUse === false ? "" : link;'],
+  "cached alert keeps its link": ["attention.js", "const inUse = useStateOf(input.inUse ?? [], slug);", "const inUse = true;"],
+  // The device step as it was: drawn right after a deploy, always as in use.
+  "device step ignores the state": ["details.js", "if (!link || !id || inUse !== true)", "if (!link || !id)",
+    "const url = accountLink(service, link.url, inUse)", "const url = accountLink(service, link.url, true)"],
+  "visible signup in a title": ["wizard.js", "${signupButton(service, used)}", "${signupButton(service, used)}<span title=\"${service.referral?.signupUrl}\"></span>"],
+  "visible signup in the card text": ["wizard.js", "${ratingBlock(service)}", "${ratingBlock(service)}<p>Sign up at ${service.referral?.signupUrl}</p>"],
   "website fallback": ["wizard.js", '(hasReferralLink(service) ? "" : service.website)', "service.website"],
   "single-quoted account link": ["wizard.js", "${signupButton(service, used)}", "${signupButton(service, used)}<button data-url='${service.cashout?.dashboardUrl}'>Dashboard</button>"],
-  "aliased dashboard link": ["wizard.js", "const used = Boolean(inUse);", "const used = Boolean(inUse);\n    const url = service.cashout?.dashboardUrl;\n    const aliased = url ? `<button data-url=\"${url}\">Open</button>` : \"\";"],
+  "aliased dashboard link": ["wizard.js", "const used = inUse === undefined ? false : inUse;", "const used = inUse === undefined ? false : inUse;\n    const url = service.cashout?.dashboardUrl;\n    const aliased = url ? `<button data-url=\"${url}\">Open</button>` : \"\";"],
   "primary citation": ["citation.js", 'fee: "btn btn-ghost btn-sm"', 'fee: "btn btn-primary btn-sm"'],
 };
 // The alias needs a place on the card to land.
 const ALIAS_SITE = ["wizard.js", "${referralNote(service, used)}", "${referralNote(service, used)}${aliased}"];
 const sample = ["honeygain", "earnapp", "proxybase-xyz", "mysterium", "kryptex-xmr", "iproyal"].map((slug) => catalog.find((s) => s.slug === slug)).filter(Boolean);
 check("the controls have real providers to draw", sample.length === 6, sample.map((s) => s.slug).join(","));
-for (const [name, [file, old, replacement]] of Object.entries(MUTATIONS)) {
+for (const [name, [file, old, replacement, ...more]] of Object.entries(MUTATIONS)) {
   const dir = mkdtempSync(join(tmpdir(), "cp-matrix-"));
   try {
     cpSync(BUILD, dir, { recursive: true });
@@ -442,6 +531,10 @@ for (const [name, [file, old, replacement]] of Object.entries(MUTATIONS)) {
     let source = readFileSync(path, "utf8");
     check(`control "${name}" still applies`, source.split(old).length === 2, `${file}: ${old}`);
     source = source.replace(old, replacement);
+    for (let i = 0; i < more.length; i += 2) {
+      check(`control "${name}" still applies (${i / 2 + 2})`, source.split(more[i]).length === 2, `${file}: ${more[i]}`);
+      source = source.replace(more[i], more[i + 1]);
+    }
     if (name === "aliased dashboard link") source = source.replace(ALIAS_SITE[1], ALIAS_SITE[2]);
     writeFileSync(path, source);
     let citation = citationSource;
@@ -457,7 +550,7 @@ for (const [name, [file, old, replacement]] of Object.entries(MUTATIONS)) {
 // Negative controls for the node step: a deploy alone counting as in use must
 // change what the deployed-with-no-account step draws.
 const NODE_MUTATIONS = {
-  "wizard: a deploy alone counts as in use": ["wizard.js", "const used = Boolean(inUse);", "const used = Boolean(inUse) || Boolean(deployed);"],
+  "wizard: a deploy alone counts as in use": ["wizard.js", "const used = inUse === undefined ? false : inUse;", "const used = inUse || Boolean(deployed);"],
   "catalog row: a deploy alone counts as in use": ["catalog.js", "const signupUrl = signupLink(service, inUse);", "const signupUrl = signupLink(service, inUse || deployed);"],
 };
 for (const [name, [file, old, replacement]] of Object.entries(NODE_MUTATIONS)) {
@@ -470,7 +563,7 @@ for (const [name, [file, old, replacement]] of Object.entries(NODE_MUTATIONS)) {
     writeFileSync(path, source.replace(old, replacement));
     const broken = await load(dir);
     const step = nodeWalk(broken, mysterium)[1];
-    check(`control "${name}" turns the node step red`, JSON.stringify(step) !== JSON.stringify(nodeWant[1]), JSON.stringify(step));
+    check(`control "${name}" turns the node step red`, canon(step) !== canon(nodeWant[1]), JSON.stringify(step));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

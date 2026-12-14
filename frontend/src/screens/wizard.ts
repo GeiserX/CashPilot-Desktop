@@ -12,7 +12,7 @@ import { credentialCheckTone, credentialEdits, renderCredentialCheck } from "../
 import { wireWalletCopy } from "../app/wallet_copy";
 import { kindLabel, wizardCategoryChoices, wizardCategoryCopy } from "../render/catalog";
 import { cancelledText, type DeployAnswer, deployErrorText, type DeployFeedback, type DeployStatus, renderDeployFeedback, runCheckedDeploy } from "../render/deploy_consent";
-import { composeSelectionExport, deviceLinkText, payoutLedger, renderPayoutFacts } from "../render/details";
+import { composeSelectionExport, deviceLinkText, deviceLinkValues, payoutLedger, renderPayoutFacts } from "../render/details";
 import { serviceFormFields } from "../render/fields";
 import { escapeHtml, formatBalance } from "../render/format";
 import { ht, t } from "../render/i18n";
@@ -25,6 +25,7 @@ import { type PhrasePanelView, phraseWords, pickPositions, renderPhrasePanel, se
 import { runWorkerDeploy, whereChoice, workerDeployText } from "../render/where";
 import { renderWizardServiceSetup, wizardServiceMeta } from "../render/wizard";
 import type { AdminStep, AppState, CredentialCheckResult, Deployment, PreflightReport, RouteState, Service, WalletChoice, WorkerTarget } from "../wails";
+import { useStateOf } from "../render/domain";
 
 export let wizardStep = 1;
 
@@ -44,6 +45,61 @@ let wizardWhereDrafts: Record<string, number | null> = {};
 export const wizardPreflightDraws = new Map<string, () => void>();
 
 const wizardDeployFeedback: Record<string, DeployFeedback> = {};
+
+// The device step after a local deploy: the values it reads, and whether a state
+// read after the deploy said the service is in use. The step is drawn from the
+// current state on every draw (wizardFeedback), never kept as text, so a removal
+// or an unknown read takes its account link away.
+const wizardDeviceLinks: Record<string, { values: Record<string, string>; seenInUse: boolean }> = {};
+
+/**
+ * The note next to Deploy as the current state allows it. An "ok" answer whose
+ * service a later read found in use, and which the current read finds not in use,
+ * was removed since: the note and its device step go.
+ */
+function wizardFeedback(slug: string): DeployFeedback | undefined {
+  const feedback = wizardDeployFeedback[slug];
+  if (!feedback || feedback.kind !== "ok") return feedback;
+  const link = wizardDeviceLinks[slug];
+  const inUse = useStateOf(state, slug);
+  if (link?.seenInUse && inUse === false) {
+    delete wizardDeployFeedback[slug];
+    delete wizardDeviceLinks[slug];
+    return undefined;
+  }
+  if (!link) return feedback;
+  const detail = deviceLinkText(state?.services?.find((service) => service.slug === slug), link.values,
+    state?.addedDevices?.[slug] || "", state?.retryingDevices?.[slug] || "", inUse);
+  return { ...feedback, detail };
+}
+
+function wizardCard(service: Service): string {
+  return renderWizardServiceSetup(service, state?.collectorFields, state?.hostname, state?.summary?.breakdown, deploymentOf(service.slug)?.customImage, state?.scaling?.[service.slug], deploymentOf(service.slug)?.instances, state?.route, wizardRouteDrafts[service.slug], state?.config?.sessionConsent, Boolean(deploymentOf(service.slug)), state?.workerTargets, wizardWhereDrafts[service.slug], wizardFeedback(service.slug), state?.credentialChecks, useStateOf(state, service.slug));
+}
+
+/**
+ * Redraw one open card's provider links from the current state, after a save or a
+ * deploy changed what the backend says: the signup strip and referral note, the
+ * daily reward and the note next to Deploy. The inputs are not touched, so what the
+ * user typed stays.
+ */
+/** Every open card's provider links, after the in-use read changed (main.ts). */
+export function redrawWizardLinksAll() {
+  for (const card of document.querySelectorAll<HTMLElement>("[data-form-slug]")) redrawWizardLinks(card.dataset.formSlug || "");
+}
+
+function redrawWizardLinks(slug: string) {
+  const card = document.querySelector<HTMLElement>(`[data-form-slug="${CSS.escape(slug)}"]`);
+  const service = state?.services?.find((item) => item.slug === slug);
+  if (!card || !service) return;
+  const fresh = document.createElement("div");
+  fresh.innerHTML = wizardCard(service);
+  for (const selector of [`[data-link-parts]`, `[data-daily-reward]`, `[data-deploy-panel]`]) {
+    const now = card.querySelector(selector);
+    const next = fresh.querySelector(selector);
+    if (now && next) now.replaceWith(next);
+  }
+}
 
 const wizardDeploying = new Map<string, WizardDeploySettings>();
 
@@ -330,7 +386,7 @@ function renderWizardSetup(services: Service[]) {
     <p class="muted">${ht("main.wizard.setup.lede")}</p>
     ${composeSelectionExport(services)}
     <div class="wizard-setup-list">
-      ${services.map((service) => renderWizardServiceSetup(service, state?.collectorFields, state?.hostname, state?.summary?.breakdown, deploymentOf(service.slug)?.customImage, state?.scaling?.[service.slug], deploymentOf(service.slug)?.instances, state?.route, wizardRouteDrafts[service.slug], state?.config?.sessionConsent, Boolean(deploymentOf(service.slug)), state?.workerTargets, wizardWhereDrafts[service.slug], wizardDeployFeedback[service.slug], state?.credentialChecks, (state?.inUse || []).includes(service.slug))).join("")}
+      ${services.map(wizardCard).join("")}
     </div>
   `;
 }
@@ -624,6 +680,14 @@ async function runWizardAction(slug: string, action: string) {
     }
     if (action === "save") {
       if (output) output.textContent = t("main.wizard.credentialsSaved");
+      // A save can put a service in use (an account saved for a node), so the
+      // card's links follow the backend's new answer.
+      try {
+        await loadAppState();
+      } catch (error) {
+        if (output) output.textContent = `${t("main.wizard.credentialsSaved")} ${t("main.deploy.refreshFailed")} ${deployErrorText(error)}`;
+      }
+      redrawWizardLinks(slug);
       return;
     }
     const record = await CollectService(slug);
@@ -636,6 +700,7 @@ async function runWizardAction(slug: string, action: string) {
       output.textContent = record.error || success;
     }
     await loadAppState();
+    redrawWizardLinks(slug);
   } catch (error) {
     if (output) output.textContent = String(error);
   } finally {
@@ -648,7 +713,7 @@ function setWizardDeployFeedback(slug: string, status: DeployFeedback) {
   wizardDeployFeedback[slug] = status;
   const panel = document.querySelector<HTMLDivElement>(`[data-deploy-panel="${CSS.escape(slug)}"]`);
   if (!panel) return;
-  panel.innerHTML = renderDeployFeedback(status);
+  panel.innerHTML = renderDeployFeedback(wizardFeedback(slug));
   panel.scrollIntoView({ block: "nearest" });
 }
 
@@ -686,6 +751,7 @@ async function wizardDeploy(slug: string, workerId: number | null, invalidField?
     wallet: workerId === null && seedFileVar(service) ? readWalletChoice(slug) : undefined,
   };
   wizardDeploying.set(slug, settings);
+  delete wizardDeviceLinks[slug];
   const restoreSecretEdits = () => {
     if (!settings.open) return false;
     let restored = false;
@@ -769,7 +835,7 @@ async function deployFromCard(
     });
     if (outcome.kind === "deployed") {
       if (!outcome.result.credentialWarning) markWizardSecretsSaved(slug, typedSecrets);
-      return { kind: "ok", text: workerDeployText(outcome.result) };
+      return { kind: "ok", text: workerDeployText(outcome.result), followUp: { failure: t("main.deploy.refreshFailed"), run: () => refreshAfterDeploy(slug) } };
     }
     return { kind: "cancelled", text: outcome.kind === "refused" ? outcome.message : t("main.deploy.nothingDeployed") };
   }
@@ -791,8 +857,8 @@ async function deployFromCard(
   const followUp = {
     failure: t("main.deploy.refreshFailed"),
     run: async () => {
-      await loadAppState();
-      return deviceLinkText(state?.services?.find((service) => service.slug === slug), values, state?.addedDevices?.[slug] || "", state?.retryingDevices?.[slug] || "");
+      wizardDeviceLinks[slug] = { values: deviceLinkValues(state?.services?.find((service) => service.slug === slug), values), seenInUse: false };
+      await refreshAfterDeploy(slug);
     },
   };
   if (outcome.kind === "routed") {
@@ -811,6 +877,14 @@ async function deployFromCard(
     instancesInput.dataset.initial = String(deployment.instances || 1);
   }
   return { kind: "ok", text: t("main.deploy.deployed"), followUp };
+}
+
+// After a deploy: read the state again and redraw the card's links from it.
+async function refreshAfterDeploy(slug: string) {
+  await loadAppState();
+  const link = wizardDeviceLinks[slug];
+  if (link && useStateOf(state, slug) === true) link.seenInUse = true;
+  redrawWizardLinks(slug);
 }
 
 // A wallet seed kept in a file (Sia's hostd; render/wallet.ts). The phrase is in this
@@ -877,7 +951,7 @@ async function runWalletDeploy(
     ...walletDeployAnswer(wallet, newWallet !== null),
     followUp: {
       failure: t("main.deploy.refreshFailed"),
-      run: async () => { await loadAppState(); },
+      run: async () => { await refreshAfterDeploy(slug); },
     },
   };
 }

@@ -68,7 +68,7 @@ const honeygain = {
 // ---------------------------------------------------------------------------
 // THE RULE: the signup button uses signup_url verbatim.
 // ---------------------------------------------------------------------------
-const button = signupButton(honeygain);
+const button = signupButton(honeygain, false);
 
 check(
   "THE RULE: the signup button carries the catalog's signup URL character for character",
@@ -102,24 +102,24 @@ const traffmonetizer = {
 
 check(
   "THE RULE, for a code that lives in the query string: the URL reaches the button whole",
-  signupButton(traffmonetizer).includes(`data-url="${traffmonetizer.referral.signupUrl}"`),
-  signupButton(traffmonetizer),
+  signupButton(traffmonetizer, false).includes(`data-url="${traffmonetizer.referral.signupUrl}"`),
+  signupButton(traffmonetizer, false),
 );
 
 check(
   "a code in the query string is not lost to a canonicalised link",
-  signupButton(traffmonetizer).includes("aff=2111758"),
-  signupButton(traffmonetizer),
+  signupButton(traffmonetizer, false).includes("aff=2111758"),
+  signupButton(traffmonetizer, false),
 );
 
 check(
   "a service with no referral link falls back to the provider's own site",
-  signupButton({...honeygain, referral: {signupUrl: "", code: ""}}).includes(`data-url="${honeygain.website}"`),
+  signupButton({...honeygain, referral: {signupUrl: "", code: ""}}, false).includes(`data-url="${honeygain.website}"`),
 );
 
 check(
   "a service with neither renders no button at all, rather than a dead one",
-  signupButton({...honeygain, referral: {signupUrl: "", code: ""}, website: ""}) === "",
+  signupButton({...honeygain, referral: {signupUrl: "", code: ""}, website: ""}, false) === "",
 );
 
 // ---------------------------------------------------------------------------
@@ -144,17 +144,17 @@ const anyone = {
 check("the vendored Anyone Protocol entry says it has no account", anyone.referral.account === false, anyoneReferral);
 check(
   "no account: the button says Visit site, not Create account",
-  signupButton(anyone).includes(">Visit site<") && !/create account|sign up/i.test(signupButton(anyone)),
-  signupButton(anyone),
+  signupButton(anyone, false).includes(">Visit site<") && !/create account|sign up/i.test(signupButton(anyone, false)),
+  signupButton(anyone, false),
 );
 check(
   "no account: the button still opens the catalog's link",
-  signupButton(anyone).includes(`data-url="${anyone.referral.signupUrl}"`),
-  signupButton(anyone),
+  signupButton(anyone, false).includes(`data-url="${anyone.referral.signupUrl}"`),
+  signupButton(anyone, false),
 );
 check(
   "CONTROL: a provider with an account keeps Create account",
-  signupButton({...honeygain, referral: {...honeygain.referral, account: null}}).includes(">Create account<") && button.includes(">Create account<"),
+  signupButton({...honeygain, referral: {...honeygain.referral, account: null}}, false).includes(">Create account<") && button.includes(">Create account<"),
   button,
 );
 
@@ -411,18 +411,18 @@ check(
 // ---------------------------------------------------------------------------
 // The referral note: next to the signup button, only for a real referral link.
 
-const note = referralNote(honeygain);
+const note = referralNote(honeygain, false);
 check("a referral link gets the note", note.includes("Referral link:"), note);
 check("the note offers no other link", !note.includes("data-url") && !note.includes("href"), note);
 check(
   "a bare signup URL with no code gets no note",
-  referralNote({...honeygain, referral: {signupUrl: "https://example.com/signup", code: ""}}) === "",
+  referralNote({...honeygain, referral: {signupUrl: "https://example.com/signup", code: ""}}, false) === "",
 );
-check("a service with no referral block gets no note", referralNote({...honeygain, referral: undefined}) === "");
+check("a service with no referral block gets no note", referralNote({...honeygain, referral: undefined}, false) === "");
 const withBonus = referralNote({
   ...honeygain,
   referral: {...honeygain.referral, bonus: {referrer: "10%", referee: "$3 <b>on joining</b>"}},
-});
+}, false);
 check("the note leads with the new user's bonus", withBonus.includes("New-user bonus with this link:") && withBonus.includes("$3"), withBonus);
 check("the bonus text is escaped", !withBonus.includes("<b>") && withBonus.includes("&lt;b&gt;"), withBonus);
 check("no bonus recorded, no bonus line", !note.includes("New-user bonus"), note);
@@ -435,7 +435,7 @@ const dawn = {
   name: "Dawn Internet",
   referral: {signupUrl: "https://dawninternet.com/?code=2QLQV97F", code: "2QLQV97F", codeEntry: "2QLQV97F"},
 };
-const typed = referralNote(dawn);
+const typed = referralNote(dawn, false);
 check(
   "a typed code is named next to the signup button",
   typed.includes("When Dawn Internet asks for a referral code, type <code>2QLQV97F</code>."),
@@ -446,13 +446,13 @@ check("the typed code comes before the commission note", typed.indexOf("2QLQV97F
 check("a link that carries its code asks nobody to type it", !note.includes("data-copy-text") && !note.includes("referral-code"), note);
 check(
   "a catalog synced before code_entry existed renders as before",
-  referralNote({...dawn, referral: {signupUrl: dawn.referral.signupUrl, code: "2QLQV97F"}}) ===
-    referralNote({...dawn, referral: {signupUrl: dawn.referral.signupUrl, code: "2QLQV97F", codeEntry: ""}}) &&
-    !referralNote({...dawn, referral: {signupUrl: dawn.referral.signupUrl, code: "2QLQV97F"}}).includes("data-copy-text"),
+  referralNote({...dawn, referral: {signupUrl: dawn.referral.signupUrl, code: "2QLQV97F"}}, false) ===
+    referralNote({...dawn, referral: {signupUrl: dawn.referral.signupUrl, code: "2QLQV97F", codeEntry: ""}}, false) &&
+    !referralNote({...dawn, referral: {signupUrl: dawn.referral.signupUrl, code: "2QLQV97F"}}, false).includes("data-copy-text"),
 );
 check(
   "a typed code is escaped",
-  !referralNote({...dawn, referral: {...dawn.referral, codeEntry: '"><b>x'}}).includes("<b>x"),
+  !referralNote({...dawn, referral: {...dawn.referral, codeEntry: '"><b>x'}}, false).includes("<b>x"),
 );
 check(
   "the Copy button is a small typed button that says what it copies",
@@ -482,22 +482,22 @@ const earnapp = {
   deviceLink: {idEnv: "EARNAPP_UUID", url: "https://earnapp.com/r/${EARNAPP_UUID}", steps: "Open this link while signed in."},
 };
 const uuid = "sdk-node-" + "a".repeat(32);
-const linkText = deviceLinkText(earnapp, {EARNAPP_UUID: ` ${uuid} `});
+const linkText = deviceLinkText(earnapp, {EARNAPP_UUID: ` ${uuid} `}, "", "", true);
 check("a deploy that needs linking says so", linkText.startsWith("Link this device to your account"), linkText);
 check("it carries the id", linkText.split("\n").includes(uuid), linkText);
 check("and the link with the id in it", linkText.includes(`https://earnapp.com/r/${uuid}`), linkText);
 check(
   "the id is URL-encoded into the link",
-  deviceLinkText({deviceLink: {...earnapp.deviceLink, url: "https://x.test/${EARNAPP_UUID}"}}, {EARNAPP_UUID: "a/b"}).includes("https://x.test/a%2Fb"),
+  deviceLinkText({deviceLink: {...earnapp.deviceLink, url: "https://x.test/${EARNAPP_UUID}"}}, {EARNAPP_UUID: "a/b"}, "", "", true).includes("https://x.test/a%2Fb"),
 );
-check("no id typed, nothing to link", deviceLinkText(earnapp, {EARNAPP_UUID: ""}) === "");
-const added = deviceLinkText(earnapp, {EARNAPP_UUID: uuid}, uuid);
+check("no id typed, nothing to link", deviceLinkText(earnapp, {EARNAPP_UUID: ""}, "", "", true) === "");
+const added = deviceLinkText(earnapp, {EARNAPP_UUID: uuid}, uuid, "", true);
 check("a device the deploy added asks for nothing", added.startsWith("Added to your account") && !added.includes("https://"), added);
 check(
   "an added id that is not this one keeps the manual step",
-  deviceLinkText(earnapp, {EARNAPP_UUID: uuid}, "other").startsWith("Link this device"),
+  deviceLinkText(earnapp, {EARNAPP_UUID: uuid}, "other", "", true).startsWith("Link this device"),
 );
-const retrying = deviceLinkText(earnapp, {EARNAPP_UUID: uuid}, "", uuid);
+const retrying = deviceLinkText(earnapp, {EARNAPP_UUID: uuid}, "", uuid, true);
 check(
   "a device the app is still trying to add says so instead of the manual step, and keeps the link",
   retrying.includes("keeps trying to add it") && !retrying.includes("Open this link") && retrying.includes(`https://earnapp.com/r/${uuid}`),
@@ -505,9 +505,11 @@ check(
 );
 check(
   "a retrying id that is not this one keeps the manual step",
-  deviceLinkText(earnapp, {EARNAPP_UUID: uuid}, "", "other").includes("Open this link while signed in."),
+  deviceLinkText(earnapp, {EARNAPP_UUID: uuid}, "", "other", true).includes("Open this link while signed in."),
 );
-check("a service with no device link gets nothing", deviceLinkText(honeygain, {EARNAPP_UUID: uuid}) === "");
+check("a service with no device link gets nothing", deviceLinkText(honeygain, {EARNAPP_UUID: uuid}, "", "", true) === "");
+check("not in use, no device step", deviceLinkText(earnapp, {EARNAPP_UUID: uuid}, "", "", false) === "");
+check("in use unknown, no device step", deviceLinkText(earnapp, {EARNAPP_UUID: uuid}, "", "", null) === "");
 
 // ---------------------------------------------------------------------------
 // The payout ledger: cash-outs recorded by hand, under the service's facts.

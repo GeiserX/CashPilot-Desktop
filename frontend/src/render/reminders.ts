@@ -13,7 +13,6 @@ import { citationLink } from "./citation.js";
 import type { NotificationItem, ReminderItem, RemindersView } from "../wails";
 import type { AttentionItem } from "./attention.js";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
-import { citationLink } from "./citation.js";
 import { accountLink } from "./domain.js";
 import { ht, intlLocale, raw, t } from "./i18n.js";
 

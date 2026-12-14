@@ -11,7 +11,7 @@
 import { deployNotice, type DeployStatus } from "./deploy_consent.js";
 import type { FenceStatus, HealthScore, ProducerReport, Service, ServiceCopy } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
-import { accountLink } from "./domain.js";
+import { accountLink, type UseSnapshot, useStateOf } from "./domain.js";
 import { ht, t } from "./i18n.js";
 import { dockerBlocked, dockerBlockedNote, runtimeAttention, type RuntimeInput } from "./runtime_state.js";
 
@@ -29,7 +29,7 @@ export interface AttentionInput {
   producerStates?: Record<string, ProducerReport> | null;
   // The services in use (AppState.inUse). A cached disabled-account card of a
   // referral provider no longer in use shows no account link.
-  inUse?: string[] | null;
+  inUse?: UseSnapshot | string[] | null;
   /** The LAN fence: which earners can reach the LAN, and whether the fence holds. */
   isolation?: FenceStatus | null;
 }
@@ -93,7 +93,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     const name = nameOf(slug);
     // The card can outlive the service: rechecked against the in-use decision here,
     // so a removed referral provider gets no account link.
-    const inUse = (input.inUse || []).includes(slug);
+    const inUse = useStateOf(input.inUse ?? [], slug);
     const support = svc && /^https:\/\//.test(svc.supportUrl || "") ? accountLink({ referral: svc.referral } as Pick<Service, "referral">, svc.supportUrl, inUse) : "";
     items.push({
       level: "fail",

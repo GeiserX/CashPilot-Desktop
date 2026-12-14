@@ -23,11 +23,11 @@ import (
 // same PR.
 var gpuMinerWebSHA256 = map[string]string{
 	"srbminer-multi":    "01f077cee4391d7da51c6d9dfccc58a024d142aefbf26f454070f13a28694936",
-	"kryptex-pearl":     "c5e9b77dad20ad5947c294e3416bace642965cbea884a87fb48266aa91cac251",
-	"kryptex-quantus":   "fb1674c54157ac34049e908f1abfed6da3f7ac30d7118ab0e6ada5b79191810c",
-	"kryptex-ravencoin": "2821a291ddaea60304a7d77d77a73a340d4c26efbae5225a2a42e8d39aab88e3",
-	"kryptex-ergo":      "fa67b578efd88ad7ff5bd10c1e0be8cb2ef97a510bc20a88e903d0df85fa0d85",
-	"kryptex-xelis":     "87d7ef03eae793782b568b3b8ab520bca34e03120c38135734880f6694b9117c",
+	"kryptex-pearl":     "ccd1977ece45c3b32959ed26bed28c3c07016993df6c10d54909ce8c87cfb38b",
+	"kryptex-quantus":   "bb8734b863e2346035d3badd72b1ac28a4a2541b51158c07ec857e752efcc342",
+	"kryptex-ravencoin": "5a691420aa3f821c0e4ad6071de2fab956f4837e2e2c8ce1b9da319c09033ef6",
+	"kryptex-ergo":      "102671a36734d57d9a247d458ca1efbdd6a7563636c19ab6a8d299315df39903",
+	"kryptex-xelis":     "c1b441ff542dd3fad545e2a00a7b9d6ffc3c9f775ea35c10848e9121669c64fc",
 	"kryptex-quai":      "991a9f13e3c33edf5c4c9123402f6c443d987c7061c36548b5073ddd8aff3031",
 }
 

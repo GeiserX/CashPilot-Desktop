@@ -43,7 +43,7 @@ import { wireJoinForm } from "./app/join";
 import { renderCatalog } from "./screens/catalog";
 import { renderImport, renderImportIfShown } from "./screens/import";
 import { hideRevealedSeed, renderDashboard } from "./screens/dashboard";
-import { closeWizardDeployDrafts, dropNewWalletPhrase, openWizard, renderSetupWizard, resetWizardForNav, wizardPreflightDraws, wizardSelected, wizardStep, wizardSummaryServices } from "./screens/wizard";
+import { closeWizardDeployDrafts, dropNewWalletPhrase, openWizard, redrawWizardLinksAll, renderSetupWizard, resetWizardForNav, wizardPreflightDraws, wizardSelected, wizardStep, wizardSummaryServices } from "./screens/wizard";
 let onboardingStep: "welcome" | "mode" | "join" | "providers" | "runtime" = "welcome";
 // The path the first run is on: "lead" (Run everything here), "follower" (Join my
 // CashPilot), or "" before the choice. It decides which steps the bar shows.
@@ -471,7 +471,7 @@ function renderModeStep() {
 // deploying. Skip and Continue both move on to the runtime; nothing is saved, so a
 // restart after the mode choice resumes at the runtime and never shows it again.
 function showProvidersStep(current: AppState) {
-  root.innerHTML = firstRunScreen("providers", {bar: gateBar(), path: firstRunPath, platform: chromePlatform, services: current.services, inUse: current.inUse});
+  root.innerHTML = firstRunScreen("providers", {bar: gateBar(), path: firstRunPath, platform: chromePlatform, services: current.services, inUse: current});
   wireChrome();
   wireShellNav(root);
   const next = () => {
@@ -535,7 +535,17 @@ function setRuntimeReading(runtime: RuntimeStatus, notice: NotificationItem | nu
   updateRuntimeSurfaces(current);
 }
 
+// The in-use read the open view last drew its provider links from. A change (a
+// removal, a save, an unknown read) redraws every view that draws them.
+let drawnUseKey = "";
+
+function useKey(current: AppState): string {
+  return JSON.stringify([current.inUse || [], current.inUseUnknown || [], Boolean(current.inUseAllUnknown)]);
+}
+
 function updateRuntimeSurfaces(current: AppState) {
+  const linksChanged = drawnUseKey !== "" && drawnUseKey !== useKey(current);
+  drawnUseKey = useKey(current);
   const slot = document.querySelector("#runtime-card-slot");
   if (slot) {
     const card = runtimeCard(current.runtime);
@@ -549,6 +559,11 @@ function updateRuntimeSurfaces(current: AppState) {
     return;
   }
   updateRuntimeChrome(current);
+  if (linksChanged) {
+    if (activeView === "catalog") render();
+    else if (activeView === "import") renderImportIfShown();
+    else if (activeView === "wizard") redrawWizardLinksAll();
+  }
   // Import's Deploy, Fleet's proxied copies and Activity's sampling line follow Docker.
   if (dockerChanged(current.runtime)) {
     if (activeView === "import") renderImportIfShown();

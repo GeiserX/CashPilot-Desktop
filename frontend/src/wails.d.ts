@@ -548,6 +548,8 @@ export interface AppState {
   // renderer reads: a referral provider shows its signup only before use and its
   // account links only after. Missing from an older backend: nothing is in use.
   inUse?: string[] | null;
+  inUseUnknown?: string[] | null;
+  inUseAllUnknown?: boolean | null;
   earnings: EarningsRecord[] | null;
   guides: InstallGuide[];
   notifications: NotificationItem[];

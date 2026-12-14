@@ -19,7 +19,7 @@ import { containerState } from "./attention.js";
 import { customBadge } from "./custom.js";
 import { gradeBadge } from "./rating.js";
 import { codeEntryCopy, hasAccount } from "./details.js";
-import { signupLink } from "./domain.js";
+import { type InUse, signupLink, type UseSnapshot, useStateOf } from "./domain.js";
 import { thirdPartyBadge } from "./third_party.js";
 
 /** A deployed service's square: green only when it is actually running. */
@@ -96,7 +96,7 @@ export function outdatedBadge(service: Pick<Service, "custom"> | undefined): str
   return `<span class="badge warn" title="${title}">${ht("catalog.outdated.badge")}</span>`;
 }
 
-export function catalogRow(service: Service, deployment: Deployment | undefined, outdated: boolean, inUse = false): string {
+export function catalogRow(service: Service, deployment: Deployment | undefined, outdated: boolean, inUse: InUse = false): string {
   const deployed = Boolean(deployment);
   // In use, a referral provider's row offers no signup (signupLink).
   const signupUrl = signupLink(service, inUse);
@@ -135,15 +135,14 @@ export function catalogRow(service: Service, deployment: Deployment | undefined,
   `;
 }
 
-export function renderCatalogTable(services: Service[], deployments: Deployment[], outdated: string[] | null | undefined, inUse?: string[] | null): string {
-  const used = new Set(inUse || []);
+export function renderCatalogTable(services: Service[], deployments: Deployment[], outdated: string[] | null | undefined, inUse?: UseSnapshot | string[] | null): string {
   const deployedBy = new Map(deployments.map((dep) => [dep.slug, dep]));
   const outdatedSet = new Set(outdated || []);
   const here = services.filter((svc) => deployedBy.has(svc.slug));
   const rest = services.filter((svc) => !deployedBy.has(svc.slug));
   const group = (title: string, list: Service[]) => list.length
     ? `<tr class="group-row"><th colspan="5">${escapeHtml(title)} <span class="count">${list.length}</span></th></tr>
-       ${list.map((svc) => catalogRow(svc, deployedBy.get(svc.slug), outdatedSet.has(svc.slug), used.has(svc.slug))).join("")}`
+       ${list.map((svc) => catalogRow(svc, deployedBy.get(svc.slug), outdatedSet.has(svc.slug), useStateOf(inUse ?? [], svc.slug))).join("")}`
     : "";
   if (!services.length) return `<p class="block-empty">${ht("catalog.noMatch")}</p>`;
   return `

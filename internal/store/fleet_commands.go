@@ -125,6 +125,34 @@ func (s *Store) FleetReports() (map[int64]FleetReport, error) {
 	return out, rows.Err()
 }
 
+// DropFleetService takes slug out of device id's service inventory (the services
+// column every in-use read counts), after a remove on that worker took every copy
+// of it away. The worker's next heartbeat writes its own list again.
+func (s *Store) DropFleetService(id int64, slug string) error {
+	var raw string
+	if err := s.db.QueryRow(`SELECT services FROM fleet_devices WHERE id = ?`, id).Scan(&raw); err != nil {
+		return err
+	}
+	var services []string
+	if raw != "" {
+		if err := json.Unmarshal([]byte(raw), &services); err != nil {
+			return err
+		}
+	}
+	kept := make([]string, 0, len(services))
+	for _, have := range services {
+		if have != slug {
+			kept = append(kept, have)
+		}
+	}
+	updated, err := json.Marshal(kept)
+	if err != nil {
+		return err
+	}
+	_, err = s.execWrite(`UPDATE fleet_devices SET services = ? WHERE id = ?`, string(updated), id)
+	return err
+}
+
 // MarkFleetCopy writes what a command just did to the stored report of device id, so
 // the Fleet page shows it before the worker's next heartbeat replaces the report with
 // the worker's own reading. status "" drops the copy, and with instance 1 every copy
