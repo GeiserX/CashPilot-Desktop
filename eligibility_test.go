@@ -230,6 +230,30 @@ func TestRemovedCorruptCredentialsDoNotBreakReminders(t *testing.T) {
 		t.Fatalf("removed corrupt credentials broke ReminderAction: %v", err)
 	}
 
+	// Mysterium needs account fields, so the account check reads its credentials
+	// too. Removed, unreadable and still holding a balance, it must not break
+	// reminders either, and its balance still counts as money.
+	if err := app.store.SaveCredentials("mysterium", map[string]string{"MYSTNODES_EMAIL": "m@example.test", "MYSTNODES_PASSWORD": "pw"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.store.MarkRemoved("mysterium"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := under.Exec(`UPDATE credentials SET value = 'corrupt-ciphertext' WHERE slug = 'mysterium'`); err != nil {
+		t.Fatal(err)
+	}
+	saveBalance(t, app, "mysterium", 3)
+	snap = app.eligibility()
+	if snap.err != nil {
+		t.Fatalf("removed Mysterium with corrupt credentials broke eligibility: %v", snap.err)
+	}
+	if !snap.money["mysterium"] {
+		t.Fatalf("removed Mysterium holding a balance must keep money: %+v", snap.money)
+	}
+	if view, err := app.GetReminders(); err != nil || view.Unknown || len(view.Items) == 0 {
+		t.Fatalf("removed Mysterium with corrupt credentials disabled reminders: view=%+v err=%v", view, err)
+	}
+
 	// Active (non-removed) service with corrupt credentials must remain a visible failure.
 	if err := app.store.SaveCredentials("earnapp", map[string]string{"EARNAPP_UUID": "sdk-node-1"}); err != nil {
 		t.Fatal(err)

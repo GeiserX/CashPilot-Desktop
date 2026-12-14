@@ -423,8 +423,10 @@ func (a *App) eligibility() eligibility {
 			}
 		}
 	}
-	// Read removals before credentials so obsolete unreadable blobs of already
-	// removed services (that need no account fields) do not poison reminders.
+	// Read removals before credentials. For a removed service that no longer runs
+	// here, credentials decide nothing: a removal wins for links, and its balance
+	// keeps money without them. So its obsolete, possibly unreadable blob is never
+	// read and cannot poison reminders.
 	if removed, err := a.store.RemovedSlugs(); err != nil {
 		fail(err, false)
 		in.removedUnknown = true
@@ -435,7 +437,7 @@ func (a *App) eligibility() eligibility {
 		fail(err, true)
 	} else {
 		for _, slug := range withCredentials {
-			if in.removed[slug] && !a.needsAccountFields(slug) {
+			if in.removed[slug] && !in.running[slug] {
 				continue
 			}
 			credentials, err := a.store.GetCredentials(slug)
@@ -457,7 +459,7 @@ func (a *App) eligibility() eligibility {
 		}
 	}
 	for slug := range checked {
-		if !a.needsAccountFields(slug) {
+		if !a.needsAccountFields(slug) || (in.removed[slug] && !in.running[slug]) {
 			continue
 		}
 		on, err := a.onAccount(slug)
