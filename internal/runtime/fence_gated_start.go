@@ -334,6 +334,8 @@ func (f *fence) startGated(ctx context.Context, cli fenceAPI) error {
 // pinHeld is pinGatedRestart's change of container id (name) of slug, under
 // slug's lock, which h holds.
 func (f *fence) pinHeld(ctx context.Context, h slughold.HeldSlug, cli fenceAPI, slug, id, name string) error {
+	ctx, cancel := context.WithTimeout(ctx, heldChangeBound)
+	defer cancel()
 	if err := f.slugs.get().Check(h, slug); err != nil {
 		return err
 	}
@@ -361,6 +363,13 @@ func (f *fence) pinHeld(ctx context.Context, h slughold.HeldSlug, cli fenceAPI, 
 // change decided from, before the change. A test makes another process's
 // change there.
 var ownChangeBeforeHold = func(change, slug string) {}
+
+// heldChangeBound bounds a change the provider makes on its own under a
+// service's lock: the fence's and the staged sweep's. The Docker client has
+// no deadline of its own, and every change of the service in every Desktop
+// process waits for that lock, so a daemon that stops answering must not
+// keep it. It is longer than any stop grace period a node asks for.
+var heldChangeBound = 5 * time.Minute
 
 // tryHold takes slug's lock for change, one the fence makes on its own, only if
 // nobody holds it now. The fence runs under reconcileMu, which a deploy that
@@ -401,6 +410,8 @@ var errNotWaiting = errors.New("no longer waits for the fence")
 // record of the user's stops and the node are read again there first, so a
 // Stop another Desktop process made while this reconcile listed is kept.
 func (f *fence) startWaiting(ctx context.Context, h slughold.HeldSlug, cli fenceAPI, slug, id string) error {
+	ctx, cancel := context.WithTimeout(ctx, heldChangeBound)
+	defer cancel()
 	if err := f.slugs.get().Check(h, slug); err != nil {
 		return err
 	}

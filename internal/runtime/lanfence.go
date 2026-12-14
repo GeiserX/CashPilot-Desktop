@@ -582,6 +582,8 @@ func (f *fence) reattach(ctx context.Context, cli fenceAPI, netID string, earner
 // reattachHeld is reattach's move of container id of slug, under slug's lock,
 // which h holds. It reports whether it moved the container.
 func (f *fence) reattachHeld(ctx context.Context, h slughold.HeldSlug, cli fenceAPI, netID, slug, id string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, heldChangeBound)
+	defer cancel()
 	c, ok, err := f.managedNow(ctx, h, cli, slug, id)
 	if err != nil || !ok {
 		return false, err
@@ -743,7 +745,9 @@ func clearHelper(ctx context.Context, cli fenceAPI) {
 		}
 		now := time.Now()
 		if !helperBusy(got.Container.State, got.Container.Created, now) || now.After(deadline) {
-			_, _ = cli.ContainerRemove(context.Background(), got.Container.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+			rmCtx, cancel := cleanupWithin(context.Background(), 0)
+			_, _ = cli.ContainerRemove(rmCtx, got.Container.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+			cancel()
 			return
 		}
 		select {
@@ -786,7 +790,9 @@ func runHelper(ctx context.Context, cli fenceAPI, action, subnet string, exits f
 	}
 	// Ours by ID, so the cleanup can never hit another container.
 	defer func() {
-		_, _ = cli.ContainerRemove(context.Background(), created.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+		rmCtx, cancel := cleanupWithin(context.Background(), 0)
+		_, _ = cli.ContainerRemove(rmCtx, created.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+		cancel()
 	}()
 	waitCtx, cancel := context.WithTimeout(ctx, fenceHelperTimeout)
 	defer cancel()
@@ -1224,6 +1230,8 @@ func (f *fence) stopsGated(c container.Summary, keep func(fenceEarner) bool) boo
 // stopGatedHeld is stopGated's stop of container id of slug, under slug's
 // lock, which h holds: only if it is still one stopGated stops.
 func (f *fence) stopGatedHeld(ctx context.Context, h slughold.HeldSlug, cli fenceAPI, slug, id string, keep func(fenceEarner) bool) error {
+	ctx, cancel := context.WithTimeout(ctx, heldChangeBound)
+	defer cancel()
 	c, ok, err := f.managedNow(ctx, h, cli, slug, id)
 	if err != nil || !ok || !f.stopsGated(c, keep) {
 		return err

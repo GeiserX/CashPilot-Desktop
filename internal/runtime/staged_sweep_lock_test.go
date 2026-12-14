@@ -3,7 +3,9 @@ package runtime
 import (
 	"context"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
 	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
@@ -90,4 +92,52 @@ func TestTheSweepLeavesAStagedTunnelPromotedSinceTheList(t *testing.T) {
 	if _, ok := docker.Container(final); !ok {
 		t.Fatalf("the sweep removed the tunnel the deploy promoted: %v", docker.Calls())
 	}
+}
+
+// sweepWithHungStop runs the status read with ctx while the daemon never
+// answers the staged tunnel's stop, and fails unless the read ends, and frees
+// the service's lock, within 10 s.
+func sweepWithHungStop(t *testing.T, ctx context.Context) {
+	t.Helper()
+	docker, p, locks := stagedDaemon(t)
+	unblock := make(chan struct{})
+	var once sync.Once
+	free := func() { once.Do(func() { close(unblock) }) }
+	t.Cleanup(free)
+	docker.BeforeCall("POST /containers/"+stagedName+"/stop", func() { <-unblock })
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = p.ProxiedStatus(ctx)
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		free()
+		<-done
+		t.Fatal("the sweep still holds the service's lock on a stop the daemon never answers")
+	}
+	_, release, err := slughold.New(locks).TryLock("example")
+	if err != nil {
+		t.Fatalf("the service's lock after the sweep: %v", err)
+	}
+	release()
+}
+
+// The sweep holds the service's lock, which every change of the service in
+// every Desktop process waits for. A stop the daemon never answers ends with
+// the read's own deadline, and the lock is free again.
+func TestTheStagedSweepEndsWithItsCallersDeadline(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	sweepWithHungStop(t, ctx)
+}
+
+// With no deadline from its caller, the sweep's own bound ends it.
+func TestTheStagedSweepHasABoundOfItsOwn(t *testing.T) {
+	prev := cleanupSlack
+	cleanupSlack = 150 * time.Millisecond
+	t.Cleanup(func() { cleanupSlack = prev })
+	// The stop's 2 s grace is part of the bound.
+	sweepWithHungStop(t, context.Background())
 }
