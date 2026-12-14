@@ -35,10 +35,11 @@ func setAsideBase(name string, labels map[string]string) (string, bool) {
 	return base, base == copyName(labels[LabelService], instanceOf(labels))
 }
 
-// setAsideWait bounds how long recovery waits for one service's lock. A change
-// of the service holds it, and that change settles what it set aside itself; a
-// recovery that cannot take it leaves the copy to the next deploy or app start.
-var setAsideWait = 30 * time.Second
+// setAsideBudget bounds the whole recovery at app start: the list, every wait
+// for a service's lock, and every Docker call that settles a leftover. A change
+// of the service holds the lock, and that change settles what it set aside
+// itself; what the budget does not reach is left to the next deploy or app start.
+var setAsideBudget = 30 * time.Second
 
 // RecoverSetAside puts back every container a deploy set aside and did not finish
 // with, because the app stopped in the middle. Run once at app start, before the
@@ -50,6 +51,8 @@ var setAsideWait = 30 * time.Second
 // for, and what it left is read again once it is done, instead of being taken
 // for a leftover.
 func (p *DockerProvider) RecoverSetAside(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, setAsideBudget)
+	defer cancel()
 	cli, err := dockerClient()
 	if err != nil {
 		return
@@ -66,10 +69,11 @@ func (p *DockerProvider) RecoverSetAside(ctx context.Context) {
 			continue
 		}
 		slug := c.Labels[LabelService]
-		wait, cancel := context.WithTimeout(ctx, setAsideWait)
-		h, release, err := locks.Lock(wait, slug)
-		cancel()
+		h, release, err := locks.Lock(ctx, slug)
 		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			continue
 		}
 		_, _ = p.settleSetAside(ctx, h, cli, slug, base)
