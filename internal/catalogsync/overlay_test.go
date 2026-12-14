@@ -2,6 +2,8 @@ package catalogsync
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -431,6 +433,129 @@ func TestApplyVendorsUnderscoreFoldersAsTheyAre(t *testing.T) {
 		}
 		if !bytes.Equal(out[rel], want) {
 			t.Errorf("%s changed: got %q, want %q", rel, out[rel], want)
+		}
+	}
+}
+
+func holdOverlay(t *testing.T, webPath, webSHA, held string) string {
+	t.Helper()
+	dir := t.TempDir()
+	decl := "holds:\n  " + webPath + ":\n    web_sha256: " + webSHA + "\n    pr: https://example.com/pull/1\n"
+	if err := os.WriteFile(filepath.Join(dir, "holds.yml"), []byte(decl), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	full := filepath.Join(dir, "hold", filepath.FromSlash(webPath))
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte(held), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func sha(body string) string {
+	sum := sha256.Sum256([]byte(body))
+	return hex.EncodeToString(sum[:])
+}
+
+// THE RULE: a hold replaces exactly the web file it was made against, and stops the
+// sync the moment that web file changes, so a held copy can never hide a later web
+// change or outlive the web fix it waits for.
+func TestHoldReplacesOnlyTheWebFileItAnswers(t *testing.T) {
+	const path = "services/bandwidth/example.yml"
+	held := liveEntry + "notes: held\n"
+
+	ov, err := LoadOverlay(holdOverlay(t, path, sha(liveEntry), held))
+	if err != nil {
+		t.Fatalf("LoadOverlay: %v", err)
+	}
+	web := map[string][]byte{path: []byte(liveEntry), "services/other.yml": []byte("x: 1\n")}
+	if err := ApplyHolds(web, ov.Holds); err != nil {
+		t.Fatalf("ApplyHolds: %v", err)
+	}
+	if string(web[path]) != held {
+		t.Errorf("held file not applied:\n%s", web[path])
+	}
+	if string(web["services/other.yml"]) != "x: 1\n" {
+		t.Errorf("an unheld file changed: %q", web["services/other.yml"])
+	}
+
+	t.Run("a changed web file stops the sync", func(t *testing.T) {
+		moved := map[string][]byte{path: []byte(liveEntry + "notes: web moved\n")}
+		err := ApplyHolds(moved, ov.Holds)
+		if err == nil || !strings.Contains(err.Error(), "changed since the hold") || !strings.Contains(err.Error(), "https://example.com/pull/1") {
+			t.Fatalf("want a refusal naming the change and the PR, got %v", err)
+		}
+		if string(moved[path]) != liveEntry+"notes: web moved\n" {
+			t.Errorf("a refused hold still rewrote the file")
+		}
+	})
+	t.Run("a hold equal to the web file is refused", func(t *testing.T) {
+		same, err := LoadOverlay(holdOverlay(t, path, sha(liveEntry), liveEntry))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ApplyHolds(map[string][]byte{path: []byte(liveEntry)}, same.Holds); err == nil || !strings.Contains(err.Error(), "equals the web file") {
+			t.Fatalf("want a refusal, got %v", err)
+		}
+	})
+	t.Run("a hold for a file the web dropped is refused", func(t *testing.T) {
+		if err := ApplyHolds(map[string][]byte{}, ov.Holds); err == nil || !strings.Contains(err.Error(), "no such file") {
+			t.Fatalf("want a refusal, got %v", err)
+		}
+	})
+	t.Run("CRLF in the web file is not a change", func(t *testing.T) {
+		crlf := map[string][]byte{path: []byte(strings.ReplaceAll(liveEntry, "\n", "\r\n"))}
+		if err := ApplyHolds(crlf, ov.Holds); err != nil {
+			t.Fatalf("ApplyHolds: %v", err)
+		}
+	})
+}
+
+func TestLoadOverlayRefusesAHoldWithoutItsOtherHalf(t *testing.T) {
+	const path = "services/bandwidth/example.yml"
+
+	undeclared := holdOverlay(t, path, sha(liveEntry), "x: 1\n")
+	if err := os.Remove(filepath.Join(undeclared, "holds.yml")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadOverlay(undeclared); err == nil || !strings.Contains(err.Error(), "does not declare") {
+		t.Errorf("a held file with no declaration: got %v", err)
+	}
+
+	fileless := holdOverlay(t, path, sha(liveEntry), "x: 1\n")
+	if err := os.RemoveAll(filepath.Join(fileless, "hold")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadOverlay(fileless); err == nil || !strings.Contains(err.Error(), "unreadable") {
+		t.Errorf("a declaration with no held file: got %v", err)
+	}
+
+	if _, err := LoadOverlay(holdOverlay(t, path, "abc", "x: 1\n")); err == nil || !strings.Contains(err.Error(), "web_sha256") {
+		t.Errorf("a hold without a full sha256: got %v", err)
+	}
+}
+
+// THE RULE: web_sha256 is the hash of the web file with CRLF read as LF, so a hold
+// recorded from a CRLF checkout (core.autocrlf=true) and one recorded from an LF
+// checkout are the same hold, and both pass against either checkout.
+func TestHoldHashIgnoresLineEndings(t *testing.T) {
+	const path = "services/bandwidth/example.yml"
+	lf := liveEntry
+	crlf := strings.ReplaceAll(liveEntry, "\n", "\r\n")
+	if HoldSHA256([]byte(lf)) != HoldSHA256([]byte(crlf)) {
+		t.Fatalf("LF and CRLF copies hash differently: %s vs %s", HoldSHA256([]byte(lf)), HoldSHA256([]byte(crlf)))
+	}
+	for recordedFrom, body := range map[string]string{"LF": lf, "CRLF": crlf} {
+		ov, err := LoadOverlay(holdOverlay(t, path, HoldSHA256([]byte(body)), liveEntry+"notes: held\n"))
+		if err != nil {
+			t.Fatalf("LoadOverlay: %v", err)
+		}
+		for checkout, web := range map[string]string{"LF": lf, "CRLF": crlf} {
+			if err := ApplyHolds(map[string][]byte{path: []byte(web)}, ov.Holds); err != nil {
+				t.Errorf("hold recorded from %s, %s checkout: %v", recordedFrom, checkout, err)
+			}
 		}
 	}
 }
