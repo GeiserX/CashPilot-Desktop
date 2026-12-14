@@ -1624,7 +1624,11 @@ const staleTestTunnel = 5 * time.Minute
 // sweepTestTunnels removes Test tunnels older than staleTestTunnel, and staged
 // tunnels as old: a deploy is past its ready timeout by then, so the deploy that
 // staged it died, and it holds the proxy login while no status read reports it.
-func sweepTestTunnels(ctx context.Context, d tunnelDocker, now time.Time) {
+// A staged tunnel goes only under its service's lock in locks, taken if nobody
+// holds it now, and only if it is still staged when read again there: a deploy
+// of the service in another Desktop process holds that lock while it waits to
+// swap the tunnel in. A busy service is left for the next sweep.
+func sweepTestTunnels(ctx context.Context, d tunnelDocker, now time.Time, locks *slughold.Locker) {
 	if staged, err := d.list(ctx, LabelManaged+"=true", LabelRuntime+"="+desktopRuntime, LabelRole+"="+RoleTunnel, LabelProxy); err == nil {
 		for _, c := range staged {
 			if c.Labels[LabelProxy] != "" && strings.HasSuffix(summaryName(c), stagedSuffix) && now.Sub(time.Unix(c.Created, 0)) >= staleTestTunnel {
@@ -1633,12 +1637,21 @@ func sweepTestTunnels(ctx context.Context, d tunnelDocker, now time.Time) {
 					continue
 				}
 				// A deploy of this copy in this app may still be waiting to swap it in.
-				mu := deployLock(c.Labels[LabelService], id)
-				if !mu.TryLock() {
+				slug := c.Labels[LabelService]
+				_, release, lerr := locks.TryLock(slug)
+				if lerr != nil {
 					continue
 				}
-				removeQuietly(d, c.ID, 2)
+				mu := deployLock(slug, id)
+				if !mu.TryLock() {
+					release()
+					continue
+				}
+				if ins, ok, ierr := d.inspect(ctx, c.ID); ierr == nil && ok && strings.HasSuffix(strings.TrimPrefix(ins.Name, "/"), stagedSuffix) {
+					removeQuietly(d, c.ID, 2)
+				}
 				mu.Unlock()
+				release()
 			}
 		}
 	}
@@ -1748,7 +1761,7 @@ func proxiedPairs(found []container.Summary) map[copyKey]map[string]container.Su
 // taken is only read, and the next pass acts on it.
 func readProxiedUnder(ctx context.Context, d tunnelDocker, act bool, locks *slughold.Locker) ([]ProxiedCopy, error) {
 	if act {
-		sweepTestTunnels(ctx, d, time.Now())
+		sweepTestTunnels(ctx, d, time.Now(), locks)
 	}
 	proxiedSwap.Lock()
 	defer proxiedSwap.Unlock()
