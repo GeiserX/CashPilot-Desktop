@@ -206,6 +206,51 @@ func namedResult() (h HeldSlug, release func()) { return }
 	}
 }
 
+// TestTheTokenScanFindsAMisuseThroughAnotherPackage plants a token alias in
+// one package and its misuse in a second package that never imports
+// slughold: the scan must still find each misuse.
+func TestTheTokenScanFindsAMisuseThroughAnotherPackage(t *testing.T) {
+	const lib = `package plantedlib
+
+import "github.com/GeiserX/CashPilot-Desktop/internal/slughold"
+
+type Token = slughold.HeldSlug
+
+func Change(h Token, slug string) error { return slughold.Verify(h, slug) }
+`
+	const src = `package plantedcross
+
+import "example.com/plantedlib"
+
+func unused(h plantedlib.Token, slug string) {}
+
+func zero(slug string) { _ = plantedlib.Change(plantedlib.Token{}, slug) }
+
+func passedOn(h plantedlib.Token, slug string) error { return plantedlib.Change(h, slug) }
+`
+	sc := newScanner(t, "").planted(t, "example.com/plantedlib", lib)
+	f, err := parser.ParseFile(sc.fset, "plantedcross.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, n := sc.scan(t, "example.com/plantedcross", []*ast.File{f}, false)
+	if n != 2 {
+		t.Errorf("the scan counted %d functions that take a token, want 2", n)
+	}
+	want := []string{
+		"unused takes a HeldSlug and never checks it or passes it on",
+		"zero makes a zero HeldSlug",
+	}
+	for _, w := range want {
+		if !slices.ContainsFunc(found, func(f string) bool { return strings.Contains(f, w) }) {
+			t.Errorf("the scan missed %q; it found:\n%s", w, strings.Join(found, "\n"))
+		}
+	}
+	if len(found) != len(want) {
+		t.Errorf("the scan found %d misuses, want %d:\n%s", len(found), len(want), strings.Join(found, "\n"))
+	}
+}
+
 const (
 	modPath = "github.com/GeiserX/CashPilot-Desktop"
 	thisPkg = modPath + "/internal/slughold"
@@ -226,6 +271,8 @@ type scanner struct {
 	fset    *gotoken.FileSet
 	pkgs    []listedPkg
 	imports types.Importer
+	// longHeldSeen collects each longHeldLock field the scan meets.
+	longHeldSeen map[string]bool
 }
 
 // newScanner lists the app's packages for goos, the host's when "".
@@ -241,7 +288,7 @@ func newScanner(t *testing.T, goos string) *scanner {
 	if err != nil {
 		t.Fatalf("go list: %v", err)
 	}
-	sc := &scanner{fset: gotoken.NewFileSet()}
+	sc := &scanner{fset: gotoken.NewFileSet(), longHeldSeen: map[string]bool{}}
 	export := map[string]string{}
 	dec := json.NewDecoder(strings.NewReader(string(out)))
 	for {
@@ -276,15 +323,11 @@ func (sc *scanner) scan(t *testing.T, path string, files []*ast.File, cgo bool) 
 	}
 	var typeErrs []error
 	conf := types.Config{Importer: sc.imports, FakeImportC: cgo, Error: func(err error) { typeErrs = append(typeErrs, err) }}
-	pkg, _ := conf.Check(path, sc.fset, files, info)
+	_, _ = conf.Check(path, sc.fset, files, info)
 	if len(typeErrs) > 0 && !cgo {
 		t.Fatalf("%s does not type-check: %v", path, typeErrs[0])
 	}
-	held := heldType(pkg)
-	if held == nil {
-		return nil, 0 // the package never names the token
-	}
-	isHeld := func(x types.Type) bool { return x != nil && types.Identical(x, held) }
+	isHeld := isHeldSlug
 
 	var found []string
 	takers := 0
@@ -358,21 +401,46 @@ func (sc *scanner) scan(t *testing.T, path string, files []*ast.File, cgo bool) 
 	return found, takers
 }
 
-// heldType is slughold.HeldSlug, as pkg imports it, or nil when pkg does not
-// import slughold.
-func heldType(pkg *types.Package) types.Type {
-	if pkg == nil {
-		return nil
+// isHeldSlug is whether t is slughold.HeldSlug, by the type's identity and
+// not by the package's imports: a package can reach the token through another
+// package's interface or alias and never import slughold itself.
+func isHeldSlug(t types.Type) bool {
+	if t == nil {
+		return false
 	}
-	for _, imp := range pkg.Imports() {
-		if imp.Path() == thisPkg {
-			if obj := imp.Scope().Lookup("HeldSlug"); obj != nil {
-				return obj.Type()
-			}
-		}
+	named, ok := types.Unalias(t).(*types.Named)
+	if !ok {
+		return false
 	}
-	return nil
+	obj := named.Obj()
+	return obj.Pkg() != nil && obj.Pkg().Path() == thisPkg && obj.Name() == "HeldSlug"
 }
+
+// planted is sc with one more package, path built from src, which the code
+// checked after it can import: a fixture for a token that crosses packages.
+func (sc *scanner) planted(t *testing.T, path, src string) *scanner {
+	t.Helper()
+	f, err := parser.ParseFile(sc.fset, path+".go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := (&types.Config{Importer: sc.imports}).Check(path, sc.fset, []*ast.File{f}, nil)
+	if err != nil {
+		t.Fatalf("%s does not type-check: %v", path, err)
+	}
+	next := *sc
+	next.imports = importerFunc(func(p string) (*types.Package, error) {
+		if p == path {
+			return pkg, nil
+		}
+		return sc.imports.Import(p)
+	})
+	return &next
+}
+
+type importerFunc func(path string) (*types.Package, error)
+
+func (f importerFunc) Import(path string) (*types.Package, error) { return f(path) }
 
 // passedAsToken is whether body passes the variable obj to a call, at a
 // parameter whose type is the token.

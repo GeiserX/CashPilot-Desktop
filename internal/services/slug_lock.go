@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"maps"
+	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
@@ -88,21 +89,49 @@ func (m *Manager) tryLockSlug(slug string) (HeldSlug, func(), bool) {
 	return h, release, true
 }
 
-// errSlugBusy is a lock lockOrTrySlug did not wait for.
-var errSlugBusy = errors.New("another change holds this service")
-
-// lockOrTrySlug is lockSlug when wait is set, and tryLockSlug otherwise,
-// which fails with errSlugBusy when it does not get the lock.
-func (m *Manager) lockOrTrySlug(ctx context.Context, slug string, wait bool) (HeldSlug, func(), error) {
-	if wait {
-		return m.lockSlug(ctx, slug)
-	}
-	h, release, ok := m.tryLockSlug(slug)
-	if !ok {
-		return h, nil, errSlugBusy
-	}
-	return h, release, nil
+// autoBound is how long a change the app makes on its own may hold a
+// service's lock: two minutes beyond the service's stop grace of
+// graceSeconds. Every change of the service in every Desktop process waits
+// for that lock, and the runtime's calls have no deadline of their own.
+var autoBound = func(graceSeconds int) time.Duration {
+	return 2*time.Minute + time.Duration(graceSeconds)*time.Second
 }
+
+// lockWithin is lockSlug for a change the app makes on its own (a health
+// restart, a start retry): it also returns the context the change runs with,
+// which ends autoBound after the lock was taken, and at release.
+func (m *Manager) lockWithin(ctx context.Context, slug string) (context.Context, HeldSlug, func(), error) {
+	return m.Locks().LockWithin(ctx, slug, autoBound(m.stopTimeout(slug)))
+}
+
+// tryLockWithin is tryLockSlug for a change the app makes on its own, with
+// the bounded context of lockWithin.
+func (m *Manager) tryLockWithin(ctx context.Context, slug string) (context.Context, HeldSlug, func(), bool) {
+	hctx, h, release, err := m.Locks().TryLockWithin(ctx, slug, autoBound(m.stopTimeout(slug)))
+	if err != nil {
+		if !errors.Is(err, slughold.ErrBusy) {
+			log.Printf("services: %v", err)
+		}
+		return ctx, h, nil, false
+	}
+	return hctx, h, release, true
+}
+
+// lockOrTryWithin is lockWithin when wait is set, and tryLockWithin
+// otherwise, which fails with errSlugBusy when it does not get the lock.
+func (m *Manager) lockOrTryWithin(ctx context.Context, slug string, wait bool) (context.Context, HeldSlug, func(), error) {
+	if wait {
+		return m.lockWithin(ctx, slug)
+	}
+	hctx, h, release, ok := m.tryLockWithin(ctx, slug)
+	if !ok {
+		return ctx, h, nil, errSlugBusy
+	}
+	return hctx, h, release, nil
+}
+
+// errSlugBusy is a lock lockOrTryWithin did not wait for.
+var errSlugBusy = errors.New("another change holds this service")
 
 // held is nil when h holds slug's lock now. Every function that changes a
 // service calls it first.
@@ -118,21 +147,38 @@ type heldSlugs struct{ m *Manager }
 // release. A removal (RemoveOnEngine) run with that context uses the token it
 // carries for its slug and takes no lock of its own. A lock that cannot be
 // taken, or a ctx that ends, fails it, holding none.
+//
+// The context it returns also ends holdSlugsBound after the locks were taken,
+// and at release: the sweep that calls it is a change the app makes on its own.
 func (m *Manager) HoldSlugs(ctx context.Context, slugs []string) (context.Context, func(), error) {
-	held, release, err := m.Locks().LockAll(ctx, slugs)
+	hctx, held, release, err := m.Locks().LockAllWithin(ctx, slugs, holdSlugsBound)
 	if err != nil {
 		return ctx, func() {}, err
 	}
-	return context.WithValue(ctx, heldSlugs{m}, maps.Clone(held)), release, nil
+	return context.WithValue(hctx, heldSlugs{m}, maps.Clone(held)), release, nil
 }
 
-// lockUnlessHeld is lockSlug, or the token ctx carries when this manager's
+// holdSlugsBound is HoldSlugs' bound: longer than the sweep's own two
+// minutes, so the sweep's deadline is the one that ends it.
+var holdSlugsBound = 10 * time.Minute
+
+// lockUnlessHeld is lockWithin, or the token ctx carries when this manager's
 // caller holds slug already (HoldSlugs).
-func (m *Manager) lockUnlessHeld(ctx context.Context, slug string) (HeldSlug, func(), error) {
+//
+// The sweep, a change the app makes on its own, is its one caller: the
+// context it returns is HoldSlugs' bounded one, or lockWithin's.
+func (m *Manager) lockUnlessHeld(ctx context.Context, slug string) (context.Context, HeldSlug, func(), error) {
 	if held, _ := ctx.Value(heldSlugs{m}).(map[string]HeldSlug); held != nil {
 		if h, ok := held[slug]; ok {
-			return h, func() {}, nil
+			return ctx, h, func() {}, nil
 		}
 	}
-	return m.lockSlug(ctx, slug)
+	return m.lockWithin(ctx, slug)
+}
+
+// SetUpdateBoundForTest makes DeployUpdate's bound d, until restore runs.
+func SetUpdateBoundForTest(d time.Duration) (restore func()) {
+	prev := updateBound
+	updateBound = func(int, int) time.Duration { return d }
+	return func() { updateBound = prev }
 }

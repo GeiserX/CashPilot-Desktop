@@ -302,6 +302,6 @@ func (m *Manager) noteTripsOnly(ctx context.Context) ([]CapNotice, error) {
 	if err != nil {
 		return nil, err
 	}
-	m.noteTrips(status)
+	m.noteTrips(ctx, p, status)
 	return nil, nil
 }

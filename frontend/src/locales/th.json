@@ -1163,6 +1163,7 @@
   "go.runtime.native.notDeployed": "ไม่ได้ติดตั้งใช้งานบริการเนทีฟ {slug}",
   "go.runtime.native.binaryMissing": "ไม่มีไบนารีเนทีฟของ {slug} ติดตั้งใช้งานใหม่",
   "go.runtime.native.notRunning": "บริการเนทีฟ {slug} ไม่ได้ทำงาน",
+  "go.runtime.native.registryUnreadable": "CashPilotClub Desktop อ่านรายการโปรแกรม {path} ไม่ได้ ({error}) ปิด CashPilotClub Desktop ย้ายไฟล์นั้นไปไว้ที่อื่น แล้วเปิดแอปอีกครั้งและติดตั้งโปรแกรมของคุณใหม่",
   "go.runtime.drift.missingCaps": "ไม่มี {caps} ซึ่งตอนนี้แคตตาล็อกให้สิทธิ์แล้ว คอนเทนเนอร์ถูกสร้างโดยไม่มี{n, plural, other {สิทธิ์เหล่านั้น}}",
   "go.runtime.drift.extraCaps": "ยังมี {caps} ซึ่งแคตตาล็อกไม่ให้สิทธิ์อีกต่อไป",
   "go.runtime.drift.missingDevice": "ไม่มีอุปกรณ์ {devices} ซึ่งตอนนี้แคตตาล็อกส่งเข้าไปแล้ว",

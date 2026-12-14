@@ -1163,6 +1163,7 @@
   "go.runtime.native.notDeployed": "layanan native {slug} tidak diterapkan",
   "go.runtime.native.binaryMissing": "biner native untuk {slug} tidak ada; terapkan ulang",
   "go.runtime.native.notRunning": "layanan native {slug} tidak berjalan",
+  "go.runtime.native.registryUnreadable": "CashPilotClub Desktop tidak dapat membaca daftar programnya, {path} ({error}). Tutup CashPilotClub Desktop, pindahkan file itu ke tempat lain, lalu buka lagi aplikasinya dan deploy ulang program Anda.",
   "go.runtime.drift.missingCaps": "tidak memiliki {caps}, yang kini diberikan katalog; kontainer dibuat tanpa {n, plural, other {itu}}",
   "go.runtime.drift.extraCaps": "masih memiliki {caps}, yang tidak lagi diberikan katalog",
   "go.runtime.drift.missingDevice": "tidak memiliki perangkat {devices}, yang kini diteruskan katalog",

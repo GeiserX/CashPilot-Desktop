@@ -1,13 +1,9 @@
 package runtime
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
@@ -85,36 +81,9 @@ func (p *NativeProcessProvider) hasProgram(slug string) (bool, error) {
 	if launched {
 		return true, nil
 	}
-	reg, err := p.readRegistryStrict()
+	reg, err := p.readRegistry()
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", i18n.T("go.runtime.target.registryUnread"), err)
 	}
 	return reg.Entries[slug] != nil, nil
-}
-
-// readRegistryStrict reads the registry like readRegistry, but answers a read or
-// decode error instead of an empty registry. A missing file is an empty registry.
-func (p *NativeProcessProvider) readRegistryStrict() (*nativeRegistry, error) {
-	p.regMu.Lock()
-	defer p.regMu.Unlock()
-	reg := &nativeRegistry{Entries: map[string]*nativeRegistryEntry{}}
-	raw, err := os.ReadFile(p.statePath)
-	if errors.Is(err, fs.ErrNotExist) {
-		return reg, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	// A bare null decodes into the empty registry above without an error, but the
-	// registry never writes it, so it is as unreadable as broken JSON.
-	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		return nil, errors.New("the record of programs holds null")
-	}
-	if err := json.Unmarshal(raw, reg); err != nil {
-		return nil, err
-	}
-	if reg.Entries == nil {
-		reg.Entries = map[string]*nativeRegistryEntry{}
-	}
-	return reg, nil
 }

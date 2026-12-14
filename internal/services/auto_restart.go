@@ -17,35 +17,48 @@ import (
 // leaves alone a service the owner stopped after the check that asked for it began.
 type ownerStops struct {
 	mu    sync.Mutex
-	locks map[string]*sync.Mutex
+	locks map[string]chan struct{}
 	at    map[string]time.Time
 }
 
-// lock takes slug's lock and returns its release.
-func (o *ownerStops) lock(slug string) func() {
-	l := o.mutex(slug)
-	l.Lock()
-	return l.Unlock
+// lock takes slug's lock, waiting while another holder keeps it, until ctx
+// ends, and returns its release. A wait that ctx ends holds nothing and
+// returns ctx's error, so a Stop with a deadline never waits past it behind
+// a slow checked update.
+func (o *ownerStops) lock(ctx context.Context, slug string) (func(), error) {
+	l := o.slot(slug)
+	select {
+	case l <- struct{}{}:
+	default:
+		select {
+		case l <- struct{}{}:
+		case <-ctx.Done():
+			return nil, fmt.Errorf("%s: %w", slug, ctx.Err())
+		}
+	}
+	return func() { <-l }, nil
 }
 
 // tryLock takes slug's lock only if nobody holds it now.
 func (o *ownerStops) tryLock(slug string) (func(), bool) {
-	l := o.mutex(slug)
-	if !l.TryLock() {
+	l := o.slot(slug)
+	select {
+	case l <- struct{}{}:
+		return func() { <-l }, true
+	default:
 		return nil, false
 	}
-	return l.Unlock, true
 }
 
-func (o *ownerStops) mutex(slug string) *sync.Mutex {
+func (o *ownerStops) slot(slug string) chan struct{} {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.locks == nil {
-		o.locks = map[string]*sync.Mutex{}
+		o.locks = map[string]chan struct{}{}
 	}
 	l := o.locks[slug]
 	if l == nil {
-		l = &sync.Mutex{}
+		l = make(chan struct{}, 1)
 		o.locks[slug] = l
 	}
 	return l
@@ -75,13 +88,17 @@ func (o *ownerStops) since(slug string, t time.Time) bool {
 // check that found it began: a Stop pressed while the logs were read must not be
 // undone. It is health.Restarter; the health check holds the 6-hour wait.
 func (m *Manager) RestartStuck(ctx context.Context, slug string, listedAt time.Time, reason string) error {
-	defer m.stops.lock(slug)()
-	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
+	releaseStops, err := m.stops.lock(ctx, slug)
+	if err != nil {
+		return err
+	}
+	defer releaseStops()
+	hctx, h, releaseLock, lockErr := m.lockWithin(ctx, slug)
 	if lockErr != nil {
 		return lockErr
 	}
 	defer releaseLock()
-	return m.restartStuck(ctx, h, slug, listedAt, reason)
+	return m.restartStuck(hctx, h, slug, listedAt, reason)
 }
 
 // restartStuck is RestartStuck under slug's lock. The checks run here, so a
@@ -187,24 +204,28 @@ func (m *Manager) CopyLogsMatching(ctx context.Context, slug string, instance in
 // wait, per copy.
 func (m *Manager) RestartStuckCopy(ctx context.Context, slug string, instance int, proxyID int64, listedAt time.Time, reason string) error {
 	if proxyID > 0 {
-		h, releaseLock, lockErr := m.lockSlug(ctx, slug)
+		hctx, h, releaseLock, lockErr := m.lockWithin(ctx, slug)
 		if lockErr != nil {
 			return lockErr
 		}
 		defer releaseLock()
-		return m.restartStuckProxied(ctx, h, slug, proxyID, reason)
+		return m.restartStuckProxied(hctx, h, slug, proxyID, reason)
 	}
 	if _, err := m.copier(slug, instance); err != nil {
 		return err
 	}
 	key := copyStopKey(slug, instance)
-	defer m.stops.lock(key)()
-	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
+	releaseStops, err := m.stops.lock(ctx, key)
+	if err != nil {
+		return err
+	}
+	defer releaseStops()
+	hctx, h, releaseLock, lockErr := m.lockWithin(ctx, slug)
 	if lockErr != nil {
 		return lockErr
 	}
 	defer releaseLock()
-	return m.restartStuckCopy(ctx, h, slug, instance, listedAt, reason)
+	return m.restartStuckCopy(hctx, h, slug, instance, listedAt, reason)
 }
 
 // restartStuckCopy is RestartStuckCopy of copy instance under slug's lock,

@@ -1163,6 +1163,7 @@
   "go.runtime.native.notDeployed": "नेटिव सेवा {slug} डिप्लॉय नहीं है",
   "go.runtime.native.binaryMissing": "{slug} की नेटिव बाइनरी मौजूद नहीं है; इसे फिर से डिप्लॉय करें",
   "go.runtime.native.notRunning": "नेटिव सेवा {slug} नहीं चल रही",
+  "go.runtime.native.registryUnreadable": "CashPilotClub Desktop अपने प्रोग्रामों की सूची {path} नहीं पढ़ पा रहा है ({error})। CashPilotClub Desktop बंद करें, उस फ़ाइल को कहीं और ले जाएँ, फिर ऐप दोबारा खोलें और अपने प्रोग्राम फिर से डिप्लॉय करें।",
   "go.runtime.drift.missingCaps": "{caps} मौजूद नहीं, जो कैटलॉग अब देता है; कंटेनर {n, plural, =1 {इसके} other {इनके}} बिना बनाया गया था",
   "go.runtime.drift.extraCaps": "अभी भी {caps} है, जो कैटलॉग अब नहीं देता",
   "go.runtime.drift.missingDevice": "डिवाइस {devices} मौजूद नहीं, जिसे कैटलॉग अब देता है",

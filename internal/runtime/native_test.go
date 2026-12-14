@@ -976,9 +976,10 @@ func TestReadFileTailSeeksPastCap(t *testing.T) {
 	}
 }
 
-// TestNativeListToleratesCorruptRegistry proves a malformed state.json is treated as an
-// empty registry (List never errors or panics on garbage on disk).
-func TestNativeListToleratesCorruptRegistry(t *testing.T) {
+// TestNativeListReportsACorruptRegistry proves a malformed state.json is an error
+// from List, never an empty registry: read as empty, every native service would
+// look removed. List never panics on garbage on disk.
+func TestNativeListReportsACorruptRegistry(t *testing.T) {
 	p := newTestNativeProvider(t)
 	if err := os.MkdirAll(p.baseDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -986,12 +987,8 @@ func TestNativeListToleratesCorruptRegistry(t *testing.T) {
 	if err := os.WriteFile(p.statePath, []byte("{ this is not valid json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	infos, err := p.List(context.Background())
-	if err != nil {
-		t.Fatalf("List on corrupt registry: %v", err)
-	}
-	if len(infos) != 0 {
-		t.Fatalf("expected no entries from a corrupt registry, got %d", len(infos))
+	if infos, err := p.List(context.Background()); err == nil {
+		t.Fatalf("List on a corrupt registry = %v, nil; want an error", infos)
 	}
 }
 

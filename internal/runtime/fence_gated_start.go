@@ -302,7 +302,6 @@ func (f *fence) startGated(ctx context.Context, cli fenceAPI) error {
 	}
 	var failed []string
 	refused := map[string]bool{}
-	locks := f.slugs.get()
 	for _, c := range items {
 		if !f.waitsForFence(c, stopped) {
 			continue
@@ -312,7 +311,7 @@ func (f *fence) startGated(ctx context.Context, cli fenceAPI) error {
 		// changed, and the next reconcile looks at it again. A lock that fails
 		// is no holder: the node is not started and the failure is reported.
 		slug := c.Labels[LabelService]
-		h, release, err := locks.TryLock(slug)
+		hctx, h, release, err := f.tryHold(ctx, "start", slug)
 		if slughold.Busy(err) {
 			continue
 		}
@@ -321,7 +320,7 @@ func (f *fence) startGated(ctx context.Context, cli fenceAPI) error {
 			refused[containerLabel(c)] = true
 			continue
 		}
-		err = f.startWaiting(ctx, h, cli, slug, c.ID)
+		err = f.startWaiting(hctx, h, cli, slug, c.ID)
 		release()
 		if errors.Is(err, errNotWaiting) {
 			continue
@@ -336,6 +335,81 @@ func (f *fence) startGated(ctx context.Context, cli fenceAPI) error {
 		return errors.New(i18n.T("go.runtime.fence.startGatedFailed", "names", strings.Join(failed, ", ")))
 	}
 	return nil
+}
+
+// pinHeld is pinGatedRestart's change of container id (name) of slug, under
+// slug's lock, which h holds.
+func (f *fence) pinHeld(ctx context.Context, h slughold.HeldSlug, cli fenceAPI, slug, id, name string) error {
+	if err := f.slugs.get().Check(h, slug); err != nil {
+		return err
+	}
+	got, err := cli.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
+	if err != nil {
+		return err
+	}
+	if got.Container.HostConfig == nil || got.Container.HostConfig.RestartPolicy.IsNone() {
+		return nil
+	}
+	st := got.Container.State
+	if st == nil || (!st.Running && !st.Restarting && st.Error == "") {
+		if err := f.markStopped(name, true); err != nil {
+			return err
+		}
+	}
+	policy := container.RestartPolicy{Name: container.RestartPolicyDisabled}
+	_, err = cli.ContainerUpdate(ctx, id, client.ContainerUpdateOptions{RestartPolicy: &policy})
+	return err
+}
+
+// ownChangeBeforeHold runs right before one of the provider's own changes
+// tries a service's lock: the fence's (pin, reattach, stop, start) and the
+// status read's sweep of a staged tunnel (staged). It runs after the list the
+// change decided from, before the change. A test makes another process's
+// change there.
+var ownChangeBeforeHold = func(change, slug string) {}
+
+// MaxStopGrace is the longest stop grace a catalog service may ask for
+// (stop_timeout). A test of the catalog holds every entry to it.
+const MaxStopGrace = 10 * time.Minute
+
+// heldChangeBound bounds a change the provider makes on its own under a
+// service's lock: the fence's, the status read's and the sweeps'. The Docker
+// client has no deadline of its own, and every change of the service in every
+// Desktop process waits for that lock, so a daemon that stops answering must
+// not keep it. A stop may take the service's whole grace, so the bound is two
+// minutes beyond the longest one.
+var heldChangeBound = 2*time.Minute + MaxStopGrace
+
+// HeldChangeBound is heldChangeBound, for the catalog's test.
+func HeldChangeBound() time.Duration { return heldChangeBound }
+
+// tryHold takes slug's lock for change, one the provider makes on its own,
+// only if nobody holds it now. The fence runs under reconcileMu, which a
+// deploy that holds the lock may wait for, so it never waits for one. Its
+// error tells a holder (slughold.Busy) from a lock that fails. The change runs
+// with the context it returns, which ends heldChangeBound after the lock was
+// taken, and at release.
+func (f *fence) tryHold(ctx context.Context, change, slug string) (context.Context, slughold.HeldSlug, func(), error) {
+	ownChangeBeforeHold(change, slug)
+	return f.slugs.get().TryLockWithin(ctx, slug, heldChangeBound)
+}
+
+// managedNow is container id of slug as the engine lists it now, read under
+// slug's lock, which h holds; false when it is gone.
+func (f *fence) managedNow(ctx context.Context, h slughold.HeldSlug, cli fenceAPI, slug, id string) (container.Summary, bool, error) {
+	if err := f.slugs.get().Check(h, slug); err != nil {
+		return container.Summary{}, false, err
+	}
+	items, err := f.listManaged(ctx, cli)
+	if err != nil {
+		return container.Summary{}, false, err
+	}
+	for _, c := range items {
+		if c.ID == id {
+			return c, true, nil
+		}
+	}
+	return container.Summary{}, false, nil
 }
 
 // errNotWaiting is a node that, read again under its service's lock, no
@@ -380,6 +454,9 @@ func (f *fence) startWaiting(ctx context.Context, h slughold.HeldSlug, cli fence
 // (State.Error, "network ... not found" after Unraid's boot removed our network) is
 // one Docker tried to start: it is not recorded, so CashPilot starts it behind the
 // fence (reattach, or startGated).
+//
+// Each container is changed under its service's lock, and inspected there: a
+// service whose lock another change holds is left to the next reconcile.
 func (f *fence) pinGatedRestart(ctx context.Context, cli fenceAPI) error {
 	items, err := f.listManaged(ctx, cli)
 	if err != nil {
@@ -391,23 +468,14 @@ func (f *fence) pinGatedRestart(ctx context.Context, cli fenceAPI) error {
 			continue
 		}
 		name := containerLabel(c)
-		got, err := cli.ContainerInspect(ctx, c.ID, client.ContainerInspectOptions{})
+		slug := c.Labels[LabelService]
+		hctx, h, release, herr := f.tryHold(ctx, "pin", slug)
+		if herr != nil {
+			continue
+		}
+		err := f.pinHeld(hctx, h, cli, slug, c.ID, name)
+		release()
 		if err != nil {
-			failed = append(failed, fmt.Sprintf("%s (%v)", name, err))
-			continue
-		}
-		if got.Container.HostConfig == nil || got.Container.HostConfig.RestartPolicy.IsNone() {
-			continue
-		}
-		st := got.Container.State
-		if st == nil || (!st.Running && !st.Restarting && st.Error == "") {
-			if err := f.markStopped(name, true); err != nil {
-				failed = append(failed, fmt.Sprintf("%s (%v)", name, err))
-				continue
-			}
-		}
-		policy := container.RestartPolicy{Name: container.RestartPolicyDisabled}
-		if _, err := cli.ContainerUpdate(ctx, c.ID, client.ContainerUpdateOptions{RestartPolicy: &policy}); err != nil {
 			failed = append(failed, fmt.Sprintf("%s (%v)", name, err))
 		}
 	}

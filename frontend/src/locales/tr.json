@@ -1163,6 +1163,7 @@
   "go.runtime.native.notDeployed": "{slug} yerel hizmeti dağıtılmamış",
   "go.runtime.native.binaryMissing": "{slug} için yerel ikili dosya eksik; yeniden dağıtın",
   "go.runtime.native.notRunning": "{slug} yerel hizmeti çalışmıyor",
+  "go.runtime.native.registryUnreadable": "CashPilotClub Desktop program listesini okuyamıyor: {path} ({error}). CashPilotClub Desktop'tan çıkın, bu dosyayı başka bir yere taşıyın, uygulamayı yeniden açın ve programlarınızı yeniden dağıtın.",
   "go.runtime.drift.missingCaps": "katalogun artık verdiği {caps} eksik; konteyner {n, plural, one {o olmadan} other {onlar olmadan}} oluşturuldu",
   "go.runtime.drift.extraCaps": "katalogun artık vermediği {caps} hâlâ var",
   "go.runtime.drift.missingDevice": "katalogun artık aktardığı {devices} cihazı eksik",

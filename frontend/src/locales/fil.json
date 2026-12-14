@@ -1163,6 +1163,7 @@
   "go.runtime.native.notDeployed": "hindi naka-deploy ang native na serbisyong {slug}",
   "go.runtime.native.binaryMissing": "wala ang native binary para sa {slug}; i-redeploy ito",
   "go.runtime.native.notRunning": "hindi tumatakbo ang native na serbisyong {slug}",
+  "go.runtime.native.registryUnreadable": "Hindi mabasa ng CashPilotClub Desktop ang listahan ng mga program nito, {path} ({error}). Isara ang CashPilotClub Desktop, ilipat sa ibang lugar ang file na iyon, buksan ulit ang app, at i-deploy ulit ang mga program mo.",
   "go.runtime.drift.missingCaps": "kulang ang {caps}, na ibinibigay na ngayon ng katalogo; ginawa ang container nang wala {n, plural, =1 {nito} other {ang mga ito}}",
   "go.runtime.drift.extraCaps": "may {caps} pa rin, na hindi na ibinibigay ng katalogo",
   "go.runtime.drift.missingDevice": "kulang ang device na {devices}, na ipinapasa na ngayon ng katalogo",

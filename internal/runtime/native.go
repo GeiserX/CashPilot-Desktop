@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -85,6 +86,9 @@ var errStopRequested = errors.New("native process stop requested")
 type NativeProcessProvider struct {
 	baseDir   string
 	statePath string
+
+	// slugs is the Locker the supervisor's respawn takes (SetSlugLocks).
+	slugs slugLocks
 
 	// httpClient downloads binaries; overridable in tests. The HTTPS scheme is
 	// enforced before any request regardless of the client.
@@ -226,13 +230,44 @@ type managedProcess struct {
 	res     catalog.ResourceLimits
 	log     *rotatingLogWriter
 
-	mu       sync.Mutex // guards cmd/stopping
+	mu       sync.Mutex // guards cmd/stopping/recorded
 	cmd      *exec.Cmd
 	stopping bool
+	// recorded is the process this supervisor's registry entry names: the
+	// one it last wrote, or, when its first write failed, the one the entry
+	// still named. An entry that names another is a process another change
+	// started, which this supervisor must not replace.
+	recorded procIdentity
 
 	stopOnce sync.Once
 	stopCh   chan struct{} // closed on deliberate stop (wakes the backoff sleep)
 	doneCh   chan struct{} // closed when the supervisor goroutine exits
+}
+
+// procIdentity is a process as the registry names it: its pid and its
+// creation time. A pid alone is reused, on Windows often.
+type procIdentity struct {
+	pid     int
+	created int64
+}
+
+func identityOf(e *nativeRegistryEntry) procIdentity {
+	if e == nil {
+		return procIdentity{}
+	}
+	return procIdentity{pid: e.PID, created: e.CreateTime}
+}
+
+func (mp *managedProcess) recordedIdentity() procIdentity {
+	mp.mu.Lock()
+	defer mp.mu.Unlock()
+	return mp.recorded
+}
+
+func (mp *managedProcess) setRecorded(id procIdentity) {
+	mp.mu.Lock()
+	mp.recorded = id
+	mp.mu.Unlock()
 }
 
 func (mp *managedProcess) requestStop() { mp.stopOnce.Do(func() { close(mp.stopCh) }) }
@@ -321,7 +356,11 @@ func (p *NativeProcessProvider) Deploy(ctx context.Context, h slughold.HeldSlug,
 	args := append(buildCommandArgs(bin.Args, env), buildCommandArgs(svc.Native.Command, env)...)
 
 	// Check the approval before stopping a running instance.
-	prev := p.readRegistry().Entries[spec.Slug]
+	reg, err := p.readRegistry()
+	if err != nil {
+		return ContainerInfo{}, err
+	}
+	prev := reg.Entries[spec.Slug]
 	oldProgram := obsoleteFirewallProgram(prev, binPath, bin.FirewallBlock)
 	step, err := p.firewallAdminStep(spec.Slug, binPath, bin.FirewallBlock, oldProgram)
 	if err != nil {
@@ -332,7 +371,9 @@ func (p *NativeProcessProvider) Deploy(ctx context.Context, h slughold.HeldSlug,
 		return ContainerInfo{}, &AdminApprovalNeeded{Slug: spec.Slug, Name: svc.Name}
 	}
 
-	p.stopInternal(spec.Slug, false, p.graceFor(StopTimeoutSeconds(spec.Service)))
+	if err := p.stopInternal(spec.Slug, false, p.graceFor(StopTimeoutSeconds(spec.Service))); err != nil {
+		return ContainerInfo{}, err
+	}
 	// A rule the previous deploy made and this one no longer wants is deleted now:
 	// once the entry is overwritten, nothing would know it exists.
 	if oldProgram != "" {
@@ -375,7 +416,11 @@ func (p *NativeProcessProvider) Start(ctx context.Context, h slughold.HeldSlug, 
 		return nil
 	}
 
-	e, ok := p.readRegistry().Entries[slug]
+	reg, err := p.readRegistry()
+	if err != nil {
+		return err
+	}
+	e, ok := reg.Entries[slug]
 	if !ok {
 		return errors.New(i18n.T("go.runtime.native.notDeployed", "slug", strconv.Quote(slug)))
 	}
@@ -387,7 +432,7 @@ func (p *NativeProcessProvider) Start(ctx context.Context, h slughold.HeldSlug, 
 	if p.entryIsOurs(e) {
 		return nil
 	}
-	_, err := p.launchProcess(slug, e.BinPath, e.Args, e.Env, catalog.ResourceLimits{}, false, registryDesc{URL: e.URL, SHA256: e.SHA256, Archive: e.Archive, FirewallBlock: e.FirewallBlock})
+	_, err = p.launchProcess(slug, e.BinPath, e.Args, e.Env, catalog.ResourceLimits{}, false, registryDesc{URL: e.URL, SHA256: e.SHA256, Archive: e.Archive, FirewallBlock: e.FirewallBlock})
 	return err
 }
 
@@ -401,7 +446,10 @@ func (p *NativeProcessProvider) Stop(ctx context.Context, h slughold.HeldSlug, s
 	if p.stopManaged(slug, p.graceFor(stopTimeoutSeconds)) {
 		return p.mutateRegistry(func(reg *nativeRegistry) { markStopped(reg, slug) })
 	}
-	reg := p.readRegistry()
+	reg, err := p.readRegistry()
+	if err != nil {
+		return err
+	}
 	e, ok := reg.Entries[slug]
 	if !ok {
 		return errors.New(i18n.T("go.runtime.native.notRunning", "slug", strconv.Quote(slug)))
@@ -442,8 +490,14 @@ func (p *NativeProcessProvider) Remove(ctx context.Context, h slughold.HeldSlug,
 	if err := slughold.Verify(h, slug); err != nil {
 		return err
 	}
-	e := p.readRegistry().Entries[slug]
-	p.stopInternal(slug, true, p.graceFor(opts.StopTimeout))
+	reg, err := p.readRegistry()
+	if err != nil {
+		return err
+	}
+	e := reg.Entries[slug]
+	if err := p.stopInternal(slug, true, p.graceFor(opts.StopTimeout)); err != nil {
+		return err
+	}
 	if err := os.RemoveAll(filepath.Join(p.baseDir, slug)); err != nil {
 		return err
 	}
@@ -481,7 +535,10 @@ const listStatSemaphoreCap = 8
 // interval regardless of N. Stopped entries are written synchronously (no sampling
 // needed), and the result stays sorted by slug just like the previous serial loop.
 func (p *NativeProcessProvider) List(ctx context.Context) ([]ContainerInfo, error) {
-	reg := p.readRegistry()
+	reg, err := p.readRegistry()
+	if err != nil {
+		return nil, err
+	}
 	slugs := make([]string, 0, len(reg.Entries))
 	for slug := range reg.Entries {
 		slugs = append(slugs, slug)
@@ -570,9 +627,21 @@ func (p *NativeProcessProvider) launchProcess(slug, binPath string, args, svcEnv
 	p.mu.Unlock()
 
 	if err := p.persistRunning(mp, desc); err != nil {
-		// Non-fatal: the process IS running. Note it in the service's own log so the
-		// deploy still succeeds; List will re-derive liveness from the pid next tick.
-		fmt.Fprintf(mp.log, "cashpilot: warning: could not persist native registry: %v\n", err)
+		// A child the registry does not name would outlive the app untracked, and
+		// over an entry that says stopped its supervisor would retire at the first
+		// crash. It goes before it has a supervisor, and the launch fails.
+		p.mu.Lock()
+		if p.procs[slug] == mp {
+			delete(p.procs, slug)
+		}
+		p.mu.Unlock()
+		mp.requestStop()
+		if cmd := mp.beginStop(); cmd != nil && cmd.Process != nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+		_ = mp.log.Close()
+		return nil, err
 	}
 	go p.supervise(mp)
 	return mp, nil
@@ -612,6 +681,7 @@ func (p *NativeProcessProvider) supervise(mp *managedProcess) {
 	defer close(mp.doneCh)
 	backoff := p.backoffMin
 	restarts := 0
+	var lastErr error // the last failed respawn's, named when the supervisor gives up
 	for {
 		cmd := mp.getCmd()
 		runStart := time.Now()
@@ -631,7 +701,11 @@ func (p *NativeProcessProvider) supervise(mp *managedProcess) {
 		restarts++
 		if p.maxRestarts > 0 && restarts > p.maxRestarts {
 			// The supervisor is giving up — the earner is now down until user action.
-			p.emit(mp.slug, "restart_error", fmt.Sprintf("gave up after %d restarts", p.maxRestarts))
+			detail := fmt.Sprintf("gave up after %d restarts", p.maxRestarts)
+			if lastErr != nil {
+				detail += ": " + lastErr.Error()
+			}
+			p.emit(mp.slug, "restart_error", detail)
 			return
 		}
 		if cmd != nil && time.Since(runStart) >= p.backoffMax {
@@ -647,21 +721,120 @@ func (p *NativeProcessProvider) supervise(mp *managedProcess) {
 		} else {
 			backoff = p.backoffMax
 		}
-		if err := p.startOnce(mp); err != nil {
+		respawned, err := p.respawn(mp)
+		if err != nil {
 			if mp.isStopping() {
 				return
 			}
+			lastErr = err
 			// Exec failed (e.g. transient). Clear cmd so the next iteration treats it
 			// as another crash, backs off further, and retries — still bounded.
 			mp.setCmd(nil)
 			continue
 		}
-		p.updatePID(mp)
+		if !respawned {
+			p.retire(mp)
+			return
+		}
 		// The earner is running again after an unexpected exit — a native respawn,
 		// recorded as "restarted" (the same event Manager.Restart uses) so it lands in
 		// the restart tally that feeds HealthScores and the health badge.
 		p.emit(mp.slug, "restarted", "native supervisor respawn")
 	}
+}
+
+// respawn starts mp again after an exit nobody asked for, under its service's
+// lock: the lock every change of the service takes, in this Desktop process
+// and in another one on the same data folder. The registry is read again
+// there first. Another process's Stop of this service signals the child and
+// records it stopped under that lock, and the child's exit is no crash then:
+// respawn starts nothing, and reports false. The wait for the lock ends when
+// this process stops the child itself (stopCh).
+func (p *NativeProcessProvider) respawn(mp *managedProcess) (bool, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		select {
+		case <-mp.stopCh:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	// The respawn makes no runtime call that could hang, but it still takes
+	// the lock the bounded way every change the app makes on its own does.
+	_, h, release, err := p.slugs.get().LockWithin(ctx, mp.slug, heldChangeBound)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	return p.respawnHeld(h, mp)
+}
+
+// respawnHeld is respawn under mp's service's lock, which h holds. It starts
+// nothing unless mp still owns the service: this provider still supervises
+// mp, and the registry wants it running as the process mp last recorded
+// (pid and creation time). A
+// Restart, Deploy or Start since the exit, in this process or another one,
+// has its own process running and recorded; starting another would run two.
+func (p *NativeProcessProvider) respawnHeld(h slughold.HeldSlug, mp *managedProcess) (bool, error) {
+	if err := slughold.Verify(h, mp.slug); err != nil {
+		return false, err
+	}
+	p.mu.Lock()
+	current := p.procs[mp.slug] == mp
+	p.mu.Unlock()
+	if !current {
+		return false, nil
+	}
+	reg, err := p.readRegistry()
+	if err != nil {
+		// Not known to be removed or stopped: supervise retries after its
+		// backoff, and retires mp only on a registry it could read.
+		return false, err
+	}
+	e, ok := reg.Entries[mp.slug]
+	if !ok || e.Desired == "stopped" || identityOf(e) != mp.recordedIdentity() {
+		return false, nil
+	}
+	// With no creation time on record (sampling it failed), the pid alone is
+	// all there is. mp's own child has exited, so a live process under that
+	// pid is someone else's, and an unknown time never vouches for it.
+	if e.CreateTime == 0 && e.PID > 0 {
+		if _, _, alive := p.statFn(e.PID); alive {
+			return false, nil
+		}
+	}
+	if err := p.startOnce(mp); err != nil {
+		return false, err
+	}
+	if err := p.updatePID(mp); err != nil {
+		// As launchProcess: a child the registry does not name would outlive
+		// the app untracked. It goes, and the respawn counts as a failed one.
+		if cmd := mp.getCmd(); cmd != nil && cmd.Process != nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+// retire ends mp's supervision when its service was stopped or removed
+// elsewhere: its log is closed, and it leaves the processes this provider
+// owns, so a later Start launches a fresh one.
+func (p *NativeProcessProvider) retire(mp *managedProcess) {
+	p.mu.Lock()
+	if p.procs[mp.slug] == mp {
+		delete(p.procs, mp.slug)
+	}
+	p.mu.Unlock()
+	_ = mp.log.Close()
+}
+
+// SetSlugLocks makes the supervisor's respawns take the services' locks of l.
+// services.Manager.Register calls it with its own Locker.
+func (p *NativeProcessProvider) SetSlugLocks(l *slughold.Locker) {
+	p.slugs.l.Store(l)
 }
 
 // graceFor is how long a native child gets between SIGTERM and SIGKILL: the grace
@@ -696,16 +869,22 @@ func (p *NativeProcessProvider) stopManaged(slug string, grace time.Duration) bo
 
 // stopInternal is the idempotent stop used by Deploy (before a redeploy) and Remove.
 // It stops a managed child if present, otherwise signals a recorded orphan pid. force
-// escalates straight to kill (used by Remove).
-func (p *NativeProcessProvider) stopInternal(slug string, force bool, grace time.Duration) {
+// escalates straight to kill (used by Remove). A registry it cannot read is an
+// error: an orphan it names may still run.
+func (p *NativeProcessProvider) stopInternal(slug string, force bool, grace time.Duration) error {
 	if p.stopManaged(slug, grace) {
-		return
+		return nil
+	}
+	reg, err := p.readRegistry()
+	if err != nil {
+		return err
 	}
 	// Signal a recorded orphan pid only when it still matches our persisted identity;
 	// a recycled pid is left untouched (see Stop).
-	if e, ok := p.readRegistry().Entries[slug]; ok && e.PID > 0 && p.entryIsOurs(e) {
+	if e, ok := reg.Entries[slug]; ok && e.PID > 0 && p.entryIsOurs(e) {
 		p.signalPID(e.PID, force)
 	}
+	return nil
 }
 
 // procAlive reports whether a managed child's process is currently alive.
@@ -1307,26 +1486,42 @@ func markStopped(reg *nativeRegistry, slug string) {
 	}
 }
 
-// readRegistry returns a snapshot of the on-disk registry (empty if none/unreadable).
-func (p *NativeProcessProvider) readRegistry() *nativeRegistry {
+// readRegistry returns a snapshot of the on-disk registry. Only a registry
+// that does not exist reads as empty. One that cannot be read or decoded is an
+// error: taken as empty, it would make every service look removed.
+func (p *NativeProcessProvider) readRegistry() (*nativeRegistry, error) {
 	p.regMu.Lock()
 	defer p.regMu.Unlock()
 	return p.loadRegistryLocked()
 }
 
-func (p *NativeProcessProvider) loadRegistryLocked() *nativeRegistry {
+func (p *NativeProcessProvider) loadRegistryLocked() (*nativeRegistry, error) {
 	reg := &nativeRegistry{Entries: map[string]*nativeRegistryEntry{}}
 	raw, err := os.ReadFile(p.statePath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return reg, nil
+	}
 	if err != nil {
-		return reg
+		return nil, p.registryUnreadable(err)
+	}
+	// A bare null decodes into the empty registry above without an error, but the
+	// registry never writes it, so it is as unreadable as broken JSON.
+	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return nil, p.registryUnreadable(errors.New("the file holds null"))
 	}
 	if err := json.Unmarshal(raw, reg); err != nil {
-		return &nativeRegistry{Entries: map[string]*nativeRegistryEntry{}}
+		return nil, p.registryUnreadable(err)
 	}
 	if reg.Entries == nil {
 		reg.Entries = map[string]*nativeRegistryEntry{}
 	}
-	return reg
+	return reg, nil
+}
+
+// registryUnreadable is the error for a registry that exists and cannot be read
+// or decoded. It names the file and what to do, as a person sees it.
+func (p *NativeProcessProvider) registryUnreadable(err error) error {
+	return errors.New(i18n.T("go.runtime.native.registryUnreadable", "path", p.statePath, "error", err.Error()))
 }
 
 // mutateRegistry read-modify-writes the registry under regMu, persisting atomically
@@ -1334,7 +1529,11 @@ func (p *NativeProcessProvider) loadRegistryLocked() *nativeRegistry {
 func (p *NativeProcessProvider) mutateRegistry(fn func(*nativeRegistry)) error {
 	p.regMu.Lock()
 	defer p.regMu.Unlock()
-	reg := p.loadRegistryLocked()
+	reg, err := p.loadRegistryLocked()
+	if err != nil {
+		// Written over, the entries it could not read would be lost.
+		return err
+	}
 	fn(reg)
 	if err := os.MkdirAll(p.baseDir, 0o700); err != nil {
 		return err
@@ -1356,7 +1555,7 @@ func (p *NativeProcessProvider) persistRunning(mp *managedProcess, desc registry
 		pid = cmd.Process.Pid
 	}
 	exePath, createTime := p.processIdentity(pid)
-	return p.mutateRegistry(func(reg *nativeRegistry) {
+	err := p.mutateRegistry(func(reg *nativeRegistry) {
 		reg.Entries[mp.slug] = &nativeRegistryEntry{
 			Slug:          mp.slug,
 			PID:           pid,
@@ -1373,13 +1572,18 @@ func (p *NativeProcessProvider) persistRunning(mp *managedProcess, desc registry
 			Desired:       "running",
 		}
 	})
+	if err != nil {
+		return err
+	}
+	mp.setRecorded(procIdentity{pid: pid, created: createTime})
+	return nil
 }
 
 // updatePID records a respawn's new pid, identity, and restart time into the registry.
 // The identity must be refreshed alongside the pid: a respawn is a brand-new process
 // with its own exe path and creation time, so keeping the prior identity would make the
 // running service fail its own identity check.
-func (p *NativeProcessProvider) updatePID(mp *managedProcess) {
+func (p *NativeProcessProvider) updatePID(mp *managedProcess) error {
 	pid := 0
 	if cmd := mp.getCmd(); cmd != nil && cmd.Process != nil {
 		pid = cmd.Process.Pid
@@ -1394,8 +1598,8 @@ func (p *NativeProcessProvider) updatePID(mp *managedProcess) {
 			e.Desired = "running"
 		}
 	}); err != nil {
-		// Non-fatal: the process IS running. Note it in the service's own log so the
-		// respawn still succeeds; List will re-derive liveness from the pid next tick.
-		fmt.Fprintf(mp.log, "cashpilot: warning: could not persist native registry: %v\n", err)
+		return err
 	}
+	mp.setRecorded(procIdentity{pid: pid, created: createTime})
+	return nil
 }
