@@ -35,6 +35,11 @@ import (
 // ErrBusy is a lock another holder keeps now, from TryLock.
 var ErrBusy = filelock.ErrBusy
 
+// Busy reports whether err, from TryLock, is only another holder keeping the
+// lock now: a caller skips the service and comes back later. Any other
+// non-nil error is a lock that failed, which the caller reports.
+func Busy(err error) bool { return errors.Is(err, ErrBusy) }
+
 // ErrLock is a lock that cannot be taken: the lock file cannot be made, or
 // flock fails for another reason than a holder. The change is refused, never
 // made under this process's half alone, since another process would not see

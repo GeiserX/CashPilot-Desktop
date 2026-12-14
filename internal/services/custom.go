@@ -27,6 +27,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 const (
@@ -438,9 +439,13 @@ func (m *Manager) DeleteCustom(ctx context.Context, slug string) error {
 	// deploy in another Desktop process is done, or not begun, while the checks
 	// below read its row and its containers. Only tried: a change of the
 	// service that runs now refuses the delete, as a deploy in flight does.
-	h, releaseLock, ok := m.tryLockSlug(slug)
-	if !ok {
+	// A lock that cannot be taken at all is a failure, not a deploy.
+	h, releaseLock, err := m.Locks().TryLock(slug)
+	if slughold.Busy(err) {
 		return errors.New(i18n.T("go.services.custom.deploying"))
+	}
+	if err != nil {
+		return err
 	}
 	defer releaseLock()
 	return m.deleteCustom(ctx, h, slug)

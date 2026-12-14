@@ -759,6 +759,7 @@ func (m *Manager) releaseCapped(ctx context.Context, id int64, d proxies.Definit
 	}
 	ownIP := detectOwnIP(ctx)
 	var started []string
+	var lockErrs []error
 	for _, c := range copies {
 		if !c.StoppedByCap || c.Tripped {
 			continue
@@ -770,7 +771,9 @@ func (m *Manager) releaseCapped(ctx context.Context, id int64, d proxies.Definit
 		if wait {
 			var lockErr error
 			if h, release, lockErr = m.lockSlug(ctx, c.Slug); lockErr != nil {
+				// The copy keeps its mark, and the caller hears it did not start.
 				m.store.RecordEvent(c.Slug, "proxied_start_error", lockErr.Error())
+				lockErrs = append(lockErrs, fmt.Errorf("%s: %w", c.Slug, lockErr))
 				continue
 			}
 		} else {
@@ -790,7 +793,7 @@ func (m *Manager) releaseCapped(ctx context.Context, id int64, d proxies.Definit
 		}
 		started = append(started, c.Slug)
 	}
-	return started, nil
+	return started, errors.Join(lockErrs...)
 }
 
 // errNotCapStopped is a copy that, read again under its lock, is no longer
