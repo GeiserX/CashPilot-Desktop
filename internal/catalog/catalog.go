@@ -784,6 +784,13 @@ type CollectorMetadata struct {
 	// (Mysterium: the cloud's earningsTotal is a trailing 30-day sum). Nil means
 	// the service does not declare one.
 	NodeRead *NodeRead `json:"nodeRead,omitempty" yaml:"node_read"`
+	// AccountSettingOptional says the collector's default endpoint is itself an
+	// account, so it gets its own earnings series before any setting is saved. The
+	// web app reads it in account_setting (app/collectors/__init__.py). Desktop
+	// already does this for its one user, Storj, in accountSelector
+	// (internal/collectors/account.go), so it reads the field and does not use it
+	// (catalog-overlay/README.md, "Fields Desktop reads differently").
+	AccountSettingOptional bool `json:"-" yaml:"account_setting_optional"`
 }
 
 // NodeRead is collector.node_read (services/_schema.yml): Command runs inside the
