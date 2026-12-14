@@ -173,6 +173,14 @@ func waitForDeployDuringCredentialWrite(t *testing.T, readStarted <-chan struct{
 		for stack := range strings.SplitSeq(string(buf[:goruntime.Stack(buf, true)]), "\n\n") {
 			header, _, _ := strings.Cut(stack, "\n")
 			if strings.Contains(header, "[sync.Mutex.Lock]") && strings.Contains(stack, "(*deployCredentialsLock).startDeploy") {
+				// Recheck readStarted after the stack match so a deploy that
+				// closed readStarted between the earlier select and the stack
+				// snapshot is still rejected before releasing the held save.
+				select {
+				case <-readStarted:
+					t.Fatal("deploy read credentials while explicit credential write was still in progress")
+				default:
+				}
 				return
 			}
 		}

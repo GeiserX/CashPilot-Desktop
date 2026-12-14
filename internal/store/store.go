@@ -43,7 +43,9 @@ type Store struct {
 	// Test-only overrides (zero values use production defaults).
 	purgeBudget          time.Duration
 	writeRetryBudget     time.Duration
+	purgeNow             func() time.Time
 	purgeAfterDeleteHook func(ctx context.Context, conn *sql.Conn, deletedIDs *[]int64) error
+	scrubAfterReadHook   func()
 }
 
 type Deployment struct {
@@ -196,6 +198,22 @@ func (s *Store) scanWrite(query string, args []any, dest ...any) error {
 	})
 }
 
+// writeTx runs fn inside one SQLite transaction, retrying on SQLITE_BUSY and
+// waiting on any active retention purge via retryBusy.
+func (s *Store) writeTx(fn func(*sql.Tx) error) error {
+	return s.retryBusy(func() error {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if err := fn(tx); err != nil {
+			return err
+		}
+		return tx.Commit()
+	})
+}
+
 // retryBusy runs op until it returns anything other than SQLITE_BUSY or the
 // retry budget is spent, pausing a random slice of writeRetryPause in between.
 // Writers wait on an active retention purge gate before starting (and when
@@ -292,13 +310,7 @@ func (s *Store) DeleteCredentials(slug string) error {
 }
 
 func (s *Store) writeCredentials(slug string, values map[string]string, encrypted string) error {
-	return s.retryBusy(func() error {
-		tx, err := s.db.Begin()
-		if err != nil {
-			return err
-		}
-		defer func() { _ = tx.Rollback() }()
-
+	return s.writeTx(func(tx *sql.Tx) error {
 		var previous string
 		if err := tx.QueryRow(`
 			SELECT COALESCE((SELECT value FROM credentials WHERE slug = ?), '')
@@ -310,6 +322,7 @@ func (s *Store) writeCredentials(slug string, values map[string]string, encrypte
 		if previous != "" {
 			current, readErr = s.decodeCredentials(previous)
 		}
+		var err error
 		if encrypted == "" {
 			_, err = tx.Exec(`DELETE FROM credentials WHERE slug = ?`, slug)
 		} else {
@@ -333,7 +346,7 @@ func (s *Store) writeCredentials(slug string, values map[string]string, encrypte
 				return err
 			}
 		}
-		return tx.Commit()
+		return nil
 	})
 }
 
@@ -549,12 +562,8 @@ func (s *Store) DeleteDeployment(slug string) error {
 // lands right after the delete keeps no removal mark.
 func (s *Store) RemoveDeploymentGeneration(slug, gen string) (bool, error) {
 	var deleted bool
-	err := s.retryBusy(func() error {
-		tx, err := s.db.Begin()
-		if err != nil {
-			return err
-		}
-		defer func() { _ = tx.Rollback() }()
+	err := s.writeTx(func(tx *sql.Tx) error {
+		deleted = false
 		res, err := tx.Exec(`DELETE FROM deployments WHERE slug = ? AND generation = ?`, slug, gen)
 		if err != nil {
 			return err
@@ -568,9 +577,6 @@ func (s *Store) RemoveDeploymentGeneration(slug, gen string) (bool, error) {
 				SELECT ?, datetime('now') WHERE NOT EXISTS (SELECT 1 FROM deployments WHERE slug = ?)`, slug, slug); err != nil {
 				return err
 			}
-		}
-		if err := tx.Commit(); err != nil {
-			return err
 		}
 		deleted = n > 0
 		return nil
@@ -653,33 +659,27 @@ func (s *Store) SaveEarnings(record EarningsRecord) (EarningsRecord, error) {
 func (s *Store) SaveEarningsIfCredentialsMatch(record EarningsRecord, selector string, matches func(map[string]string) bool) (EarningsRecord, bool, error) {
 	var saved EarningsRecord
 	matched := false
-	err := s.retryBusy(func() error {
-		tx, err := s.db.Begin()
-		if err != nil {
-			return err
-		}
-		defer func() { _ = tx.Rollback() }()
-
+	err := s.writeTx(func(tx *sql.Tx) error {
+		matched = false
 		if matches != nil {
 			current, err := s.getCredentials(record.Platform, tx.QueryRow)
 			if err != nil || !matches(current) {
 				return err
 			}
 		}
-		if record.Error == "" {
+		rec := record
+		if rec.Error == "" {
 			if selector == "" {
 				return errors.New("missing account selector for successful balance")
 			}
-			record.AccountID, err = s.accountID(tx, record.Platform, selector)
+			var err error
+			rec.AccountID, err = s.accountID(tx, rec.Platform, selector)
 			if err != nil {
 				return err
 			}
 		}
-		result, err := saveEarnings(record, tx.Exec)
+		result, err := saveEarnings(rec, tx.Exec)
 		if err != nil {
-			return err
-		}
-		if err := tx.Commit(); err != nil {
 			return err
 		}
 		saved, matched = result, true
@@ -954,7 +954,7 @@ func (s *Store) HealthScores(days int) map[string]HealthScore {
 			SUM(CASE WHEN event = 'health_up' THEN 1 ELSE 0 END) AS ups,
 			SUM(CASE WHEN event = 'health_down' THEN 1 ELSE 0 END) AS downs
 		FROM runtime_events
-		WHERE created_at >= datetime('now', ?)
+		WHERE strftime('%Y-%m-%dT%H:%M:%f', created_at) >= strftime('%Y-%m-%dT%H:%M:%f', datetime('now', ?))
 		GROUP BY slug
 	`, fmt.Sprintf("-%d days", days))
 	if err != nil {
@@ -1254,24 +1254,31 @@ func (s *Store) SweepStaleFleetDevices(offlineAfter, mobileOfflineAfter, reapAft
 	mobileCutoff := now.Add(-mobileOfflineAfter).Format(time.RFC3339)
 	reapCutoff := now.Add(-reapAfter).Format(time.RFC3339)
 
-	offRes, err := s.execWrite(`
-		UPDATE fleet_devices SET status = 'offline', updated_at = datetime('now')
-		WHERE status != 'offline'
-		  AND ((kind = 'mobile' AND last_seen < ?) OR (kind != 'mobile' AND last_seen < ?))
-	`, mobileCutoff, offlineCutoff)
-	if err != nil {
-		return 0, 0, err
-	}
-	offlined, _ = offRes.RowsAffected()
+	err = s.writeTx(func(tx *sql.Tx) error {
+		offlined, reaped = 0, 0
+		offRes, err := tx.Exec(`
+			UPDATE fleet_devices SET status = 'offline', updated_at = datetime('now')
+			WHERE status != 'offline'
+			  AND ((kind = 'mobile' AND strftime('%Y-%m-%dT%H:%M:%f', last_seen) < strftime('%Y-%m-%dT%H:%M:%f', ?))
+			    OR (kind != 'mobile' AND strftime('%Y-%m-%dT%H:%M:%f', last_seen) < strftime('%Y-%m-%dT%H:%M:%f', ?)))
+		`, mobileCutoff, offlineCutoff)
+		if err != nil {
+			return err
+		}
+		offlined, _ = offRes.RowsAffected()
 
-	reapRes, err := s.execWrite(`
-		DELETE FROM fleet_devices WHERE status = 'offline' AND last_seen < ?
-	`, reapCutoff)
-	if err != nil {
-		return offlined, 0, err
-	}
-	reaped, _ = reapRes.RowsAffected()
-	return offlined, reaped, nil
+		reapRes, err := tx.Exec(`
+			DELETE FROM fleet_devices
+			WHERE status = 'offline'
+			  AND strftime('%Y-%m-%dT%H:%M:%f', last_seen) < strftime('%Y-%m-%dT%H:%M:%f', ?)
+		`, reapCutoff)
+		if err != nil {
+			return err
+		}
+		reaped, _ = reapRes.RowsAffected()
+		return nil
+	})
+	return offlined, reaped, err
 }
 
 // EffectiveFleetStatus returns the status a fleet device should DISPLAY given how long
@@ -1400,7 +1407,7 @@ func (s *Store) migrate() error {
 		WHERE id NOT IN (
 			SELECT id FROM (
 				SELECT id, ROW_NUMBER() OVER (
-					PARTITION BY kind, name ORDER BY last_seen DESC, id DESC
+					PARTITION BY kind, name ORDER BY strftime('%Y-%m-%dT%H:%M:%f', last_seen) DESC, id DESC
 				) AS rn
 				FROM fleet_devices
 			) WHERE rn = 1

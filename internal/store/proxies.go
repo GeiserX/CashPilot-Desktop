@@ -100,13 +100,8 @@ func (s *Store) InsertProxies(items []NewProxy) ([]int64, error) {
 		rows = append(rows, row{encrypted, state})
 	}
 	var ids []int64
-	err := s.retryBusy(func() error {
+	err := s.writeTx(func(tx *sql.Tx) error {
 		ids = ids[:0]
-		tx, err := s.db.Begin()
-		if err != nil {
-			return err
-		}
-		defer func() { _ = tx.Rollback() }()
 		for _, r := range rows {
 			res, err := tx.Exec(`
 				INSERT INTO proxies(value, state, created_at, updated_at)
@@ -121,7 +116,7 @@ func (s *Store) InsertProxies(items []NewProxy) ([]int64, error) {
 			}
 			ids = append(ids, id)
 		}
-		return tx.Commit()
+		return nil
 	})
 	if err != nil {
 		return nil, err

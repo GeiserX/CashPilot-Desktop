@@ -46,7 +46,13 @@ func TestPurgeDoesNotBlockReads(t *testing.T) {
 		_, err := s.PurgeOldData(400)
 		purgeDone <- err
 	}()
-	<-entered
+	select {
+	case <-entered:
+	case err := <-purgeDone:
+		t.Fatalf("PurgeOldData returned before hook entry: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for PurgeOldData to reach hook")
+	}
 
 	// Dashboard reads must not block behind an in-flight purge transaction.
 	readDone := make(chan struct{})
@@ -131,7 +137,13 @@ func TestPurgeBudgetExceeded(t *testing.T) {
 		purgeCh <- purgeResult{n, err}
 	}()
 
-	<-entered
+	select {
+	case <-entered:
+	case res := <-purgeCh:
+		t.Fatalf("PurgeOldData returned before hook entry: deleted=%d err=%v", res.n, res.err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for PurgeOldData to reach hook")
+	}
 
 	// Start a writer while the purge holds the lock; once the purge times out
 	// and releases, this write must go through without error.
@@ -222,7 +234,13 @@ func TestPurgeWriterWaitsInsteadOfFailing(t *testing.T) {
 		purgeDone <- err
 	}()
 
-	<-entered
+	select {
+	case <-entered:
+	case err := <-purgeDone:
+		t.Fatalf("PurgeOldData returned before hook entry: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for PurgeOldData to reach hook")
+	}
 
 	// Two real store writers arrive while the purge holds BEGIN IMMEDIATE.
 	saveErrCh := make(chan error, 1)
@@ -433,5 +451,39 @@ func TestPurgeLeavesAccountRegistryUntouched(t *testing.T) {
 	}
 	if actLate.AccountID != act1.AccountID {
 		t.Fatalf("active late write account = %s, want %s", actLate.AccountID, act1.AccountID)
+	}
+}
+
+// RFC3339Nano trims trailing zeros, so "2025-01-01T00:00:00.11Z" sorts below
+// "2025-01-01T00:00:00.1Z" as raw text even though .11 is 10ms AFTER .1.
+// Comparing both sides at fixed precision in SQL must classify the platform as
+// active and keep its older rows.
+func TestPurgeFractionalSecondTimestampOrder(t *testing.T) {
+	s := openTestStore(t)
+	// Cutoff = 2025-01-01T00:00:00.1Z (retentionDays = 30 from 2025-01-31T00:00:00.1Z).
+	s.purgeNow = func() time.Time {
+		return time.Date(2025, 1, 31, 0, 0, 0, 100_000_000, time.UTC)
+	}
+	for _, r := range []EarningsRecord{
+		{Platform: "frac", AccountID: "a1", Balance: 1, Currency: "USD", CreatedAt: "2024-06-01T00:00:00Z"},
+		{Platform: "frac", AccountID: "a1", Balance: 2, Currency: "USD", CreatedAt: "2025-01-01T00:00:00.11Z"},
+		// Offset timestamp (+02:00) representing 2025-01-01T00:00:00.15Z (inside window).
+		{Platform: "offset", AccountID: "a2", Balance: 3, Currency: "USD", CreatedAt: "2024-06-01T00:00:00Z"},
+		{Platform: "offset", AccountID: "a2", Balance: 4, Currency: "USD", CreatedAt: "2025-01-01T02:00:00.15+02:00"},
+	} {
+		if _, err := s.SaveEarnings(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	n, err := s.PurgeOldData(30)
+	if err != nil {
+		t.Fatalf("PurgeOldData: %v", err)
+	}
+	if n != 0 {
+		t.Fatalf("PurgeOldData deleted = %d, want 0 (both .11Z and +02:00 rows are >= .1Z cutoff)", n)
+	}
+	if got := countTableRows(t, s, "earnings"); got != 4 {
+		t.Fatalf("earnings count = %d, want 4", got)
 	}
 }

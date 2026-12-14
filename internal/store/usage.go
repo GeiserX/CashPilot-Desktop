@@ -87,12 +87,7 @@ func (s *Store) migrateUsage() error {
 // the same traffic again. The window and the background daemon can both sample
 // the same database, so the read has to be inside the write lock.
 func (s *Store) RecordUsage(fold func(map[string]UsageBaseline) ([]UsageHour, map[string]UsageBaseline)) error {
-	return s.retryBusy(func() error {
-		tx, err := s.db.Begin()
-		if err != nil {
-			return err
-		}
-		defer func() { _ = tx.Rollback() }()
+	return s.writeTx(func(tx *sql.Tx) error {
 		// A no-op write takes the write lock now, before the baselines are read,
 		// so two processes cannot both difference against the same baseline.
 		if _, err := tx.Exec(`DELETE FROM usage_counters WHERE 0`); err != nil {
@@ -136,7 +131,7 @@ func (s *Store) RecordUsage(fold func(map[string]UsageBaseline) ([]UsageHour, ma
 				return err
 			}
 		}
-		return tx.Commit()
+		return nil
 	})
 }
 
@@ -191,11 +186,13 @@ func (s *Store) UsageHours(since int64) ([]UsageHour, error) {
 // PurgeUsage drops hourly rows older than UsageRetention and baselines older than
 // a day (a baseline is useless after an hour; internal/usage refuses it).
 func (s *Store) PurgeUsage(now time.Time) error {
-	if _, err := s.execWrite(`DELETE FROM usage_hourly WHERE hour < ?`, now.Add(-UsageRetention).Unix()); err != nil {
+	return s.writeTx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`DELETE FROM usage_hourly WHERE hour < ?`, now.Add(-UsageRetention).Unix()); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`DELETE FROM usage_counters WHERE seen_at < ?`, float64(now.Add(-24*time.Hour).Unix()))
 		return err
-	}
-	_, err := s.execWrite(`DELETE FROM usage_counters WHERE seen_at < ?`, float64(now.Add(-24*time.Hour).Unix()))
-	return err
+	})
 }
 
 func nullInt(v *int64) any {

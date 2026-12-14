@@ -186,12 +186,7 @@ func (s *Store) OweSecureVMSweep(installID string, owed []SweepOwed) error {
 // and late slugs as the row holds them (none without a row), and commits. A busy database,
 // or a write by another process since the read, runs it again.
 func (s *Store) sweepOwedTx(installID string, write func(tx *sql.Tx, row []SweepOwed, late []string) error) error {
-	return s.retryBusy(func() error {
-		tx, err := s.db.Begin()
-		if err != nil {
-			return err
-		}
-		defer func() { _ = tx.Rollback() }()
+	return s.writeTx(func(tx *sql.Tx) error {
 		raw, rawLate := "[]", "[]"
 		if err := tx.QueryRow(`SELECT owed, late FROM securevm_sweeps WHERE install_id = ?`, installID).Scan(&raw, &rawLate); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -204,10 +199,7 @@ func (s *Store) sweepOwedTx(installID string, write func(tx *sql.Tx, row []Sweep
 		if err != nil {
 			return err
 		}
-		if err := write(tx, row, late); err != nil {
-			return err
-		}
-		return tx.Commit()
+		return write(tx, row, late)
 	})
 }
 

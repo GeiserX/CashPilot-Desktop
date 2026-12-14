@@ -102,11 +102,11 @@ func TestPurgeKeepsDashboardBaselineShortRetention(t *testing.T) {
 		store.EarningsRecord{Platform: "honeygain", AccountID: "acct-1", Balance: 11, Currency: "USD", CreatedAt: now.AddDate(0, 0, -29).Format(time.RFC3339Nano)},
 		store.EarningsRecord{Platform: "honeygain", AccountID: "acct-1", Balance: 12, Currency: "USD", CreatedAt: now.AddDate(0, 0, -1).Format(time.RFC3339Nano)},
 	)
-	before := app.computeEarningsSummary(st.ListLatestEarnings())
+	before := app.computeEarningsSummaryAt(st.ListLatestEarnings(), now)
 	if _, err := st.PurgeOldData(30); err != nil {
 		t.Fatal(err)
 	}
-	after := app.computeEarningsSummary(st.ListLatestEarnings())
+	after := app.computeEarningsSummaryAt(st.ListLatestEarnings(), now)
 	if !reflect.DeepEqual(before.Daily, after.Daily) || before.Month != after.Month || before.Total != after.Total {
 		t.Fatalf("dashboard changed after purge:\nDaily[0] %+v -> %+v\nMonth %v -> %v\nTotal %v -> %v",
 			before.Daily[0], after.Daily[0], before.Month, after.Month, before.Total, after.Total)
@@ -198,7 +198,7 @@ func TestPurgePreservesReportsRandomWindow(t *testing.T) {
 			start := now.AddDate(0, 0, -(window - 1)).Format("2006-01-02")
 			end := now.Format("2006-01-02")
 
-			summaryBefore := app.computeEarningsSummary(st.ListLatestEarnings())
+			summaryBefore := app.computeEarningsSummaryAt(st.ListLatestEarnings(), now)
 			latestBefore := st.ListLatestEarnings()
 			accountsBefore := st.ListLatestAccountBalances()
 			fullCSVBefore := incomeCSV(t, app, start, end)
@@ -218,7 +218,7 @@ func TestPurgePreservesReportsRandomWindow(t *testing.T) {
 				t.Fatalf("PurgeOldData(%d) deleted = %d, want 4 (2 non-latest rows x 2 expired accounts)", window, deleted)
 			}
 
-			summaryAfter := app.computeEarningsSummary(st.ListLatestEarnings())
+			summaryAfter := app.computeEarningsSummaryAt(st.ListLatestEarnings(), now)
 			if !reflect.DeepEqual(normalizeSummary(summaryBefore), normalizeSummary(summaryAfter)) {
 				t.Fatalf("dashboard summary changed after purge:\nbefore: %+v\nafter:  %+v", summaryBefore, summaryAfter)
 			}

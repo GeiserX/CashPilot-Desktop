@@ -170,7 +170,11 @@ type earningsKey struct {
 }
 
 func (s *Store) purgeInTx(ctx context.Context, conn *sql.Conn, retentionDays int) (int64, error) {
-	cutoff := time.Now().UTC().AddDate(0, 0, -retentionDays).Format(time.RFC3339Nano)
+	now := time.Now().UTC()
+	if s.purgeNow != nil {
+		now = s.purgeNow().UTC()
+	}
+	cutoff := now.AddDate(0, 0, -retentionDays).Format(time.RFC3339Nano)
 
 	// Snapshot only rows belonging to platforms silent for the whole window so
 	// the common hourly purge (all platforms active) loads zero rows.
@@ -207,7 +211,7 @@ func (s *Store) purgeInTx(ctx context.Context, conn *sql.Conn, retentionDays int
 
 	// runtime_events.created_at is written as datetime('now') ("YYYY-MM-DD HH:MM:SS", UTC).
 	eventsRes, err := conn.ExecContext(ctx,
-		`DELETE FROM runtime_events WHERE created_at < datetime('now', ?)`,
+		`DELETE FROM runtime_events WHERE strftime('%Y-%m-%dT%H:%M:%f', created_at) < strftime('%Y-%m-%dT%H:%M:%f', datetime('now', ?))`,
 		fmt.Sprintf("-%d days", retentionDays),
 	)
 	if err != nil {
@@ -221,7 +225,10 @@ func snapshotExpiredEarningsKeys(ctx context.Context, conn *sql.Conn, cutoff str
 	rows, err := conn.QueryContext(ctx, `
 		SELECT id, platform, account_id
 		FROM earnings
-		WHERE platform NOT IN (SELECT DISTINCT platform FROM earnings WHERE created_at >= ?)
+		WHERE platform NOT IN (
+			SELECT DISTINCT platform FROM earnings
+			WHERE strftime('%Y-%m-%dT%H:%M:%f', created_at) >= strftime('%Y-%m-%dT%H:%M:%f', ?)
+		)
 		ORDER BY id ASC
 	`, cutoff)
 	if err != nil {
@@ -245,7 +252,10 @@ func snapshotExpiredEarningsKeys(ctx context.Context, conn *sql.Conn, cutoff str
 func deleteExpiredEarnings(ctx context.Context, conn *sql.Conn, cutoff string) ([]int64, error) {
 	rows, err := conn.QueryContext(ctx, `
 		DELETE FROM earnings
-		WHERE platform NOT IN (SELECT DISTINCT platform FROM earnings WHERE created_at >= ?)
+		WHERE platform NOT IN (
+			SELECT DISTINCT platform FROM earnings
+			WHERE strftime('%Y-%m-%dT%H:%M:%f', created_at) >= strftime('%Y-%m-%dT%H:%M:%f', ?)
+		)
 		  AND id NOT IN (SELECT MAX(id) FROM earnings GROUP BY platform, account_id)
 		RETURNING id
 	`, cutoff)

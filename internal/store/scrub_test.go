@@ -4,7 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // A seed deleted from the stored credentials leaves no older copy of its blob in
@@ -130,5 +132,72 @@ func TestTheWalletAddressIsKeptWithTheDeployment(t *testing.T) {
 	}
 	if _, ok, _ := s.GetDeployment("not-deployed"); ok {
 		t.Fatal("SetWalletAddress created a deployment")
+	}
+}
+
+// A legacy credential scrub and a concurrent SaveCredentials must not lose the
+// concurrently saved password: dropCredentialKey's read and rewrite run in one
+// write transaction (BEGIN IMMEDIATE ... COMMIT) before VACUUM.
+func TestScrubCredentialConcurrentSave(t *testing.T) {
+	s := openTestStore(t)
+	if err := s.SaveCredentials("sia-hostd", map[string]string{
+		"seed":     "legacy-seed-phrase",
+		"password": "old-password",
+	}); err != nil {
+		t.Fatalf("seed SaveCredentials: %v", err)
+	}
+
+	readDone := make(chan struct{})
+	releaseScrub := make(chan struct{})
+	var once sync.Once
+	s.scrubAfterReadHook = func() {
+		once.Do(func() {
+			close(readDone)
+			<-releaseScrub
+		})
+	}
+
+	scrubErrCh := make(chan error, 1)
+	go func() {
+		_, _, err := s.ScrubCredential("sia-hostd", "seed")
+		scrubErrCh <- err
+	}()
+
+	select {
+	case <-readDone:
+	case err := <-scrubErrCh:
+		t.Fatalf("ScrubCredential returned before read hook: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for ScrubCredential read hook")
+	}
+
+	saveErrCh := make(chan error, 1)
+	go func() {
+		saveErrCh <- s.SaveCredentials("sia-hostd", map[string]string{
+			"password": "new-password",
+		})
+	}()
+
+	// Give an unserialized SaveCredentials time to commit on a second pooled
+	// connection if dropCredentialKey did not hold a write transaction.
+	time.Sleep(60 * time.Millisecond)
+	close(releaseScrub)
+
+	if err := <-scrubErrCh; err != nil {
+		t.Fatalf("ScrubCredential: %v", err)
+	}
+	if err := <-saveErrCh; err != nil {
+		t.Fatalf("SaveCredentials: %v", err)
+	}
+
+	got, err := s.GetCredentials("sia-hostd")
+	if err != nil {
+		t.Fatalf("GetCredentials: %v", err)
+	}
+	if got["password"] != "new-password" {
+		t.Fatalf("concurrently saved password lost: got %q, want %q", got["password"], "new-password")
+	}
+	if _, hasSeed := got["seed"]; hasSeed {
+		t.Fatalf("scrubbed key still present: %v", got)
 	}
 }

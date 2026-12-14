@@ -1029,6 +1029,10 @@ func (a *App) GetEarningsSummary() (EarningsSummary, error) {
 // stale-graceful: missing rates simply drop a service from the total and set
 // RatesStale, rather than erroring.
 func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSummary {
+	return a.computeEarningsSummaryAt(earnings, time.Now().UTC())
+}
+
+func (a *App) computeEarningsSummaryAt(earnings []store.EarningsRecord, now time.Time) EarningsSummary {
 	disp := "USD"
 	if a.cfg != nil {
 		if c := a.cfg.Config().DisplayCurrency; c != "" {
@@ -1046,7 +1050,7 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 	}
 	a.exchange.EnsureFresh(a.ctx)
 
-	now := time.Now().UTC()
+	now = now.UTC()
 	dayStr := func(offset int) string { return now.AddDate(0, 0, offset).Format("2006-01-02") }
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	beforeMonthStart := monthStart.AddDate(0, 0, -1).Format("2006-01-02")
