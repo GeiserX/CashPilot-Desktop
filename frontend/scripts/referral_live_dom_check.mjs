@@ -81,8 +81,8 @@ function livePage(services) {
   const events = {};
   const typed = {};
   // hold: the next GetAppState reads the state at once but answers only when
-  // released; failNext: the next one fails.
-  const control = { hold: null, failNext: false };
+  // released; failNext: the next one fails; adminStep: optional handler for DeployAdminStep.
+  const control = { hold: null, failNext: false, adminStep: null, savedCreds: {} };
   const opened = [];
   const copied = [];
   window.confirm = () => true;
@@ -124,8 +124,8 @@ function livePage(services) {
       }
       return "done";
     },
-    async GetCredentials() { return { values: {}, savedSecrets: {} }; },
-    async DeployAdminStep() { return { needed: false }; },
+    async GetCredentials(slug) { return { values: control.savedCreds[slug] || {}, savedSecrets: {} }; },
+    async DeployAdminStep(slug) { return control.adminStep ? await control.adminStep(slug) : { needed: false }; },
     async SaveCredentials(slug, values) {
       typed[slug] = values;
       if (slug === "mysterium" && values.MYST_EMAIL) state.inUse = [...state.inUse, slug];
@@ -135,6 +135,27 @@ function livePage(services) {
       state.deployments = [...state.deployments, { slug, image: `fixture/${slug}:1`, status: "running", instances: 1 }];
       state.inUse = [...state.inUse, slug];
       return state.deployments.at(-1);
+    },
+    async DeployServiceWithAdminApproval(slug, values) {
+      typed[slug] = values;
+      state.deployments = [...state.deployments, { slug, image: `fixture/${slug}:1`, status: "running", instances: 1 }];
+      state.inUse = [...state.inUse, slug];
+      return state.deployments.at(-1);
+    },
+    async GetSettingsState() {
+      return { currency: "USD", retentionDays: 90, environment: [], collectors: [], launchAtLogin: false, minimizeToTray: false, locale: "en", updateChannel: "stable" };
+    },
+    async PreviewImport() {
+      return {
+        source: "docker-compose",
+        sourceName: "Docker Compose",
+        rows: [{ slug: "earnapp", name: "earnapp", state: "ready", selected: true, fields: [] }],
+        notImported: [],
+        notices: [],
+      };
+    },
+    async ApplyImport() {
+      return { saved: ["earnapp"], kept: {} };
     },
     async DeployToWorker(slug) {
       state.workerTargets[0].services = [slug];
@@ -350,6 +371,85 @@ function livePage(services) {
     await pause();
     await open("honeygain");
     out.deviceRemovalSignupBack = signup("honeygain") && !dashboard("honeygain");
+
+    // Finding 5: if the post-deploy refresh fails, a later successful refresh sets
+    // seenInUse so a subsequent removal drops the deploy note and its device step.
+    state.deployments = [];
+    state.inUse = [];
+    state.inUseUnknown = [];
+    state.summary = null;
+    await open("earnapp");
+    control.failNext = true;
+    q('[data-wizard-env="EARNAPP_UUID"]', card("earnapp")).value = uuid;
+    q('[data-wizard-action="deploy"]', card("earnapp")).click();
+    await until(() => status("earnapp") === "ok", "deploy note after failed post-deploy refresh").catch(() => {});
+    out.failedPostDeployKeepsNote = status("earnapp") === "ok" && !has("earnapp", deviceUrl);
+    await backendChanged();
+    out.laterRefreshRestoresDeviceStep = q('[data-deploy-panel="earnapp"]')?.textContent.includes(deviceUrl) || false;
+    state.deployments = [];
+    state.inUse = [];
+    await backendChanged();
+    out.laterRefreshRemovalDropsNote = status("earnapp") !== "ok" && !has("earnapp", deviceUrl);
+
+    // Finding 6 (wizard): a heartbeat changing another service's eligibility while
+    // DeployAdminStep is in flight OR while the consent panel is open must keep the
+    // consent panel connected and let Continue complete the deploy.
+    let releaseAdminStep;
+    const adminStepStarted = new Promise((resolve) => {
+      control.adminStep = async () => {
+        resolve();
+        await new Promise((done) => { releaseAdminStep = done; });
+        return { needed: true, kind: "firewall-rule", ruleName: "CashPilot EarnApp", program: "C:\\Program Files\\EarnApp\\earnapp.exe", networks: ["private"] };
+      };
+    });
+    q('[data-wizard-env="EARNAPP_UUID"]', card("earnapp")).value = uuid;
+    q('[data-wizard-action="deploy"]', card("earnapp")).click();
+    await adminStepStarted;
+    // Redraw while DeployAdminStep is awaiting (replaces old panel before askDeployConsent runs).
+    state.inUse = ["mysterium"];
+    await backendChanged();
+    releaseAdminStep();
+    await until(() => q('[data-deploy-panel="earnapp"] [data-deploy-consent="go"]'), "wizard consent panel").catch(() => {});
+    // Redraw while the consent panel is open.
+    state.inUse = [];
+    await backendChanged();
+    const wizardGo = q('[data-deploy-panel="earnapp"] [data-deploy-consent="go"]');
+    out.wizardConsentSurvivesRedraw = Boolean(wizardGo?.isConnected);
+    if (wizardGo) {
+      wizardGo.click();
+      await until(() => status("earnapp") === "ok", "wizard deploy after consent").catch(() => {});
+    }
+    out.wizardConsentDeploys = status("earnapp") === "ok";
+    control.adminStep = null;
+
+    // Finding 6 (import): a full Import redraw from a heartbeat while the consent
+    // panel is open must keep the consent panel connected and let Continue deploy.
+    state.deployments = [];
+    state.inUse = [];
+    control.savedCreds.earnapp = { EARNAPP_UUID: uuid };
+    control.adminStep = async () => ({ needed: true, kind: "firewall-rule", ruleName: "CashPilot EarnApp", program: "C:\\Program Files\\EarnApp\\earnapp.exe", networks: ["private"] });
+    q('[data-view="settings"]').click();
+    await until(() => q('[data-view="import"]'), "import button on settings");
+    q('[data-view="import"]').click();
+    await until(() => q("#import-paste"), "import page");
+    q("#import-paste").value = "services:\n  earnapp:\n    image: fixture/earnapp:1";
+    q("#import-preview-btn").click();
+    await until(() => q("#import-apply-btn"), "import preview");
+    q("#import-apply-btn").click();
+    await until(() => q('[data-import-deploy="earnapp"]'), "import deploy button");
+    q('[data-import-deploy="earnapp"]').click();
+    await until(() => q('[data-import-deploy-panel="earnapp"] [data-deploy-consent="go"]'), "import consent panel").catch(() => {});
+    state.inUse = ["mysterium"];
+    await backendChanged();
+    const importGo = q('[data-import-deploy-panel="earnapp"] [data-deploy-consent="go"]');
+    out.importConsentSurvivesRedraw = Boolean(importGo?.isConnected);
+    if (importGo) {
+      importGo.click();
+      await until(() => q('[data-import-deploy-panel="earnapp"] [data-deploy-notice]')?.dataset.deployNotice === "ok", "import deploy after consent").catch(() => {});
+    }
+    out.importConsentDeploys = q('[data-import-deploy-panel="earnapp"] [data-deploy-notice]')?.dataset.deployNotice === "ok";
+    control.adminStep = null;
+
     return out;
   }
   window.addEventListener("load", async () => {
@@ -420,8 +520,11 @@ try {
       failed++;
     }
   }
-  if (failed) process.exit(1);
-  console.log(`referral live DOM: ${Object.keys(MUTATIONS).length} controls turn red`);
+  if (failed) {
+    process.exitCode = 1;
+  } else {
+    console.log(`referral live DOM: ${Object.keys(MUTATIONS).length} controls turn red`);
+  }
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }

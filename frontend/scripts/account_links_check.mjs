@@ -1,76 +1,165 @@
 #!/usr/bin/env node
-// Every link the renderers draw is classified, so an account link cannot render
-// past accountLink() (render/domain.ts).
+// Rendered-HTML check for every pure renderer that draws an account link:
+//   - wizard.ts:    renderWizardServiceSetup (cashout.dashboardUrl)
+//   - details.ts:   dailyRewardBlock (dailyReward.url) and deviceLinkText (deviceLink.url)
+//   - attention.ts: attentionItems + renderAttention (supportUrl)
+//   - reminders.ts: renderReminders (item.url)
 //
-// An account link (cashout.dashboardUrl, dailyReward.url, deviceLink.url,
-// supportUrl, a reminder's page) opens a page behind the provider's sign-in. For a
-// provider with a referral link it shows only once the service is in use;
-// referral_links_check.mjs checks that on the rendered cards. This check reads the
-// render sources: every data-url or href built from an expression is either
-// accountLink() output (inline, or a const assigned from it), a citation drawn by
-// citationLink(), or one of the named non-account links below. A new link fails
-// until it is classified. It adds what referral_links_check.mjs cannot: that
-// render matrix sees only the surfaces it draws, this sees every renderer.
+// For a provider with a referral link, each account link may render ONLY when
+// inUse === true, never when inUse === false or unknown (null / inUseUnknown /
+// inUseAllUnknown / no snapshot). A provider without a referral link keeps its
+// account links in every state.
 //
-//   node scripts/account_links_check.mjs [render dir]
+//   node scripts/account_links_check.mjs      # against ./.harness-build
 
-import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const dir = process.argv[2] || fileURLToPath(new URL("../src/render", import.meta.url));
+const BUILD = fileURLToPath(new URL("../.harness-build", import.meta.url));
+const at = (name) => import(pathToFileURL(join(BUILD, "render", name)).href);
 
-/** Non-account links, by file and the expression the address is built from. */
-const NON_ACCOUNT = {
-  "catalog.ts signupUrl": "the referral signup link, or the website of a provider without one",
-  "details.ts url@signupButton": "the referral signup link (signupButton)",
-  "providers.ts p.signupUrl": "the referral signup link",
-  "rating.ts RATINGS_URL": "our own ratings page",
-  "proxies.ts PROXIES_DOCS_URL": "our own docs page",
-  "income_export.ts ACCOUNTING_BASIS_URL": "our own docs page",
-  "mode.ts pairing.serverUrl": "the user's own CashPilot server",
-  "release_notice.ts notice.url": "our own release notes",
-  "settings.ts url@link": "our own pages (settings footer links)",
-  "securevm.ts microsoftWindows11Download": "Microsoft's Windows download page",
-  "citation.ts url@citationLink": "the citation helper itself",
-};
-
-const ATTR = /(?:href|data-url)="\$\{(.*?)\}"/g;
+const [wizard, details, attention, reminders] = await Promise.all(
+  ["wizard.js", "details.js", "attention.js", "reminders.js"].map(at),
+);
 
 let failures = 0;
-let links = 0;
-// A positive control instead of a count: the setup card's dashboard button is a
-// known account link, so a scan that reads the wrong place cannot pass.
-let sawDashboard = false;
-for (const file of readdirSync(dir).filter((name) => name.endsWith(".ts")).sort()) {
-  const src = readFileSync(join(dir, file), "utf8");
-  const lines = src.split("\n");
-  lines.forEach((line, index) => {
-    for (const match of line.matchAll(ATTR)) {
-      links++;
-      let expr = match[1].trim();
-      const inner = /^escapeHtml\((.*)\)$/.exec(expr);
-      if (inner) expr = inner[1].trim();
-      const head = expr.split(/[\s+(]/)[0];
-      if (file === "wizard.ts" && expr === "dashboardUrl") sawDashboard = true;
-      if (expr.startsWith("accountLink(")) continue;
-      // A const assigned from accountLink() earlier in the file.
-      const before = [...lines.slice(0, index), line.slice(0, match.index)].join("\n");
-      const assigned = [...before.matchAll(new RegExp(`const ${head.replace(/[.$]/g, "\\$&")} = ([^;]*);`, "g"))].pop();
-      if (/^\w+$/.test(head) && assigned && assigned[1].includes("accountLink(")) continue;
-      // The enclosing function, for names reused in several places ("url").
-      const fn = [...before.matchAll(/(?:function (\w+)\(|const (\w+) = \([^)]*\)(?:: \w+)? =>)/g)].pop();
-      const named = `${file} ${head}`;
-      const scoped = fn ? `${file} ${head}@${fn[1] || fn[2]}` : named;
-      if (NON_ACCOUNT[named] || NON_ACCOUNT[scoped]) continue;
-      failures++;
-      console.error(`FAIL  ${file}:${index + 1}: a link built from ${match[1]} is not classified (accountLink, citationLink or NON_ACCOUNT)`);
-    }
-  });
-}
-if (!sawDashboard) {
+let checks = 0;
+
+function check(name, condition, detail = "") {
+  checks++;
+  if (condition) return;
   failures++;
-  console.error(`FAIL  the setup card's dashboard link (wizard.ts dashboardUrl) was not found in ${dir}: the scan reads the wrong place`);
+  console.error(`FAIL  ${name}${detail ? `\n      ${detail}` : ""}`);
 }
-console.log(`${links} rendered links classified, ${failures} unclassified`);
+
+const referralProvider = {
+  slug: "fixture-ref",
+  name: "Fixture Ref",
+  category: "bandwidth",
+  status: "active",
+  website: "https://fixture-ref.example.com",
+  supportUrl: "https://fixture-ref.example.com/support",
+  description: "",
+  shortDescription: "",
+  referral: {
+    signupUrl: "https://fixture-ref.example.com/?ref=CODE123",
+    code: "CODE123",
+    codeEntry: "",
+    program: true,
+    bonus: { referrer: "", referee: "" },
+    account: null,
+  },
+  docker: { image: "fixture/ref:1.0.0", env: [], ports: [], volumes: [] },
+  requirements: { residentialIp: true },
+  cashout: {
+    method: "redirect",
+    dashboardUrl: "https://fixture-ref.example.com/dashboard",
+    minAmount: 5,
+    currency: "USD",
+    notes: "",
+  },
+  dailyReward: {
+    exists: true,
+    what: "Daily bonus",
+    window: "day",
+    claim: "dashboard",
+    url: "https://fixture-ref.example.com/reward",
+    site: "example.com",
+  },
+  deviceLink: {
+    idEnv: "DEVICE_ID",
+    url: "https://fixture-ref.example.com/device/${DEVICE_ID}",
+    steps: "Claim this device.",
+  },
+  manualOnly: false,
+};
+
+const plainProvider = {
+  ...referralProvider,
+  slug: "fixture-plain",
+  name: "Fixture Plain",
+  website: "https://fixture-plain.example.com",
+  supportUrl: "https://fixture-plain.example.com/support",
+  referral: { signupUrl: "", code: "", codeEntry: "", program: false, bonus: { referrer: "", referee: "" }, account: null },
+  cashout: { ...referralProvider.cashout, dashboardUrl: "https://fixture-plain.example.com/dashboard" },
+  dailyReward: { ...referralProvider.dailyReward, url: "https://fixture-plain.example.com/reward" },
+  deviceLink: { ...referralProvider.deviceLink, url: "https://fixture-plain.example.com/device/${DEVICE_ID}" },
+};
+
+const runtimeOk = { available: true, nativeAvailable: true, message: "" };
+
+function reminderViewFor(svc) {
+  return {
+    joined: false,
+    serverUrl: "",
+    unknown: false,
+    muted: [],
+    items: [{
+      slug: svc.slug,
+      name: svc.name,
+      rule: "cash-out",
+      kind: "cash-out",
+      action: "withdraw",
+      title: "Cash out",
+      loss: "Money can be lost.",
+      occurrence: "2026-12-01",
+      stage: "ready",
+      due: "",
+      daysLeft: null,
+      censored: false,
+      how: "",
+      url: svc.cashout.dashboardUrl,
+      source: "",
+      checked: "",
+      canDone: true,
+      canSnooze: true,
+    }],
+  };
+}
+
+function renderAll(svc, inUse, snapshot) {
+  const setupHtml = wizard.renderWizardServiceSetup(
+    svc, {}, "desktop", null, null, null, null, null, null, {}, inUse === true, null, null, undefined, null, inUse,
+  );
+  const rewardHtml = details.dailyRewardBlock(svc, inUse);
+  const deviceText = details.deviceLinkText(svc, { DEVICE_ID: "DEV42" }, "", "", inUse);
+  const attnItems = attention.attentionItems({
+    runtime: runtimeOk,
+    services: [svc],
+    deployments: [],
+    earnings: [],
+    producerStates: { [svc.slug]: { slug: svc.slug, state: "account_disabled", reasons: ["disabled"] } },
+    inUse: snapshot,
+  });
+  const attentionHtml = attention.renderAttention(attnItems, 0, 0);
+  const remindersHtml = reminders.renderReminders(reminderViewFor(svc), [svc], snapshot);
+  return { setupHtml, rewardHtml, deviceText, attentionHtml, remindersHtml };
+}
+
+const states = [
+  { label: "in use", inUse: true, snapshot: (slug) => ({ inUse: [slug], inUseUnknown: [], inUseAllUnknown: false }), expectRef: true },
+  { label: "not in use", inUse: false, snapshot: () => ({ inUse: [], inUseUnknown: [], inUseAllUnknown: false }), expectRef: false },
+  { label: "unknown (slug)", inUse: null, snapshot: (slug) => ({ inUse: [], inUseUnknown: [slug], inUseAllUnknown: false }), expectRef: false },
+  { label: "unknown (all)", inUse: null, snapshot: () => ({ inUse: [], inUseUnknown: [], inUseAllUnknown: true }), expectRef: false },
+  { label: "unknown (no snapshot)", inUse: null, snapshot: () => undefined, expectRef: false },
+];
+
+for (const { label, inUse, snapshot, expectRef } of states) {
+  const ref = renderAll(referralProvider, inUse, snapshot(referralProvider.slug));
+  const refDeviceUrl = "https://fixture-ref.example.com/device/DEV42";
+  check(`referral (${label}) wizard dashboardUrl`, ref.setupHtml.includes(`data-url="${referralProvider.cashout.dashboardUrl}"`) === expectRef, ref.setupHtml.slice(0, 200));
+  check(`referral (${label}) dailyReward url`, ref.rewardHtml.includes(`data-url="${referralProvider.dailyReward.url}"`) === expectRef, ref.rewardHtml.slice(0, 200));
+  check(`referral (${label}) deviceLink url`, ref.deviceText.includes(refDeviceUrl) === expectRef, ref.deviceText);
+  check(`referral (${label}) attention supportUrl`, ref.attentionHtml.includes(`data-url="${referralProvider.supportUrl}"`) === expectRef, ref.attentionHtml.slice(0, 200));
+  check(`referral (${label}) reminders item url`, ref.remindersHtml.includes(`data-url="${referralProvider.cashout.dashboardUrl}"`) === expectRef, ref.remindersHtml.slice(0, 200));
+
+  // Non-referral provider keeps every account link in every state (deviceLinkText still gates on inUse === true).
+  const plain = renderAll(plainProvider, inUse, snapshot(plainProvider.slug));
+  check(`plain (${label}) wizard dashboardUrl`, plain.setupHtml.includes(`data-url="${plainProvider.cashout.dashboardUrl}"`), plain.setupHtml.slice(0, 200));
+  check(`plain (${label}) dailyReward url`, plain.rewardHtml.includes(`data-url="${plainProvider.dailyReward.url}"`), plain.rewardHtml.slice(0, 200));
+  check(`plain (${label}) attention supportUrl`, plain.attentionHtml.includes(`data-url="${plainProvider.supportUrl}"`), plain.attentionHtml.slice(0, 200));
+  check(`plain (${label}) reminders item url`, plain.remindersHtml.includes(`data-url="${plainProvider.cashout.dashboardUrl}"`), plain.remindersHtml.slice(0, 200));
+}
+
+console.log(`${checks - failures}/${checks} rendered account link checks passed`);
 if (failures) process.exit(1);

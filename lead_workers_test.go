@@ -239,6 +239,41 @@ func TestALeadDeploysToItsWorkerWithTheWorkersOwnKey(t *testing.T) {
 	}
 }
 
+// Finding 8: a successful worker deploy with blank form values (using saved
+// credentials) must clear a stale removal mark, so once the worker goes offline
+// the saved credentials still count and signup links do not come back.
+func TestWorkerDeployWithBlankValuesClearsRemovedMark(t *testing.T) {
+	app := newLeadApp(t)
+	worker := newFakeDockerWorker(t)
+	enrolWorker(t, app, "garage", worker.srv.URL, nil)
+	if err := app.store.SaveCredentials("plain", map[string]string{"TOKEN": "stored-token"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.store.MarkRemoved("plain"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.DeployToWorker("plain", WorkerDeployRequest{
+		WorkerID: workerID(t, app, "garage"),
+		Values:   map[string]string{"TOKEN": "", "DEVICE_NAME": ""},
+	}); err != nil {
+		t.Fatalf("DeployToWorker: %v", err)
+	}
+	removed, err := app.store.RemovedSlugs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if removed["plain"] {
+		t.Fatal("DeployToWorker with blank values left a stale removal mark")
+	}
+	// Mark the worker offline: saved credentials must keep the service in use.
+	if _, err := app.store.UpsertFleetDevice(store.FleetDevice{Name: "garage", Kind: "worker", Status: "offline"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := stateOf(t, app.eligibility(), "plain"); got != "in use" {
+		t.Fatalf("after worker goes offline: want in use from saved credentials, got %s", got)
+	}
+}
+
 func jsonID(id int64) string {
 	raw, _ := json.Marshal(id)
 	return string(raw)

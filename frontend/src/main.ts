@@ -45,7 +45,7 @@ import { wireJoinForm } from "./app/join";
 import { renderCatalog } from "./screens/catalog";
 import { renderImport, renderImportIfShown } from "./screens/import";
 import { hideRevealedSeed, renderDashboard } from "./screens/dashboard";
-import { closeWizardDeployDrafts, dropNewWalletPhrase, openWizard, redrawWizardLinksAll, renderSetupWizard, resetWizardForNav, wizardPreflightDraws, wizardSelected, wizardStep, wizardSummaryServices } from "./screens/wizard";
+import { closeWizardDeployDrafts, dropNewWalletPhrase, openWizard, redrawWizardLinksAll, renderSetupWizard, resetWizardForNav, syncWizardDeviceLinks, wizardPreflightDraws, wizardSelected, wizardStep, wizardSummaryServices } from "./screens/wizard";
 let onboardingStep: "welcome" | "mode" | "join" | "providers" | "runtime" = "welcome";
 // The path the first run is on: "lead" (Run everything here), "follower" (Join my
 // CashPilot), or "" before the choice. It decides which steps the bar shows.
@@ -236,6 +236,7 @@ async function loadAppState(scope: "all" | "runtime" = "all") {
   }
   if (scope === "all") lastFullRead = request;
   setState(current);
+  syncWizardDeviceLinks(current);
   // The caller draws the first screen and the transition out of onboarding.
   if (previous && (previous.config.firstRunComplete || !current.config.firstRunComplete)) updateRuntimeSurfaces(current);
 }

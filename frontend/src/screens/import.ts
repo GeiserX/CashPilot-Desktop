@@ -1,7 +1,7 @@
 // Settings > Import: read another tool's configuration, show what it would add,
 // save it, and deploy what it found.
 import { ApplyImport, DeployAdminStep, DeployService, DeployServiceWithAdminApproval, GetCredentials, PreflightService, PreviewImport } from "../../wailsjs/go/main/App";
-import { askDeployConsent } from "../app/deploy_consent";
+import { askDeployConsent, isConsentPanelActive } from "../app/deploy_consent";
 import { loadAppState } from "../app/hooks";
 import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireChrome, wireShellNav, withChrome } from "../app/shell";
 import { activeView, drewDocker, state } from "../app/store";
@@ -89,6 +89,10 @@ function importWaitsForDocker(current: AppState): Record<string, string> {
 
 export function renderImport(current: AppState) {
   const keep = renderedImportPreview === importPreview ? readImportForm() : null;
+  const activeConsents = new Map<string, HTMLElement>();
+  for (const panel of root.querySelectorAll<HTMLElement>("[data-import-deploy-panel]")) {
+    if (isConsentPanelActive(panel)) activeConsents.set(panel.dataset.importDeployPanel || "", panel);
+  }
   drewDocker(current.runtime);
   root.innerHTML = withChrome(`
     <div class="app-layout">
@@ -104,6 +108,10 @@ export function renderImport(current: AppState) {
       </div>
     </div>
   `);
+  for (const [slug, panel] of activeConsents) {
+    const fresh = root.querySelector<HTMLElement>(`[data-import-deploy-panel="${CSS.escape(slug)}"]`);
+    if (fresh) fresh.replaceWith(panel);
+  }
   renderedImportPreview = importPreview;
   if (keep) restoreImportForm(keep);
   wireChrome();

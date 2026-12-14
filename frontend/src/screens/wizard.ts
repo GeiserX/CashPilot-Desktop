@@ -2,7 +2,7 @@
 // deploy it here or on a worker. Also the new wallet it can create, and payouts.
 import { CollectService, DeployAdminStep, DeployService, DeployServiceLeavingRoute, DeployServiceRouted, DeployServiceWallet, DeployServiceWithAdminApproval, DeployToWorker, ExportCompose, GetCredentials, GetEarningsSummary, ListPayouts, PreflightService, RecordPayout, RemovePayout, SaveCredentials, TestServiceCredentials } from "../../wailsjs/go/main/App";
 import { wireSessionConsent } from "../app/consent";
-import { askDeployConsent } from "../app/deploy_consent";
+import { askDeployConsent, isConsentPanelActive } from "../app/deploy_consent";
 import { readAcks } from "../app/dom";
 import { loadAppState, render, showView } from "../app/hooks";
 import { capitalize, maybeResetScroll, pageFoot, pageHead, requestScrollReset, root, topbar, wireChrome, wireShellNav, withChrome } from "../app/shell";
@@ -53,6 +53,18 @@ const wizardDeployFeedback: Record<string, DeployFeedback> = {};
 const wizardDeviceLinks: Record<string, { values: Record<string, string>; seenInUse: boolean }> = {};
 
 /**
+ * Record when a retained post-deploy entry is later seen in use by any state
+ * refresh (even when the wizard card is not open). Unknown reads stay
+ * non-destructive.
+ */
+export function syncWizardDeviceLinks(current: AppState | null) {
+  if (!current) return;
+  for (const [slug, link] of Object.entries(wizardDeviceLinks)) {
+    if (useStateOf(current, slug) === true) link.seenInUse = true;
+  }
+}
+
+/**
  * The note next to Deploy as the current state allows it. An "ok" answer whose
  * service a later read found in use, and which the current read finds not in use,
  * was removed since: the note and its device step go.
@@ -62,6 +74,7 @@ function wizardFeedback(slug: string): DeployFeedback | undefined {
   if (!feedback || feedback.kind !== "ok") return feedback;
   const link = wizardDeviceLinks[slug];
   const inUse = useStateOf(state, slug);
+  if (link && inUse === true) link.seenInUse = true;
   if (link?.seenInUse && inUse === false) {
     delete wizardDeployFeedback[slug];
     delete wizardDeviceLinks[slug];
@@ -97,7 +110,7 @@ function redrawWizardLinks(slug: string) {
   for (const selector of [`[data-link-parts]`, `[data-daily-reward]`, `[data-deploy-panel]`]) {
     const now = card.querySelector(selector);
     const next = fresh.querySelector(selector);
-    if (now && next) now.replaceWith(next);
+    if (now && next && !(selector === "[data-deploy-panel]" && isConsentPanelActive(now))) now.replaceWith(next);
   }
 }
 
@@ -740,7 +753,6 @@ async function wizardDeploy(slug: string, workerId: number | null, invalidField?
   const service = state?.services?.find((item) => item.slug === slug);
   const name = service?.name || slug;
   const fields = service && !service.custom ? serviceFormFields(service, state?.collectorFields) : [];
-  const panel = document.querySelector<HTMLDivElement>(`[data-deploy-panel="${slug}"]`);
   const { values, secretKeys, typedSecrets, savedSecrets } = readWizardForm(slug);
   const settings: WizardDeploySettings = {
     open: true, values, secretKeys, typedSecrets,
@@ -780,7 +792,7 @@ async function wizardDeploy(slug: string, workerId: number | null, invalidField?
   const outcome = await runCheckedDeploy(fields, values, proxyId === null, t("main.deploy.deploying", {name}), {
     confirmReplace: (message) => confirm(message),
     adminStep: () => DeployAdminStep(slug),
-    askConsent: (step) => askDeployConsent(panel, name, step),
+    askConsent: (step) => askDeployConsent(document.querySelector<HTMLDivElement>(`[data-deploy-panel="${CSS.escape(slug)}"]`), name, step),
     say,
     deploy: async (approval, worker) => {
       if (!settings.open) return { kind: "cancelled", text: t("main.deploy.setupClosed") };

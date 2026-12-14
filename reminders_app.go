@@ -259,6 +259,109 @@ func (e eligibility) sorted(set map[string]bool) []string {
 	return out
 }
 
+// eligibilityInputs holds the raw per-read facts that decideEligibility turns
+// into one link/reminder snapshot.
+type eligibilityInputs struct {
+	running        map[string]bool
+	holding        map[string]bool
+	configured     map[string]bool
+	removed        map[string]bool
+	removedUnknown bool
+	unknown        map[string]bool
+	allUnknown     bool
+	missingAccount map[string]bool
+	groups         map[string][]string
+	err            error
+}
+
+// decideEligibility applies the single precedence order for every path, group
+// expansion included:
+//   - Links: full-read failure (all unknown) > removed > read failure (unknown)
+//     > in use (running, account or balance, with account fields present) > not in use.
+//   - Reminders/money: a balance keeps its reminder even when the service is
+//     removed, its account fields were cleared, or its links are hidden.
+func decideEligibility(in eligibilityInputs) eligibility {
+	e := eligibility{
+		inUse:      map[string]bool{},
+		unknown:    map[string]bool{},
+		money:      map[string]bool{},
+		allUnknown: in.allUnknown,
+		err:        in.err,
+	}
+
+	// Reminders/money: a balance always keeps its reminder.
+	for slug := range in.holding {
+		e.money[slug] = true
+	}
+	for slug := range in.running {
+		if !in.missingAccount[slug] && !in.unknown[slug] {
+			e.money[slug] = true
+		}
+	}
+	for slug := range in.configured {
+		if !in.removed[slug] && !in.missingAccount[slug] && !in.unknown[slug] {
+			e.money[slug] = true
+		}
+	}
+
+	// A full-read failure stops all positive eligibility: every link is unknown.
+	if in.allUnknown {
+		return e
+	}
+
+	isRemoved := func(slug string) bool {
+		return in.removed[slug] && !in.running[slug]
+	}
+	isUnknown := func(slug string) bool {
+		if in.unknown[slug] {
+			return true
+		}
+		return in.removedUnknown && !in.running[slug] && (in.configured[slug] || in.holding[slug])
+	}
+
+	// One link precedence rule for direct facts and group expansion alike:
+	// removed > read failure (unknown) > in use > not in use.
+	decideLink := func(slug string, candidateInUse, candidateUnknown bool) {
+		switch {
+		case isRemoved(slug):
+			delete(e.inUse, slug)
+			delete(e.unknown, slug)
+		case candidateUnknown || isUnknown(slug):
+			delete(e.inUse, slug)
+			e.unknown[slug] = true
+		case candidateInUse && !in.missingAccount[slug]:
+			e.inUse[slug] = true
+			delete(e.unknown, slug)
+		}
+	}
+
+	candidates := map[string]bool{}
+	for _, set := range []map[string]bool{in.running, in.configured, in.holding, in.unknown} {
+		for slug := range set {
+			candidates[slug] = true
+		}
+	}
+	for slug := range candidates {
+		decideLink(slug, in.running[slug] || in.configured[slug] || in.holding[slug], false)
+	}
+
+	for _, members := range in.groups {
+		groupUsed, groupUnknown := false, false
+		for _, slug := range members {
+			groupUsed = groupUsed || e.inUse[slug]
+			groupUnknown = groupUnknown || e.unknown[slug]
+		}
+		if !groupUsed && !groupUnknown {
+			continue
+		}
+		for _, slug := range members {
+			decideLink(slug, e.inUse[slug] || groupUsed, e.unknown[slug] || (!groupUsed && groupUnknown))
+		}
+	}
+
+	return e
+}
+
 // eligibility reads every input of the in-use decision once and decides it. In
 // use: deployed here, run by a worker or phone that reports to this computer and
 // is online, with saved credentials (a service collected without being deployed
@@ -270,21 +373,28 @@ func (e eligibility) sorted(set map[string]bool) []string {
 // together. A read that fails never means "not in use": it makes the slugs it
 // decides unknown.
 func (a *App) eligibility() eligibility {
-	e := eligibility{inUse: map[string]bool{}, unknown: map[string]bool{}, money: map[string]bool{}}
+	in := eligibilityInputs{
+		running:        map[string]bool{},
+		holding:        map[string]bool{},
+		configured:     map[string]bool{},
+		removed:        map[string]bool{},
+		unknown:        map[string]bool{},
+		missingAccount: map[string]bool{},
+		groups:         a.accountGroups(),
+	}
 	fail := func(err error, all bool) {
-		if e.err == nil {
-			e.err = err
+		if in.err == nil {
+			in.err = err
 		}
 		if all {
-			e.allUnknown = true
+			in.allUnknown = true
 		}
 	}
-	running := map[string]bool{}
 	if deployments, err := a.store.Deployments(); err != nil {
 		fail(err, true)
 	} else {
 		for _, d := range deployments {
-			running[d.Slug] = true
+			in.running[d.Slug] = true
 		}
 	}
 	if devices, err := a.store.FleetDevices(); err != nil {
@@ -295,11 +405,10 @@ func (a *App) eligibility() eligibility {
 				continue
 			}
 			for _, slug := range d.Services {
-				running[slug] = true
+				in.running[slug] = true
 			}
 		}
 	}
-	holding := map[string]bool{}
 	if balances, err := a.store.DailyBalances(a.retentionDays() + 1); err != nil {
 		fail(err, true)
 	} else {
@@ -310,101 +419,64 @@ func (a *App) eligibility() eligibility {
 		}
 		for slug, balance := range latest {
 			if balance > 0 {
-				holding[slug] = true
+				in.holding[slug] = true
 			}
 		}
 	}
-	configured := map[string]bool{}
+	// Read removals before credentials so obsolete unreadable blobs of already
+	// removed services (that need no account fields) do not poison reminders.
+	if removed, err := a.store.RemovedSlugs(); err != nil {
+		fail(err, false)
+		in.removedUnknown = true
+	} else {
+		in.removed = removed
+	}
 	if withCredentials, err := a.store.CredentialSlugs(); err != nil {
 		fail(err, true)
 	} else {
 		for _, slug := range withCredentials {
+			if in.removed[slug] && !a.needsAccountFields(slug) {
+				continue
+			}
 			credentials, err := a.store.GetCredentials(slug)
 			if err != nil {
 				fail(err, false)
-				e.unknown[slug] = true
+				in.unknown[slug] = true
 				continue
 			}
 			// As on the web, only a complete credential set counts.
 			if a.credsConfigured(slug, credentials) {
-				configured[slug] = true
+				in.configured[slug] = true
 			}
 		}
 	}
-	removed, err := a.store.RemovedSlugs()
-	if err != nil {
-		fail(err, false)
-		// Unknown removals: what only credentials or a balance put in use is unknown.
-		for slug := range configured {
-			if !running[slug] {
-				e.unknown[slug] = true
-			}
-		}
-		for slug := range holding {
-			if !running[slug] {
-				e.unknown[slug] = true
-			}
-		}
-		removed = map[string]bool{}
-	}
-	for slug := range running {
-		e.inUse[slug] = true
-	}
-	for _, set := range []map[string]bool{configured, holding} {
+	checked := map[string]bool{}
+	for _, set := range []map[string]bool{in.running, in.configured, in.holding} {
 		for slug := range set {
-			if !removed[slug] && !e.unknown[slug] {
-				e.inUse[slug] = true
-			}
+			checked[slug] = true
 		}
 	}
-	for slug := range running {
-		e.money[slug] = true
-	}
-	for slug := range holding {
-		e.money[slug] = true
-	}
-	for slug := range configured {
-		if !removed[slug] {
-			e.money[slug] = true
+	for slug := range checked {
+		if !a.needsAccountFields(slug) {
+			continue
 		}
-	}
-	both := map[string]bool{}
-	for _, set := range []map[string]bool{e.inUse, e.money} {
-		for slug := range set {
-			both[slug] = true
-		}
-	}
-	for slug := range both {
 		on, err := a.onAccount(slug)
 		if err != nil {
 			fail(err, false)
-			if e.inUse[slug] {
-				e.unknown[slug] = true
-			}
-		}
-		if err != nil || !on {
-			delete(e.inUse, slug)
-			delete(e.money, slug)
+			in.unknown[slug] = true
+		} else if !on {
+			in.missingAccount[slug] = true
 		}
 	}
-	for _, members := range a.accountGroups() {
-		used, unsure := false, e.allUnknown
-		for _, slug := range members {
-			used = used || e.inUse[slug]
-			unsure = unsure || e.unknown[slug]
-		}
-		for _, slug := range members {
-			if used {
-				e.inUse[slug] = true
-			} else if unsure {
-				e.unknown[slug] = true
-			}
-		}
+	return decideEligibility(in)
+}
+
+func (a *App) needsAccountFields(slug string) bool {
+	if a.catalog == nil {
+		return false
 	}
-	for slug := range e.inUse {
-		delete(e.unknown, slug)
-	}
-	return e
+	svc, ok := a.catalog.Get(slug)
+	return ok && len(svc.Referral.AccountFields) > 0
 }
 
 // accountGroups maps referral.account_group to its catalog slugs.

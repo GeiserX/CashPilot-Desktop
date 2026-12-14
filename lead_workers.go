@@ -466,6 +466,11 @@ func (a *App) DeployToWorker(slug string, req WorkerDeployRequest) (WorkerDeploy
 	if err := a.store.MarkFleetCopy(target.device.ID, slug, 1, "running"); err != nil {
 		a.emitError("worker-deploy", err)
 	}
+	// Deployed on a worker: clear any stale removal mark even when the form
+	// carried no new credential values (blank values use saved credentials).
+	if a.services != nil {
+		a.services.ClearRemovedMark(slug)
+	}
 	if err := a.saveWorkerCredentials(slug, req.Values); err != nil {
 		result.CredentialWarning = i18n.T("go.app.lead.credentialsNotSaved")
 		a.emitError("credentials", err)

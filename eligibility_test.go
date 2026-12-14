@@ -197,3 +197,135 @@ func TestAReminderOfARemovedProviderHasNoLink(t *testing.T) {
 		t.Fatalf("removed with a balance: the reminder stays without its link, got %+v", view.Items)
 	}
 }
+
+// Finding 1: an unreadable credentials blob for a service that is already removed
+// (and needs no account fields) must not disable reminders or reminder actions,
+// while an active service's unreadable credentials blob stays visible.
+func TestRemovedCorruptCredentialsDoNotBreakReminders(t *testing.T) {
+	app := newPayloadTestApp(t, []store.Deployment{grassDeployment()})
+	pinReminderDay(t, grassWarnDay)
+	if err := app.store.SaveCredentials("honeygain", map[string]string{"HONEYGAIN_EMAIL": "a@example.test", "HONEYGAIN_PASSWORD": "pw"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.store.MarkRemoved("honeygain"); err != nil {
+		t.Fatal(err)
+	}
+	under := rawDB(t, app.cfg.DataDir())
+	if _, err := under.Exec(`UPDATE credentials SET value = 'corrupt-ciphertext' WHERE slug = 'honeygain'`); err != nil {
+		t.Fatal(err)
+	}
+
+	snap := app.eligibility()
+	if snap.err != nil {
+		t.Fatalf("removed service with corrupt credentials broke eligibility: %v", snap.err)
+	}
+	view, err := app.GetReminders()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Unknown || len(view.Items) != 1 || view.Items[0].Slug != "grass" {
+		t.Fatalf("removed corrupt credentials disabled reminders: %+v", view)
+	}
+	if _, err := app.ReminderAction("grass", "claim-stage2-usdc", "done", "", 0); err != nil {
+		t.Fatalf("removed corrupt credentials broke ReminderAction: %v", err)
+	}
+
+	// Active (non-removed) service with corrupt credentials must remain a visible failure.
+	if err := app.store.SaveCredentials("earnapp", map[string]string{"EARNAPP_UUID": "sdk-node-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := under.Exec(`UPDATE credentials SET value = 'corrupt-ciphertext' WHERE slug = 'earnapp'`); err != nil {
+		t.Fatal(err)
+	}
+	snap = app.eligibility()
+	if snap.err == nil || stateOf(t, snap, "earnapp") != "unknown" {
+		t.Fatalf("active service with corrupt credentials must fail visibly: err=%v state=%s", snap.err, stateOf(t, snap, "earnapp"))
+	}
+}
+
+// Finding 2: a full-read failure (e.g. FleetDevices failing while a local service
+// is deployed) must export no positive eligibility at all; every link is unknown.
+func TestFullReadFailureExportsNoPositiveEligibility(t *testing.T) {
+	app := newAppUnderTest(t).App
+	if err := app.store.UpsertDeployment(store.Deployment{
+		Slug: "kryptex-xmr", ContainerID: "c1", Name: "cashpilot-kryptex-xmr",
+		Image: "img", Status: "running", Runtime: "existing-docker",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rawDB(t, app.cfg.DataDir()).Exec(`DROP TABLE fleet_devices`); err != nil {
+		t.Fatal(err)
+	}
+	snap := app.eligibility()
+	if !snap.allUnknown {
+		t.Fatalf("want allUnknown=true when FleetDevices fails, got %+v", snap)
+	}
+	if len(snap.inUse) != 0 {
+		t.Fatalf("full-read failure must export no positive eligibility, got inUse=%v", snap.inUse)
+	}
+	for _, slug := range []string{"kryptex-xmr", "kryptex-etc", "kryptex-ravencoin", "honeygain"} {
+		if got := stateOf(t, snap, slug); got != "unknown" {
+			t.Fatalf("%s: want unknown on full-read failure, got %s", slug, got)
+		}
+	}
+	st, err := app.GetAppState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.InUseAllUnknown || len(st.InUse) != 0 {
+		t.Fatalf("GetAppState on full-read failure: want InUseAllUnknown=true and empty InUse, got allUnknown=%v inUse=%v", st.InUseAllUnknown, st.InUse)
+	}
+}
+
+// Finding 3: clearing Mysterium's email after a balance reading hides its account
+// links (not on account), while keeping its balance in money so the monthly claim
+// reminder still shows without a link.
+func TestClearedAccountFieldsKeepBalanceReminder(t *testing.T) {
+	app := newPayloadTestApp(t, nil)
+	pinReminderDay(t, grassWarnDay)
+	saveBalance(t, app, "mysterium", 5.0)
+	if err := app.store.SaveCredentials("mysterium", map[string]string{"MYSTNODES_EMAIL": "", "MYSTNODES_PASSWORD": "pw"}); err != nil {
+		t.Fatal(err)
+	}
+	snap := app.eligibility()
+	if got := stateOf(t, snap, "mysterium"); got != "not in use" {
+		t.Fatalf("cleared account email: want not in use for links, got %s", got)
+	}
+	if !snap.money["mysterium"] {
+		t.Fatal("cleared account email with a balance: want money[mysterium]=true")
+	}
+	view := app.reminders(snap)
+	if len(view.Items) == 0 {
+		t.Fatalf("cleared account email with a balance: want mysterium monthly claim reminder, got none")
+	}
+	for _, item := range view.Items {
+		if item.Slug != "mysterium" || item.Rule != "claim-monthly-rewards-pool" || item.URL != "" {
+			t.Fatalf("cleared account email with a balance: want mysterium reminder with empty URL, got %+v", item)
+		}
+	}
+}
+
+// Finding 4: a removed member of an account_group (kryptex-xelis) with a balance
+// must stay not in use for links even when a sibling (kryptex-etc) has a positive
+// balance, while keeping its own balance reminders.
+func TestRemovedGroupMemberStaysNotInUseWithSiblingBalance(t *testing.T) {
+	app := newPayloadTestApp(t, nil)
+	saveBalance(t, app, "kryptex-xelis", 0.001)
+	saveBalance(t, app, "kryptex-etc", 0.002)
+	if err := app.store.MarkRemoved("kryptex-xelis"); err != nil {
+		t.Fatal(err)
+	}
+	snap := app.eligibility()
+	if got := stateOf(t, snap, "kryptex-xelis"); got != "not in use" {
+		t.Fatalf("removed kryptex-xelis with sibling balance: want not in use, got %s", got)
+	}
+	if !snap.money["kryptex-xelis"] {
+		t.Fatal("removed kryptex-xelis with balance: want money[kryptex-xelis]=true")
+	}
+	if got := stateOf(t, snap, "kryptex-etc"); got != "in use" {
+		t.Fatalf("active sibling kryptex-etc: want in use, got %s", got)
+	}
+	if got := stateOf(t, snap, "kryptex-ravencoin"); got != "in use" {
+		t.Fatalf("non-removed sibling kryptex-ravencoin: want in use, got %s", got)
+	}
+}
