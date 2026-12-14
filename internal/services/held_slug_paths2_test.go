@@ -33,7 +33,7 @@ func TestHoldSlugsContextCarriesItsTokens(t *testing.T) {
 	}
 	// example is held, so a lock of it would wait for ever; the carried token
 	// comes back at once.
-	h, rel, err := m.lockUnlessHeld(ctx, "example")
+	_, h, rel, err := m.lockUnlessHeld(ctx, "example")
 	if err != nil || h.Slug() != "example" {
 		t.Fatalf("the carried token = %v %v", h.Slug(), err)
 	}
@@ -41,7 +41,7 @@ func TestHoldSlugsContextCarriesItsTokens(t *testing.T) {
 	if _, _, err := m.Locks().TryLock("example"); !slughold.Busy(err) {
 		t.Fatalf("the no-op release freed the held lock: %v", err)
 	}
-	h2, rel2, err := m.lockUnlessHeld(ctx, "other")
+	_, h2, rel2, err := m.lockUnlessHeld(ctx, "other")
 	if err != nil || h2.Slug() != "other" {
 		t.Fatalf("a slug the context does not hold = %v %v", h2.Slug(), err)
 	}

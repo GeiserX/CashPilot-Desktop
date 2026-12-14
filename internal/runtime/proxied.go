@@ -327,6 +327,16 @@ const stagedSuffix = "-next"
 // removed, or read a half-swapped pair.
 var proxiedSwap sync.Mutex
 
+// holdSwapWithin takes proxiedSwap for a change the app makes on its own, the
+// status read, and returns ctx bounded by bound from then on; release ends it
+// and lets the mutex go. Every proxied deploy in this process waits for the
+// mutex, and the runtime's calls have no deadline of their own.
+func holdSwapWithin(ctx context.Context, bound time.Duration) (context.Context, func()) {
+	proxiedSwap.Lock()
+	ctx, cancel := context.WithTimeout(ctx, bound)
+	return ctx, func() { cancel(); proxiedSwap.Unlock() }
+}
+
 // proxiedDeploys runs one deploy per copy at a time: a second one would take the
 // first one's staged tunnel for a leftover and remove it.
 var proxiedDeploys sync.Map // "slug/id" -> *sync.Mutex
@@ -942,7 +952,9 @@ func waitReady(parent context.Context, d tunnelDocker, id string, timeout time.D
 	if fenceErr != nil {
 		return Exit{}, proxyErr(i18n.T("go.runtime.proxy.fenceFailed", "error", fenceErr))
 	}
-	tail := strings.Join(strings.Fields(d.logsTail(context.Background(), id, 5)), " ")
+	logCtx, cancelLog := cleanupWithin(context.Background(), 0)
+	tail := strings.Join(strings.Fields(d.logsTail(logCtx, id, 5)), " ")
+	cancelLog()
 	if len(tail) > 300 {
 		tail = tail[len(tail)-300:]
 	}
@@ -953,18 +965,50 @@ func waitReady(parent context.Context, d tunnelDocker, id string, timeout time.D
 	return Exit{}, &ProxyError{msg}
 }
 
+// removeQuietly stops and removes id as a cleanup: it runs even when the
+// change that called it was cancelled, but never longer than cleanupWithin
+// allows, so a daemon that stops answering cannot hold the caller's service
+// lock for ever.
 func removeQuietly(d tunnelDocker, id string, timeout int) {
-	ctx := context.Background()
+	removeQuietlyWithin(context.Background(), d, id, timeout)
+}
+
+// removeQuietlyWithin is removeQuietly that also ends with ctx.
+func removeQuietlyWithin(ctx context.Context, d tunnelDocker, id string, timeout int) {
+	ctx, cancel := cleanupWithin(ctx, timeout)
+	defer cancel()
 	_ = d.stop(ctx, id, timeout)
 	_ = d.remove(ctx, id)
+}
+
+// detachedCleanup is the context of a cleanup that a cancelled change still
+// runs (a put-back, a rollback's removal): no caller's cancel ends it, but it
+// ends after d, so a daemon that stops answering cannot keep the caller's
+// service lock for ever. The caller cancels it once its call is done, so its
+// timer does not stay for all of d. Make it when the cleanup runs, never
+// earlier: d counts from here (TestDetachedCleanupIsMadeWhereItRuns).
+func detachedCleanup(d time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), d)
+}
+
+// cleanupSlack is how long a cleanup's Docker calls get beyond the stop's own
+// grace period.
+var cleanupSlack = 30 * time.Second
+
+// cleanupWithin bounds a cleanup of a container whose stop gets timeout
+// seconds. The Docker client has no deadline of its own.
+func cleanupWithin(ctx context.Context, timeout int) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, time.Duration(max(timeout, 0))*time.Second+cleanupSlack)
 }
 
 // removeSidecar is removeQuietly for a tunnel, with its gate and the gate's network.
 func removeSidecar(d tunnelDocker, id string) {
 	tag := ""
-	if ins, found, err := d.inspect(context.Background(), id); err == nil && found {
+	ctx, cancel := cleanupWithin(context.Background(), 0)
+	if ins, found, err := d.inspect(ctx, id); err == nil && found {
 		tag = gateTag(&ins)
 	}
+	cancel()
 	removeQuietly(d, id, 2)
 	dropGate(d, tag)
 }
@@ -1188,7 +1232,8 @@ func dropGate(d tunnelDocker, tag string) {
 	if tag == "" {
 		return
 	}
-	ctx := context.Background()
+	ctx, cancel := cleanupWithin(context.Background(), 2)
+	defer cancel()
 	if gate, found, err := d.inspect(ctx, gateName(tag)); err == nil && found && gate.Config != nil && gate.Config.Labels[LabelGateOf] == tag {
 		removeQuietly(d, gate.ID, 2)
 	}
@@ -1624,10 +1669,11 @@ const staleTestTunnel = 5 * time.Minute
 // sweepTestTunnels removes Test tunnels older than staleTestTunnel, and staged
 // tunnels as old: a deploy is past its ready timeout by then, so the deploy that
 // staged it died, and it holds the proxy login while no status read reports it.
-// A staged tunnel goes only under its service's lock in locks, taken if nobody
-// holds it now, and only if it is still staged when read again there: a deploy
-// of the service in another Desktop process holds that lock while it waits to
-// swap the tunnel in. A busy service is left for the next sweep.
+//
+// A staged tunnel is removed under its service's lock, taken only if nobody
+// holds it now: a deploy of the copy, in this Desktop process or another one,
+// holds it while it waits to swap the tunnel in, however long it waits. Under
+// the lock the tunnel is looked up again, and only the one the list saw goes.
 func sweepTestTunnels(ctx context.Context, d tunnelDocker, now time.Time, locks *slughold.Locker) {
 	if staged, err := d.list(ctx, LabelManaged+"=true", LabelRuntime+"="+desktopRuntime, LabelRole+"="+RoleTunnel, LabelProxy); err == nil {
 		for _, c := range staged {
@@ -1636,21 +1682,13 @@ func sweepTestTunnels(ctx context.Context, d tunnelDocker, now time.Time, locks 
 				if perr != nil {
 					continue
 				}
-				// A deploy of this copy in this app may still be waiting to swap it in.
 				slug := c.Labels[LabelService]
-				_, release, lerr := locks.TryLock(slug)
-				if lerr != nil {
+				ownChangeBeforeHold("staged", slug)
+				hctx, h, release, err := locks.TryLockWithin(ctx, slug, heldChangeBound)
+				if err != nil {
 					continue
 				}
-				mu := deployLock(slug, id)
-				if !mu.TryLock() {
-					release()
-					continue
-				}
-				if ins, ok, ierr := d.inspect(ctx, c.ID); ierr == nil && ok && strings.HasSuffix(strings.TrimPrefix(ins.Name, "/"), stagedSuffix) {
-					removeQuietly(d, c.ID, 2)
-				}
-				mu.Unlock()
+				sweepStagedHeld(hctx, h, d, slug, id, c.ID, summaryName(c))
 				release()
 			}
 		}
@@ -1669,6 +1707,30 @@ func sweepTestTunnels(ctx context.Context, d tunnelDocker, now time.Time, locks 
 		}
 		removeQuietly(d, c.ID, 2)
 	}
+}
+
+// sweepStagedHeld removes staged tunnel id (name) of slug's copy through
+// proxyID, under slug's lock, which h holds: only if the name still holds
+// that container.
+func sweepStagedHeld(ctx context.Context, h slughold.HeldSlug, d tunnelDocker, slug string, proxyID int64, id, name string) {
+	if slughold.Verify(h, slug) != nil {
+		return
+	}
+	ctx, cancel := cleanupWithin(ctx, 2)
+	defer cancel()
+	// A deploy of this copy in this app, which took the service's lock before,
+	// may still be waiting to swap it in.
+	mu := deployLock(slug, proxyID)
+	if !mu.TryLock() {
+		return
+	}
+	defer mu.Unlock()
+	if ins, found, err := d.inspect(ctx, name); err != nil || !found || ins.ID != id {
+		return
+	}
+	// The caller's ctx, not a background one: the sweep holds the service's
+	// lock, which every change of the service in every Desktop process waits for.
+	removeQuietlyWithin(ctx, d, id, 2)
 }
 
 // sweepGates removes a gate, or a gate's network, older than staleTestTunnel whose
@@ -1763,8 +1825,10 @@ func readProxiedUnder(ctx context.Context, d tunnelDocker, act bool, locks *slug
 	if act {
 		sweepTestTunnels(ctx, d, time.Now(), locks)
 	}
-	proxiedSwap.Lock()
-	defer proxiedSwap.Unlock()
+	// The whole read and what it does under the mutex, each copy's change
+	// included, ends with this bound.
+	ctx, release := holdSwapWithin(ctx, heldChangeBound)
+	defer release()
 	found, err := d.list(ctx, LabelManaged+"=true", LabelRuntime+"="+desktopRuntime, LabelProxy)
 	if err != nil {
 		return nil, err
@@ -1784,8 +1848,8 @@ func readProxiedUnder(ctx context.Context, d tunnelDocker, act bool, locks *slug
 	for _, k := range keys {
 		cp, wants := readCopy(ctx, d, k, pairs[k], act)
 		if act && wants {
-			if h, release, err := locks.TryLock(k.slug); err == nil {
-				if acted, ok := actOnCopy(ctx, h, locks, d, k); ok {
+			if hctx, h, release, err := locks.TryLockWithin(ctx, k.slug, heldChangeBound); err == nil {
+				if acted, ok := actOnCopy(hctx, h, locks, d, k); ok {
 					cp = acted
 				}
 				release()

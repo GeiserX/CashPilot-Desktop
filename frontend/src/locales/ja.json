@@ -1163,6 +1163,7 @@
   "go.runtime.native.notDeployed": "ネイティブ サービス {slug} はデプロイされていません",
   "go.runtime.native.binaryMissing": "{slug} のネイティブ バイナリがありません。再デプロイしてください",
   "go.runtime.native.notRunning": "ネイティブ サービス {slug} は動作していません",
+  "go.runtime.native.registryUnreadable": "CashPilotClub Desktop がプログラムの一覧 {path} を読み込めません（{error}）。CashPilotClub Desktop を終了し、このファイルを別の場所に移してから、アプリを再び開いてプログラムを再デプロイしてください。",
   "go.runtime.drift.missingCaps": "{caps} がありません。カタログでは現在許可されていますが、コンテナは{n, plural, other {それら}}なしで作成されました",
   "go.runtime.drift.extraCaps": "カタログで許可されなくなった {caps} がまだあります",
   "go.runtime.drift.missingDevice": "カタログが現在渡しているデバイス {devices} がありません",

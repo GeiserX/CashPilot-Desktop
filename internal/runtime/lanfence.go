@@ -16,6 +16,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/proxies"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/network"
@@ -221,7 +222,7 @@ type fence struct {
 	egressAt     time.Time
 	egressMu     sync.Mutex // egress and egressAt, so a heartbeat can read them during an apply
 	mu           sync.Mutex // the helper and the apply sequence
-	reconcileMu  sync.Mutex // whole reconciles, so one cannot overwrite a later one's status
+	reconcileMu  ctxMutex   // whole reconciles, so one cannot overwrite a later one's status
 	// slugs takes the services' locks for the provider's own changes
 	// (slug_locks.go). Taken before reconcileMu, or only tried while it is held.
 	slugs   slugLocks
@@ -554,26 +555,52 @@ func ensureNetwork(ctx context.Context, cli fenceAPI) (*network.Inspect, error) 
 // does it on every boot, a Docker Desktop reset does it too) each earner fails to
 // start with "network <id> not found". One that the missing network stopped is
 // started again; one the user stopped is moved and left stopped. Never fails.
-func reattach(ctx context.Context, cli fenceAPI, netID string, earners []fenceEarner) []string {
+//
+// Each earner is moved under its service's lock, and read again there: a
+// change another Desktop process makes (a Stop, a replacement) may have
+// started, moved or removed it since the list. A service whose lock is taken
+// is left to the next reconcile.
+func (f *fence) reattach(ctx context.Context, cli fenceAPI, netID string, earners []fenceEarner) []string {
 	var moved []string
 	for _, e := range earners {
 		if e.Running || !staleEndpoint(e, netID) {
 			continue
 		}
-		state := ""
-		if got, err := cli.ContainerInspect(ctx, e.ID, client.ContainerInspectOptions{}); err == nil && got.Container.State != nil {
-			state = got.Container.State.Error
-		}
-		_, _ = cli.NetworkDisconnect(ctx, netID, client.NetworkDisconnectOptions{Container: e.ID, Force: true})
-		if _, err := cli.NetworkConnect(ctx, netID, client.NetworkConnectOptions{Container: e.ID}); err != nil {
+		hctx, h, release, herr := f.tryHold(ctx, "reattach", e.Slug)
+		if herr != nil {
 			continue
 		}
-		if strings.Contains(state, "network") && strings.Contains(state, "not found") {
-			_, _ = cli.ContainerStart(ctx, e.ID, client.ContainerStartOptions{})
+		done, err := f.reattachHeld(hctx, h, cli, netID, e.Slug, e.ID)
+		release()
+		if err == nil && done {
+			moved = append(moved, e.Name)
 		}
-		moved = append(moved, e.Name)
 	}
 	return moved
+}
+
+// reattachHeld is reattach's move of container id of slug, under slug's lock,
+// which h holds. It reports whether it moved the container.
+func (f *fence) reattachHeld(ctx context.Context, h slughold.HeldSlug, cli fenceAPI, netID, slug, id string) (bool, error) {
+	c, ok, err := f.managedNow(ctx, h, cli, slug, id)
+	if err != nil || !ok {
+		return false, err
+	}
+	if e := earnerFromSummary(c); e.Running || !staleEndpoint(e, netID) {
+		return false, nil
+	}
+	state := ""
+	if got, err := cli.ContainerInspect(ctx, id, client.ContainerInspectOptions{}); err == nil && got.Container.State != nil {
+		state = got.Container.State.Error
+	}
+	_, _ = cli.NetworkDisconnect(ctx, netID, client.NetworkDisconnectOptions{Container: id, Force: true})
+	if _, err := cli.NetworkConnect(ctx, netID, client.NetworkConnectOptions{Container: id}); err != nil {
+		return false, err
+	}
+	if strings.Contains(state, "network") && strings.Contains(state, "not found") {
+		_, _ = cli.ContainerStart(ctx, id, client.ContainerStartOptions{})
+	}
+	return true, nil
 }
 
 func networkSubnet(n *network.Inspect) (string, error) {
@@ -716,7 +743,9 @@ func clearHelper(ctx context.Context, cli fenceAPI) {
 		}
 		now := time.Now()
 		if !helperBusy(got.Container.State, got.Container.Created, now) || now.After(deadline) {
-			_, _ = cli.ContainerRemove(context.Background(), got.Container.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+			rmCtx, cancel := cleanupWithin(context.Background(), 0)
+			_, _ = cli.ContainerRemove(rmCtx, got.Container.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+			cancel()
 			return
 		}
 		select {
@@ -759,7 +788,9 @@ func runHelper(ctx context.Context, cli fenceAPI, action, subnet string, exits f
 	}
 	// Ours by ID, so the cleanup can never hit another container.
 	defer func() {
-		_, _ = cli.ContainerRemove(context.Background(), created.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+		rmCtx, cancel := cleanupWithin(context.Background(), 0)
+		_, _ = cli.ContainerRemove(rmCtx, created.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+		cancel()
 	}()
 	waitCtx, cancel := context.WithTimeout(ctx, fenceHelperTimeout)
 	defer cancel()
@@ -853,7 +884,7 @@ func (f *fence) applyLocked(ctx context.Context, cli fenceAPI) (fenceResult, err
 	// Only now: reattaching starts an earner the removed network had stopped, and it
 	// must not run before the drops are in place.
 	if earners, err := listEarners(ctx, cli); err == nil {
-		reattach(ctx, cli, net.ID, earners)
+		f.reattach(ctx, cli, net.ID, earners)
 	}
 	return res, nil
 }
@@ -1048,7 +1079,10 @@ func (f *fence) networkForDeploy(ctx context.Context, cli fenceAPI, gated bool) 
 // last and writes the current setting's status, rather than an earlier "on" apply
 // overwriting a just-finished "off" with a stale result.
 func (f *fence) reconcile(ctx context.Context, cli fenceAPI) {
-	f.reconcileMu.Lock()
+	if f.reconcileMu.LockCtx(ctx) != nil {
+		// ctx ended first: the reconcile that holds the lock writes the status.
+		return
+	}
 	defer f.reconcileMu.Unlock()
 	chosen := f.chosen()
 	mode, net, earners, err := f.mode(ctx, cli)
@@ -1146,32 +1180,63 @@ func fencedAlone(e fenceEarner) bool {
 // refuses it until isolation is on again. This stop is not the user's, so the next
 // reconcile that applies the fence starts the node again (startGated). An error means
 // one may still be running, and the caller must keep the fence.
+//
+// Each node is stopped under its service's lock, and read again there. A
+// service whose lock another change holds is not stopped, and counts as a
+// stop that failed: the node may still run, so the fence stays until a
+// reconcile stops it.
 func (f *fence) stopGated(ctx context.Context, cli fenceAPI, keep func(fenceEarner) bool) error {
-	res, err := cli.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: make(client.Filters).Add("label", LabelManaged+"=true", LabelRuntime+"="+desktopRuntime)})
+	items, err := f.listManaged(ctx, cli)
 	if err != nil {
 		return fmt.Errorf("could not list the fence-gated earners: %w", err)
 	}
 	var failed []string
-	for _, c := range res.Items {
-		if !f.isGated(c.Labels) {
+	for _, c := range items {
+		if !f.stopsGated(c, keep) {
 			continue
 		}
-		// A restarting container is stopped too, or Docker would bring it back
-		// after the drops are gone, past the app's Start guard.
-		if c.State != container.StateRunning && c.State != container.StateRestarting {
+		name := strings.TrimPrefix(firstName(c.Names), "/")
+		slug := c.Labels[LabelService]
+		hctx, h, release, herr := f.tryHold(ctx, "stop", slug)
+		if herr != nil {
+			failed = append(failed, name)
 			continue
 		}
-		if keep != nil && keep(earnerFromSummary(c)) {
-			continue
-		}
-		if _, err := cli.ContainerStop(ctx, c.ID, client.ContainerStopOptions{}); err != nil {
-			failed = append(failed, strings.TrimPrefix(firstName(c.Names), "/"))
+		err := f.stopGatedHeld(hctx, h, cli, slug, c.ID, keep)
+		release()
+		if err != nil {
+			failed = append(failed, name)
 		}
 	}
 	if len(failed) > 0 {
 		return errors.New(i18n.T("go.runtime.fence.stopGatedFailed", "names", strings.Join(failed, ", ")))
 	}
 	return nil
+}
+
+// stopsGated reports a container stopGated stops: fence-gated, running or
+// about to restart, and not one keep accepts.
+func (f *fence) stopsGated(c container.Summary, keep func(fenceEarner) bool) bool {
+	if !f.isGated(c.Labels) {
+		return false
+	}
+	// A restarting container is stopped too, or Docker would bring it back
+	// after the drops are gone, past the app's Start guard.
+	if c.State != container.StateRunning && c.State != container.StateRestarting {
+		return false
+	}
+	return keep == nil || !keep(earnerFromSummary(c))
+}
+
+// stopGatedHeld is stopGated's stop of container id of slug, under slug's
+// lock, which h holds: only if it is still one stopGated stops.
+func (f *fence) stopGatedHeld(ctx context.Context, h slughold.HeldSlug, cli fenceAPI, slug, id string, keep func(fenceEarner) bool) error {
+	c, ok, err := f.managedNow(ctx, h, cli, slug, id)
+	if err != nil || !ok || !f.stopsGated(c, keep) {
+		return err
+	}
+	_, err = cli.ContainerStop(ctx, id, client.ContainerStopOptions{})
+	return err
 }
 
 func firstName(names []string) string {

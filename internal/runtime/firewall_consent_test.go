@@ -48,7 +48,7 @@ func TestNativeDeployNeverRaisesTheAdminPromptUnapproved(t *testing.T) {
 	if _, statErr := os.Stat(marker); statErr == nil {
 		t.Fatal("the binary ran without its firewall rule")
 	}
-	if _, ok := p.readRegistry().Entries["fwsvc"]; ok {
+	if _, ok := mustRegistry(t, p).Entries["fwsvc"]; ok {
 		t.Fatal("a launch stopped for approval was recorded as deployed")
 	}
 
@@ -59,7 +59,7 @@ func TestNativeDeployNeverRaisesTheAdminPromptUnapproved(t *testing.T) {
 	if !slices.Equal(fw.elevate, []bool{true}) {
 		t.Fatalf("mayElevate per firewall request = %v, want one true", fw.elevate)
 	}
-	running := p.readRegistry().Entries["fwsvc"]
+	running := mustRegistry(t, p).Entries["fwsvc"]
 	if running == nil || running.PID == 0 {
 		t.Fatalf("registry entry after the approved deploy = %+v, want a running pid", running)
 	}
@@ -71,7 +71,7 @@ func TestNativeDeployNeverRaisesTheAdminPromptUnapproved(t *testing.T) {
 	if _, err := p.Deploy(context.Background(), slughold.MintForTest(spec.Slug), spec, nil); !errors.As(err, &need) {
 		t.Fatalf("redeploy with the rule gone and no new approval: err = %v, want AdminApprovalNeeded", err)
 	}
-	if e := p.readRegistry().Entries["fwsvc"]; e == nil || e.PID != running.PID || !p.slugAlive("fwsvc") {
+	if e := mustRegistry(t, p).Entries["fwsvc"]; e == nil || e.PID != running.PID || !p.slugAlive("fwsvc") {
 		t.Fatalf("a refused redeploy stopped the running node: entry = %+v", e)
 	}
 

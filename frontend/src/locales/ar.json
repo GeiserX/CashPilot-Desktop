@@ -1163,6 +1163,7 @@
   "go.runtime.native.notDeployed": "الخدمة الأصلية {slug} غير منشورة",
   "go.runtime.native.binaryMissing": "الملف التنفيذي الأصلي لـ {slug} مفقود؛ أعد نشرها",
   "go.runtime.native.notRunning": "الخدمة الأصلية {slug} لا تعمل",
+  "go.runtime.native.registryUnreadable": "لا يستطيع CashPilotClub Desktop قراءة قائمة برامجه، {path} ({error}). أغلق CashPilotClub Desktop، وانقل هذا الملف إلى مكان آخر، ثم افتح التطبيق مجددًا وأعد نشر برامجك.",
   "go.runtime.drift.missingCaps": "تنقصها {caps}، التي يمنحها الكتالوج الآن؛ أُنشئت الحاوية {n, plural, zero {بدونها} one {بدونها} two {بدونهما} few {بدونها} many {بدونها} other {بدونها}}",
   "go.runtime.drift.extraCaps": "لا تزال تملك {caps}، التي لم يعد الكتالوج يمنحها",
   "go.runtime.drift.missingDevice": "ينقصها الجهاز {devices}، الذي يمرّره الكتالوج الآن",

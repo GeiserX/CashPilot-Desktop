@@ -118,12 +118,12 @@ func TestReleaseCappedSkipsBusyAndNoLongerCappedCopies(t *testing.T) {
 // clearCapMark keeps the mark of a proxy it cannot read, and copyRecord tells
 // a missing record from a failed read.
 func TestCapMarkAndCopyRecordEdges(t *testing.T) {
-	m, _, st, id, _ := tripSetup(t, "1")
+	m, p, st, id, _ := tripSetup(t, "1")
 	h := heldExample(t, m)
 	if err := st.SetProxiedCopyCapped(slughold.MintForTest("example"), id, "example", true); err != nil {
 		t.Fatal(err)
 	}
-	m.clearCapMark(h, id+99, "example")
+	m.clearCapMark(context.Background(), h, p, id+99, "example")
 	if r := record(t, st, id); !r.StoppedByCap {
 		t.Fatal("the mark went though the proxy could not be read")
 	}
