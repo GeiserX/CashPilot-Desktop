@@ -183,15 +183,9 @@ check(
 
 check("a service with no hint renders nothing", credentialHint({...honeygain, collector: {credentialHint: ""}}) === "");
 
-// Every word that parses as a web address, read as a host: a bare
-// "link.repocket.com" counts as much as a full https URL.
-const hostsIn = (text) => text.split(/[\s"'<>()]+/).flatMap((word) => {
-  try {
-    return [new URL(word.includes("://") ? word : `https://${word}`).hostname.toLowerCase()];
-  } catch {
-    return [];
-  }
-});
+// Every dotted word of the text, lower-cased and without a trailing dot: a bare
+// "link.repocket.com", a full https URL, an escaped or quoted one all count.
+const hostsIn = (text) => text.toLowerCase().split(/[^a-z0-9.-]+/).map((word) => word.replace(/\.+$/, "")).filter(Boolean);
 
 // A hint whose link text is not its address: the address is what the user needs,
 // so it shows as escaped text, and only when it is https.
