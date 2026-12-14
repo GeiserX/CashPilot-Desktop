@@ -1028,8 +1028,8 @@ func (m *Manager) restartCapStoppedDown(ctx context.Context, p runtime.ProxyProv
 		if running[r.Slug] {
 			// Started, but clearing its mark failed: clear it now, or a later crash
 			// of the copy would be read as the cap's stop.
-			if h, release, ok := m.tickHold("clear", r.Slug); ok {
-				m.clearCapMark(ctx, h, p, id, r.Slug)
+			if hctx, h, release, ok := m.tickHold(ctx, "clear", r.Slug); ok {
+				m.clearCapMark(hctx, h, p, id, r.Slug)
 				release()
 			}
 			continue
@@ -1048,9 +1048,24 @@ var tickBeforeHold = func(change, slug string) {}
 
 // tickHold is tryLockSlug for one of the proxy tick's changes, which never
 // waits for a lock: a service another change holds is left to the next pass.
-func (m *Manager) tickHold(change, slug string) (HeldSlug, func(), bool) {
+// The change runs with the context it returns, which tickBound bounds: the
+// runtime's calls have no deadline of their own, and every change of the
+// service in every Desktop process waits for this lock. release also ends
+// that context.
+func (m *Manager) tickHold(ctx context.Context, change, slug string) (context.Context, HeldSlug, func(), bool) {
 	tickBeforeHold(change, slug)
-	return m.tryLockSlug(slug)
+	h, release, ok := m.tryLockSlug(slug)
+	if !ok {
+		return ctx, h, nil, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, tickBound(m.stopTimeout(slug)))
+	return ctx, h, func() { cancel(); release() }, true
+}
+
+// tickBound is how long one tick change may hold its service's lock: two
+// minutes beyond the service's stop grace of graceSeconds.
+var tickBound = func(graceSeconds int) time.Duration {
+	return 2*time.Minute + time.Duration(graceSeconds)*time.Second
 }
 
 // copyNow is slug's copy through one proxy as it is now, read under slug's
@@ -1179,8 +1194,8 @@ func (m *Manager) noteTrips(ctx context.Context, p runtime.ProxyProvider, status
 			if r.ProxyID == c.ProxyID && r.Slug == c.Slug && !r.Tripped {
 				// A tick never waits for a lock: a busy service's trip is
 				// noted by the next status read.
-				if h, release, ok := m.tickHold("trip", c.Slug); ok {
-					if now, err := m.readCopyNow(ctx, h, p, c.ProxyID, c.Slug); err == nil && now.trippedUnrecorded() {
+				if hctx, h, release, ok := m.tickHold(ctx, "trip", c.Slug); ok {
+					if now, err := m.readCopyNow(hctx, h, p, c.ProxyID, c.Slug); err == nil && now.trippedUnrecorded() {
 						m.noteTrip(h, c.ProxyID, c.Slug)
 					}
 					release()
@@ -1215,7 +1230,7 @@ func (m *Manager) startDownCopies(ctx context.Context, p runtime.ProxyProvider, 
 // to it first wins, in this Desktop process or another one. A service whose lock
 // is taken is left to the next pass.
 func (m *Manager) startDownCopy(ctx context.Context, p runtime.ProxyProvider, id int64, slug, ownIP string) {
-	h, release, ok := m.tickHold("down", slug)
+	ctx, h, release, ok := m.tickHold(ctx, "down", slug)
 	if !ok {
 		return
 	}
@@ -1278,7 +1293,7 @@ func (m *Manager) copyTickRefusal(id int64, slug string) (refused, err error) {
 // those hold for their whole run. A service whose lock is taken is left to the
 // next pass. It reports whether the copy was started.
 func (m *Manager) retryCapStart(ctx context.Context, p runtime.ProxyProvider, id int64, slug, ownIP string) bool {
-	h, release, ok := m.tickHold("retry", slug)
+	ctx, h, release, ok := m.tickHold(ctx, "retry", slug)
 	if !ok {
 		return false
 	}
@@ -1343,7 +1358,7 @@ func (m *Manager) stopCapped(ctx context.Context, p runtime.ProxyProvider, id in
 // retry's start and mark clear never interleave with the stop and its mark. A
 // service whose lock is taken stays in the notice, and the next pass stops it.
 func (m *Manager) stopCappedCopy(ctx context.Context, p runtime.ProxyProvider, id int64, d proxies.Definition, slug string) {
-	h, release, ok := m.tickHold("cap-stop", slug)
+	ctx, h, release, ok := m.tickHold(ctx, "cap-stop", slug)
 	if !ok {
 		m.proxy.lastMu.Lock()
 		if m.proxy.unstopped == nil {

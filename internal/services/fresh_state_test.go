@@ -308,3 +308,53 @@ func TestACapNoticeNamesTheCopyABusyServiceKeptRunning(t *testing.T) {
 		t.Fatalf("the notice once the next pass stopped it: %+v", notices)
 	}
 }
+
+// hungStops is a fakeProxyProvider whose stops the runtime never answers:
+// each waits for its context.
+type hungStops struct{ *fakeProxyProvider }
+
+func (f hungStops) StopProxied(ctx context.Context, _ slughold.HeldSlug, _ string, _ int64, _ int) (bool, error) {
+	<-ctx.Done()
+	return false, ctx.Err()
+}
+
+// A tick change holds its service's lock, which every change of the service
+// in every Desktop process waits for. A cap stop the runtime never answers
+// ends at the change's bound, even when the tick itself has no deadline, and
+// the lock is free again.
+func TestACapStopTheRuntimeNeverAnswersEndsAtItsBound(t *testing.T) {
+	old := detectOwnIP
+	detectOwnIP = func(context.Context) string { return "192.0.2.1" }
+	t.Cleanup(func() { detectOwnIP = old })
+	prev := tickBound
+	tickBound = func(int) time.Duration { return 100 * time.Millisecond }
+	t.Cleanup(func() { tickBound = prev })
+	st := newTestStore(t)
+	fake := newFakeProxyProvider()
+	m := NewManager(hungStops{fake}, newTestCatalog(t), st)
+	ctx := context.Background()
+	deployExample(t, st)
+	view, err := m.SaveProxy(ctx, 0, map[string]string{"name": "Gate", "kind": "socks5", "host": "203.0.113.50", "port": "7000", "cap_gb": "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.DeployProxied(ctx, "example", view.ID); err != nil {
+		t.Fatal(err)
+	}
+	fake.rx[key("example", view.ID)] = 950_000_000
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = m.ProxyTick(ctx)
+	}()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the tick still holds the service's lock on a stop the runtime never answers")
+	}
+	_, release, ok := m.tryLockSlug("example")
+	if !ok {
+		t.Fatal("the service's lock is still held after the tick")
+	}
+	release()
+}
