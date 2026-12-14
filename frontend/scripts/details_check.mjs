@@ -183,6 +183,16 @@ check(
 
 check("a service with no hint renders nothing", credentialHint({...honeygain, collector: {credentialHint: ""}}) === "");
 
+// Every word that parses as a web address, read as a host: a bare
+// "link.repocket.com" counts as much as a full https URL.
+const hostsIn = (text) => text.split(/[\s"'<>()]+/).flatMap((word) => {
+  try {
+    return [new URL(word.includes("://") ? word : `https://${word}`).hostname.toLowerCase()];
+  } catch {
+    return [];
+  }
+});
+
 // A hint whose link text is not its address: the address is what the user needs,
 // so it shows as escaped text, and only when it is https.
 const repocketLike = {...honeygain, slug: "repocket", website: "https://repocket.com",
@@ -194,7 +204,7 @@ const dashboardHint = credentialHint({...repocketLike, collector: {credentialHin
 // address: its signup is drawn by the signup section, only while not in use.
 check(
   "a hint keeps a referral link's words and shows no address",
-  dashboardHint.includes("Sign up with this link or") && !dashboardHint.includes("link.repocket.com"),
+  dashboardHint.includes("Sign up with this link or") && !hostsIn(dashboardHint).some((host) => host === "repocket.com" || host.endsWith(".repocket.com")),
   dashboardHint,
 );
 const bitpingHint = credentialHint({...honeygain, slug: "bitping", website: "https://bitping.com",

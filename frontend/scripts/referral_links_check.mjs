@@ -281,7 +281,7 @@ function surfaces(m, service, inUse, { disabled = false, deployed = inUse === tr
 function visibleText(html) {
   const attrs = [...html.matchAll(/\s(?:title|aria-label|placeholder|alt|value)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)].map((match) => match[1] ?? match[2]);
   const text = html.replace(/<[^>]*>/g, " ");
-  return [text, ...attrs].join("\n").replaceAll("&amp;", "&").replaceAll("&quot;", '"').replaceAll("&#39;", "'");
+  return [text, ...attrs].join("\n").replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&amp;", "&");
 }
 
 /** True when the text holds this address as a whole URL, not as the start of a longer one. */

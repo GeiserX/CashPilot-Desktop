@@ -149,7 +149,7 @@ for (const { label, inUse, snapshot, expectRef } of states) {
   const refDeviceUrl = "https://fixture-ref.example.com/device/DEV42";
   check(`referral (${label}) wizard dashboardUrl`, ref.setupHtml.includes(`data-url="${referralProvider.cashout.dashboardUrl}"`) === expectRef, ref.setupHtml.slice(0, 200));
   check(`referral (${label}) dailyReward url`, ref.rewardHtml.includes(`data-url="${referralProvider.dailyReward.url}"`) === expectRef, ref.rewardHtml.slice(0, 200));
-  check(`referral (${label}) deviceLink url`, ref.deviceText.includes(refDeviceUrl) === expectRef, ref.deviceText);
+  check(`referral (${label}) deviceLink url`, (ref.deviceText.match(/https?:\/\/[^\s"'<>]+/g) ?? []).includes(refDeviceUrl) === expectRef, ref.deviceText);
   check(`referral (${label}) attention supportUrl`, ref.attentionHtml.includes(`data-url="${referralProvider.supportUrl}"`) === expectRef, ref.attentionHtml.slice(0, 200));
   check(`referral (${label}) reminders item url`, ref.remindersHtml.includes(`data-url="${referralProvider.cashout.dashboardUrl}"`) === expectRef, ref.remindersHtml.slice(0, 200));
 
