@@ -1,0 +1,1 @@
+- Keep a single-connection Docker engine session alive under heavy CPU load by waiting for an in-flight write to return before handing a fast reply back to `net/http`, preventing false connection-lost errors when `net/http`'s 50ms write-reuse wait expires.

@@ -501,6 +501,52 @@ func TestOpenPinnedRefusals(t *testing.T) {
 	})
 }
 
+// A slow return from Conn.Write (past net/http's 50ms
+// maxWriteWaitBeforeConnReuse) must not let readLoop drop a healthy
+// connection before writeLoop reports the write: Open and subsequent
+// requests still ride that one connection.
+func TestSlowWriteReturnKeepsSessionConnection(t *testing.T) {
+	d, tg := tcpEngine(t, "engine-a")
+	dialer := &net.Dialer{}
+	slowDial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dialer.DialContext(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		return &slowWriteReturnConn{Conn: conn, delay: 80 * time.Millisecond}, nil
+	}
+	s, err := Open(testCtx(t), tg, pass, WithDial(slowDial))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer s.Close()
+	if s.Ref().Daemon != "engine-a" {
+		t.Fatalf("daemon %q, want engine-a", s.Ref().Daemon)
+	}
+	if _, err := s.Client().ContainerList(testCtx(t), client.ContainerListOptions{All: true}); err != nil {
+		t.Fatalf("ContainerList: %v", err)
+	}
+	if n := d.Conns(); n != 1 {
+		t.Fatalf("%d connections, want 1", n)
+	}
+}
+
+// slowWriteReturnConn pauses after the underlying Write returns, emulating
+// a goroutine preempted on syscall exit under load while the peer has
+// already answered on loopback.
+type slowWriteReturnConn struct {
+	net.Conn
+	delay time.Duration
+}
+
+func (c *slowWriteReturnConn) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	if err == nil {
+		time.Sleep(c.delay)
+	}
+	return n, err
+}
+
 // seeClose lets the client see that the engine closed its connection, so
 // the next request asks the transport for a new one. Without it the request
 // may go out on the closed connection first, which fails with ErrLost too,
