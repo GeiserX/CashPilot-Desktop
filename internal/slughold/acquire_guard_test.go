@@ -1,0 +1,209 @@
+package slughold
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/types"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"testing"
+)
+
+// A change the app makes on its own takes a service's lock through a Within
+// form (within.go), which hands it a context with a deadline. The bare
+// Lock, TryLock and LockAll, and the services wrappers made on them, stay for
+// the changes a person starts and waits for. This guard finds every use of
+// them in the app and fails on any one this list does not name, and on any
+// entry no code uses any more. Each entry says why that place may hold the
+// lock with its caller's context.
+var bareLockAllowed = map[string]string{
+	// The services wrappers over the bare API; their callers are checked.
+	"(*internal/services.Manager).lockSlug":    "the bare wrapper itself",
+	"(*internal/services.Manager).tryLockSlug": "the bare wrapper itself",
+
+	// Changes a person starts from the window or the web worker (#563 bounds them).
+	"(*internal/services.Manager).Stop":           "user Stop (#563)",
+	"(*internal/services.Manager).Start":          "user Start (#563)",
+	"(*internal/services.Manager).Restart":        "user Restart (#563)",
+	"(*internal/services.Manager).StopCopy":       "user Stop of a copy (#563)",
+	"(*internal/services.Manager).StartCopy":      "user Start of a copy (#563)",
+	"(*internal/services.Manager).RestartCopy":    "user Restart of a copy (#563)",
+	"(*internal/services.Manager).DeleteCustom":   "user delete of a custom service (#563)",
+	"(*internal/services.Manager).StopProxied":    "user Stop of a proxied copy (#563)",
+	"(*internal/services.Manager).StartProxied":   "user Start of a proxied copy (#563)",
+	"(*internal/services.Manager).DeployProxied":  "user deploy of a proxied copy; a pull may take minutes (#563)",
+	"(*internal/services.Manager).RemoveProxied":  "user removal of a proxied copy (#563)",
+	"(*internal/services.Manager).DeployRouted":   "user deploy through a route; a pull may take minutes (#563)",
+	"(*internal/services.Manager).DeployWallet":   "user wallet change, which redeploys (#563)",
+	"(*internal/services.Manager).Remove":         "user removal (#563)",
+	"(*internal/services.Manager).Restore":        "user restore; copying the data may take minutes (#563)",
+	"(*internal/services.Manager).DiscardRestore": "user discard of a restore (#563)",
+	"main.removeNativeEarner":                     "user uninstall (#563)",
+}
+
+// bareLock is every function whose use takes a lock with no deadline.
+var bareLock = map[string]bool{
+	"(*internal/slughold.Locker).Lock":         true,
+	"(*internal/slughold.Locker).TryLock":      true,
+	"(*internal/slughold.Locker).LockAll":      true,
+	"(*internal/services.Manager).lockSlug":    true,
+	"(*internal/services.Manager).tryLockSlug": true,
+}
+
+// short is a function's full name with the module path cut.
+func short(name string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(name, modPath+"/", ""), modPath+".", "main.")
+}
+
+// bareLocks returns, for each function in files that uses a bare lock, its
+// name and where it does.
+func (sc *scanner) bareLocks(t *testing.T, path string, files []*ast.File, cgo bool) map[string][]string {
+	t.Helper()
+	info := &types.Info{
+		Types: map[ast.Expr]types.TypeAndValue{},
+		Defs:  map[*ast.Ident]types.Object{},
+		Uses:  map[*ast.Ident]types.Object{},
+	}
+	var typeErrs []error
+	conf := types.Config{Importer: sc.imports, FakeImportC: cgo, Error: func(err error) { typeErrs = append(typeErrs, err) }}
+	if _, err := conf.Check(path, sc.fset, files, info); err != nil && !cgo {
+		t.Fatalf("%s does not type-check: %v", path, typeErrs[0])
+	}
+	found := map[string][]string{}
+	for _, f := range files {
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			obj, _ := info.Defs[fn.Name].(*types.Func)
+			if obj == nil {
+				continue
+			}
+			encl := short(obj.FullName())
+			// Every reference counts, a call or a method value.
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				sel, ok := n.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				callee, _ := info.Uses[sel.Sel].(*types.Func)
+				if callee != nil && bareLock[short(callee.FullName())] {
+					found[encl] = append(found[encl], sc.fset.Position(sel.Pos()).String()+" "+short(callee.FullName()))
+				}
+				return true
+			})
+		}
+	}
+	return found
+}
+
+// bareLocksInApp is bareLocks over the app's packages as they build for goos.
+func bareLocksInApp(t *testing.T, goos string) map[string][]string {
+	t.Helper()
+	sc := newScanner(t, goos)
+	all := map[string][]string{}
+	for _, pkg := range sc.pkgs {
+		if pkg.ImportPath == thisPkg || !strings.HasPrefix(pkg.ImportPath, modPath) {
+			continue
+		}
+		var files []*ast.File
+		for _, name := range slices.Concat(pkg.GoFiles, pkg.CgoFiles) {
+			f, err := parser.ParseFile(sc.fset, filepath.Join(pkg.Dir, name), nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files = append(files, f)
+		}
+		for k, v := range sc.bareLocks(t, pkg.ImportPath, files, len(pkg.CgoFiles) > 0) {
+			all[k] = append(all[k], v...)
+		}
+	}
+	return all
+}
+
+// TestEveryLockIsTakenWithinABound fails on a bare lock outside the list,
+// and on an entry of the list nothing uses.
+func TestEveryLockIsTakenWithinABound(t *testing.T) {
+	used := map[string][]string{}
+	for _, goos := range []string{"", "linux", "windows"} {
+		for k, v := range bareLocksInApp(t, goos) {
+			for _, at := range v {
+				if !slices.Contains(used[k], at) {
+					used[k] = append(used[k], at)
+				}
+			}
+		}
+	}
+	names := make([]string, 0, len(used))
+	for k := range used {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	for _, k := range names {
+		if _, ok := bareLockAllowed[k]; !ok {
+			t.Errorf("%s takes a service's lock with no deadline:\n\t%s\nuse a Within form (slughold/within.go), or add it to bareLockAllowed with the reason", k, strings.Join(used[k], "\n\t"))
+		}
+	}
+	for k := range bareLockAllowed {
+		if _, ok := used[k]; !ok {
+			t.Errorf("bareLockAllowed names %s, which takes no bare lock any more; drop it", k)
+		}
+	}
+	// A scan that finds no lock proves nothing.
+	if len(used) < 10 {
+		t.Fatalf("only %d functions take a bare lock; the scan missed the app's code", len(used))
+	}
+}
+
+// TestTheLockScanFindsEachBareLock runs the scan on planted code: each bare
+// lock is found, a Within form is not.
+func TestTheLockScanFindsEachBareLock(t *testing.T) {
+	const src = `package planted
+
+import (
+	"context"
+	"time"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
+)
+
+var l = slughold.New("")
+
+func bare(ctx context.Context) { _, release, _ := l.Lock(ctx, "a"); release() }
+
+func bareTry() { _, release, _ := l.TryLock("a"); release() }
+
+func bareAll(ctx context.Context) { _, release, _ := l.LockAll(ctx, nil); release() }
+
+func methodValue() { take := l.TryLock; _ = take }
+
+func inClosure() func() { return func() { _, release, _ := l.TryLock("a"); release() } }
+
+func bounded(ctx context.Context) {
+	_, _, release, _ := l.TryLockWithin(ctx, "a", time.Second)
+	release()
+	_, _, release, _ = l.LockWithin(ctx, "a", time.Second)
+	release()
+	_, _, release, _ = l.LockAllWithin(ctx, nil, time.Second)
+	release()
+}
+`
+	sc := newScanner(t, "")
+	f, err := parser.ParseFile(sc.fset, "planted.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := sc.bareLocks(t, "example.com/planted", []*ast.File{f}, false)
+	want := []string{"example.com/planted.bare", "example.com/planted.bareTry", "example.com/planted.bareAll", "example.com/planted.methodValue", "example.com/planted.inClosure"}
+	for _, w := range want {
+		if len(found[w]) != 1 {
+			t.Errorf("the scan found %d bare locks in %s, want 1: %v", len(found[w]), w, found)
+		}
+	}
+	if len(found) != len(want) {
+		t.Errorf("the scan found bare locks in %d functions, want %d: %v", len(found), len(want), found)
+	}
+}
