@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const [scenario, dist = "dist"] = process.argv.slice(2);
-assert.ok(["wallet", "worker"].includes(scenario), "Choose wallet or worker.");
+assert.ok(["wallet", "worker", "custom"].includes(scenario), "Choose wallet, worker or custom.");
 assert.ok(process.env.CHROME_BIN, "Set CHROME_BIN to your Chromium executable.");
 
 function checkWizard(scenario) {
@@ -32,6 +32,14 @@ function checkWizard(scenario) {
     scaling: { [slug]: { max: 3 } },
     workerTargets: wallet ? [] : [{ id: 23, name: "garage", online: true, services: [] }],
   };
+  const box = { slug: "custom-box", name: "Box", image: "fixture/box:1", env: [], dataPath: "/data" };
+  if (scenario === "custom") {
+    // GetAppState includes the custom catalog overlay as well as ordinary entries.
+    state.services.push({ slug: box.slug, name: box.name, category: "custom", status: "custom", custom: true,
+      docker: { image: box.image, volumes: ["cashpilot-custom-box-data:/data"] } });
+    state.scaling[box.slug] = { max: 1 };
+    state.workerTargets = [];
+  }
   const events = {};
   let finishAdminCheck;
   let finishHydration;
@@ -49,7 +57,7 @@ function checkWizard(scenario) {
   let workerFailure;
   let workerReplacement = false;
   let allowReplacement = false;
-  let testLocal = false;
+  let testLocal = scenario === "custom";
   let localFailure;
   let localToken;
   const workerRequests = [];
@@ -65,8 +73,10 @@ function checkWizard(scenario) {
     if (swapOnQuestion) [namedContainer, swapOnQuestion] = [swapOnQuestion, ""];
     return allowReplacement;
   };
-  window.runtime = { EventsOnMultiple(name, fn) { events[name] = fn; } };
+  const opened = [];
+  window.runtime = { BrowserOpenURL(url) { opened.push(url); }, EventsOnMultiple(name, fn) { events[name] = fn; } };
   window.go = { main: { App: new Proxy({
+    async ListCustomServices() { return scenario === "custom" ? [box] : []; },
     async GetAppState() {
       if (wallet && settings && !finishRefresh) {
         return new Promise(resolve => { finishRefresh = () => resolve(structuredClone(state)); });
@@ -117,6 +127,11 @@ function checkWizard(scenario) {
       return { worker: "garage", containerId: "fixture" };
     },
     async DeployService(_slug, values, _image, instances) {
+      if (_slug === box.slug) {
+        const deployment = { slug: _slug, image: box.image, status: "running", instances: 1 };
+        state.deployments = [deployment];
+        return deployment;
+      }
       const token = values[secretKey] || savedPassword;
       localRequests.push(token);
       if (localRequests.length === 1 || localFailure === "first") throw Error("Container could not be created.");
@@ -152,6 +167,19 @@ function checkWizard(scenario) {
   }
   async function exercise() {
     await until(() => q('[data-view="catalog"]'), "dashboard");
+    if (scenario === "custom") {
+      click('[data-url*="choose-an-accounting-basis"]');
+      const noGuideToast = !q("#toast-stack .notification-item");
+      click('[data-view="catalog"]');
+      const button = '.custom-services [data-service="custom-box"]';
+      await until(() => q(button), "custom catalog entry");
+      click(button);
+      await until(() => q(deploy), "custom setup");
+      const locked = q("[data-wizard-instances]").disabled;
+      click(deploy);
+      await until(() => status() === "ok", "custom deploy success");
+      return { opened, noGuideToast, locked, attached: q("[data-deploy-notice]").textContent.includes("cashpilot-custom-box-data") };
+    }
     click('[data-view="catalog"]');
     click("[data-service]");
     const field = `[data-wizard-env="${fieldKey}"]`;
@@ -388,7 +416,10 @@ try {
     "--dump-dom", pathToFileURL(page).href,
   ], { encoding: "utf8", timeout: 60_000, maxBuffer: 4_000_000, stdio: ["ignore", "pipe", "ignore"] });
   const result = JSON.parse(html.match(/<pre id="result">(.*?)<\/pre>/s)?.[1] || "{}");
-  assert.deepEqual(result, scenario === "wallet" ? {
+  assert.deepEqual(result, scenario === "custom" ? {
+    opened: ["https://geiserx.github.io/CashPilot/income-export/#choose-an-accounting-basis"],
+    noGuideToast: true, locked: true, attached: true,
+  } : scenario === "wallet" ? {
     settings: {
       storage: "/fixture/storage", image: "fixture/node:2", instances: 2,
       mode: "import", passwordSent: true, phraseSent: true,

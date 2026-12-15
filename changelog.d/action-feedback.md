@@ -1,1 +1,1 @@
-- **Dashboard and Catalog** now confirm refreshes and custom service deletions. Deploying a custom service with a data path names the attached volume. The income guide link also shows how to avoid counting income twice.
+- **Dashboard and Catalog** now confirm refreshes and custom service deletions. Deploying a custom service with a data path names the attached volume. The income export link now names the guide to choosing what to count.

@@ -243,13 +243,6 @@ await checkCase("manual refresh feedback", async () => {
   assert.equal(notices().match(/Dashboard refreshed/g).length, 1);
 });
 
-await checkCase("accounting guide feedback", async () => {
-  const { root } = await openApp("basis", ready, true, async () => answered, { GetUsage: async () => null });
-  const guide = root.querySelectorAll("[data-url]").find(button => button.dataset.url.includes("choose-an-accounting-basis"));
-  guide.click();
-  assert.match(notices(), /count.*twice/i);
-});
-
 await checkCase("custom delete feedback", async () => {
   const view = { slug: "custom-box", name: "Box", image: "box:1", env: [] };
   let deleted = false;

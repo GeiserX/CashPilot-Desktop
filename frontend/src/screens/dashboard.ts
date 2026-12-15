@@ -296,9 +296,6 @@ function syncIncomeExportDOM() {
 }
 
 function wireIncomeExport() {
-  document.querySelector("[data-income-basis]")?.addEventListener("click", () => {
-    showInfoToast(t("incomeExport.basisHelp"));
-  });
   const form = document.querySelector<HTMLFormElement>("#income-export-form");
   if (!form) return;
   const startInput = form.elements.namedItem("start") as HTMLInputElement | null;
