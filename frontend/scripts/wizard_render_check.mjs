@@ -26,6 +26,7 @@
 //   node scripts/wizard_render_check.mjs      # against ./.harness-build
 
 import { renderWizardServiceSetup, wizardServiceMeta } from "../.harness-build/render/wizard.js";
+import * as wizardModule from "../.harness-build/render/wizard.js";
 import { SESSION_DISCLOSURE_VERSION } from "../.harness-build/render/session.js";
 
 let failures = 0;
@@ -547,6 +548,27 @@ check(
     "External app / tracking / Residential IP preferred",
   wizardServiceMeta(service({ slug: "manual-pref", manualOnly: true, requirements: { residentialIp: true, vpsIp: true } })),
 );
+
+// ---------------------------------------------------------------------------
+// DI-31: a service this computer already runs looked like every other tile in
+// "Select services", which invites a second deploy by accident. Its tile says
+// so in words (not colour only); a service that is not deployed gets no mark.
+// ---------------------------------------------------------------------------
+{
+  const mark = wizardModule.wizardServiceDeployedMark ?? (() => "(wizardServiceDeployedMark missing)");
+  const deployments = [
+    { slug: "proxybase-markets", status: "running" },
+    { slug: "honeygain", status: "exited" },
+  ];
+  const running = mark("proxybase-markets", deployments);
+  check("DI-31: a deployed service's tile says it is already deployed here, in words",
+    running.includes("Already deployed here"), running);
+  const stopped = mark("honeygain", deployments);
+  check("DI-31: a deployed but stopped service is marked too (a second deploy would still be a duplicate)",
+    stopped.includes("Already deployed here"), stopped);
+  check("DI-31: a service not deployed here has no mark", mark("repocket", deployments) === "", mark("repocket", deployments));
+  check("DI-31: no deployments list yet means no mark", mark("proxybase-markets", undefined) === "", mark("proxybase-markets", undefined));
+}
 
 if (failures > 0) {
   console.error(`\n${failures} of ${checks} wizard render checks FAILED`);

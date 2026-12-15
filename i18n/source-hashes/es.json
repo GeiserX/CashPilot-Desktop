@@ -2097,6 +2097,7 @@
   "main.wizard.next": "1ff57a29d7c9",
   "main.wizard.poolUpdated": "e723e6f02379",
   "main.wizard.secretSaved": "b5c120b316c2",
+  "main.wizard.services.deployedHere": "06fdd7529f0c",
   "main.wizard.services.docker": "85d26bcd45e6",
   "main.wizard.services.lede": "7ddc5ea5501e",
   "main.wizard.services.manual": "f7489f403efe",

@@ -2188,6 +2188,7 @@
   "main.wizard.services.docker": "Під керуванням Docker",
   "main.wizard.services.residentialIp": "Домашня IP",
   "main.wizard.services.residentialIpPreferred": "Бажано домашню IP",
+  "main.wizard.services.deployedHere": "Уже розгорнуто тут",
   "main.wizard.services.none": "Жоден сервіс не відповідає цим категоріям.",
   "main.wizard.setup.title": "Налаштування й розгортання",
   "main.wizard.setup.lede": "Спершу створіть акаунт, якщо потрібно, потім введіть облікові дані, потрібні CashPilotClub для розгортання чи збирання заробітку.",

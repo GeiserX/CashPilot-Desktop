@@ -2188,6 +2188,7 @@
   "main.wizard.services.docker": "Dikelola Docker",
   "main.wizard.services.residentialIp": "IP residensial",
   "main.wizard.services.residentialIpPreferred": "IP residensial lebih disukai",
+  "main.wizard.services.deployedHere": "Sudah di-deploy di sini",
   "main.wizard.services.none": "Tidak ada layanan yang cocok dengan kategori ini.",
   "main.wizard.setup.title": "Atur dan terapkan",
   "main.wizard.setup.lede": "Buat akun terlebih dahulu jika perlu, lalu masukkan kredensial yang dibutuhkan CashPilotClub untuk menerapkan atau mengumpulkan penghasilan.",

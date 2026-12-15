@@ -1,0 +1,1 @@
+- The "Select services" step of Add services now marks a service this computer already deploys with "Already deployed here", so a second copy is not added by accident.

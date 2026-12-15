@@ -23,7 +23,7 @@ import { routeChoice, routedDeployText, runRouteDeploy, wizardAfterNav } from ".
 import { thirdPartyAckGiven } from "../render/third_party";
 import { type PhrasePanelView, phraseWords, pickPositions, renderPhrasePanel, seedFileVar, walletChoiceRefusal, walletDeployAnswer, wordsMatch } from "../render/wallet";
 import { runWorkerDeploy, whereChoice, workerDeployText } from "../render/where";
-import { renderWizardServiceSetup, wizardServiceMeta } from "../render/wizard";
+import { renderWizardServiceSetup, wizardServiceDeployedMark, wizardServiceMeta } from "../render/wizard";
 import type { AdminStep, AppState, CredentialCheckResult, Deployment, PreflightReport, RouteState, Service, WalletChoice, WorkerTarget } from "../wails";
 import { useStateOf } from "../render/domain";
 
@@ -383,6 +383,7 @@ function renderWizardServices(services: Service[]) {
             <strong>${escapeHtml(service.name)}</strong>
             <span>${escapeHtml(service.shortDescription || service.category)}</span>
             <small>${wizardServiceMeta(service)}</small>
+            ${wizardServiceDeployedMark(service.slug, state?.deployments)}
           </div>
         </button>
       `).join("") || `<p class="muted">${ht("main.wizard.services.none")}</p>`}

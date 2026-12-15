@@ -18,7 +18,7 @@
 // breakdown the facts strip shows a balance from) and returns HTML.
 
 import { credentialCheckControl } from "./credential_check.js";
-import type { CollectorField, RouteState, ScalingLimit, Service, ServiceEarning, SessionConsent, WorkerTarget } from "../wails";
+import type { CollectorField, Deployment, RouteState, ScalingLimit, Service, ServiceEarning, SessionConsent, WorkerTarget } from "../wails";
 import { accountLink, type InUse, signupLink } from "./domain.js";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht } from "./i18n.js";
@@ -51,6 +51,17 @@ export function wizardServiceMeta(service: Service): string {
     ? ht("main.wizard.services.residentialIpPreferred")
     : ht("main.wizard.services.residentialIp");
   return `${mode} / ${ip}`;
+}
+
+/**
+ * The mark on a "Select services" tile for a service this computer already
+ * deploys, running or stopped. It is words, not colour only, so a second
+ * deploy of the same service is a choice and not an accident. Empty for a
+ * service that is not deployed here.
+ */
+export function wizardServiceDeployedMark(slug: string, deployments: readonly Pick<Deployment, "slug">[] | null | undefined): string {
+  if (!deployments?.some((deployment) => deployment.slug === slug)) return "";
+  return `<small class="wizard-service-deployed">${ht("main.wizard.services.deployedHere")}</small>`;
 }
 
 /**

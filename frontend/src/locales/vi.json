@@ -2188,6 +2188,7 @@
   "main.wizard.services.docker": "Do Docker quản lý",
   "main.wizard.services.residentialIp": "IP dân cư",
   "main.wizard.services.residentialIpPreferred": "Nên dùng IP dân cư",
+  "main.wizard.services.deployedHere": "Đã triển khai ở đây",
   "main.wizard.services.none": "Không có dịch vụ nào khớp với các hạng mục này.",
   "main.wizard.setup.title": "Cấu hình và triển khai",
   "main.wizard.setup.lede": "Tạo tài khoản trước nếu cần, rồi nhập thông tin đăng nhập mà CashPilotClub cần để triển khai hoặc thu thập thu nhập.",

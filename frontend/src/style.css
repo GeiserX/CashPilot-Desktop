@@ -1004,6 +1004,7 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
 .wizard-category span, .wizard-service span, .wizard-service small { color: var(--text-muted); font-size: var(--fs-2); }
 .wizard-category.selected, .wizard-service.selected { border-color: var(--text-primary); box-shadow: inset 2px 0 0 var(--text-primary); }
 .wizard-service { display: flex; gap: 10px; }
+.wizard-service small.wizard-service-deployed { display: block; color: var(--text-primary); font-weight: 600; }
 .service-icon {
   width: 28px; height: 28px; display: grid; place-items: center; flex-shrink: 0;
   color: var(--text-primary); background: var(--bg-tertiary);
