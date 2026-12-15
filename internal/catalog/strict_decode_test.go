@@ -101,6 +101,36 @@ func TestStrictDecodeReadsADailyReward(t *testing.T) {
 	}
 }
 
+// The strict check covers referral.account_group before the vendored kryptex
+// entries carry it, ensuring the loader accepts and populates AccountGroup
+// while still rejecting unknown referral keys.
+func TestStrictDecodeReadsReferralAccountGroup(t *testing.T) {
+	raw := []byte(`name: Kryptex Pool (Conflux)
+slug: kryptex-conflux
+category: mining
+status: beta
+referral:
+  signup_url: https://pool.kryptex.com/?ref=2444cca8
+  code: 2444cca8
+  account_group: kryptex
+  program: true
+`)
+	if err := strictDecode(raw); err != nil {
+		t.Fatalf("referral.account_group fixture failed strict decode: %v", err)
+	}
+	var svc Service
+	if err := yaml.Unmarshal(raw, &svc); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if svc.Referral.AccountGroup != "kryptex" {
+		t.Fatalf("Referral.AccountGroup = %q; want kryptex", svc.Referral.AccountGroup)
+	}
+	extra := bytes.Replace(raw, []byte("  account_group: kryptex\n"), []byte("  account_group: kryptex\n  unknown_key: true\n"), 1)
+	if err := strictDecode(extra); err == nil {
+		t.Fatal("an unknown referral key passed strict decode")
+	}
+}
+
 // Every pattern the web catalog declares must compile under Go's regexp engine too,
 // and accept the variable's own default. The web app checks patterns with Python's
 // re; a construct RE2 lacks would make Desktop refuse every value for that field.
