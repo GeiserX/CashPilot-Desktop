@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -120,4 +121,92 @@ func TestSweepLeavesACopyOfAServiceItDidNotLock(t *testing.T) {
 	if _, ok := d.Container("cashpilot-repocket"); ok {
 		t.Fatal("the locked service's copy stayed")
 	}
+}
+
+// Item 4. A sweep whose deadline comes while it waits for a service another
+// process holds ends then, holding none of the locks it took.
+func TestASweepEndsAtItsDeadlineWhileALockIsHeld(t *testing.T) {
+	dir := t.TempDir()
+	open := func() *services.Manager {
+		st, err := store.Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = st.Close() })
+		cat, err := catalog.LoadEmbedded(serviceFiles)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return services.NewManager(runtime.NewDockerProvider(), cat, st)
+	}
+	m, other := open(), open()
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	_, release, err := other.HoldSlugs(context.Background(), []string{"repocket"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release = sync.OnceFunc(release)
+	defer release()
+	s := &hostCopySweeper{
+		list: func(context.Context) (allow.Scan, error) {
+			return allow.Scan{Copies: []allow.HostCopy{{Ours: true, Owner: "repocket", Slug: "repocket", ID: "c1", Name: "cashpilot-repocket"}, {Ours: true, Owner: "honeygain", Slug: "honeygain", ID: "c2", Name: "cashpilot-honeygain"}}}, nil
+		},
+		// A sweep that outlives its deadline goes on to these: they remove nothing.
+		removeID:   func(context.Context, allow.HostCopy) error { return nil },
+		removeSlug: func(context.Context, string, allow.EngineRef, string) error { return nil },
+		store:      st,
+		now:        time.Now,
+	}
+	sweepHold(s, m)
+	// The sweep's context ends only once the sweep is seen waiting for
+	// repocket, after it took honeygain (locks go in sorted order), so the
+	// test always exercises the release of a lock already taken.
+	waiting := make(chan struct{}, 1)
+	t.Cleanup(services.SetLockWaitedForTest(func(slug string) {
+		if slug != "repocket" {
+			return
+		}
+		select {
+		case waiting <- struct{}{}:
+		default:
+		}
+	}))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := sweepOnce(ctx, s)
+		done <- err
+	}()
+	select {
+	case <-waiting:
+	case err := <-done:
+		t.Fatalf("the sweep returned (%v) before it waited for repocket", err)
+	case <-time.After(5 * time.Second): // a watchdog only
+		release()
+		<-done
+		t.Fatal("the sweep never waited for repocket")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("the sweep = %v, want its context's end", err)
+		}
+	case <-time.After(5 * time.Second): // a watchdog only
+		release()
+		<-done
+		t.Fatal("the sweep waited past the end of its context")
+	}
+	freeCtx, freeCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer freeCancel()
+	_, free, err := m.HoldSlugs(freeCtx, []string{"honeygain"})
+	if err != nil {
+		t.Fatalf("honeygain stayed held: %v", err)
+	}
+	free()
 }

@@ -1163,6 +1163,7 @@
   "go.runtime.native.notDeployed": "natywna usługa {slug} nie jest wdrożona",
   "go.runtime.native.binaryMissing": "brakuje natywnego pliku wykonywalnego {slug}; wdróż ją ponownie",
   "go.runtime.native.notRunning": "natywna usługa {slug} nie działa",
+  "go.runtime.native.registryUnreadable": "CashPilotClub Desktop nie może odczytać listy programów, {path} ({error}). Zamknij CashPilotClub Desktop, przenieś ten plik w inne miejsce, otwórz aplikację ponownie i wdróż programy jeszcze raz.",
   "go.runtime.drift.missingCaps": "brakuje {caps}, na co katalog teraz pozwala; kontener utworzono bez {n, plural, one {tego uprawnienia} few {tych uprawnień} many {tych uprawnień} other {tych uprawnień}}",
   "go.runtime.drift.extraCaps": "nadal ma {caps}, na co katalog już nie pozwala",
   "go.runtime.drift.missingDevice": "brakuje urządzenia {devices}, które katalog teraz przekazuje",

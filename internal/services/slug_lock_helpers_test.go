@@ -174,3 +174,10 @@ func mustLock(t *testing.T, m *Manager, slug string) func() {
 	}
 	return release
 }
+
+// lockDeploy takes slug's lock on m, waiting with no deadline, for the tests
+// that only need the lock held.
+func (m *Manager) lockDeploy(slug string) (func(), error) {
+	_, release, err := m.lockSlug(context.Background(), slug)
+	return release, err
+}

@@ -1163,6 +1163,7 @@
   "go.runtime.native.notDeployed": "native dienst {slug} is niet uitgerold",
   "go.runtime.native.binaryMissing": "het native programma voor {slug} ontbreekt; rol het opnieuw uit",
   "go.runtime.native.notRunning": "native dienst {slug} draait niet",
+  "go.runtime.native.registryUnreadable": "CashPilotClub Desktop kan zijn programmalijst {path} niet lezen ({error}). Sluit CashPilotClub Desktop af, verplaats dat bestand, open de app opnieuw en implementeer je programma's opnieuw.",
   "go.runtime.drift.missingCaps": "mist {caps}, wat de catalogus nu toestaat; de container is zonder {n, plural, one {die capability} other {die capabilities}} gemaakt",
   "go.runtime.drift.extraCaps": "heeft nog {caps}, wat de catalogus niet meer toestaat",
   "go.runtime.drift.missingDevice": "mist apparaat {devices}, dat de catalogus nu doorgeeft",

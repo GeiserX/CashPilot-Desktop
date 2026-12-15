@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // gatedProvider is a Docker provider whose isolation setting the test changes, with
@@ -19,7 +20,7 @@ func gatedProvider(t *testing.T, e *env, setting *string) *runtime.DockerProvide
 		return ok && svc.Docker.FenceGated
 	})
 	svc, _ := e.Catalog.Get("mysterium")
-	if _, err := provider.Deploy(e.ctx(), runtime.DeploySpec{Slug: "mysterium", Service: svc}, nil); err != nil {
+	if _, err := provider.Deploy(e.ctx(), slughold.MintForTest("mysterium"), runtime.DeploySpec{Slug: "mysterium", Service: svc}, nil); err != nil {
 		t.Fatalf("deploy mysterium: %v", err)
 	}
 	return provider
@@ -80,14 +81,14 @@ func TestStartFailsClosedWhenTheContainerCannotBeInspected(t *testing.T) {
 	e := newEnv(t)
 	setting := "auto"
 	provider := gatedProvider(t, e, &setting)
-	if err := provider.Start(e.ctx(), "mysterium"); err != nil {
+	if err := provider.Start(e.ctx(), slughold.MintForTest("mysterium"), "mysterium"); err != nil {
 		t.Fatalf("Start behind the fence: %v", err)
 	}
 	e.Docker.SetState("cashpilot-mysterium", "exited")
 	e.Docker.FailInspect("cashpilot-mysterium")
 	for name, err := range map[string]error{
-		"Start":   provider.Start(e.ctx(), "mysterium"),
-		"Restart": provider.Restart(e.ctx(), "mysterium", 5),
+		"Start":   provider.Start(e.ctx(), slughold.MintForTest("mysterium"), "mysterium"),
+		"Restart": provider.Restart(e.ctx(), slughold.MintForTest("mysterium"), "mysterium", 5),
 	} {
 		if err == nil || !strings.Contains(err.Error(), "could not check") {
 			t.Errorf("%s: err = %v, want a refusal", name, err)
@@ -110,7 +111,7 @@ func TestAnUnlabelledMysteriumIsGatedByItsCatalogEntry(t *testing.T) {
 	if got := state(e, "cashpilot-mysterium"); got != "exited" {
 		t.Fatalf("state = %q, want the unlabelled node stopped", got)
 	}
-	if err := provider.Start(e.ctx(), "mysterium"); err == nil || !strings.Contains(err.Error(), "only behind the LAN fence") {
+	if err := provider.Start(e.ctx(), slughold.MintForTest("mysterium"), "mysterium"); err == nil || !strings.Contains(err.Error(), "only behind the LAN fence") {
 		t.Fatalf("Start: err = %v, want a refusal", err)
 	}
 }
@@ -123,7 +124,7 @@ func TestStartRefusesAMysteriumOffTheFencedNetwork(t *testing.T) {
 	provider := gatedProvider(t, e, &setting)
 	e.Docker.SetState("cashpilot-mysterium", "exited")
 	e.Docker.AttachNetwork("cashpilot-mysterium", "bridge")
-	if err := provider.Start(e.ctx(), "mysterium"); err == nil || !strings.Contains(err.Error(), "also attached to bridge") {
+	if err := provider.Start(e.ctx(), slughold.MintForTest("mysterium"), "mysterium"); err == nil || !strings.Contains(err.Error(), "also attached to bridge") {
 		t.Fatalf("Start: err = %v, want a refusal naming the other network", err)
 	}
 	if got := state(e, "cashpilot-mysterium"); got == "running" {

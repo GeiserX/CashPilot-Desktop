@@ -19,9 +19,10 @@
 
 import { credentialCheckControl } from "./credential_check.js";
 import type { CollectorField, RouteState, ScalingLimit, Service, ServiceEarning, SessionConsent, WorkerTarget } from "../wails";
+import { accountLink, type InUse, signupLink } from "./domain.js";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht } from "./i18n.js";
-import { fieldMark, serviceFormFields } from "./fields.js";
+import { fieldGuidance, fieldMark, serviceFormFields } from "./fields.js";
 import { composeExportControl, credentialHint, hasReferralLink, referralNote, serviceFacts, signupButton } from "./details.js";
 import { ratingBlock } from "./rating.js";
 import { imageChoiceSection } from "./image.js";
@@ -95,18 +96,23 @@ export function renderWizardServiceSetup(
   whereDraft?: number | null,
   deployFeedback?: DeployFeedback,
   credentialChecks?: string[] | null,
+  inUse?: InUse,
 ): string {
   // A custom service runs its saved definition: no credentials, no Image box.
   if (service.custom) return renderCustomServiceCard(service, scaling, instances, deployFeedback);
-  // Beside a referral link, no other link to the provider: a dashboard or website
-  // button there lets a new user sign up without the code. Without one, the dashboard
-  // shows unless it is the page Create account already opens.
-  const signupUrl = (service.referral?.signupUrl || "").trim() || (service.website || "").trim();
-  const dashboard = (service.cashout?.dashboardUrl || service.website || "").trim();
-  const dashboardUrl = hasReferralLink(service) || dashboard === signupUrl ? "" : dashboard;
-  const fields = serviceFormFields(service, collectorFields);
+  // A referral provider shows its signup only before use and its account links
+  // only after (signupLink, accountLink); inUse is the backend's one decision
+  // (AppState.inUse). The dashboard never repeats the page Create account opens.
   const earning = breakdown?.find((item) => item.platform === service.slug);
   const balance = earning && !earning.error ? {amount: earning.balance, currency: earning.currency} : null;
+  // Absent (a caller with no read) is unknown, as null is: no provider link.
+  const used: InUse = inUse ?? null;
+  const signupUrl = signupLink(service, used);
+  // The website is no account page: a referral provider without a dashboard URL
+  // gets no second button, in use or not.
+  const dashboard = (service.cashout?.dashboardUrl || (hasReferralLink(service) ? "" : service.website) || "").trim();
+  const dashboardUrl = dashboard === signupUrl ? "" : accountLink(service, dashboard, used);
+  const fields = serviceFormFields(service, collectorFields);
   const pool = service.collector?.accrual === "pool";
   const externalMiner = isExternalMiner(service);
   const gated = needsSessionConsent(service);
@@ -123,12 +129,14 @@ export function renderWizardServiceSetup(
         <span class="pill">${service.manualOnly ? ht("wizard.pill.manual") : ht("wizard.pill.docker")}</span>
       </div>
       ${thirdPartyBadge(service)}
+      <div data-link-parts="${escapeHtml(service.slug)}">
       <div class="signup-strip">
-        ${signupButton(service)}
+        ${signupButton(service, used)}
         ${dashboardUrl ? `<button class="secondary" data-url="${escapeHtml(dashboardUrl)}">${ht("wizard.providerDashboard")}</button>` : ""}
         ${gated ? "" : `<button class="secondary" data-url="https://geiserx.github.io/CashPilot/guides/${escapeHtml(service.slug)}/">${pool ? ht("wizard.webGuide") : ht("wizard.guide")}</button>`}
       </div>
-      ${referralNote(service)}
+      ${referralNote(service, used)}
+      </div>
       ${ratingBlock(service)}
       ${gated
         ? `<div data-session-slot="${escapeHtml(service.slug)}">${renderSessionSlot(service, consent)}</div>`
@@ -136,13 +144,18 @@ export function renderWizardServiceSetup(
         : service.manualOnly && !externalMiner ? `<p class="tip">${ht("wizard.manualTip")}</p>` : ""}
       ${credentialHint(service)}
       <div class="credential-grid">
-        ${fields.map((item) => `
+        ${fields.map((item) => {
+          // Guidance stays on screen under the input; only a short hint is a placeholder.
+          const guidance = fieldGuidance(item);
+          return `
           <label>
             <span>${escapeHtml(item.label)}${escapeHtml(fieldMark(item))}</span>
-            <input data-wizard-env="${escapeHtml(item.key)}" type="${item.secret ? "password" : "text"}"${item.secret ? ' autocomplete="new-password"' : ""}${item.pattern ? ` pattern="${escapeHtml(item.pattern)}"` : ""} placeholder="${escapeHtml(item.description)}" value="${item.secret ? "" : escapeHtml((item.default || "").replaceAll("{hostname}", hostname || "desktop"))}" />
+            <input data-wizard-env="${escapeHtml(item.key)}" type="${item.secret ? "password" : "text"}"${item.secret ? ' autocomplete="new-password"' : ""}${item.pattern ? ` pattern="${escapeHtml(item.pattern)}"` : ""} placeholder="${escapeHtml(guidance.placeholder)}" value="${item.secret ? "" : escapeHtml((item.default || "").replaceAll("{hostname}", hostname || "desktop"))}" />
+            ${guidance.help ? `<small class="field-help">${escapeHtml(guidance.help)}</small>` : ""}
             ${item.secret ? `<small class="muted">${ht("wizard.secretHint")}</small>` : ""}
           </label>
-        `).join("") || `<p class="muted">${ht("wizard.noCredentials")}</p>`}
+        `;
+        }).join("") || `<p class="muted">${ht("wizard.noCredentials")}</p>`}
       </div>
       ${fields.length ? credentialCheckControl(service.slug, service.name, credentialChecks) : ""}
       ${walletChoiceSection(service, Boolean(deployed))}
@@ -160,7 +173,7 @@ export function renderWizardServiceSetup(
       </div>`}
       ${renderDeployPanel(service.slug, deployFeedback)}
       ${composeExportControl(service)}
-      ${serviceFacts(service, balance)}
+      ${serviceFacts(service, balance, used)}
       <pre class="output wizard-output" data-output-slug="${escapeHtml(service.slug)}"></pre>
       <div data-wallet-panel="${escapeHtml(service.slug)}"></div>
     </article>

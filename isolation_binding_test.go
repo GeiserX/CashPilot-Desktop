@@ -8,6 +8,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/config"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // deployCountingProvider runs nothing and counts deploys per slug.
@@ -23,7 +24,7 @@ func (d *deployCountingProvider) Status(context.Context) runtime.Status {
 	return runtime.Status{Available: true, Reason: runtime.ReasonRunning}
 }
 
-func (d *deployCountingProvider) Deploy(_ context.Context, spec runtime.DeploySpec, _ func(string)) (runtime.ContainerInfo, error) {
+func (d *deployCountingProvider) Deploy(_ context.Context, _ slughold.HeldSlug, spec runtime.DeploySpec, _ func(string)) (runtime.ContainerInfo, error) {
 	if err := d.fail[spec.Slug]; err != nil {
 		return runtime.ContainerInfo{}, err
 	}

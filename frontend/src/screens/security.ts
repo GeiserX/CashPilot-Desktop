@@ -1,11 +1,8 @@
 import { SecureVMInstall, SecureVMOpenScreen, SecureVMPickISO, SecureVMPlace, SecureVMRemoveHostCopies, SecureVMSetMedia, SecureVMStart, SecureVMStatus, SecureVMStop, SecureVMUndo, SecureVMUndoPlan, SecureVMVerify } from "../../wailsjs/go/main/App";
-import { BrowserOpenURL } from "../../wailsjs/runtime/runtime";
 import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireChrome, wireShellNav, withChrome } from "../app/shell";
 import { activeView } from "../app/store";
 import { showErrorToast } from "../app/toast";
-import { wireCopyText } from "../render/copy";
 import { t } from "../render/i18n";
-import { wireOpenLinks } from "../render/open_links";
 import { canEditSecureVMMedia, hasSecureVMMedia, renderSecureVM, secureVMInstallReady, unreadSecureVM, type SecureVMMedia } from "../render/securevm";
 import type { AppState, SecureVMRemoveResult, SecureVMStatus as SecureVMReading, SecureVMUndoPlan as SecureVMPlan } from "../wails";
 
@@ -223,10 +220,6 @@ function wireSecureVM() {
     const install = slot.querySelector<HTMLButtonElement>('[data-securevm-action="install"]');
     if (install && secureVM && !secureVM.busy) install.disabled = !secureVMInstallReady(secureVM, secureVMMedia);
   });
-  wireOpenLinks(slot, BrowserOpenURL);
-  // The administrator command on Linux and the undo commands of kept items.
-  // The slot is redrawn every few seconds, so its new buttons are wired here.
-  wireCopyText(slot, (text) => navigator.clipboard.writeText(text), (error) => showErrorToast({scope: "clipboard", error: String(error)}));
   slot.querySelectorAll<HTMLButtonElement>("[data-securevm-place]").forEach((button) => {
     button.addEventListener("click", () => {
       // The open Undo question lists the VM's earners: no placement changes

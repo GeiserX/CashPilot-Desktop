@@ -163,6 +163,8 @@ for (const leavePath of ["Leave button", "clear address"]) {
       return null;
     },
     querySelectorAll: () => [],
+    // main.ts opens every link and copies every code through one listener here.
+    addEventListener: () => {},
     createElement: () => ({ style: {}, appendChild: (toast) => toasts.push(toast.innerHTML) }),
     head: { appendChild: () => {} },
     body: { appendChild: (stack) => { toastStack = stack; } },

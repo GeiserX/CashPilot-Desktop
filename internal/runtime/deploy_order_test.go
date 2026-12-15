@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // fakeDocker is a stand-in Docker daemon that records the calls a deploy makes. It
@@ -468,7 +469,7 @@ func TestDeployLeavesTheRunningContainerAloneWhenItCannotSucceed(t *testing.T) {
 			spec := deploySpec("orderly")
 			tc.mutate(&spec)
 
-			_, err := (&DockerProvider{}).Deploy(context.Background(), spec, nil)
+			_, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(spec.Slug), spec, nil)
 			if err == nil {
 				t.Fatal("the deploy succeeded; this case is supposed to fail before anything is created")
 			}
@@ -496,7 +497,7 @@ func TestDeployStillReplacesTheContainerOnTheHappyPath(t *testing.T) {
 	fake := &fakeDocker{}
 	fake.start(t)
 
-	info, err := (&DockerProvider{}).Deploy(context.Background(), deploySpec("orderly"), nil)
+	info, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(deploySpec("orderly").Slug), deploySpec("orderly"), nil)
 	if err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
@@ -523,7 +524,7 @@ func TestDeployStillReplacesTheContainerOnTheHappyPath(t *testing.T) {
 func TestDeployRefusesToReplaceAnotherServicesContainer(t *testing.T) {
 	fake := &fakeDocker{liveLabels: map[string]string{LabelService: "orderly", LabelInstance: "2"}}
 	fake.start(t)
-	_, err := (&DockerProvider{}).Deploy(context.Background(), deploySpec("orderly-2"), nil)
+	_, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(deploySpec("orderly-2").Slug), deploySpec("orderly-2"), nil)
 	if err == nil || !strings.Contains(err.Error(), "already belongs to orderly (copy 2)") {
 		t.Fatalf("Deploy error = %v, want a refusal naming the owner", err)
 	}
@@ -533,7 +534,7 @@ func TestDeployRefusesToReplaceAnotherServicesContainer(t *testing.T) {
 
 	own := &fakeDocker{liveLabels: map[string]string{LabelService: "orderly"}}
 	own.start(t)
-	if _, err := (&DockerProvider{}).Deploy(context.Background(), deploySpec("orderly"), nil); err != nil {
+	if _, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(deploySpec("orderly").Slug), deploySpec("orderly"), nil); err != nil {
 		t.Fatalf("redeploy over its own container: %v", err)
 	}
 	if !own.removedAContainer() {
@@ -548,7 +549,7 @@ func TestDeployRefusesToReplaceAnotherServicesContainer(t *testing.T) {
 func TestDeployStopsWhenTheContainerCannotBeInspected(t *testing.T) {
 	fake := &fakeDocker{inspectStatus: http.StatusInternalServerError}
 	fake.start(t)
-	if _, err := (&DockerProvider{}).Deploy(context.Background(), deploySpec("orderly"), nil); err == nil {
+	if _, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(deploySpec("orderly").Slug), deploySpec("orderly"), nil); err == nil {
 		t.Fatalf("Deploy succeeded although the existing container could not be inspected")
 	}
 	if fake.removedAContainer() {
@@ -557,7 +558,7 @@ func TestDeployStopsWhenTheContainerCannotBeInspected(t *testing.T) {
 
 	fresh := &fakeDocker{inspectStatus: http.StatusNotFound}
 	fresh.start(t)
-	if _, err := (&DockerProvider{}).Deploy(context.Background(), deploySpec("orderly"), nil); err != nil {
+	if _, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(deploySpec("orderly").Slug), deploySpec("orderly"), nil); err != nil {
 		t.Fatalf("first deploy with no existing container: %v", err)
 	}
 }
@@ -575,7 +576,7 @@ func TestDeployCustomServiceNeverKeepsALiveHostBind(t *testing.T) {
 		spec := deploySpec(slug)
 		spec.Service.Custom = custom
 		spec.Service.Docker.Volumes = []string{"cashpilot-" + slug + "-data:/data"}
-		if _, err := (&DockerProvider{}).Deploy(context.Background(), spec, nil); err != nil {
+		if _, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(spec.Slug), spec, nil); err != nil {
 			t.Fatalf("Deploy %s: %v", slug, err)
 		}
 		fake.mu.Lock()
@@ -602,7 +603,7 @@ func TestDeployCustomServiceRemovesTheOldAnonymousVolumes(t *testing.T) {
 		fake.start(t)
 		spec := deploySpec(slug)
 		spec.Service.Custom = custom
-		if _, err := (&DockerProvider{}).Deploy(context.Background(), spec, nil); err != nil {
+		if _, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(spec.Slug), spec, nil); err != nil {
 			t.Fatalf("Deploy %s: %v", slug, err)
 		}
 		fake.mu.Lock()

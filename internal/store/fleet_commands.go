@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/miners"
 )
@@ -125,6 +126,39 @@ func (s *Store) FleetReports() (map[int64]FleetReport, error) {
 	return out, rows.Err()
 }
 
+// DropFleetService takes slug out of device id's service inventory (the services
+// column every in-use read counts), after a remove on that worker took every copy
+// of it away. The worker's next heartbeat writes its own list again.
+func (s *Store) DropFleetService(id int64, slug string) error {
+	return s.writeTx(func(tx *sql.Tx) error {
+		var raw string
+		if err := tx.QueryRow(`SELECT services FROM fleet_devices WHERE id = ?`, id).Scan(&raw); err != nil {
+			return err
+		}
+		if s.dropFleetServiceAfterReadHook != nil {
+			s.dropFleetServiceAfterReadHook()
+		}
+		var services []string
+		if raw != "" {
+			if err := json.Unmarshal([]byte(raw), &services); err != nil {
+				return err
+			}
+		}
+		kept := make([]string, 0, len(services))
+		for _, have := range services {
+			if have != slug {
+				kept = append(kept, have)
+			}
+		}
+		updated, err := json.Marshal(kept)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(`UPDATE fleet_devices SET services = ? WHERE id = ?`, string(updated), id)
+		return err
+	})
+}
+
 // MarkFleetCopy writes what a command just did to the stored report of device id, so
 // the Fleet page shows it before the worker's next heartbeat replaces the report with
 // the worker's own reading. status "" drops the copy, and with instance 1 every copy
@@ -132,37 +166,56 @@ func (s *Store) FleetReports() (map[int64]FleetReport, error) {
 // does not list yet (a first deploy) adds it.
 func (s *Store) MarkFleetCopy(id int64, slug string, instance int, status string) error {
 	instance = max(instance, 1)
-	var raw string
-	if err := s.db.QueryRow(`SELECT report FROM fleet_devices WHERE id = ?`, id).Scan(&raw); err != nil {
+	return s.writeTx(func(tx *sql.Tx) error {
+		var raw, rawServices string
+		if err := tx.QueryRow(`SELECT report, services FROM fleet_devices WHERE id = ?`, id).Scan(&raw, &rawServices); err != nil {
+			return err
+		}
+		var report FleetReport
+		if raw != "" {
+			if err := json.Unmarshal([]byte(raw), &report); err != nil {
+				return nil
+			}
+		}
+		kept := []FleetContainer{}
+		found := false
+		for _, c := range report.Containers {
+			n := max(c.Instance, 1)
+			if c.Slug == slug && status == "" && (instance == 1 || n == instance) {
+				continue
+			}
+			if c.Slug == slug && n == instance && status != "" {
+				c.Status = status
+				found = true
+			}
+			kept = append(kept, c)
+		}
+		if status != "" && !found {
+			kept = append(kept, FleetContainer{Slug: slug, Status: status, Instance: instance, Managed: true})
+		}
+		report.Containers = kept
+		updated, err := json.Marshal(report)
+		if err != nil {
+			return err
+		}
+		if status != "" {
+			var services []string
+			if rawServices != "" {
+				if err := json.Unmarshal([]byte(rawServices), &services); err != nil {
+					return err
+				}
+			}
+			if !slices.Contains(services, slug) {
+				services = append(services, slug)
+				updatedServices, err := json.Marshal(services)
+				if err != nil {
+					return err
+				}
+				_, err = tx.Exec(`UPDATE fleet_devices SET report = ?, services = ? WHERE id = ?`, string(updated), string(updatedServices), id)
+				return err
+			}
+		}
+		_, err = tx.Exec(`UPDATE fleet_devices SET report = ? WHERE id = ?`, string(updated), id)
 		return err
-	}
-	var report FleetReport
-	if raw != "" {
-		if err := json.Unmarshal([]byte(raw), &report); err != nil {
-			return nil
-		}
-	}
-	kept := []FleetContainer{}
-	found := false
-	for _, c := range report.Containers {
-		n := max(c.Instance, 1)
-		if c.Slug == slug && status == "" && (instance == 1 || n == instance) {
-			continue
-		}
-		if c.Slug == slug && n == instance && status != "" {
-			c.Status = status
-			found = true
-		}
-		kept = append(kept, c)
-	}
-	if status != "" && !found {
-		kept = append(kept, FleetContainer{Slug: slug, Status: status, Instance: instance, Managed: true})
-	}
-	report.Containers = kept
-	updated, err := json.Marshal(report)
-	if err != nil {
-		return err
-	}
-	_, err = s.execWrite(`UPDATE fleet_devices SET report = ? WHERE id = ?`, string(updated), id)
-	return err
+	})
 }

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/network"
 )
@@ -352,7 +353,7 @@ func ranFence(fake *fakeDocker) bool {
 func TestDeployOnAFreshInstallJoinsTheFence(t *testing.T) {
 	fake := &fakeDocker{}
 	fake.start(t)
-	if _, err := (&DockerProvider{}).Deploy(context.Background(), deploySpec("orderly"), nil); err != nil {
+	if _, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(deploySpec("orderly").Slug), deploySpec("orderly"), nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	host := createdHostConfig(t, fake)
@@ -381,7 +382,7 @@ func TestDeployInDefaultNetworkModeJoinsTheFence(t *testing.T) {
 	fake.start(t)
 	spec := deploySpec("orderly")
 	spec.Service.Docker.NetworkMode = "default"
-	if _, err := (&DockerProvider{}).Deploy(context.Background(), spec, nil); err != nil {
+	if _, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(spec.Slug), spec, nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	if host := createdHostConfig(t, fake); string(host.NetworkMode) != FenceNetwork {
@@ -429,7 +430,7 @@ func TestDeployIsRefusedWhenTheFenceCannotBeApplied(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.fake.start(t)
 			p := &DockerProvider{}
-			_, err := p.Deploy(context.Background(), deploySpec("orderly"), nil)
+			_, err := p.Deploy(context.Background(), slughold.MintForTest(deploySpec("orderly").Slug), deploySpec("orderly"), nil)
 			if err == nil {
 				t.Fatal("the deploy went ahead without the fence")
 			}
@@ -475,7 +476,7 @@ func TestDeployStaysOnTheDefaultBridgeWhenNotSwitched(t *testing.T) {
 			fake.start(t)
 			p := &DockerProvider{}
 			p.SetIsolationSetting(func() string { return tc.setting })
-			if _, err := p.Deploy(context.Background(), deploySpec("orderly"), nil); err != nil {
+			if _, err := p.Deploy(context.Background(), slughold.MintForTest(deploySpec("orderly").Slug), deploySpec("orderly"), nil); err != nil {
 				t.Fatalf("Deploy: %v", err)
 			}
 			if host := createdHostConfig(t, fake); string(host.NetworkMode) != "bridge" {
@@ -796,7 +797,7 @@ func TestPodmanDeploysUnfencedAndSaysSo(t *testing.T) {
 	fake := &fakeDocker{podman: true}
 	fake.start(t)
 	p := &DockerProvider{}
-	if _, err := p.Deploy(context.Background(), deploySpec("orderly"), nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(deploySpec("orderly").Slug), deploySpec("orderly"), nil); err != nil {
 		t.Fatalf("Deploy on Podman: %v", err)
 	}
 	if host := createdHostConfig(t, fake); string(host.NetworkMode) != "bridge" {
@@ -817,7 +818,7 @@ func TestPodmanDeploysUnfencedAndSaysSo(t *testing.T) {
 	on.start(t)
 	p = &DockerProvider{}
 	p.SetIsolationSetting(func() string { return "on" })
-	_, err := p.Deploy(context.Background(), deploySpec("orderly"), nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(deploySpec("orderly").Slug), deploySpec("orderly"), nil)
 	if err == nil || !strings.Contains(err.Error(), "Podman") {
 		t.Fatalf("isolation on, on Podman: %v", err)
 	}
@@ -827,7 +828,7 @@ func TestPodmanDeploysUnfencedAndSaysSo(t *testing.T) {
 
 	docker := &fakeDocker{}
 	docker.start(t)
-	if _, err := (&DockerProvider{}).Deploy(context.Background(), deploySpec("orderly"), nil); err != nil {
+	if _, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(deploySpec("orderly").Slug), deploySpec("orderly"), nil); err != nil {
 		t.Fatalf("Deploy on Docker: %v", err)
 	}
 	if host := createdHostConfig(t, docker); string(host.NetworkMode) != FenceNetwork {

@@ -1,6 +1,9 @@
 package store
 
-import "time"
+import (
+	"database/sql"
+	"time"
+)
 
 // What each app image update did (internal/imageupdates): one row per decision
 // that the user sees, newest last. The table on the Settings page and the bell
@@ -46,13 +49,15 @@ func (s *Store) RecordImageUpdate(u ImageUpdate) error {
 	if u.At.IsZero() {
 		u.At = time.Now()
 	}
-	if _, err := s.execWrite(`INSERT INTO image_updates (at, slug, result, old_image, new_image, old_digest, new_digest, detail)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		u.At.Unix(), u.Slug, u.Result, u.OldImage, u.NewImage, u.OldDigest, u.NewDigest, u.Detail); err != nil {
+	return s.writeTx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`INSERT INTO image_updates (at, slug, result, old_image, new_image, old_digest, new_digest, detail)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			u.At.Unix(), u.Slug, u.Result, u.OldImage, u.NewImage, u.OldDigest, u.NewDigest, u.Detail); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`DELETE FROM image_updates WHERE result != 'rolled_back' AND id <= (SELECT MAX(id) FROM image_updates) - ?`, imageUpdatesKept)
 		return err
-	}
-	_, err := s.execWrite(`DELETE FROM image_updates WHERE result != 'rolled_back' AND id <= (SELECT MAX(id) FROM image_updates) - ?`, imageUpdatesKept)
-	return err
+	})
 }
 
 // ImageUpdateSeen says whether a row with one of results already names newImage

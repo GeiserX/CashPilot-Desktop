@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // THE RULE: a checked deploy (DeploySpec.ExpectedContainer) replaces only the
@@ -80,7 +82,7 @@ func TestDockerCheckedDeployReplacesOnlyTheExpectedContainer(t *testing.T) {
 			spec := deploySpec("orderly")
 			expected := tc.expected
 			spec.ExpectedContainer = &expected
-			info, err := (&DockerProvider{}).Deploy(context.Background(), spec, nil)
+			info, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(spec.Slug), spec, nil)
 			created := slices.Contains(fake.recorded(), "POST /containers/create")
 			if tc.wantActual == "" {
 				if err != nil || info.ContainerID != "deadbeef" || !created {
@@ -130,14 +132,14 @@ func TestNativeCheckedDeployOnlyCreates(t *testing.T) {
 	someID := "live"
 	spec.ExpectedContainer = &someID
 	var changed *DeployTargetChanged
-	if _, err := p.Deploy(ctx, spec, nil); !errors.As(err, &changed) || changed.Actual != NoContainer {
+	if _, err := p.Deploy(ctx, slughold.MintForTest(spec.Slug), spec, nil); !errors.As(err, &changed) || changed.Actual != NoContainer {
 		t.Fatalf("checked deploy expecting a container: err = %v; want DeployTargetChanged naming none", err)
 	}
 
 	none := NoContainer
 	spec.ExpectedContainer = &none
 	seedNativeEntry(t, p, "prog")
-	if _, err := p.Deploy(ctx, spec, nil); !errors.Is(err, ErrNoDeployTarget) {
+	if _, err := p.Deploy(ctx, slughold.MintForTest(spec.Slug), spec, nil); !errors.Is(err, ErrNoDeployTarget) {
 		t.Fatalf("checked deploy while the program runs: err = %v; want ErrNoDeployTarget", err)
 	}
 	if downloads.Load() != 0 {
@@ -149,7 +151,7 @@ func TestNativeCheckedDeployOnlyCreates(t *testing.T) {
 	if err := p.mutateRegistry(func(reg *nativeRegistry) { delete(reg.Entries, "prog") }); err != nil {
 		t.Fatalf("clear registry: %v", err)
 	}
-	if _, err := p.Deploy(ctx, spec, nil); err == nil || errors.As(err, &changed) || errors.Is(err, ErrNoDeployTarget) || downloads.Load() == 0 {
+	if _, err := p.Deploy(ctx, slughold.MintForTest(spec.Slug), spec, nil); err == nil || errors.As(err, &changed) || errors.Is(err, ErrNoDeployTarget) || downloads.Load() == 0 {
 		t.Fatalf("create-only deploy with no program here: err = %v, %d downloads; want it past the check, at the download", err, downloads.Load())
 	}
 }
@@ -169,8 +171,8 @@ func TestNativeProgramWithNoRegistryEntryIsNotAFirstDeploy(t *testing.T) {
 		delete(p.procs, "prog")
 		p.mu.Unlock()
 	})
-	if len(p.readRegistry().Entries) != 0 {
-		t.Fatalf("registry has entries %v; want none", p.readRegistry().Entries)
+	if len(mustRegistry(t, p).Entries) != 0 {
+		t.Fatalf("registry has entries %v; want none", mustRegistry(t, p).Entries)
 	}
 
 	if got, err := p.DeployTarget(ctx, "prog"); !errors.Is(err, ErrNoDeployTarget) {
@@ -178,7 +180,7 @@ func TestNativeProgramWithNoRegistryEntryIsNotAFirstDeploy(t *testing.T) {
 	}
 	none := NoContainer
 	spec := DeploySpec{Slug: "prog", Service: nativeService("prog", url, strings.Repeat("0", 64), ""), ExpectedContainer: &none}
-	if _, err := p.Deploy(ctx, spec, nil); !errors.Is(err, ErrNoDeployTarget) {
+	if _, err := p.Deploy(ctx, slughold.MintForTest(spec.Slug), spec, nil); !errors.Is(err, ErrNoDeployTarget) {
 		t.Fatalf("checked deploy while an unregistered program runs: err = %v; want ErrNoDeployTarget", err)
 	}
 	if downloads.Load() != 0 {
@@ -233,7 +235,7 @@ func TestNativeCheckedDeployRefusesAnUnreadableRegistry(t *testing.T) {
 	}
 	none := NoContainer
 	spec := DeploySpec{Slug: "prog", Service: nativeService("prog", url, strings.Repeat("0", 64), ""), ExpectedContainer: &none}
-	if _, err := p.Deploy(ctx, spec, nil); err == nil || downloads.Load() != 0 {
+	if _, err := p.Deploy(ctx, slughold.MintForTest(spec.Slug), spec, nil); err == nil || downloads.Load() != 0 {
 		t.Fatalf("checked deploy with an unreadable registry: err = %v, %d downloads; want a refusal before the download", err, downloads.Load())
 	}
 	// A registry that holds only JSON null is just as unreadable.

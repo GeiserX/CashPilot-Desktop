@@ -350,6 +350,7 @@ func TestFetchExtractsTheHelper(t *testing.T) {
 			"services/bandwidth/example.yml": upstreamEntry,
 			"app/procnet.py":                 "print('x')\n",
 			"app/importers/sources.yml":      "tools: {}\n",
+			"scripts/referral_text_lint.py":  "print('lint')\n",
 			"app/main.py":                    "ignored\n",
 		}))
 	}))
@@ -360,7 +361,24 @@ func TestFetchExtractsTheHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(extra["app/procnet.py"]) != "print('x')\n" || string(extra["app/importers/sources.yml"]) != "tools: {}\n" || len(files) != 1 {
+	// Every single vendored file comes out of the tarball: one singles() leaves
+	// out never reaches the default `make catalog-sync` or the drift job.
+	want := map[string]string{
+		"app/procnet.py":                "print('x')\n",
+		"app/importers/sources.yml":     "tools: {}\n",
+		"scripts/referral_text_lint.py": "print('lint')\n",
+	}
+	for _, s := range singles() {
+		if _, ok := want[s.web]; !ok {
+			t.Fatalf("singles() has %s; add it to this tarball", s.web)
+		}
+	}
+	for name, body := range want {
+		if string(extra[name]) != body {
+			t.Errorf("%s: got %q, want %q", name, extra[name], body)
+		}
+	}
+	if len(extra) != len(want) || len(files) != 1 {
 		t.Fatalf("extra=%q files=%v", extra, files)
 	}
 }

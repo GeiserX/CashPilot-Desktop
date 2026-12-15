@@ -425,9 +425,39 @@ func watched(connect func(context.Context) (net.Conn, error)) func(context.Conte
 // connection, which would fail with ErrLost too. An answer whose end is the
 // connection's close, as an HTTP/1.0 proxy sends, ends with that error, not
 // io.EOF: JSON answers decode first, and nothing else is read after them.
-type watchedConn struct{ net.Conn }
+//
+// Read also waits for an in-flight Write to return before handing bytes to
+// net/http's readLoop. On a fast loopback or unix socket under load, the
+// peer's reply can wake readLoop while writeLoop is still returning from
+// Write; if writeLoop misses net/http's 50ms maxWriteWaitBeforeConnReuse
+// before reporting the write, readLoop closes the healthy connection and
+// the next request fails with ErrLost. Session requests must stay small
+// (ping, info, list, inspect, remove): a large body sent to a server that
+// answers early and neither reads it nor closes would hold the answer here
+// until the request's context ends.
+type watchedConn struct {
+	net.Conn
+	mu      sync.Mutex
+	writing int
+	done    chan struct{}
+}
 
 func (c *watchedConn) Write(b []byte) (int, error) {
+	c.mu.Lock()
+	c.writing++
+	if c.done == nil {
+		c.done = make(chan struct{})
+	}
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.writing--
+		if c.writing == 0 {
+			close(c.done)
+			c.done = nil
+		}
+		c.mu.Unlock()
+	}()
 	n, err := c.Conn.Write(b)
 	if err != nil {
 		return n, &lostError{err: err}
@@ -439,6 +469,12 @@ func (c *watchedConn) Read(b []byte) (int, error) {
 	n, err := c.Conn.Read(b)
 	if err != nil && n == 0 {
 		return 0, &lostError{err: err}
+	}
+	c.mu.Lock()
+	done := c.done
+	c.mu.Unlock()
+	if done != nil {
+		<-done
 	}
 	return n, err
 }

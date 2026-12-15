@@ -116,16 +116,17 @@ func (a *App) withSavedSecrets(slug string, values map[string]string, deploy boo
 }
 
 // saveCredentials stores the prepared settings, keeping any legacy seed
-// until its migration to the wallet file has finished.
+// atomically inside the store's write transaction until its migration to the
+// wallet file has finished.
 func (a *App) saveCredentials(slug string, values map[string]string) error {
-	toSave, err := a.services.CredentialsToSave(slug, values)
-	if err != nil {
-		return err
-	}
-	return a.store.SaveCredentials(slug, toSave)
+	toSave, keepKey := a.services.CredentialsToSave(slug, values)
+	return a.store.SaveCredentialsKeeping(slug, toSave, keepKey)
 }
 
 func (a *App) prepareDeployCredentials(slug string, values map[string]string, image *string) (map[string]string, error) {
+	if a.onDeployCredentialRead != nil {
+		a.onDeployCredentialRead()
+	}
 	// Custom services deploy their saved definition without a credential form.
 	var creds map[string]string
 	if !catalog.IsCustomSlug(slug) {
@@ -212,7 +213,5 @@ func (a *App) saveWorkerCredentials(slug string, values map[string]string) error
 		return err
 	}
 	lock.explicitSaves++
-	// Deployed on a worker: added again (store.MarkRemoved).
-	a.services.ClearRemovedMark(slug)
 	return nil
 }

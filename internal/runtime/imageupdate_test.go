@@ -12,6 +12,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // pinned is a catalog earner pinned by digest, as image-pins.yml leaves it.
@@ -60,7 +61,7 @@ func TestCheckImageComparesTheTagWithTheRunningBuild(t *testing.T) {
 	svc := pinned()
 	docker.SetImage(pinnedRef, oldBuild, "sha256:d1")
 	docker.SetImage(tagRef, oldBuild, "sha256:d1")
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatalf("deploy: %v", err)
 	}
 	check, err := p.CheckImage(context.Background(), svc.Slug, svc)
@@ -87,12 +88,12 @@ func TestAnUpdateThatPassesReplacesTheOldContainerAndItsImage(t *testing.T) {
 	docker, p, _ := rollbackDaemon(t)
 	svc := pinned()
 	docker.SetImage(pinnedRef, oldBuild, "")
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatalf("deploy: %v", err)
 	}
 	before, _ := docker.Container(containerName(svc.Slug))
 	docker.SetImage(tagRef, newBuild, "sha256:d2")
-	info, err := p.Deploy(context.Background(), updateSpec(svc, newBuild), nil)
+	info, err := p.Deploy(context.Background(), slughold.MintForTest(updateSpec(svc, newBuild).Slug), updateSpec(svc, newBuild), nil)
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
@@ -120,13 +121,13 @@ func TestAnUpdateThatCrashesIsUndone(t *testing.T) {
 	docker, p, _ := rollbackDaemon(t)
 	svc := pinned()
 	docker.SetImage(pinnedRef, oldBuild, "")
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatalf("deploy: %v", err)
 	}
 	before, _ := docker.Container(containerName(svc.Slug))
 	docker.SetImage(tagRef, newBuild, "")
 	docker.SetCrashing(newBuild, true)
-	_, err := p.Deploy(context.Background(), updateSpec(svc, newBuild), nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(updateSpec(svc, newBuild).Slug), updateSpec(svc, newBuild), nil)
 	var undone *ImageUpdateUndone
 	if !errors.As(err, &undone) {
 		t.Fatalf("a crashing build: err %v; want ImageUpdateUndone", err)
@@ -151,7 +152,7 @@ func TestAnUnhealthyUpdateIsUndone(t *testing.T) {
 	docker, p, _ := rollbackDaemon(t)
 	svc := pinned()
 	docker.SetImage(pinnedRef, oldBuild, "")
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatalf("deploy: %v", err)
 	}
 	docker.SetImage(tagRef, newBuild, "")
@@ -160,7 +161,7 @@ func TestAnUnhealthyUpdateIsUndone(t *testing.T) {
 	docker.BeforeCall("POST /containers/"+name+"/start", func() {
 		docker.BeforeCall("GET /containers/"+name+"/json", func() { docker.SetHealth(name, "unhealthy") })
 	})
-	_, err := p.Deploy(context.Background(), updateSpec(svc, newBuild), nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(updateSpec(svc, newBuild).Slug), updateSpec(svc, newBuild), nil)
 	var undone *ImageUpdateUndone
 	if !errors.As(err, &undone) || !strings.Contains(err.Error(), "unhealthy") {
 		t.Fatalf("an unhealthy build: %v", err)
@@ -172,12 +173,12 @@ func TestATagThatMovedAfterTheCheckIsRefused(t *testing.T) {
 	docker, p, _ := rollbackDaemon(t)
 	svc := pinned()
 	docker.SetImage(pinnedRef, oldBuild, "")
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatalf("deploy: %v", err)
 	}
 	before, _ := docker.Container(containerName(svc.Slug))
 	docker.SetImage(tagRef, newBuild, "")
-	_, err := p.Deploy(context.Background(), updateSpec(svc, "sha256:"+strings.Repeat("9", 64)), nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(updateSpec(svc, "sha256:"+strings.Repeat("9", 64)).Slug), updateSpec(svc, "sha256:"+strings.Repeat("9", 64)), nil)
 	if err == nil || !strings.Contains(err.Error(), "moved to another build") {
 		t.Fatalf("a moved tag: %v", err)
 	}
@@ -194,7 +195,7 @@ func TestATagThatMovedAfterTheCheckIsRefused(t *testing.T) {
 func TestACustomImagePinnedByDigestAloneIsNotFollowed(t *testing.T) {
 	_, p, _ := rollbackDaemon(t)
 	svc := catalog.Service{Name: "Mine", Slug: "custom-mine", Custom: true, Docker: catalog.DockerConfig{Image: "example/mine@sha256:" + strings.Repeat("c", 64)}}
-	_, err := p.Deploy(context.Background(), updateSpec(svc, ""), nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(updateSpec(svc, "").Slug), updateSpec(svc, ""), nil)
 	if err == nil || !strings.Contains(err.Error(), "no tag to follow") {
 		t.Fatalf("a digest-only custom image: %v", err)
 	}
@@ -207,7 +208,7 @@ func TestAnUpdateDockerCannotDescribeAtTheEndIsUndone(t *testing.T) {
 	docker, p, _ := rollbackDaemon(t)
 	svc := pinned()
 	docker.SetImage(pinnedRef, oldBuild, "")
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatalf("deploy: %v", err)
 	}
 	before, _ := docker.Container(containerName(svc.Slug))
@@ -221,7 +222,7 @@ func TestAnUpdateDockerCannotDescribeAtTheEndIsUndone(t *testing.T) {
 			}
 		})
 	})
-	_, err := p.Deploy(context.Background(), updateSpec(svc, newBuild), nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(updateSpec(svc, newBuild).Slug), updateSpec(svc, newBuild), nil)
 	docker.ClearFailures()
 	var undone *ImageUpdateUndone
 	if !errors.As(err, &undone) || !strings.Contains(err.Error(), "did not describe") {
@@ -245,7 +246,7 @@ func deployPinned(t *testing.T, svc catalog.Service) (*harness.Docker, *DockerPr
 	t.Helper()
 	docker, p, _ := rollbackDaemon(t)
 	docker.SetImage(pinnedRef, oldBuild, "")
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatalf("deploy: %v", err)
 	}
 	before, _ := docker.Container(containerName(svc.Slug))
@@ -278,7 +279,7 @@ func TestOnlyALookThatStartsAfterThePeriodPassesIt(t *testing.T) {
 			})
 		})
 	})
-	_, err := p.Deploy(context.Background(), updateSpec(svc, newBuild), nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(updateSpec(svc, newBuild).Slug), updateSpec(svc, newBuild), nil)
 	var undone *ImageUpdateUndone
 	if !errors.As(err, &undone) || !second.Load() || !strings.Contains(err.Error(), "stopped") {
 		t.Fatalf("a stop seen only after a late look: %v (second look %v); want the stop, undone", err, second.Load())
@@ -295,7 +296,7 @@ func TestAFailureLineAnywhereInTheLogCounts(t *testing.T) {
 	svc := withSignal("")
 	docker, p, _ := deployPinned(t, svc)
 	docker.SetLogs(strings.Repeat("an ordinary line of a busy earner\n", 60000) + "update server cannot be reached\n")
-	_, err := p.Deploy(context.Background(), updateSpec(svc, newBuild), nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(updateSpec(svc, newBuild).Slug), updateSpec(svc, newBuild), nil)
 	var undone *ImageUpdateUndone
 	if !errors.As(err, &undone) || !strings.Contains(err.Error(), "It cannot start") {
 		t.Fatalf("a failure line past the first megabyte: %v", err)
@@ -311,7 +312,7 @@ func TestALogLineIsJudgedWholeAndOneTooLongFailsTheCheck(t *testing.T) {
 	spanning.Docker.HealthSignals[0].Pattern = "ping satellite.*failed to dial"
 	docker, p, _ := deployPinned(t, spanning)
 	docker.SetLogs("ping satellite " + strings.Repeat("x", 200<<10) + " failed to dial storage node\n")
-	_, err := p.Deploy(context.Background(), updateSpec(spanning, newBuild), nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(updateSpec(spanning, newBuild).Slug), updateSpec(spanning, newBuild), nil)
 	var undone *ImageUpdateUndone
 	if !errors.As(err, &undone) || !strings.Contains(err.Error(), "It cannot start") {
 		t.Fatalf("a signal spread over a 200 KB line: %v; want undone by the signal", err)
@@ -319,14 +320,14 @@ func TestALogLineIsJudgedWholeAndOneTooLongFailsTheCheck(t *testing.T) {
 	svc := withSignal("")
 	docker, p, _ = deployPinned(t, svc)
 	docker.SetLogs(strings.Repeat("x", settleLineBytes+1) + "\nall good\n")
-	_, err = p.Deploy(context.Background(), updateSpec(svc, newBuild), nil)
+	_, err = p.Deploy(context.Background(), slughold.MintForTest(updateSpec(svc, newBuild).Slug), updateSpec(svc, newBuild), nil)
 	if !errors.As(err, &undone) || !strings.Contains(err.Error(), "did not describe") {
 		t.Fatalf("a line too long to judge: %v; want undone as unreadable", err)
 	}
 	// The control: the same log with its long line under the cap passes.
 	docker, p, _ = deployPinned(t, svc)
 	docker.SetLogs(strings.Repeat("x", settleLineBytes-1) + "\nall good\n")
-	if _, err := p.Deploy(context.Background(), updateSpec(svc, newBuild), nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(updateSpec(svc, newBuild).Slug), updateSpec(svc, newBuild), nil); err != nil {
 		t.Fatalf("a long line under the cap: %v", err)
 	}
 }
@@ -340,13 +341,13 @@ func TestAnUnlessLineAnywhereInTheLogCancelsTheSignal(t *testing.T) {
 	docker, p, _ := deployPinned(t, failing)
 	docker.SetLogs(log)
 	var undone *ImageUpdateUndone
-	if _, err := p.Deploy(context.Background(), updateSpec(failing, newBuild), nil); !errors.As(err, &undone) {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(updateSpec(failing, newBuild).Slug), updateSpec(failing, newBuild), nil); !errors.As(err, &undone) {
 		t.Fatalf("the same log with no unless line: %v; want undone", err)
 	}
 	svc := withSignal("connected to server")
 	docker, p, _ = deployPinned(t, svc)
 	docker.SetLogs(log)
-	if _, err := p.Deploy(context.Background(), updateSpec(svc, newBuild), nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(updateSpec(svc, newBuild).Slug), updateSpec(svc, newBuild), nil); err != nil {
 		t.Fatalf("a signal its unless line cancels: %v", err)
 	}
 }
@@ -367,7 +368,7 @@ func TestAnUnlessLineWrittenLateInThePeriodStillCounts(t *testing.T) {
 			})
 		})
 	})
-	if _, err := p.Deploy(context.Background(), updateSpec(svc, newBuild), nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(updateSpec(svc, newBuild).Slug), updateSpec(svc, newBuild), nil); err != nil {
 		t.Fatalf("a failure line cancelled later in the period: %v", err)
 	}
 }
@@ -378,7 +379,7 @@ func TestALogThatCannotBeReadIsUndone(t *testing.T) {
 	svc := withSignal("")
 	docker, p, before := deployPinned(t, svc)
 	docker.FailLogs(true)
-	_, err := p.Deploy(context.Background(), updateSpec(svc, newBuild), nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(updateSpec(svc, newBuild).Slug), updateSpec(svc, newBuild), nil)
 	docker.FailLogs(false)
 	var undone *ImageUpdateUndone
 	if !errors.As(err, &undone) || !strings.Contains(err.Error(), "did not describe") {
@@ -401,7 +402,7 @@ func TestATagMovedBeforeTheCreateIsUndoneAndNotHeld(t *testing.T) {
 			docker.SetImage(tagRef, "sha256:"+strings.Repeat("3", 64), "")
 		}
 	})
-	_, err := p.Deploy(context.Background(), updateSpec(svc, newBuild), nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(updateSpec(svc, newBuild).Slug), updateSpec(svc, newBuild), nil)
 	if err == nil || !strings.Contains(err.Error(), "while the update created its container") {
 		t.Fatalf("a tag moved before the create: %v", err)
 	}
@@ -473,7 +474,7 @@ func TestALookDockerNeverAnswersStillEndsThePeriod(t *testing.T) {
 		docker.BeforeCall("GET /containers/"+name+"/json", stall)
 	})
 	began := time.Now()
-	_, err := p.Deploy(context.Background(), updateSpec(svc, newBuild), nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(updateSpec(svc, newBuild).Slug), updateSpec(svc, newBuild), nil)
 	if took := time.Since(began); took > 3*time.Second {
 		t.Fatalf("a stalled look held the update for %s", took)
 	}
@@ -503,7 +504,7 @@ func TestAnOldImageDeleteDockerNeverAnswersIsBounded(t *testing.T) {
 	docker, p, _ := deployPinned(t, svc)
 	docker.BeforeCall("DELETE /images/"+oldBuild, func() { time.Sleep(3 * time.Second) })
 	began := time.Now()
-	info, err := p.Deploy(context.Background(), updateSpec(svc, newBuild), nil)
+	info, err := p.Deploy(context.Background(), slughold.MintForTest(updateSpec(svc, newBuild).Slug), updateSpec(svc, newBuild), nil)
 	if took := time.Since(began); took > 2500*time.Millisecond {
 		t.Fatalf("a stalled image delete held the update for %s", took)
 	}
@@ -520,7 +521,7 @@ func TestAnUpdateOfACopyThatStoppedAfterTheCheckIsRefused(t *testing.T) {
 	docker, p, before := deployPinned(t, svc)
 	name := containerName(svc.Slug)
 	docker.SetState(name, "exited")
-	_, err := p.Deploy(context.Background(), updateSpec(svc, newBuild), nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(updateSpec(svc, newBuild).Slug), updateSpec(svc, newBuild), nil)
 	if err == nil || !strings.Contains(err.Error(), "not running") {
 		t.Fatalf("an update of a stopped copy: %v", err)
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/moby/moby/client"
 )
 
@@ -101,7 +102,7 @@ func TestEarnerSecretsLive(t *testing.T) {
 	t.Cleanup(func() { remove(name) })
 	deploy := func() {
 		t.Helper()
-		if _, err := p.Deploy(ctx, DeploySpec{Slug: slug, Service: svc, Env: map[string]string{"LIVE_PASSWORD": password}}, func(m string) { t.Log(m) }); err != nil {
+		if _, err := p.Deploy(ctx, slughold.MintForTest(slug), DeploySpec{Slug: slug, Service: svc, Env: map[string]string{"LIVE_PASSWORD": password}}, func(m string) { t.Log(m) }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -140,7 +141,7 @@ func TestEarnerSecretsLive(t *testing.T) {
 		Command:     "-h ${HONEYGAIN_PASSWORD}",
 		Env:         []catalog.EnvVar{{Key: "HONEYGAIN_PASSWORD", Secret: true}},
 	}}
-	if _, err := p.Deploy(ctx, DeploySpec{Slug: hgSlug, Service: hg, Env: map[string]string{"HONEYGAIN_PASSWORD": password}}, func(m string) { t.Log(m) }); err != nil {
+	if _, err := p.Deploy(ctx, slughold.MintForTest(hgSlug), DeploySpec{Slug: hgSlug, Service: hg, Env: map[string]string{"HONEYGAIN_PASSWORD": password}}, func(m string) { t.Log(m) }); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(hgName, "Usage of ./honeygain", 1)

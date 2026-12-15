@@ -791,9 +791,7 @@ func (a *App) handleWorkerAction(w http.ResponseWriter, r *http.Request) {
 	case action == "start":
 		err = a.services.StartCopy(ctx, slug, n)
 	default:
-		if err = a.services.StopCopy(ctx, slug, n); err == nil {
-			err = a.services.StartCopy(ctx, slug, n)
-		}
+		err = a.services.RestartCopy(ctx, slug, n)
 	}
 	if err != nil {
 		status, body := a.actionRefusal(ctx, slug, n, err)

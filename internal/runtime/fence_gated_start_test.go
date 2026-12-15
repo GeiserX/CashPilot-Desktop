@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // gatedDaemon is the fake daemon with Mysterium deployed behind the fence and
@@ -21,7 +22,7 @@ func gatedDaemon(t *testing.T, stoppedFile string) (*harness.Docker, *DockerProv
 	t.Setenv("DOCKER_CERT_PATH", "")
 	t.Setenv("DOCKER_API_VERSION", "")
 	p := gatedProvider(stoppedFile)
-	if _, err := p.Deploy(context.Background(), DeploySpec{Slug: "mysterium", Service: mysteriumShaped()}, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest("mysterium"), DeploySpec{Slug: "mysterium", Service: mysteriumShaped()}, nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	return docker, p
@@ -121,7 +122,7 @@ func TestAFailedFenceStartsNothing(t *testing.T) {
 func TestAStopFromTheUserStaysAStop(t *testing.T) {
 	record := filepath.Join(t.TempDir(), "stopped")
 	docker, p := gatedDaemon(t, record)
-	if err := p.Stop(context.Background(), "mysterium", 5); err != nil {
+	if err := p.Stop(context.Background(), slughold.MintForTest("mysterium"), "mysterium", 5); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
 	p.ReconcileFence(context.Background())
@@ -134,7 +135,7 @@ func TestAStopFromTheUserStaysAStop(t *testing.T) {
 		t.Fatalf("a node the user stopped is named waiting: %v", w)
 	}
 
-	if err := p.Start(context.Background(), "mysterium"); err != nil {
+	if err := p.Start(context.Background(), slughold.MintForTest("mysterium"), "mysterium"); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 	docker.SetState("cashpilot-mysterium", "exited") // a crash
@@ -148,7 +149,7 @@ func TestAStopFromTheUserStaysAStop(t *testing.T) {
 // next check would start it again.
 func TestAStopThatCannotBeRecordedIsRefused(t *testing.T) {
 	docker, p := gatedDaemon(t, filepath.Join(t.TempDir(), "missing-dir", "stopped"))
-	err := p.Stop(context.Background(), "mysterium", 5)
+	err := p.Stop(context.Background(), slughold.MintForTest("mysterium"), "mysterium", 5)
 	if err == nil || !strings.Contains(err.Error(), "could not be recorded") {
 		t.Fatalf("Stop = %v, want a refusal", err)
 	}
@@ -164,7 +165,7 @@ func TestAFailedStopLeavesNoStopRecord(t *testing.T) {
 	record := filepath.Join(t.TempDir(), "stopped")
 	docker, p := gatedDaemon(t, record)
 	docker.FailStop("cashpilot-mysterium")
-	if err := p.Stop(context.Background(), "mysterium", 5); err == nil {
+	if err := p.Stop(context.Background(), slughold.MintForTest("mysterium"), "mysterium", 5); err == nil {
 		t.Fatal("Stop = nil, want the daemon's failure")
 	}
 	docker.SetState("cashpilot-mysterium", "exited") // a crash
@@ -176,7 +177,7 @@ func TestAFailedStopLeavesNoStopRecord(t *testing.T) {
 	if err := p.fence.markStopped("cashpilot-mysterium", true); err != nil { // an earlier stop
 		t.Fatalf("markStopped: %v", err)
 	}
-	_ = p.Stop(context.Background(), "mysterium", 5)
+	_ = p.Stop(context.Background(), slughold.MintForTest("mysterium"), "mysterium", 5)
 	if stopped, _ := p.fence.userStopped(); !stopped["cashpilot-mysterium"] {
 		t.Fatal("a failed second Stop cleared the record of the earlier stop")
 	}
@@ -247,7 +248,7 @@ func TestAnUpgradedNodeLosesItsRestartPolicy(t *testing.T) {
 		if c, _ := docker.Container("cashpilot-mysterium"); c.RestartPolicy != "no" || c.State != "exited" {
 			t.Fatalf("policy %q, state %q: want no and still stopped", c.RestartPolicy, c.State)
 		}
-		if err := p.Start(context.Background(), "mysterium"); err != nil {
+		if err := p.Start(context.Background(), slughold.MintForTest("mysterium"), "mysterium"); err != nil {
 			t.Fatalf("Start: %v", err)
 		}
 		if got := nodeState(docker); got != "running" {
@@ -376,7 +377,7 @@ func TestAUserStartLiftsTheRefusedStartHold(t *testing.T) {
 	docker.FailStart("cashpilot-mysterium", true)
 	p.ReconcileFence(context.Background())
 	docker.FailStart("cashpilot-mysterium", false)
-	if err := p.Start(context.Background(), "mysterium"); err != nil {
+	if err := p.Start(context.Background(), slughold.MintForTest("mysterium"), "mysterium"); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 	docker.SetState("cashpilot-mysterium", "exited")

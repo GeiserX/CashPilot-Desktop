@@ -694,3 +694,22 @@ func TestDecideRefusals(t *testing.T) {
 		t.Fatalf("snooze a week: %+v, %v", ch, err)
 	}
 }
+
+// A referral provider with no dashboard gets no reminder link: its website is no
+// account page, and before use the only link to it is the referral signup.
+func TestDefaultURLOfAReferralProviderWithoutADashboardIsEmpty(t *testing.T) {
+	referral := catalog.Service{Slug: "r", Website: "https://r.example"}
+	referral.Referral.Code = "CODE"
+	referral.Referral.SignupURL = "https://r.example/ref/CODE"
+	if got := defaultURL(referral); got != "" {
+		t.Fatalf("referral provider, no dashboard: want no link, got %q", got)
+	}
+	referral.Cashout.DashboardURL = "https://r.example/dashboard"
+	if got := defaultURL(referral); got != "https://r.example/dashboard" {
+		t.Fatalf("with a dashboard: got %q", got)
+	}
+	plain := catalog.Service{Slug: "p", Website: "https://p.example"}
+	if got := defaultURL(plain); got != "https://p.example" {
+		t.Fatalf("no referral link: the website stays, got %q", got)
+	}
+}

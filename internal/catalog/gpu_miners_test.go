@@ -18,17 +18,17 @@ import (
 // and Quai on Kryptex Pool. #1163 changed only their rating blocks, not what they
 // run. #1294 changed only rating evidence sources on the six Kryptex files: a source
 // that was a Kryptex pool page, where a visitor could sign up without the referral,
-// is now another reference page or left out. If a web entry changes, vendor it with
-// catalogsync, check the tests below still describe it, and update its sum in the
-// same PR.
+// is now another reference page or left out. #1321 updated a rating source on
+// kryptex-quantus. If a web entry changes, vendor it with catalogsync, check the
+// tests below still describe it, and update its sum in the same PR.
 var gpuMinerWebSHA256 = map[string]string{
 	"srbminer-multi":    "01f077cee4391d7da51c6d9dfccc58a024d142aefbf26f454070f13a28694936",
 	"kryptex-pearl":     "c5e9b77dad20ad5947c294e3416bace642965cbea884a87fb48266aa91cac251",
-	"kryptex-quantus":   "fb1674c54157ac34049e908f1abfed6da3f7ac30d7118ab0e6ada5b79191810c",
+	"kryptex-quantus":   "e740f957faf5d479dab8621b5632cfe30155943e128f3ffd8159234d5c5a50e2",
 	"kryptex-ravencoin": "2821a291ddaea60304a7d77d77a73a340d4c26efbae5225a2a42e8d39aab88e3",
 	"kryptex-ergo":      "fa67b578efd88ad7ff5bd10c1e0be8cb2ef97a510bc20a88e903d0df85fa0d85",
 	"kryptex-xelis":     "87d7ef03eae793782b568b3b8ab520bca34e03120c38135734880f6694b9117c",
-	"kryptex-quai":      "ecb953fb5c0ac1d9cc5820cc0ad263a412fc5bc2e38a1f10a74d56654aff074e",
+	"kryptex-quai":      "991a9f13e3c33edf5c4c9123402f6c443d987c7061c36548b5073ddd8aff3031",
 }
 
 func TestGPUMinersAreTheWebFiles(t *testing.T) {

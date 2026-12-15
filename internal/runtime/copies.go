@@ -15,6 +15,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
@@ -34,14 +35,14 @@ const LabelInstance = "cashpilot.instance"
 type CopyProvider interface {
 	// Copies lists the copy numbers above 1 that exist for slug, in order.
 	Copies(ctx context.Context, slug string) ([]int, error)
-	StopCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int) error
-	StartCopy(ctx context.Context, slug string, n int) error
+	StopCopy(ctx context.Context, h slughold.HeldSlug, slug string, n, stopTimeoutSeconds int) error
+	StartCopy(ctx context.Context, h slughold.HeldSlug, slug string, n int) error
 	LogsCopy(ctx context.Context, slug string, n, lines int) (string, error)
 	// RemoveCopy removes copy n and, of the volumes, only those named in volumes that
 	// copy n itself mounts: a volume_per_copy entry's own <name>-n
 	// (catalog.OwnCopyVolumes). Copies of other entries have no volumes, and nil
 	// keeps every volume.
-	RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int, volumes []string) error
+	RemoveCopy(ctx context.Context, h slughold.HeldSlug, slug string, n, stopTimeoutSeconds int, volumes []string) error
 }
 
 // copyName is the container name of copy n of slug: the first copy's name for n <= 1.
@@ -137,7 +138,10 @@ func copiesWith(ctx context.Context, cli *client.Client, slug string) ([]int, er
 	return copies, nil
 }
 
-func (p *DockerProvider) StopCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int) error {
+func (p *DockerProvider) StopCopy(ctx context.Context, h slughold.HeldSlug, slug string, n, stopTimeoutSeconds int) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	cli, err := dockerClient()
 	if err != nil {
 		return err
@@ -152,7 +156,10 @@ func (p *DockerProvider) StopCopy(ctx context.Context, slug string, n, stopTimeo
 	return err
 }
 
-func (p *DockerProvider) StartCopy(ctx context.Context, slug string, n int) error {
+func (p *DockerProvider) StartCopy(ctx context.Context, h slughold.HeldSlug, slug string, n int) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	cli, err := dockerClient()
 	if err != nil {
 		return err
@@ -198,7 +205,10 @@ func (p *DockerProvider) LogsCopy(ctx context.Context, slug string, n, lines int
 
 // RestartCopy restarts copy n of slug in place, as Restart does the first copy, for
 // a health signal a restart clears.
-func (p *DockerProvider) RestartCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int) error {
+func (p *DockerProvider) RestartCopy(ctx context.Context, h slughold.HeldSlug, slug string, n, stopTimeoutSeconds int) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	cli, err := dockerClient()
 	if err != nil {
 		return err
@@ -229,7 +239,10 @@ func (p *DockerProvider) CopyLogsMatching(ctx context.Context, slug string, n in
 	return logsMatching(ctx, name, since, match, lines)
 }
 
-func (p *DockerProvider) RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int, volumes []string) error {
+func (p *DockerProvider) RemoveCopy(ctx context.Context, h slughold.HeldSlug, slug string, n, stopTimeoutSeconds int, volumes []string) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	cli, err := dockerClient()
 	if err != nil {
 		return err

@@ -25,6 +25,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/dockerhost"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/api/types/container"
@@ -42,19 +43,19 @@ const (
 
 type Provider interface {
 	Status(ctx context.Context) Status
-	Deploy(ctx context.Context, spec DeploySpec, progress func(string)) (ContainerInfo, error)
-	Start(ctx context.Context, slug string) error
+	Deploy(ctx context.Context, h slughold.HeldSlug, spec DeploySpec, progress func(string)) (ContainerInfo, error)
+	Start(ctx context.Context, h slughold.HeldSlug, slug string) error
 	// Stop and Restart take the grace period the service's catalog entry asks for,
 	// in seconds. 0 means the caller had no entry to read (a service the catalog has
 	// dropped), and the provider falls back to what the running unit itself says.
 	// The value has to be passed in because only the caller holds the catalog, and
 	// reading it off the container instead would pin every service already deployed
 	// to the number its entry carried on the day it was created.
-	Stop(ctx context.Context, slug string, stopTimeoutSeconds int) error
-	Restart(ctx context.Context, slug string, stopTimeoutSeconds int) error
+	Stop(ctx context.Context, h slughold.HeldSlug, slug string, stopTimeoutSeconds int) error
+	Restart(ctx context.Context, h slughold.HeldSlug, slug string, stopTimeoutSeconds int) error
 	// Remove removes the running unit. It destroys stored data only when
 	// RemoveOptions says so; see RemoveOptions for why the default is to keep it.
-	Remove(ctx context.Context, slug string, opts RemoveOptions) error
+	Remove(ctx context.Context, h slughold.HeldSlug, slug string, opts RemoveOptions) error
 	// PlanRemoval reports what removing this service would delete, so the question
 	// put to the user names the actual data. critical maps container paths the
 	// catalog marks unrecoverable to what is lost; nil means no catalog entry could
@@ -315,7 +316,10 @@ func (p *DockerProvider) Status(ctx context.Context) Status {
 	}
 }
 
-func (p *DockerProvider) Deploy(ctx context.Context, spec DeploySpec, progress func(string)) (_ ContainerInfo, retErr error) {
+func (p *DockerProvider) Deploy(ctx context.Context, h slughold.HeldSlug, spec DeploySpec, progress func(string)) (_ ContainerInfo, retErr error) {
+	if err := slughold.Verify(h, spec.Slug); err != nil {
+		return ContainerInfo{}, err
+	}
 	cli, err := dockerClient()
 	if err != nil {
 		return ContainerInfo{}, err
@@ -452,7 +456,9 @@ func (p *DockerProvider) Deploy(ctx context.Context, spec DeploySpec, progress f
 	if svc.Docker.FenceGated {
 		// From the fence check to the start: a reconcile that turns isolation off
 		// in between would reduce the fence under a node about to start.
-		p.fence.reconcileMu.Lock()
+		if err := p.fence.reconcileMu.LockCtx(ctx); err != nil {
+			return ContainerInfo{}, err
+		}
 		defer p.fence.reconcileMu.Unlock()
 	}
 	fenced := ""
@@ -466,7 +472,12 @@ func (p *DockerProvider) Deploy(ctx context.Context, spec DeploySpec, progress f
 	if problem := fenceGateProblem(svc, hostConfig, fenced, facts.OSType, p.fence.Status().Mode); problem != "" {
 		return ContainerInfo{}, errors.New(problem)
 	}
-	defer p.fence.refreshOutside(context.Background(), cli)
+	defer func() {
+		// Its bound starts when the deploy ends, not when it starts.
+		ctx, cancel := detachedCleanup(heldChangeBound)
+		defer cancel()
+		p.fence.refreshOutside(ctx, cli)
+	}()
 
 	// From here to the end no other deploy of this name, and no recovery, runs:
 	// either would take this deploy's replacement for a leftover. After the
@@ -573,7 +584,9 @@ func (p *DockerProvider) Deploy(ctx context.Context, spec DeploySpec, progress f
 		}
 		if _, err := cli.ContainerStop(ctx, live.Container.ID, client.ContainerStopOptions{Timeout: &stopTimeout}); err != nil {
 			// A fresh context: a cancelled deploy's stop may still have happened.
-			still, ierr := cli.ContainerInspect(context.Background(), live.Container.ID, client.ContainerInspectOptions{})
+			inspectCtx, cancel := detachedCleanup(cleanupSlack)
+			still, ierr := cli.ContainerInspect(inspectCtx, live.Container.ID, client.ContainerInspectOptions{})
+			cancel()
 			// The daemon goes on with a stop the client gave up on, for up to the grace
 			// period: wait for it, so the node is not left stopped behind our back.
 			if ierr == nil && ctx.Err() != nil && runsOrRestarts(still.Container) {
@@ -614,7 +627,9 @@ func (p *DockerProvider) Deploy(ctx context.Context, spec DeploySpec, progress f
 		if createdID != "" {
 			// Best-effort, so a failed deploy does not orphan a managed container in
 			// "created" state. A fresh context, so a cancelled deploy still cleans up.
-			_, rmErr := cli.ContainerRemove(context.Background(), createdID, client.ContainerRemoveOptions{Force: true})
+			rmCtx, cancel := detachedCleanup(cleanupSlack)
+			_, rmErr := cli.ContainerRemove(rmCtx, createdID, client.ContainerRemoveOptions{Force: true})
+			cancel()
 			if rmErr != nil && !cerrdefs.IsNotFound(rmErr) && setAside {
 				return refusedReplacement{err: err, restored: i18n.T("go.runtime.deploy.previousKept", "aside", aside, "name", name, "error", rmErr)}
 			}
@@ -644,7 +659,10 @@ func (p *DockerProvider) Deploy(ctx context.Context, spec DeploySpec, progress f
 		// arrived). One of ours under the name that does not run is that one.
 		madeID := ""
 		if setAside {
-			if made, ierr := cli.ContainerInspect(context.Background(), name, client.ContainerInspectOptions{}); ierr == nil &&
+			inspectCtx, cancel := detachedCleanup(cleanupSlack)
+			made, ierr := cli.ContainerInspect(inspectCtx, name, client.ContainerInspectOptions{})
+			cancel()
+			if ierr == nil &&
 				made.Container.ID != live.Container.ID && made.Container.Config != nil && made.Container.State != nil &&
 				!made.Container.State.Running && !made.Container.State.Restarting &&
 				made.Container.Config.Labels[LabelService] == config.Labels[LabelService] &&
@@ -691,7 +709,9 @@ func (p *DockerProvider) Deploy(ctx context.Context, spec DeploySpec, progress f
 		// old one back), it stays, so the next app start undoes the update. One that
 		// cannot be taken away only makes the next start undo an update that passed.
 		defer func() {
-			left, err := cli.ContainerInspect(context.Background(), aside, client.ContainerInspectOptions{})
+			inspectCtx, cancel := detachedCleanup(cleanupSlack)
+			left, err := cli.ContainerInspect(inspectCtx, aside, client.ContainerInspectOptions{})
+			cancel()
 			if (err == nil && left.Container.ID == live.Container.ID) || (err != nil && !cerrdefs.IsNotFound(err)) {
 				return
 			}
@@ -721,7 +741,10 @@ func (p *DockerProvider) Deploy(ctx context.Context, spec DeploySpec, progress f
 		// custom service's anonymous ones (an image's VOLUME with no data path) go,
 		// since the replacement has fresh ones. One that cannot be removed only
 		// stays as a leftover: the next deploy or app start removes it.
-		if _, err := cli.ContainerRemove(context.Background(), live.Container.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: custom}); err != nil && !cerrdefs.IsNotFound(err) && progress != nil {
+		rmCtx, cancel := detachedCleanup(cleanupSlack)
+		_, err := cli.ContainerRemove(rmCtx, live.Container.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: custom})
+		cancel()
+		if err != nil && !cerrdefs.IsNotFound(err) && progress != nil {
 			progress(i18n.T("go.runtime.deploy.removeAsideFailed", "aside", aside, "error", err))
 		}
 		// After an update that passed its check, the old build goes too, unless
@@ -768,7 +791,10 @@ func (p *DockerProvider) settleWallet(ctx context.Context, cli *client.Client, s
 	return prepareWallet(ctx, cli, spec.Service, image, name, mounts, spec.Wallet, seedEnvValue(liveEnv, item.Key), progress)
 }
 
-func (p *DockerProvider) Stop(ctx context.Context, slug string, stopTimeoutSeconds int) error {
+func (p *DockerProvider) Stop(ctx context.Context, h slughold.HeldSlug, slug string, stopTimeoutSeconds int) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	cli, err := dockerClient()
 	if err != nil {
 		return err
@@ -791,7 +817,9 @@ func (p *DockerProvider) Stop(ctx context.Context, slug string, stopTimeoutSecon
 		// CashPilot starts a fence-gated node itself, so the stop is recorded first or
 		// the next check would start it again. Under the reconcile lock, so a check
 		// that has already decided to start it cannot do so after this stop.
-		p.fence.reconcileMu.Lock()
+		if err := p.fence.reconcileMu.LockCtx(ctx); err != nil {
+			return err
+		}
 		defer p.fence.reconcileMu.Unlock()
 		before, _ := p.fence.userStopped()
 		if err := p.fence.markStopped(name, true); err != nil && gated {
@@ -808,7 +836,10 @@ func (p *DockerProvider) Stop(ctx context.Context, slug string, stopTimeoutSecon
 	return err
 }
 
-func (p *DockerProvider) Start(ctx context.Context, slug string) error {
+func (p *DockerProvider) Start(ctx context.Context, h slughold.HeldSlug, slug string) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	cli, err := dockerClient()
 	if err != nil {
 		return err
@@ -837,7 +868,9 @@ func (p *DockerProvider) startGuarded(ctx context.Context, cli *client.Client, n
 	if got.Container.Config == nil || !p.fence.isGated(got.Container.Config.Labels) {
 		return start()
 	}
-	p.fence.reconcileMu.Lock()
+	if err := p.fence.reconcileMu.LockCtx(ctx); err != nil {
+		return err
+	}
 	defer p.fence.reconcileMu.Unlock()
 	if err := p.gatedStartProblem(ctx, cli, name); err != nil {
 		return err
@@ -907,7 +940,10 @@ func onlyOnFence(c container.InspectResponse) string {
 	return ""
 }
 
-func (p *DockerProvider) Restart(ctx context.Context, slug string, stopTimeoutSeconds int) error {
+func (p *DockerProvider) Restart(ctx context.Context, h slughold.HeldSlug, slug string, stopTimeoutSeconds int) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	cli, err := dockerClient()
 	if err != nil {
 		return err
@@ -931,7 +967,9 @@ func runsOrRestarts(c container.InspectResponse) bool {
 func waitStopped(cli *client.Client, id string, limit time.Duration) (client.ContainerInspectResult, error) {
 	deadline := time.Now().Add(limit)
 	for {
-		now, err := cli.ContainerInspect(context.Background(), id, client.ContainerInspectOptions{})
+		inspectCtx, cancel := detachedCleanup(cleanupSlack)
+		now, err := cli.ContainerInspect(inspectCtx, id, client.ContainerInspectOptions{})
+		cancel()
 		if err != nil || !runsOrRestarts(now.Container) || time.Now().After(deadline) {
 			return now, err
 		}
@@ -965,7 +1003,10 @@ func (p *DockerProvider) PlanRemoval(ctx context.Context, slug string, critical 
 // Remove removes the service's container. The data it kept survives unless opts asks
 // for it to go, and the volumes the catalog marks unrecoverable need the separate yes
 // in opts.AllowCritical on top of that — see RemoveOptions.
-func (p *DockerProvider) Remove(ctx context.Context, slug string, opts RemoveOptions) error {
+func (p *DockerProvider) Remove(ctx context.Context, h slughold.HeldSlug, slug string, opts RemoveOptions) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	cli, err := dockerClient()
 	if err != nil {
 		return err

@@ -37,27 +37,20 @@ func (m *Manager) HasSeedFile(slug string) bool {
 	return ok && seedKey(svc) != ""
 }
 
-// CredentialsToSave is values as the store may keep them for slug: without a typed
-// wallet seed, which is never stored, and with one stored before the seed file
-// existed, which stays until a deploy has moved it (see forgetStoredSeed).
-func (m *Manager) CredentialsToSave(slug string, values map[string]string) (map[string]string, error) {
+// CredentialsToSave strips any typed wallet seed from values and returns the
+// legacy seed key (or "" when the service has no seed file) for the store to
+// carry over atomically inside its write transaction until forgetStoredSeed
+// removes it.
+func (m *Manager) CredentialsToSave(slug string, values map[string]string) (map[string]string, string) {
 	svc, ok := m.catalog.Get(slug)
 	if !ok {
-		return values, nil
+		return values, ""
 	}
 	key := seedKey(svc)
 	if key == "" {
-		return values, nil
+		return values, ""
 	}
-	out := copyMap(runtime.StripSeedVars(svc, values))
-	stored, err := m.store.GetCredentials(slug)
-	if err != nil {
-		return nil, err
-	}
-	if legacy := stored[key]; legacy != "" {
-		out[key] = legacy
-	}
-	return out, nil
+	return copyMap(runtime.StripSeedVars(svc, values)), key
 }
 
 func copyMap(in map[string]string) map[string]string {

@@ -5,32 +5,32 @@
 // real button; the check passes a plain object and a fake timer.
 
 import { t } from "./i18n.js"; // .js so the emitted ESM resolves in Node
+import { clickedWith } from "./open_links.js";
 
 /**
- * Wire every [data-copy-text] button inside scope to copy its value, once per
- * button, so a second call on the same page adds no second listener. Used by the
- * referral code a user types by hand (details.ts referralNote).
+ * Copy the value of every [data-copy-text] button clicked inside root, with one
+ * click listener on root, once per root (main.ts wires the document at start). A
+ * button a partial redraw draws needs no wiring of its own (open_links.ts). Used
+ * by the referral code a user types by hand (details.ts referralNote).
  */
 const wiredCopy = new WeakSet<object>();
 
-type CopyButton = Pick<HTMLElement, "dataset" | "addEventListener" | "textContent">;
-
 export function wireCopyText(
-  scope: Pick<ParentNode, "querySelectorAll">,
+  root: Pick<EventTarget, "addEventListener">,
   write: (text: string) => Promise<void>,
   failed: (error: unknown) => void,
 ): void {
-  scope.querySelectorAll<HTMLElement>("[data-copy-text]").forEach((button: CopyButton) => {
-    if (wiredCopy.has(button)) return;
-    wiredCopy.add(button);
-    button.addEventListener("click", async () => {
-      try {
-        await write(button.dataset.copyText || "");
-        flashCopied(button);
-      } catch (error) {
-        failed(error);
-      }
-    });
+  if (wiredCopy.has(root)) return;
+  wiredCopy.add(root);
+  root.addEventListener("click", async (event) => {
+    const button = clickedWith(event, "[data-copy-text]");
+    if (!button) return;
+    try {
+      await write(button.dataset.copyText || "");
+      flashCopied(button);
+    } catch (error) {
+      failed(error);
+    }
   });
 }
 

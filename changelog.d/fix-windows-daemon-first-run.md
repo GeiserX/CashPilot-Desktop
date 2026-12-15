@@ -1,0 +1,1 @@
+- **`--daemon` on a fresh Windows install.** Create the app data folder before writing the background helper record, and report Windows Credential Manager `ERROR_NO_SUCH_LOGON_SESSION` (1312) in headless or SSH sessions as requiring a signed-in Windows session (with no key read or changed) instead of claiming a master key is present but unreadable.

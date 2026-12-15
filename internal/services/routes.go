@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
-	"github.com/GeiserX/CashPilot-Desktop/internal/filelock"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 )
 
@@ -119,6 +118,11 @@ func (m *Manager) startAllowed(slug string) error {
 // start and every runtime.FenceGuard. A stop counts as the user's for Docker and for
 // the LAN fence's guard, so neither brings it back. It returns the slugs it stopped,
 // with "-N" for copy N.
+//
+// It never waits for a service's lock: the fence's loop runs it, and a deploy
+// that holds the lock for minutes must not hold the fence back. A service
+// whose lock is taken is left to the next run, FenceGuard later; the change
+// that holds it is refused from this IP already.
 func (m *Manager) HoldDirect(ctx context.Context) []string {
 	if !ProxiedOnly() {
 		return nil
@@ -133,46 +137,45 @@ func (m *Manager) HoldDirect(ctx context.Context) []string {
 		if u.Status != "running" && u.Status != "restarting" {
 			continue
 		}
-		why := fmt.Sprintf("%s is set, so nothing runs from this computer's own IP", ProxiedOnlyEnv)
-		var err error
 		name := u.Slug
 		if u.Instance > 1 {
 			name = fmt.Sprintf("%s-%d", u.Slug, u.Instance)
-			err = m.stopCopy(ctx, u.Slug, u.Instance, false)
-		} else {
-			err = m.holdDirect(ctx, u.Slug)
 		}
-		if errors.Is(err, filelock.ErrBusy) {
-			// Another change holds the service: the next pass stops it. The
-			// fence's guard runs after this pass, so it never waits here.
+		hctx, h, release, ok := m.tryLockWithin(ctx, u.Slug)
+		if !ok {
 			continue
 		}
+		err := m.holdDirect(hctx, h, u.Slug, u.Instance)
+		release()
 		if err != nil {
 			m.store.RecordEvent(u.Slug, "stop_error", err.Error())
 			continue
 		}
-		m.store.RecordEvent(u.Slug, "stopped", why)
 		stopped = append(stopped, name)
 	}
 	return stopped
 }
 
-// holdDirect is HoldDirect's stop of slug's first copy, under its lock, as
-// Stop. It never waits for the lock: one another holder keeps is
-// filelock.ErrBusy, and nothing changes.
-func (m *Manager) holdDirect(ctx context.Context, slug string) error {
-	releaseLock, lockErr := m.lockSlug(ctx, slug, false)
-	if lockErr != nil {
-		return lockErr
-	}
-	defer releaseLock()
-	if err := m.providerForSlug(slug).Stop(ctx, slug, m.stopTimeout(slug)); err != nil {
+// holdDirect is HoldDirect's stop of copy n of slug, under its lock, as
+// Stop and StopCopy.
+func (m *Manager) holdDirect(ctx context.Context, h HeldSlug, slug string, n int) error {
+	if err := m.held(h, slug); err != nil {
 		return err
 	}
-	if dep, ok, err := m.store.GetDeployment(slug); err == nil && ok {
-		dep.Status = "stopped"
-		_ = m.store.UpsertDeployment(dep)
+	if n > 1 {
+		if err := m.stopCopy(ctx, h, slug, n); err != nil {
+			return err
+		}
+	} else {
+		if err := m.providerForSlug(slug).Stop(ctx, h, slug, m.stopTimeout(slug)); err != nil {
+			return err
+		}
+		if dep, ok, err := m.store.GetDeployment(slug); err == nil && ok {
+			dep.Status = "stopped"
+			_ = m.store.UpsertDeployment(dep)
+		}
 	}
+	m.store.RecordEvent(slug, "stopped", fmt.Sprintf("%s is set, so nothing runs from this computer's own IP", ProxiedOnlyEnv))
 	return nil
 }
 
@@ -219,11 +222,19 @@ func (m *Manager) Routes() map[string]int64 {
 // It holds the service's deploy lock throughout, as DeployWith does, so that rollback
 // never undoes another deploy's route.
 func (m *Manager) DeployRouted(ctx context.Context, slug string, credentials map[string]string, id int64, acknowledged ...string) (ProxiedResult, error) {
-	releaseLock, lockErr := m.lockDeploy(slug)
+	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
 	if lockErr != nil {
 		return ProxiedResult{}, lockErr
 	}
 	defer releaseLock()
+	return m.deployRouted(ctx, h, slug, credentials, id, acknowledged)
+}
+
+// deployRouted is DeployRouted under slug's lock.
+func (m *Manager) deployRouted(ctx context.Context, h HeldSlug, slug string, credentials map[string]string, id int64, acknowledged []string) (ProxiedResult, error) {
+	if err := m.held(h, slug); err != nil {
+		return ProxiedResult{}, err
+	}
 	svc, ok := m.catalog.Get(slug)
 	if !ok {
 		return ProxiedResult{}, errors.New(i18n.T("go.services.unknownService", "slug", slug))
@@ -260,7 +271,7 @@ func (m *Manager) DeployRouted(ctx context.Context, slug string, credentials map
 	if _, _, err := m.store.SetRoute(slug, id); err != nil {
 		return ProxiedResult{}, fmt.Errorf("%s: %w", i18n.T("go.services.route.notRecorded", "name", svc.Name), err)
 	}
-	result, err := m.runProxied(ctx, slug, id, svc, credentials, true, acknowledged)
+	result, err := m.runProxied(ctx, h, slug, id, svc, credentials, true, acknowledged)
 	if err != nil {
 		if had {
 			_, _, _ = m.store.SetRoute(slug, before)

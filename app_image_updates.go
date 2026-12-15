@@ -272,7 +272,7 @@ func (a *App) imageUpdateHooks() imageupdates.Hooks {
 			}
 			return a.imageUpdateBlocker(slug, containerID, imageUpdateDrift{found: a.services.ContainerDrift(ctx), loose: loose})
 		},
-		Deploy: func(_ context.Context, slug, containerID, newImage string, checkedAt time.Time) (imageupdates.DeployResult, bool, error) {
+		Deploy: func(ctx context.Context, slug, containerID, newImage string, checkedAt time.Time) (imageupdates.DeployResult, bool, error) {
 			var result imageupdates.DeployResult
 			opts := services.DeployOptions{
 				ExpectedContainer: &containerID,
@@ -286,7 +286,9 @@ func (a *App) imageUpdateHooks() imageupdates.Hooks {
 			}
 			// The Redeploy button's path: the saved settings, the image the
 			// deployment follows, its wallet and its copies as they are.
-			if _, _, err := a.deployService(slug, nil, opts, false); err != nil {
+			// A change the app makes on its own: the lock comes with a deadline,
+			// and the run's context goes through.
+			if _, _, err := a.deployVia(ctx, a.services.DeployUpdate, slug, nil, opts, false); err != nil {
 				var undone *runtime.ImageUpdateUndone
 				return result, errors.As(err, &undone), err
 			}

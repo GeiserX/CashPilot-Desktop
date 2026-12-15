@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // A redeploy sets the running container aside instead of removing it: stopped, which
@@ -33,10 +35,24 @@ func setAsideBase(name string, labels map[string]string) (string, bool) {
 	return base, base == copyName(labels[LabelService], instanceOf(labels))
 }
 
+// setAsideBudget bounds the whole recovery at app start: the list, every wait
+// for a service's lock, and every Docker call that settles a leftover. A change
+// of the service holds the lock, and that change settles what it set aside
+// itself; what the budget does not reach is left to the next deploy or app start.
+var setAsideBudget = 30 * time.Second
+
 // RecoverSetAside puts back every container a deploy set aside and did not finish
 // with, because the app stopped in the middle. Run once at app start, before the
 // first fence check. Never fails; what it cannot settle, the next deploy does.
+//
+// Each copy is settled under its service's lock, the one a deploy holds in any
+// Desktop process from before it sets the old container aside to after the old
+// one goes (slug_locks.go). So a deploy another process is running is waited
+// for, and what it left is read again once it is done, instead of being taken
+// for a leftover.
 func (p *DockerProvider) RecoverSetAside(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, setAsideBudget)
+	defer cancel()
 	cli, err := dockerClient()
 	if err != nil {
 		return
@@ -46,17 +62,42 @@ func (p *DockerProvider) RecoverSetAside(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	// A fence-gated node put back must not race a check that starts nodes.
-	p.fence.reconcileMu.Lock()
-	defer p.fence.reconcileMu.Unlock()
+	locks := p.fence.slugs.get()
 	for _, c := range res.Items {
-		if base, ok := setAsideBase(firstName(c.Names), c.Labels); ok {
-			// Not while a deploy of the same container runs (lockReplacing).
-			unlock := p.lockReplacing(base)
-			_, _ = p.recoverSetAside(ctx, cli, base)
-			unlock()
+		base, ok := setAsideBase(firstName(c.Names), c.Labels)
+		if !ok {
+			continue
 		}
+		slug := c.Labels[LabelService]
+		// ctx is the recovery's whole budget already; the bound is its ceiling.
+		hctx, h, release, err := locks.LockWithin(ctx, slug, setAsideBudget)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			continue
+		}
+		_, _ = p.settleSetAside(hctx, h, cli, slug, base)
+		release()
 	}
+}
+
+// settleSetAside is recoverSetAside of copy name of slug, under slug's lock,
+// which h holds. Then it takes the fence's reconcile lock, as a fence-gated
+// node put back must not race a check that starts nodes, and name's
+// replacement lock, in the order a deploy takes them.
+func (p *DockerProvider) settleSetAside(ctx context.Context, h slughold.HeldSlug, cli *client.Client, slug, name string) (string, error) {
+	if err := p.fence.slugs.get().Check(h, slug); err != nil {
+		return "", err
+	}
+	// Within ctx: a deploy that holds it on a hung daemon leaves this
+	// leftover to the next pass.
+	if err := p.fence.reconcileMu.LockCtx(ctx); err != nil {
+		return "", err
+	}
+	defer p.fence.reconcileMu.Unlock()
+	defer p.lockReplacing(name)()
+	return p.recoverSetAside(ctx, cli, name)
 }
 
 // recoverSetAside settles name's set-aside container, if a deploy that did not finish
@@ -122,11 +163,15 @@ func recoverSetAside(ctx context.Context, cli *client.Client, name string, unche
 				return "", fmt.Errorf("%s: %w", i18n.T("go.runtime.aside.removeUncheckedFailed", "name", name), err)
 			}
 		}
-		if _, err := cli.ContainerRename(ctx, left.Container.ID, client.ContainerRenameOptions{NewName: name}); err != nil {
+		// From the rename on, nothing is left set aside for a later pass to find:
+		// the rename and the start get their own bound, never what is left of ctx.
+		pctx, cancel := detachedCleanup(cleanupSlack)
+		defer cancel()
+		if _, err := cli.ContainerRename(pctx, left.Container.ID, client.ContainerRenameOptions{NewName: name}); err != nil {
 			return "", fmt.Errorf("%s: %w", i18n.T("go.runtime.aside.putBackFailed", "aside", aside, "name", name), err)
 		}
 		if labels[LabelFenceGated] != "true" {
-			if _, err := cli.ContainerStart(ctx, left.Container.ID, client.ContainerStartOptions{}); err != nil {
+			if _, err := cli.ContainerStart(pctx, left.Container.ID, client.ContainerStartOptions{}); err != nil {
 				return "", errors.New(i18n.T("go.runtime.aside.previousNotStarted", "error", err))
 			}
 		}
@@ -220,8 +265,9 @@ func withoutSetAside(items []container.Summary) []container.Summary {
 // and starts it again if it ran. old is its inspect from before it was set aside. It
 // says what state the old container is in, as a sentence for the deploy's error.
 func (p *DockerProvider) putBack(cli *client.Client, old container.InspectResponse, wasRunning, gated bool, name string) string {
-	// A cancelled deploy still puts the old node back.
-	ctx := context.Background()
+	// A cancelled deploy still puts the old node back, within a bound.
+	ctx, cancel := detachedCleanup(2*time.Minute + cleanupSlack)
+	defer cancel()
 	aside := name + setAsideSuffix
 	now, err := cli.ContainerInspect(ctx, old.ID, client.ContainerInspectOptions{})
 	if err != nil {

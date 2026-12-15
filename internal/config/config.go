@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/filelock"
@@ -607,6 +608,29 @@ func (m *Manager) load() error {
 // guard below can be exercised from tests on any CI runner.
 var runtimeGOOS = runtime.GOOS
 
+// ErrWindowsCredentialManagerUnavailable reports that Windows Credential Manager
+// cannot be reached in the current session (for example, an SSH or headless
+// logon with no interactive logon session, where CredReadW returns
+// ERROR_NO_SUCH_LOGON_SESSION / 1312). No key was read or changed.
+var ErrWindowsCredentialManagerUnavailable = errors.New("Windows Credential Manager is not available in this session")
+
+// winErrNoSuchLogonSession is Windows ERROR_NO_SUCH_LOGON_SESSION (1312).
+// wincred/go-keyring returns the raw syscall.Errno from CredReadW when the
+// process runs in a headless or SSH session with no interactive logon session.
+const winErrNoSuchLogonSession syscall.Errno = 1312
+
+func isWindowsCredentialManagerUnavailable(err error, goos string) bool {
+	if goos != "windows" || err == nil {
+		return false
+	}
+	var errno syscall.Errno
+	return errors.As(err, &errno) && errno == winErrNoSuchLogonSession
+}
+
+func windowsCredentialManagerUnavailableError(keyName string, err error) error {
+	return fmt.Errorf("%s: %w; the daemon needs a signed-in Windows session for Credential Manager (no key was read or changed): %w", keyName, ErrWindowsCredentialManagerUnavailable, err)
+}
+
 // refuseKeyRegen reports whether MasterKey/FleetKey must NOT mint a replacement key.
 // A non-"not found" keychain error on a platform whose keychain is always present
 // (macOS, Windows) means the key likely exists but is locked or access was denied —
@@ -632,6 +656,9 @@ func MasterKey(appDir string) ([]byte, error) {
 	}
 
 	if refuseKeyRegen(err, runtimeGOOS) {
+		if isWindowsCredentialManagerUnavailable(err, runtimeGOOS) {
+			return nil, windowsCredentialManagerUnavailableError("credential master key", err)
+		}
 		return nil, fmt.Errorf("credential master key is present but unreadable (keychain locked or access denied); refusing to regenerate to avoid destroying saved credentials: %w", err)
 	}
 
@@ -667,6 +694,9 @@ func FleetKey(appDir string) (string, error) {
 	}
 
 	if refuseKeyRegen(err, runtimeGOOS) {
+		if isWindowsCredentialManagerUnavailable(err, runtimeGOOS) {
+			return "", windowsCredentialManagerUnavailableError("fleet key", err)
+		}
 		return "", fmt.Errorf("fleet key is present but unreadable (keychain locked or access denied): %w", err)
 	}
 	return "", nil
@@ -687,6 +717,9 @@ func LegacyEnrolmentKey(appDir string) (string, error) {
 	}
 	value, err := credentials.Get(keyringService, keyringUserUpstreamEnrol)
 	if refuseKeyRegen(err, runtimeGOOS) {
+		if isWindowsCredentialManagerUnavailable(err, runtimeGOOS) {
+			return "", windowsCredentialManagerUnavailableError(keyringUserUpstreamEnrol, err)
+		}
 		return "", err
 	}
 	return strings.TrimSpace(value), nil
@@ -710,6 +743,9 @@ func readSecret(appDir, keyringUser, fileName string) (string, error) {
 		return value, nil
 	}
 	if refuseKeyRegen(err, runtimeGOOS) {
+		if isWindowsCredentialManagerUnavailable(err, runtimeGOOS) {
+			return "", windowsCredentialManagerUnavailableError(keyringUser, err)
+		}
 		return "", fmt.Errorf("%s is present but unreadable (keychain locked or access denied): %w", keyringUser, err)
 	}
 	return "", nil

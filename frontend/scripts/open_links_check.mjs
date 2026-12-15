@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Browser-free checks on external links (src/render/open_links.ts).
 //
-//   1. ONE CLICK OPENS ONE URL. A page wires its links in wireShellNav and used to
-//      wire them again in its own render function, so Visit and Sign up on the
-//      Catalog opened the browser twice. Wiring the same page twice must still
-//      leave one listener per button.
+//   1. ONE CLICK OPENS ONE URL. One listener on the document opens every link, so
+//      a button a partial redraw draws later works too, with nothing bound to it.
+//      Wiring the same root twice must still leave one listener (Visit and Sign up
+//      on the Catalog once opened the browser twice).
 //   2. THE LINK IS THE BUTTON'S OWN. The URL opened is the button's data-url,
 //      unchanged, so a referral link stays exactly as the catalog wrote it.
 //   3. A BUTTON WITH NO URL OPENS NOTHING.
@@ -24,19 +24,19 @@ function check(name, condition, detail = "") {
   console.error(`FAIL  ${name}${detail ? `\n      ${detail}` : ""}`);
 }
 
-// A fake button: its dataset and the click listeners added to it.
-function fakeButton(url) {
+// A fake root (the document) and a fake button inside it. A click goes to the
+// root's listeners with the button, or a node inside it, as the target.
+function fakeRoot() {
   const listeners = [];
-  return {
-    dataset: url === undefined ? {} : { url },
-    addEventListener: (type, fn) => listeners.push([type, fn]),
-    click() { for (const [type, fn] of listeners) if (type === "click") fn({ target: this }); },
-  };
+  return {listeners, addEventListener: (type, fn) => listeners.push([type, fn]),
+    click(target) { for (const [type, fn] of listeners) if (type === "click") fn({ target }); }};
 }
-
-function fakeScope(buttons) {
-  return { querySelectorAll: (sel) => (sel === "[data-url]" ? buttons : []) };
+function fakeButton(url) {
+  const button = { dataset: url === undefined ? {} : { url } };
+  button.closest = (selector) => (selector === "[data-url]" ? button : null);
+  return button;
 }
+const inside = (button) => ({ closest: button.closest });
 
 // The Catalog row's own Visit and Sign up URLs, as render/catalog.ts writes them.
 const wipter = {
@@ -57,36 +57,36 @@ check("the Catalog renders a Sign up link for a Docker service", signup.length =
 check("RULE 2: Visit is the referral link", visit[0] === wipter.referral.signupUrl, JSON.stringify(visit));
 check("RULE 2: Sign up is the referral link", signup[0] === honeygain.referral.signupUrl, JSON.stringify(signup));
 
-// RULE 1 and RULE 2: wired once by wireShellNav, then again by the page.
+// RULE 1 and RULE 2: the root wired twice.
 for (const [name, url] of [["Visit", visit[0]], ["Sign up", signup[0]]]) {
-  const button = fakeButton(url);
-  const scope = fakeScope([button]);
+  const root = fakeRoot();
   const opened = [];
-  wireOpenLinks(scope, (u) => opened.push(u));
-  wireOpenLinks(scope, (u) => opened.push(u));
-  button.click();
+  wireOpenLinks(root, (u) => opened.push(u));
+  wireOpenLinks(root, (u) => opened.push(u));
+  root.click(fakeButton(url));
   check(`RULE 1: one click on ${name} opens one URL`, opened.length === 1, JSON.stringify(opened));
   check(`RULE 2: ${name} opens its own URL unchanged`, opened[0] === url, JSON.stringify(opened));
 }
 
-// A redraw makes new buttons: each new one is wired, once.
+// A redraw makes new buttons after the wiring: each opens its own URL, once, from a
+// click on the button or on the text inside it.
 {
+  const root = fakeRoot();
   const opened = [];
-  const first = fakeButton("https://example.com/a");
-  wireOpenLinks(fakeScope([first]), (u) => opened.push(u));
-  const second = fakeButton("https://example.com/b");
-  wireOpenLinks(fakeScope([first, second]), (u) => opened.push(u));
-  first.click();
-  second.click();
-  check("RULE 1: after a redraw every button opens once", JSON.stringify(opened) === JSON.stringify(["https://example.com/a", "https://example.com/b"]), JSON.stringify(opened));
+  wireOpenLinks(root, (u) => opened.push(u));
+  root.click(fakeButton("https://example.com/a"));
+  root.click(inside(fakeButton("https://example.com/b")));
+  check("RULE 1: buttons drawn after the wiring open once each", JSON.stringify(opened) === JSON.stringify(["https://example.com/a", "https://example.com/b"]), JSON.stringify(opened));
 }
 
-// RULE 3
+// RULE 3, and a click on no link
 {
+  const root = fakeRoot();
   const opened = [];
-  const button = fakeButton(undefined);
-  wireOpenLinks(fakeScope([button]), (u) => opened.push(u));
-  button.click();
+  wireOpenLinks(root, (u) => opened.push(u));
+  root.click(fakeButton(undefined));
+  root.click({ closest: () => null });
+  root.click(null);
   check("RULE 3: a button with no URL opens nothing", opened.length === 0, JSON.stringify(opened));
 }
 

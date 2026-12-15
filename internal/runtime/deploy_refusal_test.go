@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // THE RULE: when the daemon refuses a deploy, the user reads the daemon's reason.
@@ -41,7 +43,7 @@ func TestDeployRefusalCarriesTheDaemonsReason(t *testing.T) {
 			fake := &fakeDocker{createRefusal: tc.createRefusal, startRefusal: tc.startRefusal}
 			fake.start(t)
 
-			_, err := (&DockerProvider{}).Deploy(context.Background(), deploySpec("orderly"), nil)
+			_, err := (&DockerProvider{}).Deploy(context.Background(), slughold.MintForTest(deploySpec("orderly").Slug), deploySpec("orderly"), nil)
 			if err == nil {
 				t.Fatal("the deploy succeeded although the daemon refused it")
 			}

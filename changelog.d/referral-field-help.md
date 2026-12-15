@@ -1,0 +1,2 @@
+- A referral provider's field help in the deploy form no longer shows its signup address. That help shows before and after a service is in use, and once in use a provider shows only its account links. The signup link stays in the signup section, unchanged.
+- The catalog follows the web catalog: field help names no signup link, a fragment route on a provider's site counts only where it was checked signed out, and the Repocket and import-mapping holds are gone now that their web fix has merged.

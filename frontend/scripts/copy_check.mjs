@@ -27,27 +27,40 @@ check("the reset comes after about 2 seconds", COPIED_MS >= 1500 && COPIED_MS <=
 timers[0]?.reset();
 check("after the wait the button says Copy again", button.textContent === "Copy", button.textContent);
 
-// wireCopyText: a [data-copy-text] button copies its own value, once per click,
-// even when the page is wired twice.
-const listeners = [];
-const codeButton = {
-  dataset: {copyText: "2QLQV97F"},
-  textContent: "Copy",
-  addEventListener: (event, fn) => listeners.push({event, fn}),
-};
-const scope = {querySelectorAll: () => [codeButton]};
+// wireCopyText: one listener on the root copies the value of the [data-copy-text]
+// button a click lands in (or inside), once per click, even when the root is wired
+// twice. A button drawn after the wiring works too: nothing is bound to it.
+function fakeRoot() {
+  const listeners = [];
+  return {listeners, addEventListener: (event, fn) => listeners.push({event, fn}),
+    click: (target) => Promise.all(listeners.filter((l) => l.event === "click").map((l) => l.fn({target})))};
+}
+// A node inside a button: closest() walks up to the button when it matches.
+function node(button, inside = false) {
+  const self = {closest: (selector) => (selector === "[data-copy-text]" && button.dataset.copyText !== undefined ? button : null)};
+  return inside ? {closest: self.closest} : Object.assign(button, self);
+}
+const root = fakeRoot();
 const written = [];
 const failed = [];
-wireCopyText(scope, async (text) => { written.push(text); }, (error) => failed.push(error));
-wireCopyText(scope, async (text) => { written.push(text); }, (error) => failed.push(error));
-check("a second wiring adds no second listener", listeners.length === 1, String(listeners.length));
-await listeners[0]?.fn();
+wireCopyText(root, async (text) => { written.push(text); }, (error) => failed.push(error));
+wireCopyText(root, async (text) => { written.push(text); }, (error) => failed.push(error));
+check("a second wiring adds no second listener", root.listeners.length === 1, String(root.listeners.length));
+const codeButton = node({dataset: {copyText: "2QLQV97F"}, textContent: "Copy"});
+await root.click(codeButton);
 check("the click copies the button's value", written.length === 1 && written[0] === "2QLQV97F", JSON.stringify(written));
 check("the click says Copied", codeButton.textContent === "Copied", codeButton.textContent);
+const later = {dataset: {copyText: "LATER"}, textContent: "Copy"};
+await root.click(node(later, true));
+check("a button drawn after the wiring copies, from a click on its inside", written.at(-1) === "LATER" && later.textContent === "Copied", JSON.stringify(written));
+await root.click({closest: () => null});
+await root.click(null);
+check("a click elsewhere copies nothing", written.length === 2, JSON.stringify(written));
 
-const denied = {dataset: {copyText: "X"}, textContent: "Copy", addEventListener: (event, fn) => listeners.push({event, fn})};
-wireCopyText({querySelectorAll: () => [denied]}, async () => { throw new Error("denied"); }, (error) => failed.push(error));
-await listeners[1]?.fn();
+const deniedRoot = fakeRoot();
+const denied = node({dataset: {copyText: "X"}, textContent: "Copy"});
+wireCopyText(deniedRoot, async () => { throw new Error("denied"); }, (error) => failed.push(error));
+await deniedRoot.click(denied);
 check("a refused clipboard is reported, not hidden", failed.length === 1 && denied.textContent === "Copy", String(failed.length));
 
 if (failures > 0) {

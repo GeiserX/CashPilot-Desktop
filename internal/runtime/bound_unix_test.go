@@ -13,6 +13,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
 	"github.com/GeiserX/CashPilot-Desktop/internal/enginesession"
 	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // The names of one socket are one engine: a link to the socket, and the
@@ -85,7 +86,7 @@ func TestOpenEngineTakesAnotherNameOfItsSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err := p.On(s.Client()).Remove(ctx, "repocket", RemoveOptions{Critical: map[string]string{}}); err != nil {
+	if err := p.On(s.Client()).Remove(ctx, slughold.MintForTest("repocket"), "repocket", RemoveOptions{Critical: map[string]string{}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := colima.Container("cashpilot-repocket"); ok {
@@ -162,7 +163,7 @@ func TestOpenEngineRefusesAnotherSocketAtItsPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err := p.On(s.Client()).Remove(ctx, "repocket", opts); err != nil {
+	if err := p.On(s.Client()).Remove(ctx, slughold.MintForTest("repocket"), "repocket", opts); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := a.Container(id); ok {
@@ -220,7 +221,7 @@ func TestOpenEngineRefusesAnotherDaemonOnItsSocketFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err := p.On(s.Client()).Remove(ctx, "repocket", opts); err != nil {
+	if err := p.On(s.Client()).Remove(ctx, slughold.MintForTest("repocket"), "repocket", opts); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := b.Container(id); ok {

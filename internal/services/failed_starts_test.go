@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
@@ -28,7 +29,7 @@ func (f *failedStartProvider) FailedStarts(context.Context) ([]runtime.FailedSta
 	return f.failed, f.listErr
 }
 
-func (f *failedStartProvider) Start(_ context.Context, slug string) error {
+func (f *failedStartProvider) Start(_ context.Context, _ slughold.HeldSlug, slug string) error {
 	f.starts = append(f.starts, slug)
 	if f.duringStart != nil {
 		f.duringStart()
@@ -37,17 +38,17 @@ func (f *failedStartProvider) Start(_ context.Context, slug string) error {
 }
 
 func (f *failedStartProvider) Copies(context.Context, string) ([]int, error) { return nil, nil }
-func (f *failedStartProvider) StopCopy(context.Context, string, int, int) error {
+func (f *failedStartProvider) StopCopy(context.Context, slughold.HeldSlug, string, int, int) error {
 	return nil
 }
-func (f *failedStartProvider) StartCopy(_ context.Context, slug string, n int) error {
+func (f *failedStartProvider) StartCopy(_ context.Context, _ slughold.HeldSlug, slug string, n int) error {
 	f.starts = append(f.starts, fmt.Sprintf("%s-%d", slug, n))
 	return f.startErr
 }
 func (f *failedStartProvider) LogsCopy(context.Context, string, int, int) (string, error) {
 	return "", nil
 }
-func (f *failedStartProvider) RemoveCopy(context.Context, string, int, int, []string) error {
+func (f *failedStartProvider) RemoveCopy(context.Context, slughold.HeldSlug, string, int, int, []string) error {
 	return nil
 }
 

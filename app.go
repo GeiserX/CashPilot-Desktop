@@ -90,6 +90,9 @@ type App struct {
 	restoreFiles map[string]restoreFile
 	// credentialsMu serializes read-merge-write operations on saved credentials.
 	credentialsMu sync.Mutex
+	// onDeployCredentialRead is a test hook called when prepareDeployCredentials
+	// starts reading saved credentials.
+	onDeployCredentialRead func()
 	// secureVMPlaceMu holds one Secure VM placement at a time, from the stop
 	// of the copy on this computer to its restart, so two placements of an
 	// earner cannot leave it running in both places.
@@ -127,6 +130,15 @@ type App struct {
 	schedMu     sync.Mutex
 	schedCancel context.CancelFunc
 	schedDone   chan struct{}
+
+	// Post-deploy balance fetches (startPostDeployCollect). Tracked so Shutdown
+	// and tests can cancel and drain them before closing the store or removing
+	// the data directory.
+	postDeployMu      sync.Mutex
+	postDeployCtx     context.Context
+	postDeployCancel  context.CancelFunc
+	postDeployStopped bool
+	postDeployWG      sync.WaitGroup
 	// fleetMu serializes the per-worker-key state machine. handleWorkerHeartbeat's
 	// read(FleetDeviceKeyState) -> classify -> upsert -> set/confirm sequence is not
 	// a single DB transaction (each call is its own statement), so without this lock
@@ -135,6 +147,10 @@ type App struct {
 	// a reap/delete landing mid-sequence could blank a confirmed device's key. Reap
 	// and manual delete take the same lock so they cannot interleave with a heartbeat.
 	fleetMu sync.Mutex
+	// fleetRemovedCopy tracks (deviceID, slug) pairs whose removal was just
+	// acknowledged by a worker, so an in-flight pre-removal heartbeat cannot
+	// resurrect the copy and cancel MarkRemoved. Guarded by fleetMu.
+	fleetRemovedCopy map[fleetCopyKey]bool
 	// workerDeployMu serializes live replacement checks and deploys, including
 	// shared identity checks across workers.
 	workerDeployMu sync.Mutex
@@ -452,9 +468,11 @@ func (a *App) Shutdown(_ context.Context) {
 	if a.stopPairingUpgrade != nil {
 		a.stopPairingUpgrade()
 	}
-	// Stop the collection loop before closing the store so no in-flight collect
-	// writes to a database that is about to close.
+	// Stop the collection loop and wait for any post-deploy balance fetch before
+	// closing the store so no in-flight collect writes to a database that is about
+	// to close.
 	a.stopScheduler()
+	a.stopPostDeploy()
 	a.stopUsageSampler()
 	a.stopProxyTicker()
 	a.stopDeviceLinkRetry()
@@ -491,6 +509,15 @@ type AppState struct {
 	// computed from starts and crashes and so scores a service that has earned nothing
 	// for a month at full marks. A service missing from this map has no verdict at all.
 	ProducerStates map[string]health.Report `json:"producerStates"`
+	// InUse lists the services this computer uses (servicesInUse), the one decision
+	// every renderer reads: a referral provider shows its signup only before use and
+	// its account links only after.
+	InUse []string `json:"inUse"`
+	// InUseUnknown lists the services an input could not decide, and
+	// InUseAllUnknown says a read every service depends on failed. Such a
+	// service shows no account link and no referral signup.
+	InUseUnknown    []string `json:"inUseUnknown"`
+	InUseAllUnknown bool     `json:"inUseAllUnknown"`
 	// ServiceDetails carries each collector's optional per-service JSON detail blob
 	// keyed by slug (e.g. the MystNodes per-node earnings breakdown). The frontend
 	// parses the raw JSON per service; the backend stores and forwards it opaquely.
@@ -768,7 +795,7 @@ const (
 	// Collect is a real network round trip (up to ~90s worst case on a stalled
 	// provider), so running the batch through a small worker pool turns the cycle's
 	// cost from the SUM of per-service latencies into roughly the MAX, without
-	// unbounded fan-out against provider APIs or the (SetMaxOpenConns(1)) store.
+	// unbounded fan-out against provider APIs or SQLite write contention.
 	collectConcurrency = 6
 )
 
@@ -787,8 +814,11 @@ func (a *App) GetAppState() (AppState, error) {
 	// Docker's status with the native runtime's part added (host_check.go), so the
 	// frontend can proceed, and say honestly what runs, on Docker OR native.
 	runtimeStatus := a.runtimeStatus(visible)
+	// One in-use read for every surface: the cards' links, the bell, and Money
+	// waiting with its fixed dates in the bell (eligibility).
+	snap := a.eligibility()
 	// Evaluated once: the Money waiting panel, and its fixed dates in the bell.
-	reminders := a.reminders()
+	reminders := a.reminders(snap)
 	return AppState{
 		Config:  a.cfg.Config(),
 		Runtime: runtimeStatus,
@@ -803,6 +833,9 @@ func (a *App) GetAppState() (AppState, error) {
 		Summary:          a.computeEarningsSummary(earnings),
 		Health:           a.store.HealthScores(7),
 		ProducerStates:   a.producerStates(deployments),
+		InUse:            snap.sorted(snap.inUse),
+		InUseUnknown:     snap.sorted(snap.unknown),
+		InUseAllUnknown:  snap.allUnknown,
 		ServiceDetails:   a.store.ListServiceDetails(),
 		Fleet:            a.fleetView(),
 		Pairing:          a.pairingStatus(),
@@ -1026,6 +1059,10 @@ func (a *App) GetEarningsSummary() (EarningsSummary, error) {
 // stale-graceful: missing rates simply drop a service from the total and set
 // RatesStale, rather than erroring.
 func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSummary {
+	return a.computeEarningsSummaryAt(earnings, time.Now().UTC())
+}
+
+func (a *App) computeEarningsSummaryAt(earnings []store.EarningsRecord, now time.Time) EarningsSummary {
 	disp := "USD"
 	if a.cfg != nil {
 		if c := a.cfg.Config().DisplayCurrency; c != "" {
@@ -1043,7 +1080,7 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 	}
 	a.exchange.EnsureFresh(a.ctx)
 
-	now := time.Now().UTC()
+	now = now.UTC()
 	dayStr := func(offset int) string { return now.AddDate(0, 0, offset).Format("2006-01-02") }
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	beforeMonthStart := monthStart.AddDate(0, 0, -1).Format("2006-01-02")
@@ -1067,7 +1104,7 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 	perPlat := map[series]map[string]store.DailyBalance{}
 	perCur := map[series]string{}
 	daysByPlat := map[series][]string{}
-	for _, b := range a.store.ListDailyBalances(daysBack) {
+	for _, b := range a.store.ListDailyBalancesAt(daysBack, now) {
 		key := series{b.Platform, b.AccountID}
 		if b.AccountID != "" {
 			windowAccounts[b.Platform] = true
@@ -1173,7 +1210,7 @@ func (a *App) computeEarningsSummary(earnings []store.EarningsRecord) EarningsSu
 		activePool[slug] = store.DailyBalance{}
 		creds, err := a.store.GetCredentials(slug)
 		hash, _ := collectors.PoolAddressHash(slug, creds)
-		for _, row := range a.store.ListPoolBalances(slug, daysBack) {
+		for _, row := range a.store.ListPoolBalancesAt(slug, daysBack, now) {
 			k := series{slug, row.AccountID}
 			poolHistory[k] = append(poolHistory[k], row)
 			if err == nil && hash != "" && row.PoolAddressHash == hash {
@@ -1691,7 +1728,12 @@ func (a *App) AddFleetDevice(values map[string]string) (FleetState, error) {
 		kind = "worker"
 	}
 	services := splitList(values["services"])
-	_, err := a.store.UpsertFleetDevice(store.FleetDevice{
+	// Adding by hand an existing (kind, name) rewrites that row as offline. If it was
+	// online, its services stop counting as in use, so the window is told. The lock
+	// keeps a heartbeat from landing between the read and the write.
+	a.fleetMu.Lock()
+	before, known := a.fleetDeviceNamed(kind, name)
+	after, err := a.store.UpsertFleetDevice(store.FleetDevice{
 		Name:     name,
 		Kind:     kind,
 		Endpoint: strings.TrimSpace(values["endpoint"]),
@@ -1701,10 +1743,23 @@ func (a *App) AddFleetDevice(values map[string]string) (FleetState, error) {
 		Services: services,
 		LastSeen: "not connected yet",
 	})
+	a.fleetMu.Unlock()
 	if err != nil {
 		return FleetState{}, err
 	}
+	if known && !sameServiceSet(liveFleetServices(before), liveFleetServices(after)) {
+		announceDeployments(a)
+	}
 	return a.GetFleetState()
+}
+
+// liveFleetServices is what a device adds to the in-use set (eligibility): its
+// services while it is effectively online, and nothing otherwise.
+func liveFleetServices(d store.FleetDevice) []string {
+	if store.EffectiveFleetStatus(d.Status, d.LastSeen, fleetOfflineAfterFor(d.Kind)) != "online" {
+		return nil
+	}
+	return d.Services
 }
 
 func (a *App) RemoveFleetDevice(id int64) (FleetState, error) {
@@ -1720,6 +1775,8 @@ func (a *App) RemoveFleetDevice(id int64) (FleetState, error) {
 	if err != nil {
 		return FleetState{}, err
 	}
+	// Its copies went with it, and maybe the last copy of a service.
+	announceDeployments(a)
 	return a.GetFleetState()
 }
 
@@ -1825,6 +1882,13 @@ func (l *deployCredentialsLock) startDeploy(credentialsMu *sync.Mutex) uint64 {
 // register lets a local deploy add the device to the provider account. A deploy
 // sent by the server leaves registration to the server.
 func (a *App) deployService(slug string, values map[string]string, opts services.DeployOptions, register bool) (store.Deployment, *runtime.WalletResult, error) {
+	return a.deployVia(a.ctx, a.services.DeployWallet, slug, values, opts, register)
+}
+
+// deployVia is deployService through deploy: the services' DeployWallet for
+// a deploy the owner asked for, with the app's context, or DeployUpdate for
+// the automatic image update, with the update run's.
+func (a *App) deployVia(ctx context.Context, deploy func(context.Context, string, map[string]string, services.DeployOptions) (store.Deployment, *runtime.WalletResult, error), slug string, values map[string]string, opts services.DeployOptions, register bool) (store.Deployment, *runtime.WalletResult, error) {
 	if err := a.ready(); err != nil {
 		return store.Deployment{}, nil, err
 	}
@@ -1839,7 +1903,7 @@ func (a *App) deployService(slug string, values map[string]string, opts services
 	if err := a.refuseWithoutDocker(slug); err != nil {
 		return store.Deployment{}, nil, err
 	}
-	deployment, walletResult, deployErr := a.services.DeployWallet(a.ctx, slug, creds, opts)
+	deployment, walletResult, deployErr := deploy(ctx, slug, creds, opts)
 	deployErr = gateText(deployErr)
 	// A scale-down whose copy went but whose own volume stayed is a deploy that
 	// worked: it saves and registers as one, then names the volume left on disk.
@@ -1881,7 +1945,7 @@ func (a *App) deployService(slug string, values map[string]string, opts services
 	// services with a native collector are worth kicking; the rest would merely
 	// persist a "not ported yet" error row.
 	if a.collectors != nil && a.collectors.Supports(slug) {
-		go a.collectOne(a.ctx, slug)
+		a.startPostDeployCollect(slug)
 	}
 	if volumesLeft != nil {
 		a.emitError("deploy", volumesLeft)
@@ -2129,9 +2193,48 @@ func (a *App) CollectService(slug string) (store.EarningsRecord, error) {
 	return record, nil
 }
 
+// startPostDeployCollect kicks collectOne for slug under a cancellable context
+// tracked by postDeployWG so Shutdown and test cleanup can cancel and wait for
+// every in-flight fetch before closing the store.
+func (a *App) startPostDeployCollect(slug string) {
+	a.postDeployMu.Lock()
+	if a.postDeployStopped {
+		a.postDeployMu.Unlock()
+		return
+	}
+	if a.postDeployCtx == nil {
+		parent := a.ctx
+		if parent == nil {
+			parent = context.Background()
+		}
+		a.postDeployCtx, a.postDeployCancel = context.WithCancel(parent)
+	}
+	ctx := a.postDeployCtx
+	a.postDeployWG.Add(1)
+	a.postDeployMu.Unlock()
+
+	go func() {
+		defer a.postDeployWG.Done()
+		a.collectOne(ctx, slug)
+	}()
+}
+
+// stopPostDeploy cancels any in-flight post-deploy balance fetches and waits
+// for them to exit. Idempotent.
+func (a *App) stopPostDeploy() {
+	a.postDeployMu.Lock()
+	a.postDeployStopped = true
+	cancel := a.postDeployCancel
+	a.postDeployMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	a.postDeployWG.Wait()
+}
+
 // collectOne runs a single service's collector and emits earnings:changed. It is
-// the fire-and-forget variant of CollectService used for the post-deploy balance
-// fetch: a collector failure is already persisted as an error record (surfaced by
+// the variant of CollectService used for the post-deploy balance fetch, run in the
+// background by startPostDeployCollect and drained by stopPostDeploy: a collector failure is already persisted as an error record (surfaced by
 // notifications()), so only store/transport errors are reported here.
 func (a *App) collectOne(ctx context.Context, slug string) {
 	a.refreshConfig()
@@ -2165,8 +2268,8 @@ func (a *App) collectOne(ctx context.Context, slug string) {
 // of one at a time, so the cycle's wall-clock cost is roughly the slowest single
 // collector rather than the sum of all of them; a.emitError/emitEvent are safe to
 // call from multiple goroutines (they only touch the set-once a.ctx and the
-// thread-safe wailsruntime.EventsEmit) and the store serializes concurrent writes
-// itself (SetMaxOpenConns(1)), so no extra locking is needed here. A single-flight
+// thread-safe wailsruntime.EventsEmit) and the store coordinates concurrent writes
+// itself (busy_timeout + retryBusy), so no extra locking is needed here. A single-flight
 // guard (a.collecting) means overlapping triggers — the ticker, a post-deploy kick, a
 // manual refresh — never stack; a run already in progress is skipped rather than
 // queued. One earnings:changed event is emitted after the batch so the dashboard
@@ -2265,7 +2368,11 @@ func (a *App) collectAll(ctx context.Context) {
 	// cheap and idempotent — so no extra timer is needed. A purge failure must not
 	// abort the cycle: log it and carry on, the next cycle simply retries.
 	if _, err := a.store.PurgeOldData(a.retentionDays()); err != nil {
-		a.emitError("store", err)
+		if errors.Is(err, store.ErrRetentionDeferred) {
+			log.Printf("store: data retention deferred: %v", err)
+		} else {
+			a.emitError("store", err)
+		}
 	}
 
 	// Age silent fleet devices out of the online set and reap long-dead ones so
@@ -2274,13 +2381,24 @@ func (a *App) collectAll(ctx context.Context) {
 	// fleetReapAfter is deleted. a.store is non-nil here (guarded at entry) but keep the
 	// nil-guard defensively; a sweep failure must not abort the cycle — log it and
 	// continue, the next cycle simply retries.
-	if a.store != nil {
-		a.fleetMu.Lock()
-		_, _, err := a.store.SweepStaleFleetDevices(fleetOfflineAfter, fleetOfflineAfterMobile, fleetReapAfter)
-		a.fleetMu.Unlock()
-		if err != nil {
-			a.emitError("fleet", err)
-		}
+	a.sweepFleet()
+}
+
+// sweepFleet flips silent devices offline and reaps long-dead ones. Either one
+// changes which copies count (reminders read only online devices), so the window
+// is told; a sweep that changed nothing says nothing.
+func (a *App) sweepFleet() {
+	if a.store == nil {
+		return
+	}
+	a.fleetMu.Lock()
+	offlined, reaped, err := a.store.SweepStaleFleetDevices(fleetOfflineAfter, fleetOfflineAfterMobile, fleetReapAfter)
+	a.fleetMu.Unlock()
+	if err != nil {
+		a.emitError("fleet", err)
+	}
+	if offlined > 0 || reaped > 0 {
+		announceDeployments(a)
 	}
 }
 

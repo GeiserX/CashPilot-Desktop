@@ -202,7 +202,12 @@ interface CheckedDeployTarget {
   workerBusyText?(worker: WorkerTarget): string;
 }
 
-export type DeployStatus = { kind: "busy" | DeployAnswer["kind"]; text: string; worker?: boolean };
+export type DeployStatus = {
+  kind: "busy" | DeployAnswer["kind"]; text: string; worker?: boolean;
+  /** A follow-up drawn under the text from the current state on every draw
+   *  (the device step, deviceLinkText); never stored as text. */
+  detail?: string;
+};
 
 export type DeployFeedback = (DeployStatus | { kind: "missing"; missing: ServiceField[] }) & { retrySecret?: boolean };
 
@@ -210,7 +215,8 @@ export type DeployFeedback = (DeployStatus | { kind: "missing"; missing: Service
 export function renderDeployFeedback(status?: DeployFeedback): string {
   if (!status) return "";
   if (status.kind === "missing") return missingFieldsNotice(status.missing, status.retrySecret);
-  const text = status.retrySecret ? `${status.text} ${t("deploy_consent.retrySecret")}` : status.text;
+  const said = status.retrySecret ? `${status.text} ${t("deploy_consent.retrySecret")}` : status.text;
+  const text = status.detail ? `${said}\n\n${status.detail}` : said;
   return deployNotice(status.kind, text, status.worker);
 }
 

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // THE RULE: Windows never shows the admin prompt for a firewall rule before the
@@ -30,7 +31,7 @@ func TestNativeDeployNeverRaisesTheAdminPromptUnapproved(t *testing.T) {
 	svc.Name = "Firewall Service"
 	spec := DeploySpec{Slug: "fwsvc", Service: svc, Env: stubEnv(marker)}
 
-	_, err := p.Deploy(context.Background(), spec, nil)
+	_, err := p.Deploy(context.Background(), slughold.MintForTest(spec.Slug), spec, nil)
 	var need *AdminApprovalNeeded
 	if !errors.As(err, &need) || need.Slug != "fwsvc" {
 		t.Fatalf("Deploy with no approval: err = %v, want AdminApprovalNeeded", err)
@@ -47,18 +48,18 @@ func TestNativeDeployNeverRaisesTheAdminPromptUnapproved(t *testing.T) {
 	if _, statErr := os.Stat(marker); statErr == nil {
 		t.Fatal("the binary ran without its firewall rule")
 	}
-	if _, ok := p.readRegistry().Entries["fwsvc"]; ok {
+	if _, ok := mustRegistry(t, p).Entries["fwsvc"]; ok {
 		t.Fatal("a launch stopped for approval was recorded as deployed")
 	}
 
 	approved := approveNativeDeploy(t, p, spec)
-	if _, err := p.Deploy(context.Background(), approved, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(approved.Slug), approved, nil); err != nil {
 		t.Fatalf("Deploy after approval: %v", err)
 	}
 	if !slices.Equal(fw.elevate, []bool{true}) {
 		t.Fatalf("mayElevate per firewall request = %v, want one true", fw.elevate)
 	}
-	running := p.readRegistry().Entries["fwsvc"]
+	running := mustRegistry(t, p).Entries["fwsvc"]
 	if running == nil || running.PID == 0 {
 		t.Fatalf("registry entry after the approved deploy = %+v, want a running pid", running)
 	}
@@ -67,28 +68,28 @@ func TestNativeDeployNeverRaisesTheAdminPromptUnapproved(t *testing.T) {
 	// networks makes it differ), a redeploy with no new approval is refused before
 	// it stops the running node, so the node keeps running.
 	fw.inPlace = false
-	if _, err := p.Deploy(context.Background(), spec, nil); !errors.As(err, &need) {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(spec.Slug), spec, nil); !errors.As(err, &need) {
 		t.Fatalf("redeploy with the rule gone and no new approval: err = %v, want AdminApprovalNeeded", err)
 	}
-	if e := p.readRegistry().Entries["fwsvc"]; e == nil || e.PID != running.PID || !p.slugAlive("fwsvc") {
+	if e := mustRegistry(t, p).Entries["fwsvc"]; e == nil || e.PID != running.PID || !p.slugAlive("fwsvc") {
 		t.Fatalf("a refused redeploy stopped the running node: entry = %+v", e)
 	}
 
 	// A Start may not raise the prompt either.
-	if err := p.Stop(context.Background(), "fwsvc", 0); err != nil {
+	if err := p.Stop(context.Background(), slughold.MintForTest("fwsvc"), "fwsvc", 0); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
 	approved = approveNativeDeploy(t, p, spec) // Continue applies to the pending Deploy.
-	if err := p.Start(context.Background(), "fwsvc"); !errors.As(err, &need) {
+	if err := p.Start(context.Background(), slughold.MintForTest("fwsvc"), "fwsvc"); !errors.As(err, &need) {
 		t.Fatalf("Start with the rule gone and approval for another call: err = %v, want AdminApprovalNeeded", err)
 	}
 	if !slices.Equal(fw.elevate, []bool{true, false}) {
 		t.Fatalf("mayElevate per firewall request = %v, want Deploy true, Start false", fw.elevate)
 	}
-	if _, err := p.Deploy(context.Background(), approved, nil); err != nil {
+	if _, err := p.Deploy(context.Background(), slughold.MintForTest(approved.Slug), approved, nil); err != nil {
 		t.Fatalf("approved deploy after separate Start: %v", err)
 	}
-	_ = p.Remove(context.Background(), "fwsvc", RemoveOptions{})
+	_ = p.Remove(context.Background(), slughold.MintForTest("fwsvc"), "fwsvc", RemoveOptions{})
 }
 
 func approveNativeDeploy(t *testing.T, p *NativeProcessProvider, spec DeploySpec) DeploySpec {

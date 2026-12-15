@@ -2,7 +2,7 @@
 // computer, and the proxies.
 import { AddFleetDevice, AddProxyList, CheckProxyList, CommandWorkerCopy, DeleteProxy, DeployProxiedCopy, GetFleetState, GetProxiesState, RemoveFleetDevice, RemoveProxiedCopy, ResetProxyUsage, SaveProxy, StartProxiedCopy, StopProxiedCopy, TestProxy } from "../../wailsjs/go/main/App";
 import { readAcks } from "../app/dom";
-import { render } from "../app/hooks";
+import { loadAppState, render } from "../app/hooks";
 import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireChrome, wireShellNav, withChrome } from "../app/shell";
 import { activeView, drewDocker, state } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
@@ -450,6 +450,9 @@ async function commandWorkerCopy(button: HTMLButtonElement, fleet: FleetState) {
   button.disabled = true;
   try {
     showInfoToast({scope: "worker", message: await CommandWorkerCopy(workerId, slug, command, instance)});
+    // A removal can take the service out of use: read the state again, so its
+    // provider links follow (a failed read leaves them unknown, loadAppState).
+    if (command === "remove") await loadAppState().catch(() => {});
     render();
   } catch (error) {
     showErrorToast({scope: "worker", error: String(error)});
@@ -461,6 +464,8 @@ async function removeFleetDevice(id: number) {
   if (!confirm(t("main.fleet.removeConfirm"))) return;
   try {
     await RemoveFleetDevice(id);
+    // The worker's copies go with it, and with them maybe a service's use.
+    await loadAppState().catch(() => {});
     render();
   } catch (error) {
     showErrorToast({scope: "fleet", error: String(error)});

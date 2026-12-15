@@ -1163,6 +1163,7 @@
   "go.runtime.native.notDeployed": "dịch vụ gốc {slug} chưa được triển khai",
   "go.runtime.native.binaryMissing": "thiếu tệp chạy gốc của {slug}; hãy triển khai lại",
   "go.runtime.native.notRunning": "dịch vụ gốc {slug} không chạy",
+  "go.runtime.native.registryUnreadable": "CashPilotClub Desktop không đọc được danh sách chương trình {path} ({error}). Hãy thoát CashPilotClub Desktop, chuyển tệp đó sang chỗ khác, rồi mở lại ứng dụng và triển khai lại các chương trình của bạn.",
   "go.runtime.drift.missingCaps": "thiếu {caps}, mà danh mục giờ đã cấp; container được tạo khi chưa có {n, plural, other {chúng}}",
   "go.runtime.drift.extraCaps": "vẫn có {caps}, mà danh mục không còn cấp",
   "go.runtime.drift.missingDevice": "thiếu thiết bị {devices}, mà danh mục giờ đã chuyển vào",

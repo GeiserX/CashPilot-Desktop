@@ -49,7 +49,7 @@ export function renderCatalog(current: AppState) {
           </div>
           <section class="catalog-block">
             <div class="table-scroll">
-              ${renderCatalogTable(services, current.deployments || [], current.outdatedServices)}
+              ${renderCatalogTable(services, current.deployments || [], current.outdatedServices, current)}
             </div>
             <p class="referral-note">${ht("main.catalog.referralNote")}</p>
           </section>

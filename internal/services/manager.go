@@ -21,6 +21,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/noderead"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
@@ -69,9 +70,9 @@ type Manager struct {
 	// failedStarts is when StartFailedStarts last tried each container (failed_starts.go).
 	failedStarts failedStartState
 
-	// deployLocks holds this process's half of each slug's lock (slug_lock.go).
+	// deployLocks takes each slug's lock (slug_lock.go); Locks makes it.
 	deployLocksMu sync.Mutex
-	deployLocks   map[string]slugMutex
+	deployLocks   *slughold.Locker
 
 	// stops is when the owner last stopped each service, so an automatic restart
 	// does not start it again (auto_restart.go).
@@ -82,12 +83,50 @@ type Manager struct {
 // defaultRuntimeKind, which also becomes the default kind. The signature is
 // unchanged: callers still pass the single Docker provider, so the app stays
 // single-runtime in behavior until a second provider is registered.
+//
+// A provider that makes changes of its own (runtime.DockerProvider: a set-aside
+// recovery, the proxied copies' status read, the fence's starts) is given the
+// manager's Locker, so those changes take the same lock as the manager's.
 func NewManager(provider runtime.Provider, cat *catalog.Catalog, st *store.Store) *Manager {
-	return &Manager{
+	m := &Manager{
 		providers:   map[string]runtime.Provider{defaultRuntimeKind: provider},
 		defaultKind: defaultRuntimeKind,
 		catalog:     cat,
 		store:       st,
+	}
+	m.shareLocks(provider)
+	return m
+}
+
+// slugLocking is a provider that takes services' locks for changes of its own.
+type slugLocking interface {
+	SetSlugLocks(*slughold.Locker)
+}
+
+// The Docker provider has every optional part a Manager asks a provider for
+// with a type assertion. A signature that drifts from it (a change that gains
+// its token in the runtime but not here) fails the build, not a restart at
+// run time that finds "this runtime cannot".
+var (
+	_ slugLocking        = (*runtime.DockerProvider)(nil)
+	_ copyRestarter      = (*runtime.DockerProvider)(nil)
+	_ proxiedRestarter   = (*runtime.DockerProvider)(nil)
+	_ copyLogsMatcher    = (*runtime.DockerProvider)(nil)
+	_ proxiedLogsMatcher = (*runtime.DockerProvider)(nil)
+	_ shapeReader        = (*runtime.DockerProvider)(nil)
+	_ failedStartLister  = (*runtime.DockerProvider)(nil)
+	_ copyLister         = (*runtime.DockerProvider)(nil)
+	_ lastRunReader      = (*runtime.DockerProvider)(nil)
+	_ logsMatcher        = (*runtime.DockerProvider)(nil)
+	_ engineRemover      = (*runtime.Bound)(nil)
+	_ adminStepper       = (*runtime.NativeProcessProvider)(nil)
+	_ slugLocking        = (*runtime.NativeProcessProvider)(nil)
+	_ ImageChecker       = (*runtime.DockerProvider)(nil)
+)
+
+func (m *Manager) shareLocks(provider runtime.Provider) {
+	if p, ok := provider.(slugLocking); ok {
+		p.SetSlugLocks(m.Locks())
 	}
 }
 
@@ -97,6 +136,7 @@ func NewManager(provider runtime.Provider, cat *catalog.Catalog, st *store.Store
 // reconciliation goroutines; it is not synchronized against a running Refresh.
 func (m *Manager) Register(kind string, provider runtime.Provider) {
 	m.providers[kind] = provider
+	m.shareLocks(provider)
 }
 
 // HasNativeRuntime reports whether a provider is registered under the native
@@ -367,8 +407,56 @@ func (m *Manager) DeployWith(ctx context.Context, slug string, credentials map[s
 // the error and no wallet result.
 func (m *Manager) DeployWallet(ctx context.Context, slug string, credentials map[string]string, opts DeployOptions) (store.Deployment, *runtime.WalletResult, error) {
 	if !opts.CheckedAt.IsZero() {
-		// Before the deploy lock, as RestartStuck takes them.
-		defer m.stops.lock(slug)()
+		// Before the service's lock, as RestartStuck takes them.
+		releaseStops, err := m.stops.lock(ctx, slug)
+		if err != nil {
+			return store.Deployment{}, nil, err
+		}
+		defer releaseStops()
+	}
+	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
+	if lockErr != nil {
+		return store.Deployment{}, nil, lockErr
+	}
+	defer releaseLock()
+	return m.deploy(ctx, h, slug, credentials, opts)
+}
+
+// DeployUpdate is DeployWallet for the automatic image update, a change the
+// app makes on its own: the deploy runs with a context that ends updateBound
+// after the service's lock was taken, so a runtime that stops answering
+// cannot hold the lock, and the update's own locks, for ever.
+func (m *Manager) DeployUpdate(ctx context.Context, slug string, credentials map[string]string, opts DeployOptions) (store.Deployment, *runtime.WalletResult, error) {
+	if !opts.CheckedAt.IsZero() {
+		releaseStops, err := m.stops.lock(ctx, slug)
+		if err != nil {
+			return store.Deployment{}, nil, err
+		}
+		defer releaseStops()
+	}
+	hctx, h, releaseLock, lockErr := m.Locks().LockWithin(ctx, slug, updateBound(opts.SettleSeconds, m.stopTimeout(slug)))
+	if lockErr != nil {
+		return store.Deployment{}, nil, lockErr
+	}
+	defer releaseLock()
+	return m.deploy(hctx, h, slug, credentials, opts)
+}
+
+// updateBound is DeployUpdate's bound: half an hour for the pull and the
+// swap, plus the check period of settleSeconds and the stop grace of
+// graceSeconds.
+var updateBound = func(settleSeconds, graceSeconds int) time.Duration {
+	return 30*time.Minute + time.Duration(settleSeconds+graceSeconds)*time.Second
+}
+
+// deploy is DeployWallet under slug's lock, which h holds.
+func (m *Manager) deploy(ctx context.Context, h HeldSlug, slug string, credentials map[string]string, opts DeployOptions) (store.Deployment, *runtime.WalletResult, error) {
+	if err := m.held(h, slug); err != nil {
+		return store.Deployment{}, nil, err
+	}
+	if !opts.CheckedAt.IsZero() {
+		// Under the service's lock, so a Stop another Desktop process finished
+		// while the check ran is read here, and one asked for now waits.
 		running := false
 		if !m.stops.since(slug, opts.CheckedAt) {
 			var err error
@@ -381,11 +469,6 @@ func (m *Manager) DeployWallet(ctx context.Context, slug string, credentials map
 			return store.Deployment{}, nil, errors.New(i18n.T("go.services.update.stopped", "slug", slug))
 		}
 	}
-	releaseLock, lockErr := m.lockDeploy(slug)
-	if lockErr != nil {
-		return store.Deployment{}, nil, lockErr
-	}
-	defer releaseLock()
 	svc, ok := m.catalog.Get(slug)
 	if !ok {
 		return store.Deployment{}, nil, errors.New(i18n.T("go.services.unknownService", "slug", slug))
@@ -537,12 +620,12 @@ func (m *Manager) DeployWallet(ctx context.Context, slug string, credentials map
 	if routed {
 		// The routed copy runs the same device ids, so it goes before the service
 		// runs from this machine's own IP; a copy that cannot go stops the switch.
-		if err := m.removeProxied(ctx, slug, leaving); err != nil {
+		if err := m.removeProxied(ctx, h, slug, leaving); err != nil {
 			return store.Deployment{}, nil, fmt.Errorf("%s: %w", i18n.T("go.services.proxiedNotRemoved", "name", svc.Name, "proxy", leaving), err)
 		}
 	}
 	m.store.RecordEvent(slug, "pull_start", deploySource(ctx, provider, svc, runtimeKind))
-	info, err := provider.Deploy(ctx, runtime.DeploySpec{Slug: slug, Service: svc, Env: credentials, Wallet: wallet, AdminApproval: opts.AdminApproval, ExpectedContainer: opts.ExpectedContainer, FollowTag: opts.FollowTag, SettleSeconds: opts.SettleSeconds, ExpectImage: opts.ExpectImage}, func(message string) {
+	info, err := provider.Deploy(ctx, h, runtime.DeploySpec{Slug: slug, Service: svc, Env: credentials, Wallet: wallet, AdminApproval: opts.AdminApproval, ExpectedContainer: opts.ExpectedContainer, FollowTag: opts.FollowTag, SettleSeconds: opts.SettleSeconds, ExpectImage: opts.ExpectImage}, func(message string) {
 		m.store.RecordEvent(slug, "runtime_progress", message)
 	})
 	if err != nil {
@@ -596,7 +679,7 @@ func (m *Manager) DeployWallet(ctx context.Context, slug string, credentials map
 
 	var copies []runtime.ContainerInfo
 	for n := 2; n <= instances; n++ {
-		copyInfo, err := provider.Deploy(ctx, runtime.DeploySpec{Slug: slug, Service: svc, Env: credentials, Instance: n}, func(message string) {
+		copyInfo, err := provider.Deploy(ctx, h, runtime.DeploySpec{Slug: slug, Service: svc, Env: credentials, Instance: n}, func(message string) {
 			m.store.RecordEvent(slug, "runtime_progress", message)
 		})
 		if err != nil {
@@ -618,7 +701,7 @@ func (m *Manager) DeployWallet(ctx context.Context, slug string, credentials map
 			// A copy scaled away takes its own volume_per_copy volumes with it: they
 			// hold only that copy's device id. Copy 1's are never among them.
 			var left *runtime.VolumesLeftError
-			if err := copier.RemoveCopy(ctx, slug, n, m.stopTimeout(slug), svc.Docker.OwnCopyVolumes(n)); errors.As(err, &left) {
+			if err := copier.RemoveCopy(ctx, h, slug, n, m.stopTimeout(slug), svc.Docker.OwnCopyVolumes(n)); errors.As(err, &left) {
 				// The copy is gone; only its volume stayed. Recorded, and the
 				// scale-down goes on, as the web worker's remove_instance does,
 				// and the deploy answers with it at the end.
@@ -637,25 +720,40 @@ func (m *Manager) DeployWallet(ctx context.Context, slug string, credentials map
 	return deployment, info.Wallet, errors.Join(volumesLeft...)
 }
 
+// Stop stops the service: its first copy, or its copy through the proxy it is
+// routed through. Which one is read under the service's lock.
 func (m *Manager) Stop(ctx context.Context, slug string) error {
 	// Before the stop, under the lock an automatic restart takes: a restart in
-	// flight finishes first, and one that comes after sees this Stop.
-	defer m.stops.lock(slug)()
-	if id, ok := m.Route(slug); ok {
-		m.stops.record(slug)
-		return m.StopProxied(ctx, slug, id)
+	// flight finishes first, and one that comes after sees this Stop. A wait
+	// for it ends with ctx, as the wait for the service's lock does.
+	releaseStops, err := m.stops.lock(ctx, slug)
+	if err != nil {
+		return err
 	}
-	// As Start: the stop and the status it writes are one change of the
-	// service, so a deploy or a removal never lands between them. A stop the
-	// lock refuses is not recorded: the service still runs, so a restart or
-	// an update checked before it goes on.
-	releaseLock, lockErr := m.lockDeploy(slug)
+	defer releaseStops()
+	// The stop and the status it writes are one change of the service, so a
+	// deploy or a removal never lands between them. The stop is recorded once
+	// the lock is taken, for a routed service too: a stop the lock refuses
+	// leaves the service running, so a restart or an update checked before it
+	// goes on.
+	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
 	if lockErr != nil {
 		return lockErr
 	}
 	defer releaseLock()
 	m.stops.record(slug)
-	if err := m.providerForSlug(slug).Stop(ctx, slug, m.stopTimeout(slug)); err != nil {
+	return m.stop(ctx, h, slug)
+}
+
+// stop is Stop under slug's lock.
+func (m *Manager) stop(ctx context.Context, h HeldSlug, slug string) error {
+	if err := m.held(h, slug); err != nil {
+		return err
+	}
+	if id, ok := m.Route(slug); ok {
+		return m.stopProxied(ctx, h, slug, id)
+	}
+	if err := m.providerForSlug(slug).Stop(ctx, h, slug, m.stopTimeout(slug)); err != nil {
 		m.store.RecordEvent(slug, "stop_error", err.Error())
 		return err
 	}
@@ -667,22 +765,31 @@ func (m *Manager) Stop(ctx context.Context, slug string) error {
 	return nil
 }
 
+// Start starts the service, as Stop names it.
 func (m *Manager) Start(ctx context.Context, slug string) error {
-	if id, ok := m.Route(slug); ok {
-		return m.StartProxied(ctx, slug, id)
-	}
-	// A restore holds the deploy lock from before its hold is on disk until its data
+	// A restore holds the lock from before its hold is on disk until its data
 	// read back, so a start never lands on the container it is still writing.
-	releaseLock, lockErr := m.lockDeploy(slug)
+	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
 	if lockErr != nil {
 		return lockErr
 	}
 	defer releaseLock()
+	return m.start(ctx, h, slug)
+}
+
+// start is Start under slug's lock.
+func (m *Manager) start(ctx context.Context, h HeldSlug, slug string) error {
+	if err := m.held(h, slug); err != nil {
+		return err
+	}
+	if id, ok := m.Route(slug); ok {
+		return m.startProxied(ctx, h, slug, id)
+	}
 	if err := m.startAllowed(slug); err != nil {
 		m.store.RecordEvent(slug, "start_error", err.Error())
 		return err
 	}
-	if err := m.providerForSlug(slug).Start(ctx, slug); err != nil {
+	if err := m.providerForSlug(slug).Start(ctx, h, slug); err != nil {
 		err = m.namedAdminApproval(slug, err)
 		m.store.RecordEvent(slug, "start_error", err.Error())
 		return err
@@ -695,23 +802,32 @@ func (m *Manager) Start(ctx context.Context, slug string) error {
 	return nil
 }
 
+// Restart restarts the service, as Stop names it.
 func (m *Manager) Restart(ctx context.Context, slug string) error {
-	if id, ok := m.Route(slug); ok {
-		if err := m.StopProxied(ctx, slug, id); err != nil {
-			return err
-		}
-		return m.StartProxied(ctx, slug, id)
-	}
-	releaseLock, lockErr := m.lockDeploy(slug) // as Start: never while a restore writes the service
+	h, releaseLock, lockErr := m.lockSlug(ctx, slug) // as Start: never while a restore writes the service
 	if lockErr != nil {
 		return lockErr
 	}
 	defer releaseLock()
+	return m.restart(ctx, h, slug)
+}
+
+// restart is Restart under slug's lock.
+func (m *Manager) restart(ctx context.Context, h HeldSlug, slug string) error {
+	if err := m.held(h, slug); err != nil {
+		return err
+	}
+	if id, ok := m.Route(slug); ok {
+		if err := m.stopProxied(ctx, h, slug, id); err != nil {
+			return err
+		}
+		return m.startProxied(ctx, h, slug, id)
+	}
 	if err := m.startAllowed(slug); err != nil {
 		m.store.RecordEvent(slug, "restart_error", err.Error())
 		return err
 	}
-	if err := m.providerForSlug(slug).Restart(ctx, slug, m.stopTimeout(slug)); err != nil {
+	if err := m.providerForSlug(slug).Restart(ctx, h, slug, m.stopTimeout(slug)); err != nil {
 		err = m.namedAdminApproval(slug, err)
 		m.store.RecordEvent(slug, "restart_error", err.Error())
 		return err
@@ -767,7 +883,12 @@ func (m *Manager) PlanRemoval(ctx context.Context, slug string) (runtime.Removal
 // deploy saves its copy record before the copy starts, and a removal in between
 // would take the record and leave the new copy running with none.
 func (m *Manager) Remove(ctx context.Context, slug string, deleteData, allowCritical bool) error {
-	return m.remove(ctx, slug, deleteData, allowCritical, "", nil)
+	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
+	return m.remove(ctx, h, slug, deleteData, allowCritical, "", nil)
 }
 
 // ErrDeploymentSuperseded is a removal of a deployment row that is gone, or
@@ -807,10 +928,15 @@ var ErrDeploymentSuperseded = errors.New("the deployment was removed, or deploye
 // ErrNotOnEngine, and its row stays. A ref with no address goes as the
 // Remove button does, on a client of whatever engine Desktop resolves.
 func (m *Manager) RemoveOnEngine(ctx context.Context, slug string, ref allow.EngineRef, gen string) error {
-	if ref.Addr == "" {
-		return m.remove(ctx, slug, false, false, gen, nil)
+	hctx, h, releaseLock, lockErr := m.lockUnlessHeld(ctx, slug)
+	if lockErr != nil {
+		return lockErr
 	}
-	return m.remove(ctx, slug, false, false, gen, &ref)
+	defer releaseLock()
+	if ref.Addr == "" {
+		return m.remove(hctx, h, slug, false, false, gen, nil)
+	}
+	return m.remove(hctx, h, slug, false, false, gen, &ref)
 }
 
 // ErrNotOnEngine is a removal on one engine (RemoveOnEngine) of a service
@@ -821,20 +947,19 @@ var ErrNotOnEngine = fmt.Errorf("the service has no container of its own on a Do
 // engineRemover is what a removal sends to one engine: the Docker provider
 // bound to a session's client (runtime.Bound).
 type engineRemover interface {
-	Remove(ctx context.Context, slug string, opts runtime.RemoveOptions) error
+	Remove(ctx context.Context, h HeldSlug, slug string, opts runtime.RemoveOptions) error
 	Copies(ctx context.Context, slug string) ([]int, error)
-	RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int, volumes []string) error
-	RemoveAllProxied(ctx context.Context, slug string) ([]string, error)
+	RemoveCopy(ctx context.Context, h HeldSlug, slug string, n, stopTimeoutSeconds int, volumes []string) error
+	RemoveAllProxied(ctx context.Context, h HeldSlug, slug string) ([]string, error)
 }
 
-// remove is Remove, and RemoveOnEngine when gen is set. With on, the
-// removal goes on one session on the engine on names (RemoveOnEngine).
-func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCritical bool, gen string, on *allow.EngineRef) error {
-	releaseLock, lockErr := m.lockUnlessHeld(ctx, slug)
-	if lockErr != nil {
-		return lockErr
+// remove is Remove, and RemoveOnEngine when gen is set, under slug's lock.
+// With on, the removal goes on one session on the engine on names
+// (RemoveOnEngine).
+func (m *Manager) remove(ctx context.Context, h HeldSlug, slug string, deleteData, allowCritical bool, gen string, on *allow.EngineRef) error {
+	if err := m.held(h, slug); err != nil {
+		return err
 	}
-	defer releaseLock()
 	// volumesLeft are copies' own volumes Docker refused to delete: the removal
 	// finishes, then reports them, so the owner knows what stayed on disk.
 	var volumesLeft []error
@@ -864,7 +989,7 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 		// proxied copy's do (docs/proxies.md): the plan the UI asks with reads the
 		// service's own container, finds none, and so never offers to delete data.
 		// The route stays recorded, so a later deploy from this machine's IP still asks.
-		if err := m.removeProxied(ctx, slug, id); err != nil {
+		if err := m.removeProxied(ctx, h, slug, id); err != nil {
 			m.store.RecordEvent(slug, "remove_error", err.Error())
 			return err
 		}
@@ -882,20 +1007,20 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 	// remover, copier and removeProxied send the removal's steps: to the
 	// provider, or on a removal on one engine to the provider bound to it.
 	var remover interface {
-		Remove(ctx context.Context, slug string, opts runtime.RemoveOptions) error
+		Remove(ctx context.Context, h HeldSlug, slug string, opts runtime.RemoveOptions) error
 	} = provider
 	var copier copyLister
 	if cp, ok := provider.(runtime.CopyProvider); ok {
 		copier = cp
 	}
-	removeProxied := m.removeAllProxied
+	removeProxied := func(ctx context.Context, slug string) error { return m.removeAllProxied(ctx, h, slug) }
 	if bound != nil {
 		remover, copier = bound, bound
 		removeProxied = func(ctx context.Context, slug string) error {
-			if _, err := bound.RemoveAllProxied(ctx, slug); err != nil {
+			if _, err := bound.RemoveAllProxied(ctx, h, slug); err != nil {
 				return err
 			}
-			return m.store.DeleteProxiedCopiesOf(slug)
+			return m.store.DeleteProxiedCopiesOf(h, slug)
 		}
 	}
 	// A delete the critical-data check refuses must cost nothing, so it is asked
@@ -934,7 +1059,7 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 		}
 		for _, n := range copies {
 			var left *runtime.VolumesLeftError
-			err := copier.RemoveCopy(ctx, slug, n, opts.StopTimeout, m.copyVolumesToDelete(slug, n, deleteData))
+			err := copier.RemoveCopy(ctx, h, slug, n, opts.StopTimeout, m.copyVolumesToDelete(slug, n, deleteData))
 			if errors.As(err, &left) {
 				// The copy is gone and the removal goes on, but the owner asked for
 				// the data to go, so the volume left on disk is reported at the end.
@@ -956,7 +1081,7 @@ func (m *Manager) remove(ctx context.Context, slug string, deleteData, allowCrit
 	// (securevm_linuxdeps.go). An engine that cannot be reached is no answer:
 	// that error still stops here and keeps the row.
 	gone := false
-	if err := remover.Remove(ctx, slug, opts); err != nil {
+	if err := remover.Remove(ctx, h, slug, opts); err != nil {
 		if !cerrdefs.IsNotFound(err) {
 			m.store.RecordEvent(slug, "remove_error", err.Error())
 			return withVolumesLeft(err, volumesLeft)
@@ -1017,7 +1142,7 @@ func (m *Manager) copyVolumesToDelete(slug string, n int, deleteData bool) []str
 // copyLister is the part of runtime.CopyProvider a removal uses.
 type copyLister interface {
 	Copies(ctx context.Context, slug string) ([]int, error)
-	RemoveCopy(ctx context.Context, slug string, n, stopTimeoutSeconds int, volumes []string) error
+	RemoveCopy(ctx context.Context, h HeldSlug, slug string, n, stopTimeoutSeconds int, volumes []string) error
 }
 
 // onEngine opens the session of a removal on the engine ref names, and binds
@@ -1055,11 +1180,14 @@ func (m *Manager) markRemoved(slug string) error {
 }
 
 // ClearRemovedMark forgets a removal once the user adds slug again. What added it
-// already happened, so a failure is recorded as an event and never undoes it.
-func (m *Manager) ClearRemovedMark(slug string) {
+// already happened, so a failure is recorded as an event and returned for callers
+// that surface cleanup warnings without failing the action.
+func (m *Manager) ClearRemovedMark(slug string) error {
 	if err := m.store.ClearRemoved(slug); err != nil {
 		m.store.RecordEvent(slug, "remove_mark_error", err.Error())
+		return err
 	}
+	return nil
 }
 
 func (m *Manager) Logs(ctx context.Context, slug string, lines int) (string, error) {
@@ -1185,6 +1313,11 @@ func (m *Manager) List(ctx context.Context) ([]runtime.ContainerInfo, error) {
 	return union, nil
 }
 
+// refreshTimeout bounds the runtime reads of one refresh. The refresh holds
+// the locks of the services it may write while it reads, so a list or a stats
+// read that hangs must not keep every change of those services waiting.
+var refreshTimeout = 30 * time.Second
+
 // Refresh reads every provider's units and records them: each service's first
 // copy in its row, and copies 2..N for the dashboard.
 //
@@ -1193,23 +1326,28 @@ func (m *Manager) List(ctx context.Context) ([]runtime.ContainerInfo, error) {
 // removal or status change of the service ran. It never waits for a lock: a
 // service whose lock another change holds keeps its row and copies as they
 // are, and the next refresh records it. The locks are tried for the services
-// with a row and the ones the last refresh read. A service the read finds
-// with neither, its lock is tried then, and once one is taken, the runtime is
-// read again, so that service too is written from a read under its lock.
+// with a row, the ones the last refresh read, and the ones whose copies 2..N
+// it keeps, so a service another process removed while its lock was taken is
+// tried again and its copies go. A service the read finds with none of these,
+// its lock is tried then, and once one is taken, the runtime is read again, so
+// that service too is written from a read under its lock. The reads end after
+// refreshTimeout, and the locks go with them.
 func (m *Manager) Refresh(ctx context.Context) ([]store.Deployment, error) {
-	held := map[string]func(){}
+	held := map[string]HeldSlug{}
+	releases := map[string]func(){}
 	defer func() {
-		for _, release := range held {
+		for _, release := range releases {
 			release()
 		}
 	}()
 	busy := map[string]bool{}
 	hold := func(slug string) {
-		if slug == "" || busy[slug] || held[slug] != nil {
+		if slug == "" || busy[slug] || releases[slug] != nil {
 			return
 		}
-		if release, ok := m.tryLockDeploy(slug); ok {
-			held[slug] = release
+		// The reads under these locks end with refreshTimeout (readCtx).
+		if _, h, release, ok := m.tryLockWithin(ctx, slug); ok {
+			held[slug], releases[slug] = h, release
 		} else {
 			busy[slug] = true
 		}
@@ -1219,38 +1357,65 @@ func (m *Manager) Refresh(ctx context.Context) ([]store.Deployment, error) {
 	}
 	m.mu.Lock()
 	known := slices.Collect(maps.Keys(m.listed))
+	known = slices.AppendSeq(known, maps.Keys(m.copies))
 	m.mu.Unlock()
+	slices.Sort(known)
 	for _, slug := range known {
 		hold(slug)
 	}
-	listings, listed, err := m.collectListings(ctx)
-	if !listed && err != nil {
+	readCtx, cancel := context.WithTimeout(ctx, refreshTimeout)
+	defer cancel()
+	// Any provider whose list failed or timed out aborts the refresh before a
+	// row is touched: a unit missing from a failed read is not a unit gone, so a
+	// partial listing must never reach dropMissing.
+	listings, _, err := m.collectListings(readCtx)
+	if err != nil {
 		return nil, err
 	}
 	again := false
 	for _, listing := range listings {
 		for _, info := range listing.infos {
-			if info.Slug != "" && held[info.Slug] == nil && !busy[info.Slug] {
+			if info.Slug != "" && releases[info.Slug] == nil && !busy[info.Slug] {
 				hold(info.Slug)
-				again = again || held[info.Slug] != nil
+				again = again || releases[info.Slug] != nil
 			}
 		}
 	}
 	if again {
-		if listings, listed, err = m.collectListings(ctx); !listed && err != nil {
+		if listings, _, err = m.collectListings(readCtx); err != nil {
 			return nil, err
 		}
 	}
 
-	total := 0
+	// The runtime each slug's row names: a slug runs on one runtime, and only
+	// what that runtime listed says anything about it. A runtime whose list
+	// failed (a Docker read that timed out) says nothing, so the rows, the
+	// copies and the listed slugs of its services stay as they were.
+	kindOf := map[string]string{}
+	for _, dep := range m.store.ListDeployments() {
+		_, kindOf[dep.Slug] = m.resolveProvider(dep.Runtime)
+	}
+	slugKind := func(slug string) string {
+		if kind, ok := kindOf[slug]; ok {
+			return kind
+		}
+		return m.defaultKind
+	}
+	listedKinds := map[string]bool{}
+	totals := map[string]int{}
+	for _, listing := range listings {
+		listedKinds[listing.kind] = true
+		totals[listing.kind] += len(listing.infos)
+	}
+
 	active := make(map[string]bool)
 	seen := make(map[string]bool)
 	copies := make(map[string][]runtime.ContainerInfo)
 	for _, listing := range listings {
 		for _, info := range listing.infos {
-			total++
 			seen[info.Slug] = true
-			if held[info.Slug] == nil {
+			h, ok := held[info.Slug]
+			if !ok {
 				continue
 			}
 			// Copies 2..N share their service's slug; the row is the first copy's.
@@ -1258,45 +1423,69 @@ func (m *Manager) Refresh(ctx context.Context) ([]store.Deployment, error) {
 				copies[info.Slug] = append(copies[info.Slug], info)
 				continue
 			}
-			dep := store.Deployment{
-				Slug:        info.Slug,
-				ContainerID: info.ContainerID,
-				Name:        info.Name,
-				Image:       info.Image,
-				Status:      info.Status,
-				Runtime:     listing.kind,
-				CPUPercent:  info.CPUPercent,
-				MemoryMB:    info.MemoryMB,
-			}
-			active[dep.Slug] = true
-			_ = m.store.UpsertDeployment(dep)
+			active[info.Slug] = true
+			m.recordListed(h, listing.kind, info)
 		}
 	}
-	// Only reconcile away stale records when at least one provider actually
-	// returned containers. An empty (but error-free) result usually means a
-	// different runtime/context is active, not that every managed container
-	// vanished — deleting on that would wipe the dashboard and reset CreatedAt.
+	// Only reconcile away stale records of a runtime that listed, and returned
+	// containers. An empty (but error-free) result usually means a different
+	// runtime/context is active, not that every managed container vanished —
+	// deleting on that would wipe the dashboard and reset CreatedAt.
 	for slug := range copies {
 		sort.Slice(copies[slug], func(i, j int) bool { return copies[slug][i].Instance < copies[slug][j].Instance })
 	}
 	m.mu.Lock()
 	for slug, units := range m.copies {
-		if held[slug] == nil {
+		if _, ok := held[slug]; !ok || !listedKinds[slugKind(slug)] {
 			copies[slug] = units
+		}
+	}
+	for slug := range m.listed {
+		if !listedKinds[slugKind(slug)] {
+			seen[slug] = true
 		}
 	}
 	m.copies = copies
 	m.listed = seen
 	m.mu.Unlock()
-	if total > 0 {
-		for _, dep := range m.store.ListDeployments() {
-			if held[dep.Slug] != nil && !active[dep.Slug] {
-				_ = m.store.DeleteDeployment(dep.Slug)
-				m.store.RecordEvent(dep.Slug, "missing_from_runtime", "removed stale deployment record")
-			}
+	for _, dep := range m.store.ListDeployments() {
+		kind := slugKind(dep.Slug)
+		if !listedKinds[kind] || totals[kind] == 0 {
+			continue
+		}
+		if h, ok := held[dep.Slug]; ok && !active[dep.Slug] {
+			m.dropMissing(h, dep.Slug)
 		}
 	}
 	return m.store.ListDeployments(), nil
+}
+
+// recordListed writes the row of info, slug's first copy as a refresh read
+// it from the runtime of kind, under slug's lock.
+func (m *Manager) recordListed(h HeldSlug, kind string, info runtime.ContainerInfo) {
+	if m.held(h, info.Slug) != nil {
+		return
+	}
+	_ = m.store.UpsertDeployment(store.Deployment{
+		Slug:        info.Slug,
+		ContainerID: info.ContainerID,
+		Name:        info.Name,
+		Image:       info.Image,
+		Status:      info.Status,
+		Runtime:     kind,
+		CPUPercent:  info.CPUPercent,
+		MemoryMB:    info.MemoryMB,
+	})
+}
+
+// dropMissing deletes slug's row, which a refresh found no unit of, under
+// slug's lock.
+func (m *Manager) dropMissing(h HeldSlug, slug string) {
+	if m.held(h, slug) != nil {
+		return
+	}
+	_ = m.store.DeleteDeployment(slug)
+	m.store.RecordEvent(slug, "missing_from_runtime", "removed stale deployment record")
 }
 
 // deploySource returns the human-facing source recorded in the pull_start event: the

@@ -91,14 +91,12 @@ compares it, so an LF and a CRLF checkout give the same value. A plain
 
 | Delta | Where | Why |
 | --- | --- | --- |
+| Hold on mysterium: `referral.account_fields: [email, password]` | `hold/services/bandwidth/mysterium.yml` | A MystNodes node runs before it is on an account. The field keeps the referral signup on the card until the MystNodes sign-in is saved. The web PR that adds it has not merged yet. |
 | `native:` block on mysterium | `append/bandwidth/mysterium.yml` | Desktop can run a service as a supervised native process with no container runtime. The web app deploys through Docker on a worker and has no such runtime. |
 | `guest:` block on wipter and passiveapp | `append/depin/wipter.yml`, `append/depin/passiveapp.yml` | Marks the desktop-only apps that may run inside the Secure VM (`docs/design/secure-windows-vm.md`). The web app has no Secure VM. |
 | `guest.macos:` blocks on wipter, grass, teneo and theta-edge | `append/depin/*.yml` | How each app installs and signs in inside the macOS Secure VM (`docs/design/secure-macos-vm.md`). |
 | `guest.refused:` on honeygain, uprock, spide and noderr | `append/bandwidth/honeygain.yml`, `append/depin/uprock.yml`, `append/bandwidth/spide.yml`, `append/depin/noderr.yml` | Keeps an app out of every Secure VM: Honeygain and UpRock by their terms, Spide and Noderr because their apps are unsigned. |
 | `native:` and `guest:` schema documentation | `append/_schema.yml` | Documents the fields above. |
-| Repocket deploys with `RP_API_KEY` alone, and the import mapping reads no `RP_EMAIL` | `hold/services/bandwidth/repocket.yml`, `hold/app/importers/sources.yml` | The pinned 1.2.0 image reads `RP_API_KEY` alone. The web catalog still requires `RP_EMAIL`. Web fix: CashPilot #1319. |
-| Bitping mounts its volume at `/root/.bitpingd` | `hold/services/bandwidth/bitping.yml` | bitpingd keeps its session there. The web catalog mounts `/root/.bitping`, so a recreate loses the session. Web fix: CashPilot #1321. |
-| Honeygain pays PayPal and gift cards, not crypto | `hold/services/bandwidth/honeygain.yml` | JumpTask ended JMPT payouts on 2026-08-10. Web fix: CashPilot #1321. |
 
 ## Fields Desktop reads differently
 

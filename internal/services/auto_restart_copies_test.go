@@ -10,6 +10,7 @@ import (
 	"github.com/GeiserX/CashPilot-Desktop/internal/health"
 	"github.com/GeiserX/CashPilot-Desktop/internal/proxies"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 )
 
 // The manager is what the windowed check reads and restarts every copy through.
@@ -22,11 +23,15 @@ var (
 type restartingCopies struct {
 	*copyFake
 	restarted []int
+	err       error
 }
 
-func (f *restartingCopies) RestartCopy(_ context.Context, _ string, n, _ int) error {
+func (f *restartingCopies) RestartCopy(_ context.Context, h HeldSlug, slug string, n, _ int) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	f.restarted = append(f.restarted, n)
-	return nil
+	return f.err
 }
 
 func newRestartingCopies(list []runtime.ContainerInfo) *restartingCopies {
@@ -52,6 +57,20 @@ func TestRestartStuckCopyRestartsThatCopyAndNamesIt(t *testing.T) {
 	}
 	if got, ok := eventDetail(t, dir, "example", "auto_restarted"); !ok || got != "copy 2: it has not reached its relay" {
 		t.Fatalf("auto_restarted event = %q (found %v), want it to name copy 2", got, ok)
+	}
+}
+
+func TestRestartStuckCopyRecordsRestartError(t *testing.T) {
+	dir, st := newTestStoreInDir(t)
+	f := newRestartingCopies(copy2Running)
+	f.err = errors.New("boom")
+	m := NewManager(f, newTestCatalog(t), st)
+	err := m.RestartStuckCopy(context.Background(), "example", 2, 0, time.Now(), "stuck")
+	if err == nil || !errors.Is(err, f.err) {
+		t.Fatalf("RestartStuckCopy = %v, want %v", err, f.err)
+	}
+	if got, ok := eventDetail(t, dir, "example", "restart_error"); !ok || got != "copy 2: boom" {
+		t.Fatalf("restart_error event = %q (found %v), want copy 2: boom", got, ok)
 	}
 }
 
@@ -93,7 +112,10 @@ type restartingProxies struct {
 	err       error
 }
 
-func (f *restartingProxies) RestartProxied(_ context.Context, slug string, id int64, _ int) error {
+func (f *restartingProxies) RestartProxied(_ context.Context, h HeldSlug, slug string, id int64, _ int) error {
+	if err := slughold.Verify(h, slug); err != nil {
+		return err
+	}
 	f.restarted = append(f.restarted, key(slug, id))
 	return f.err
 }

@@ -409,3 +409,41 @@ func TestACustomAppWithDataInAnImageVolumeIsLeftToTheOwner(t *testing.T) {
 		t.Fatalf("a custom app read with no loose folder: %q", why)
 	}
 }
+
+// The automatic update is a change the app makes on its own: its deploy
+// takes the service's lock with a deadline. A pull the daemon never answers
+// ends at that bound, though the run has none, and the lock is free again.
+func TestAnUpdateWhoseDaemonHangsLetsTheLockGoAtItsBound(t *testing.T) {
+	app, tag := updatesUnderTest(t)
+	id, _ := running(t, app)
+	app.Docker.SetImage(tag, buildTwo, "sha256:d2")
+	prev := services.SetUpdateBoundForTest(2 * time.Second)
+	t.Cleanup(prev)
+	unblock := make(chan struct{})
+	t.Cleanup(func() { close(unblock) })
+	pulled := make(chan struct{})
+	app.Docker.BeforeCall("POST /images/create", func() { close(pulled); <-unblock })
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := app.imageUpdateHooks().Deploy(context.Background(), "honeygain", id, buildTwo, time.Now())
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("the update reports success on a pull that never answered")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the update still holds the service's lock on a pull the daemon never answers")
+	}
+	select {
+	case <-pulled:
+	default:
+		t.Fatal("the update never reached its pull")
+	}
+	_, release, err := app.services.Locks().TryLock("honeygain")
+	if err != nil {
+		t.Fatalf("the service's lock after the update: %v", err)
+	}
+	release()
+}

@@ -1163,6 +1163,7 @@
   "go.runtime.native.notDeployed": "нативный сервис {slug} не развёрнут",
   "go.runtime.native.binaryMissing": "нативный бинарный файл для {slug} отсутствует; переразверните его",
   "go.runtime.native.notRunning": "нативный сервис {slug} не запущен",
+  "go.runtime.native.registryUnreadable": "CashPilotClub Desktop не может прочитать список программ, {path} ({error}). Закройте CashPilotClub Desktop, переместите этот файл в другое место, снова откройте приложение и разверните программы заново.",
   "go.runtime.drift.missingCaps": "нет {caps}, которые каталог теперь выдаёт; контейнер был создан без {n, plural, =1 {неё} few {них} many {них} other {них}}",
   "go.runtime.drift.extraCaps": "всё ещё есть {caps}, которые каталог больше не выдаёт",
   "go.runtime.drift.missingDevice": "нет устройства {devices}, которое каталог теперь передаёт",

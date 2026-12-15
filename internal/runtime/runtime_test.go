@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/api/types/network"
@@ -1038,11 +1039,11 @@ func TestDockerProviderLifecycleIntegration(t *testing.T) {
 	}
 	defer func() {
 		// Best effort: the happy path already removed it.
-		_ = p.Remove(context.Background(), slug, RemoveOptions{DeleteData: true, AllowCritical: true})
+		_ = p.Remove(context.Background(), slughold.MintForTest(slug), slug, RemoveOptions{DeleteData: true, AllowCritical: true})
 	}()
 
 	var progress []string
-	info, err := p.Deploy(ctx, spec, func(line string) { progress = append(progress, line) })
+	info, err := p.Deploy(ctx, slughold.MintForTest(spec.Slug), spec, func(line string) { progress = append(progress, line) })
 	if err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
@@ -1090,10 +1091,10 @@ func TestDockerProviderLifecycleIntegration(t *testing.T) {
 		t.Fatalf("a first start on an empty volume reported %q", verdicts[0])
 	}
 
-	if err := p.Stop(ctx, slug, 0); err != nil {
+	if err := p.Stop(ctx, slughold.MintForTest(slug), slug, 0); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
-	if err := p.Start(ctx, slug); err != nil {
+	if err := p.Start(ctx, slughold.MintForTest(slug), slug); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 	// Two starts now, and the second one has to have seen the handler's file: Stop is
@@ -1102,7 +1103,7 @@ func TestDockerProviderLifecycleIntegration(t *testing.T) {
 		t.Fatalf("Stop killed the container instead of asking it to stop: the next start reported %q", verdicts[1])
 	}
 
-	if err := p.Restart(ctx, slug, 0); err != nil {
+	if err := p.Restart(ctx, slughold.MintForTest(slug), slug, 0); err != nil {
 		t.Fatalf("Restart: %v", err)
 	}
 	// Three starts, the third after a Restart. Waiting for it also guarantees the
@@ -1118,7 +1119,7 @@ func TestDockerProviderLifecycleIntegration(t *testing.T) {
 	// came back as a different node, with no reputation and its earnings stranded.
 	moved := spec
 	moved.Service.Docker.Volumes = []string{volume + "-elsewhere:/data"}
-	if _, err := p.Deploy(ctx, moved, nil); err != nil {
+	if _, err := p.Deploy(ctx, slughold.MintForTest(moved.Slug), moved, nil); err != nil {
 		t.Fatalf("Deploy (redeploy onto another volume): %v", err)
 	}
 	if source := liveMountSource(t, ctx, containerName(slug), "/data"); source != volume {
@@ -1146,7 +1147,7 @@ func TestDockerProviderLifecycleIntegration(t *testing.T) {
 
 	// A default Remove keeps the data: the volume has to survive it, because that is
 	// the whole point — a user tidying up a service must not lose a node identity.
-	if err := p.Remove(ctx, slug, RemoveOptions{Critical: map[string]string{}}); err != nil {
+	if err := p.Remove(ctx, slughold.MintForTest(slug), slug, RemoveOptions{Critical: map[string]string{}}); err != nil {
 		t.Fatalf("Remove (keep data): %v", err)
 	}
 	if !volumeExists(t, ctx, volume) {
@@ -1154,7 +1155,7 @@ func TestDockerProviderLifecycleIntegration(t *testing.T) {
 	}
 
 	// Redeploy onto the surviving volume, then prove the two guards on deleting it.
-	if _, err := p.Deploy(ctx, spec, nil); err != nil {
+	if _, err := p.Deploy(ctx, slughold.MintForTest(spec.Slug), spec, nil); err != nil {
 		t.Fatalf("Deploy (second): %v", err)
 	}
 	// Keeping the data is only worth anything if the data is consistent, so the
@@ -1166,7 +1167,7 @@ func TestDockerProviderLifecycleIntegration(t *testing.T) {
 
 	// Marked critical, no explicit yes: refused, and nothing removed.
 	critical := map[string]string{"/data": "the probe's irreplaceable state"}
-	err = p.Remove(ctx, slug, RemoveOptions{DeleteData: true, Critical: critical})
+	err = p.Remove(ctx, slughold.MintForTest(slug), slug, RemoveOptions{DeleteData: true, Critical: critical})
 	if err == nil {
 		t.Fatal("Remove deleted a volume the catalog marks unrecoverable without an explicit yes")
 	}
@@ -1187,7 +1188,7 @@ func TestDockerProviderLifecycleIntegration(t *testing.T) {
 	}
 
 	// With the explicit yes, the container and the volume both go.
-	if err := p.Remove(ctx, slug, RemoveOptions{DeleteData: true, Critical: critical, AllowCritical: true}); err != nil {
+	if err := p.Remove(ctx, slughold.MintForTest(slug), slug, RemoveOptions{DeleteData: true, Critical: critical, AllowCritical: true}); err != nil {
 		t.Fatalf("Remove (delete data): %v", err)
 	}
 	if volumeExists(t, ctx, volume) {
@@ -1328,9 +1329,9 @@ func TestDeployUsesThePerArchImageIntegration(t *testing.T) {
 			},
 		},
 	}
-	defer func() { _ = p.Remove(context.Background(), slug, RemoveOptions{}) }()
+	defer func() { _ = p.Remove(context.Background(), slughold.MintForTest(slug), slug, RemoveOptions{}) }()
 
-	info, err := p.Deploy(ctx, spec, nil)
+	info, err := p.Deploy(ctx, slughold.MintForTest(spec.Slug), spec, nil)
 	if err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}

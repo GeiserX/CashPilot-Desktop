@@ -1163,6 +1163,7 @@
   "go.runtime.native.notDeployed": "네이티브 서비스 {slug}이(가) 배포되지 않았습니다",
   "go.runtime.native.binaryMissing": "{slug}의 네이티브 바이너리가 없습니다. 재배포하십시오",
   "go.runtime.native.notRunning": "네이티브 서비스 {slug}이(가) 실행 중이 아닙니다",
+  "go.runtime.native.registryUnreadable": "CashPilotClub Desktop이 프로그램 목록 {path}을(를) 읽을 수 없습니다({error}). CashPilotClub Desktop을 종료하고 이 파일을 다른 곳으로 옮긴 뒤, 앱을 다시 열고 프로그램을 다시 배포하세요.",
   "go.runtime.drift.missingCaps": "카탈로그가 이제 부여하는 {caps}이(가) 없습니다. 컨테이너가 {n, plural, other {해당 권한}} 없이 만들어졌습니다",
   "go.runtime.drift.extraCaps": "카탈로그가 더 이상 부여하지 않는 {caps}을(를) 아직 가지고 있습니다",
   "go.runtime.drift.missingDevice": "카탈로그가 이제 전달하는 장치 {devices}이(가) 없습니다",

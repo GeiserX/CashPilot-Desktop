@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
-	"github.com/GeiserX/CashPilot-Desktop/internal/filelock"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 )
@@ -116,37 +115,39 @@ func (m *Manager) copier(slug string, n int) (runtime.CopyProvider, error) {
 	return copier, nil
 }
 
+// StopCopy stops copy n of slug.
 func (m *Manager) StopCopy(ctx context.Context, slug string, n int) error {
-	return m.stopCopy(ctx, slug, n, true)
-}
-
-// stopCopy is StopCopy. Without wait it takes no lock another holder keeps:
-// it answers filelock.ErrBusy and changes nothing (HoldDirect).
-func (m *Manager) stopCopy(ctx context.Context, slug string, n int, wait bool) error {
-	copier, err := m.copier(slug, n)
-	if err != nil {
+	if _, err := m.copier(slug, n); err != nil {
 		return err
 	}
 	// As Stop: under the lock an automatic restart of this copy takes, and recorded
 	// once the service's lock is taken, so a restart asked for before it does not
 	// undo it, and a stop the lock refuses holds no restart back.
 	key := copyStopKey(slug, n)
-	if wait {
-		defer m.stops.lock(key)()
-	} else {
-		release, ok := m.stops.tryLock(key)
-		if !ok {
-			return filelock.ErrBusy
-		}
-		defer release()
+	releaseStops, err := m.stops.lock(ctx, key)
+	if err != nil {
+		return err
 	}
-	releaseLock, lockErr := m.lockSlug(ctx, slug, wait)
+	defer releaseStops()
+	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
 	if lockErr != nil {
 		return lockErr
 	}
 	defer releaseLock()
 	m.stops.record(key)
-	if err := copier.StopCopy(ctx, slug, n, m.stopTimeout(slug)); err != nil {
+	return m.stopCopy(ctx, h, slug, n)
+}
+
+// stopCopy is StopCopy under slug's lock.
+func (m *Manager) stopCopy(ctx context.Context, h HeldSlug, slug string, n int) error {
+	if err := m.held(h, slug); err != nil {
+		return err
+	}
+	copier, err := m.copier(slug, n)
+	if err != nil {
+		return err
+	}
+	if err := copier.StopCopy(ctx, h, slug, n, m.stopTimeout(slug)); err != nil {
 		m.store.RecordEvent(slug, "stop_error", fmt.Sprintf("copy %d: %v", n, err))
 		return err
 	}
@@ -154,26 +155,66 @@ func (m *Manager) stopCopy(ctx context.Context, slug string, n int, wait bool) e
 	return nil
 }
 
+// StartCopy starts copy n of slug.
 func (m *Manager) StartCopy(ctx context.Context, slug string, n int) error {
-	copier, err := m.copier(slug, n)
-	if err != nil {
+	if _, err := m.copier(slug, n); err != nil {
 		return err
 	}
-	releaseLock, lockErr := m.lockDeploy(slug)
+	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
 	if lockErr != nil {
 		return lockErr
 	}
 	defer releaseLock()
+	return m.startCopy(ctx, h, slug, n)
+}
+
+// startCopy is StartCopy under slug's lock.
+func (m *Manager) startCopy(ctx context.Context, h HeldSlug, slug string, n int) error {
+	if err := m.held(h, slug); err != nil {
+		return err
+	}
+	copier, err := m.copier(slug, n)
+	if err != nil {
+		return err
+	}
 	if err := m.startAllowed(slug); err != nil {
 		m.store.RecordEvent(slug, "start_error", fmt.Sprintf("copy %d: %v", n, err))
 		return err
 	}
-	if err := copier.StartCopy(ctx, slug, n); err != nil {
+	if err := copier.StartCopy(ctx, h, slug, n); err != nil {
 		m.store.RecordEvent(slug, "start_error", fmt.Sprintf("copy %d: %v", n, err))
 		return err
 	}
 	m.store.RecordEvent(slug, "started", fmt.Sprintf("copy %d", n))
 	return nil
+}
+
+// RestartCopy stops copy n of slug and starts it again under one hold of the
+// service's lock. A stop from another process waits until the copy is up
+// again and then stops it, so a restart never undoes a stop that came
+// between its two steps.
+func (m *Manager) RestartCopy(ctx context.Context, slug string, n int) error {
+	if _, err := m.copier(slug, n); err != nil {
+		return err
+	}
+	// As StopCopy: the stop is the owner's, so a health check that read the
+	// copy before it does not restart the copy a second time.
+	key := copyStopKey(slug, n)
+	releaseStops, err := m.stops.lock(ctx, key)
+	if err != nil {
+		return err
+	}
+	defer releaseStops()
+	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
+	m.stops.record(key)
+	if err := m.stopCopy(ctx, h, slug, n); err != nil {
+		return err
+	}
+	return m.startCopy(ctx, h, slug, n)
 }
 
 func (m *Manager) LogsCopy(ctx context.Context, slug string, n, lines int) (string, error) {

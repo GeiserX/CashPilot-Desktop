@@ -17,6 +17,8 @@
 
 import type { CollectorField, Service } from "../wails";
 import { t } from "./i18n.js"; // .js so the emitted ESM resolves in Node
+import { catalogText, mentionsAddress, type TextOwner } from "./catalog_text.js";
+import { hasReferralLink } from "./domain.js";
 
 /**
  * earnings marks a field only the earnings collector reads. The deploy never
@@ -39,9 +41,30 @@ export function fieldMark(field: ServiceField): string {
   return field.required && field.earnings ? ` ${t("fields.forEarnings")}` : "";
 }
 
-/** Strip HTML tags from a catalog description before it goes into a placeholder. */
-export function stripHtml(value: string): string {
-  return value.replace(/<[^>]+>/g, "");
+/**
+ * Catalog text as plain text, never markup (render/catalog_text.ts). `owner` is the
+ * service the text belongs to: only then may a link's address show, and only on that
+ * provider's own domain and within its referral rule. Every caller escapes the result.
+ */
+export function stripHtml(value: string, owner?: TextOwner | null): string {
+  return catalogText(value, owner);
+}
+
+// Up to this many characters a description is a short hint and fits in the
+// input's placeholder. A longer one, or one that names an address, is guidance the
+// user needs while typing, and a placeholder disappears at the first keystroke.
+const SHORT_HINT = 40;
+
+/**
+ * Where a field's description goes: `placeholder` for a short hint, `help` for
+ * guidance shown as text under the input that stays while the user types. A
+ * description that only repeats the key or the label is neither.
+ */
+export function fieldGuidance(field: Pick<ServiceField, "key" | "label" | "description">): { placeholder: string; help: string } {
+  const description = (field.description || "").trim();
+  if (!description || description === field.key || description === field.label) return { placeholder: "", help: "" };
+  const short = description.length <= SHORT_HINT && !mentionsAddress(description);
+  return short ? { placeholder: description, help: "" } : { placeholder: "", help: description };
 }
 
 /**
@@ -68,7 +91,9 @@ export function serviceFormFields(
   const env = (service.docker?.env || []).filter((item) => !item.seedFile).map((item) => ({
     key: item.key,
     label: item.label || item.key,
-    description: stripHtml(item.description || item.key),
+    // Field help shows in every state, so a referral provider's shows no address:
+    // its signup is drawn by the signup section, and only while not in use.
+    description: stripHtml(item.description || item.key, hasReferralLink(service) ? null : service),
     secret: item.secret || extraSecrets.has(item.key),
     required: item.required,
     default: item.default,

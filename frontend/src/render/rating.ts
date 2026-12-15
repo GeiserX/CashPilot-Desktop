@@ -10,6 +10,7 @@
 //
 // Pure: takes catalog data, returns HTML.
 
+import { citationLink } from "./citation.js";
 import type { RatingItem, RatingResult, Service } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, t } from "./i18n.js";
@@ -31,7 +32,7 @@ export function gradeBadge(r: RatingResult | null | undefined): string {
 
 function cited(item: RatingItem): string {
   const source = item.source?.startsWith("https://")
-    ? `<button class="text-link" data-url="${escapeHtml(item.source)}">${ht("rating.source")}</button>, `
+    ? `${citationLink(item.source, ht("rating.source"), "source")}, `
     : "";
   return `<li>${escapeHtml(item.text)} <span class="rating-src">${source}${ht("rating.checked", { day: item.checkedOn })}</span></li>`;
 }

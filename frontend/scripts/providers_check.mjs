@@ -56,7 +56,7 @@ const row = (html, slug) => {
 {
   const odd = "https://dashboard.honeygain.com/ref/SERGIB4014?utm=x&b=%20y";
   const honeygain = svc("honeygain", { name: "Honeygain", website: "https://www.honeygain.com", referral: { signupUrl: odd, code: "SERGIB4014" } });
-  const html = renderProvidersStep([honeygain]);
+  const html = renderProvidersStep([honeygain], []);
   const urls = dataUrls(row(html, "honeygain"));
   check("THE RULE: the first link of a referral row is signup_url, character for character", urls[0] === odd, urls.join(" | "));
   check("the Sign up button never opens the bare website", !row(html, "honeygain").match(/btn-secondary[^>]*data-url="https:\/\/www\.honeygain\.com"/), row(html, "honeygain"));
@@ -75,7 +75,7 @@ const row = (html, slug) => {
     svc("nocode", { referral: { signupUrl: "", code: "" } }),
     svc("codeonly", { referral: { signupUrl: "", code: "X" } }),
   ];
-  const html = renderProvidersStep(list);
+  const html = renderProvidersStep(list, []);
   for (const s of list) {
     const urls = dataUrls(row(html, s.slug));
     const want = s.referral.code && s.referral.signupUrl ? s.referral.signupUrl : s.website;
@@ -87,7 +87,7 @@ const row = (html, slug) => {
 // A provider with no referral code: one link, its website, and no bonus.
 {
   const plain = svc("plain", { referral: { signupUrl: "", code: "", bonus: { referee: "$5" } } });
-  const html = renderProvidersStep([plain]);
+  const html = renderProvidersStep([plain], []);
   const urls = dataUrls(html);
   check("no referral: Sign up opens the website", urls.length === 1 && urls[0] === "https://www.plain.example", urls.join(" | "));
   check("no referral: exactly one link, no second button", dataUrls(row(html, "plain")).length === 1, html);
@@ -97,14 +97,14 @@ const row = (html, slug) => {
 
 // Code without signup_url is not a referral link either (the web's has_referral).
 {
-  const p = signupProviders([svc("half", { referral: { signupUrl: "", code: "X" } })])[0];
+  const p = signupProviders([svc("half", { referral: { signupUrl: "", code: "X" } })], [])[0];
   check("a code without a signup_url is not a referral", p && !p.hasReferral && p.signupUrl === "https://www.half.example", JSON.stringify(p));
 }
 
 // Bonus and typed code only with a referral link.
 {
   const dawn = svc("dawn", { name: "Dawn", referral: { signupUrl: "https://dawn.example/ref", code: "2QLQV97F", codeEntry: "2QLQV97F", bonus: { referee: "5,000 points", referrer: "10%" } } });
-  const html = renderProvidersStep([dawn]);
+  const html = renderProvidersStep([dawn], []);
   check("the referee bonus shows with a referral", html.includes("New-user bonus with this link:") && html.includes("5,000 points"), html);
   check("the referrer's bonus never shows", !html.includes("10%"), html);
   check("a code typed by hand shows, with a Copy button", html.includes("<code>2QLQV97F</code>") && html.includes('data-copy-text="2QLQV97F"'), html);
@@ -129,12 +129,12 @@ const row = (html, slug) => {
   ];
   const active = (services) => services.filter((s) => s.status === "active").map((s) => s.slug).join(",");
   const listed = active(list);
-  const order = signupProviders(list).map((p) => p.service.slug).join(",");
+  const order = signupProviders(list, []).map((p) => p.service.slug).join(",");
   check("the order is the catalog order, never re-sorted by grade or name", order === listed, `${order}\n      want ${listed}`);
   const reversed = [...list].reverse();
-  const back = signupProviders(reversed).map((p) => p.service.slug).join(",");
+  const back = signupProviders(reversed, []).map((p) => p.service.slug).join(",");
   check("a different catalog order gives that order", back === active(reversed), back);
-  const rows = [...renderProvidersStep(list).matchAll(/data-slug="([^"]+)"/g)].map((m) => m[1]).join(",");
+  const rows = [...renderProvidersStep(list, []).matchAll(/data-slug="([^"]+)"/g)].map((m) => m[1]).join(",");
   check("the rows on screen follow the catalog order", rows === listed, rows);
 }
 
@@ -152,7 +152,7 @@ const row = (html, slug) => {
     svc("nolink", { website: "", referral: { signupUrl: "", code: "" } }),
     svc("mine", { custom: true }),
   ];
-  const slugs = signupProviders(list).map((p) => p.service.slug).sort().join(",");
+  const slugs = signupProviders(list, []).map((p) => p.service.slug).sort().join(",");
   check("active and beta only; no container ban, no wallet-only, no link-less, no custom", slugs === "beta,ok", slugs);
   check("an empty catalog draws no list and no disclosure", !renderProvidersStep([]).includes("onboarding-providers") && !renderProvidersStep(null).includes("supports CashPilotClub"));
 }
@@ -165,7 +165,7 @@ const row = (html, slug) => {
   check("the bar marks Providers as step 3 of 4", html.includes('aria-label="Step 3 of 4"') && html.includes('class="gate-step active" data-step="providers"'), html);
   check("Continue and Skip both exist", html.includes('id="providers-continue"') && html.includes('id="providers-skip"'), html);
   check("no dialog, no modal", !/<dialog|modal/i.test(html), html);
-  check("the name is escaped", renderProvidersStep([svc("x", { name: "<b>X</b>" })]).includes("&lt;b&gt;X&lt;/b&gt;"));
+  check("the name is escaped", renderProvidersStep([svc("x", { name: "<b>X</b>" })], []).includes("&lt;b&gt;X&lt;/b&gt;"));
 }
 
 console.log(`providers_check: ${checks - failures}/${checks} passed`);
