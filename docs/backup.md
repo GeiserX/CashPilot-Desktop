@@ -45,7 +45,10 @@ app's backups.
 
 **Settings > Restore from a backup** puts a node identity or wallet back on this
 machine from a `.cpbackup` file. It covers Mysterium, ProxyBase and Anyone, whose
-identity sits on a named Docker volume. Choose the file, read what the restore
+identity sits on a named Docker volume. Mysterium runs only behind the LAN fence
+([LAN isolation](configuration.md#lan-isolation)). With isolation off, on Podman or
+with Windows containers, the restore puts its identity back but the node waits and
+never starts. Restore Mysterium only where its deploy is allowed. Choose the file, read what the restore
 would create, type the passphrase and confirm. The rules:
 
 - **It only creates.** This machine must not have the service in any state (no
