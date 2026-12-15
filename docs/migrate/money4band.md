@@ -116,16 +116,27 @@ Importing turns Mysterium on, but CashPilotClub starts a new node with a new
 identity. The old node's keystore and any unsettled earnings stay in
 money4band's `.data/mysterium-node` folder
 ([app-config.json](https://github.com/MRColorR/money4band/blob/3bfafb1d9a738aac11f2049d6f2c3515ff783bb8/config/app-config.json)).
-Settle them first.
+Settle them first: CashPilotClub's Mysterium guide says how, under
+[Cashing out](https://geiserx.github.io/CashPilot/guides/mysterium/#cashing-out).
 
 To keep the old identity instead, put that folder into CashPilotClub's
 `mysterium-data` volume before you deploy Mysterium. money4band and CashPilotClub
-both keep the node's data at `/var/lib/mysterium-node`, so step 2 of
-[Restore a backup from the command line](../backup.md#restore-a-backup-from-the-command-line)
-applies, with a tar of money4band's folder in place of the restored one. Make it
-in money4band's folder with `tar -C .data -cf mysterium-node.tar mysterium-node`
-(with `sudo` if tar cannot read a file). Stop money4band's node first: one
-identity must not run twice.
+both keep the node's data at `/var/lib/mysterium-node`. This works only when
+CashPilotClub runs Mysterium on Docker on this computer, and the `docker` command
+reaches that same Docker. Stop money4band's node first: one identity must not run
+twice. Then, in money4band's folder (add `sudo` to `tar` if it cannot read a file):
+
+```bash
+tar -C .data -cf mysterium-node.tar mysterium-node
+docker volume create mysterium-data
+docker run --rm -i --network none -v mysterium-data:/var/lib/mysterium-node \
+  alpine:3.22 tar -x -C /var/lib < mysterium-node.tar
+```
+
+These are step 2 of
+[Restore a backup from the command line](../backup.md#restore-a-backup-from-the-command-line),
+with the tar made from money4band's folder. The volume must be new: if
+CashPilotClub already made `mysterium-data`, read that step first.
 
 A 3.x `.env` cannot tell whether you ran Mysterium: its template always
 lists the dashboard port. From a 3.x file Mysterium is not imported, so add
