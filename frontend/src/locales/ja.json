@@ -2683,6 +2683,7 @@
   "go.linuxvm.cannotCut": "ガードはゲストをネットワークから切断できませんでした。ターミナルで {command} を実行してください。",
   "go.linuxvm.networkChanged": "ネットワークが変化しました。ガードが確認しています。",
   "go.linuxvm.guestStopped": "VM は動いていません。",
+  "go.linuxvm.guestUnknown": "CashPilotClub は VM が動いているか確認できません。",
   "go.linuxvm.workerSilent": "VM のワーカーが応答しませんでした。",
   "go.linuxvm.badKey": "VM のワーカーキーがインストール時に作られたものと一致しないため、CashPilotClub はそれを送信しません。Secure VM を削除してから、もう一度インストールしてください。",
   "go.linuxvm.noDocker": "VM 内の Docker はまだ準備できていません。",

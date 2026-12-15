@@ -31,14 +31,14 @@ const (
 	// ScriptSHA256 is the SHA-256 of the embedded script. The install command
 	// checks the copy root runs against it, and install.json's script_sha
 	// must equal it, or the page asks for Undo, then Install.
-	ScriptSHA256 = "72d00b14ab4f56d8f02497e264045398564b8801af38eeafb5e7e3bf6d909a3c"
+	ScriptSHA256 = "7475a214e71146250ca5ccc6c087e3eb1b361ec5956d478b7f960c1fd52a71e9"
 	// ScriptCommit is the full commit the script comes from, passed as
 	// --ref. The guest downloads docker-compose.worker.yml at this commit
 	// and checks it against the script's COMPOSE_SHA256, so it must be a
 	// commit that serves that file (a0355038 or later, never the v3.5.0
 	// tag 9a2bebdc).
-	ScriptCommit = "5a60a012ca37db285a1ea77053307794bfcd5f75"
-	// WorkerImage is the script's WORKER_IMAGE (its line 66): the one image
+	ScriptCommit = "cc98a41bb238b4b9d7c1372da03e743f6f46aad4"
+	// WorkerImage is the script's WORKER_IMAGE (its line 76): the one image
 	// both worker services in the guest run. The guest's architecture,
 	// amd64, comes from this pin; /api/status does not report one.
 	WorkerImage = "drumsergio/cashpilot-worker:3.7.0@sha256:19a4f7df51e4f6ae5acb0a9c5156a7ee0a8c6c607312d03b4d7e5318f907719d"
@@ -75,8 +75,8 @@ const (
 	// ServerUnit is the guest unit; with no DesktopDir it is a server-mode
 	// install, which Desktop leaves alone.
 	ServerUnit = "/etc/systemd/system/cashpilot-vm.service"
-	// InstallLock is held (flock, fd 6) by an install or a remove for as
-	// long as it runs. It is root 0600, so Desktop reads /proc/locks.
+	// InstallLock is held (flock) by an install or a remove for as long as
+	// it runs, and shared by a Start. It is root 0600, so Desktop reads /proc/locks.
 	InstallLock = "/run/cashpilot-vm.install.lock"
 	KVMDevice   = "/dev/kvm"
 	SystemdDir  = "/run/systemd/system"

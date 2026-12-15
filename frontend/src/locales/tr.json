@@ -2683,6 +2683,7 @@
   "go.linuxvm.cannotCut": "Bekçi konuğu ağdan kesemedi. Bir terminalde {command} komutunu çalıştırın.",
   "go.linuxvm.networkChanged": "Ağ değişti. Bekçi onu denetliyor.",
   "go.linuxvm.guestStopped": "VM çalışmıyor.",
+  "go.linuxvm.guestUnknown": "CashPilotClub, VM'in çalışıp çalışmadığını doğrulayamıyor.",
   "go.linuxvm.workerSilent": "VM'in worker'ı yanıt vermedi.",
   "go.linuxvm.badKey": "VM'in worker anahtarı kurulumun oluşturduğu anahtar değil, bu yüzden CashPilotClub onu göndermiyor. Secure VM'i kaldırın, sonra yeniden kurun.",
   "go.linuxvm.noDocker": "VM'deki Docker henüz hazır değil.",

@@ -2683,6 +2683,7 @@
   "go.linuxvm.cannotCut": "Hindi maputol ng bantay ang guest sa network. Patakbuhin ang {command} sa terminal.",
   "go.linuxvm.networkChanged": "Nagbago ang network. Sinusuri ito ng bantay.",
   "go.linuxvm.guestStopped": "Hindi tumatakbo ang VM.",
+  "go.linuxvm.guestUnknown": "Hindi makumpirma ng CashPilotClub kung tumatakbo ang VM.",
   "go.linuxvm.workerSilent": "Hindi sumagot ang worker ng VM.",
   "go.linuxvm.badKey": "Hindi ang ginawa ng install ang worker key ng VM, kaya hindi ito ipinapadala ng CashPilotClub. Alisin ang Secure VM, saka i-install ito ulit.",
   "go.linuxvm.noDocker": "Hindi pa handa ang Docker sa VM.",

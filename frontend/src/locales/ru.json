@@ -2683,6 +2683,7 @@
   "go.linuxvm.cannotCut": "Страж не смог отключить гостевую систему от сети. Выполните {command} в терминале.",
   "go.linuxvm.networkChanged": "Сеть изменилась. Страж её проверяет.",
   "go.linuxvm.guestStopped": "VM не работает.",
+  "go.linuxvm.guestUnknown": "CashPilotClub не может подтвердить, работает ли VM.",
   "go.linuxvm.workerSilent": "Рабочий процесс VM не ответил.",
   "go.linuxvm.badKey": "Ключ рабочего процесса VM не тот, что создала установка, поэтому CashPilotClub его не отправляет. Удалите Secure VM, затем установите её снова.",
   "go.linuxvm.noDocker": "Docker в VM ещё не готов.",

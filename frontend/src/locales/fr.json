@@ -2683,6 +2683,7 @@
   "go.linuxvm.cannotCut": "Le gardien n'a pas pu couper l'invité du réseau. Exécutez {command} dans un terminal.",
   "go.linuxvm.networkChanged": "Le réseau a changé. Le gardien le vérifie.",
   "go.linuxvm.guestStopped": "La VM ne tourne pas.",
+  "go.linuxvm.guestUnknown": "CashPilotClub ne peut pas confirmer si la VM tourne.",
   "go.linuxvm.workerSilent": "Le worker de la VM n'a pas répondu.",
   "go.linuxvm.badKey": "La clé du worker de la VM n'est pas celle que l'installation a créée, CashPilotClub ne l'envoie donc pas. Supprimez la Secure VM, puis installez-la de nouveau.",
   "go.linuxvm.noDocker": "Docker n'est pas encore prêt dans la VM.",

@@ -2683,6 +2683,7 @@
   "go.linuxvm.cannotCut": "ตัวเฝ้าระวังตัด VM ออกจากเครือข่ายไม่ได้ ให้รัน {command} ในเทอร์มินัล",
   "go.linuxvm.networkChanged": "เครือข่ายเปลี่ยนไป ตัวเฝ้าระวังกำลังตรวจสอบ",
   "go.linuxvm.guestStopped": "VM ไม่ได้ทำงาน",
+  "go.linuxvm.guestUnknown": "CashPilotClub ไม่สามารถยืนยันได้ว่า VM กำลังทำงานอยู่หรือไม่",
   "go.linuxvm.workerSilent": "เวิร์กเกอร์ของ VM ไม่ตอบกลับ",
   "go.linuxvm.badKey": "คีย์เวิร์กเกอร์ของ VM ไม่ใช่คีย์ที่การติดตั้งสร้างไว้ CashPilotClub จึงไม่ส่งคีย์นั้น นำ Secure VM ออก แล้วติดตั้งอีกครั้ง",
   "go.linuxvm.noDocker": "Docker ใน VM ยังไม่พร้อม",

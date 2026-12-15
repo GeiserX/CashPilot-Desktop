@@ -438,6 +438,8 @@ func (e *Engine) read(ctx context.Context) Readings {
 	} else {
 		r.HostErr = err
 	}
+	// Only ask the worker when the guest is confirmed running (never on
+	// GuestStopped or GuestUnknown).
 	if s.Stopped || s.Tap != TapUp || s.Guest != GuestRunning {
 		return r
 	}
@@ -918,7 +920,7 @@ func (e *Engine) Undo(ctx context.Context, progress securevm.Progress) (securevm
 	}
 	if code == 1 {
 		// No result: remove died before it wrote one. While the install lock
-		// is held, another install or remove still runs, whatever the
+		// is held, an install, another remove or a Start still runs, whatever the
 		// script's message says (:4152).
 		if held, lerr := e.d.LockHeld(e.path(InstallLock)); lerr == nil && held {
 			return securevm.RemoveResult{}, end(errors.New(i18n.T("go.linuxvm.otherRunning")))

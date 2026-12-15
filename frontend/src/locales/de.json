@@ -2683,6 +2683,7 @@
   "go.linuxvm.cannotCut": "Der Wächter konnte das Gastsystem nicht vom Netzwerk trennen. Führe {command} in einem Terminal aus.",
   "go.linuxvm.networkChanged": "Das Netzwerk hat sich geändert. Der Wächter prüft es.",
   "go.linuxvm.guestStopped": "Die VM läuft nicht.",
+  "go.linuxvm.guestUnknown": "CashPilotClub kann nicht bestätigen, ob die VM läuft.",
   "go.linuxvm.workerSilent": "Der Worker der VM hat nicht geantwortet.",
   "go.linuxvm.badKey": "Der Worker-Schlüssel der VM ist nicht der, den die Installation erstellt hat, deshalb sendet CashPilotClub ihn nicht. Entferne die Secure VM und installiere sie dann erneut.",
   "go.linuxvm.noDocker": "Docker in der VM ist noch nicht bereit.",

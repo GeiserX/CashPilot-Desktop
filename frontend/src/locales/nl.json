@@ -2683,6 +2683,7 @@
   "go.linuxvm.cannotCut": "De bewaker kon de gast niet afsluiten van het netwerk. Voer {command} uit in een terminal.",
   "go.linuxvm.networkChanged": "Het netwerk is veranderd. De bewaker controleert het.",
   "go.linuxvm.guestStopped": "De VM draait niet.",
+  "go.linuxvm.guestUnknown": "CashPilotClub kan niet bevestigen of de VM draait.",
   "go.linuxvm.workerSilent": "De worker van de VM antwoordde niet.",
   "go.linuxvm.badKey": "De worker-sleutel van de VM is niet de sleutel die de installatie maakte, dus CashPilotClub verstuurt hem niet. Verwijder de Secure VM en installeer hem daarna opnieuw.",
   "go.linuxvm.noDocker": "Docker in de VM is nog niet klaar.",

@@ -2683,6 +2683,7 @@
   "go.linuxvm.cannotCut": "تعذّر على الحارس فصل النظام الضيف عن الشبكة. شغّل {command} في الطرفية.",
   "go.linuxvm.networkChanged": "تغيّرت الشبكة. يفحصها الحارس.",
   "go.linuxvm.guestStopped": "الآلة لا تعمل.",
+  "go.linuxvm.guestUnknown": "تعذّر على CashPilotClub تأكيد ما إذا كانت الآلة تعمل.",
   "go.linuxvm.workerSilent": "لم يستجب العامل في الآلة.",
   "go.linuxvm.badKey": "مفتاح العامل في الآلة ليس المفتاح الذي أنشأه التثبيت، لذا لا يرسله CashPilotClub. أزل Secure VM، ثم ثبّتها من جديد.",
   "go.linuxvm.noDocker": "Docker في الآلة ليس جاهزًا بعد.",
