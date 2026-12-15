@@ -90,8 +90,10 @@ type EarningsRecord struct {
 	Currency  string  `json:"currency"`
 	Error     string  `json:"error,omitempty"`
 	// ErrorKind says what kind of failure Error is, when the collector knows:
-	// "unread" means the login worked but no node could be read, so the
-	// credentials are not what is wrong. Empty for a failure of unknown kind.
+	// "auth" means the credentials or address were rejected; "unread" means the
+	// login worked but no node could be read; "shape" means the provider refused
+	// or changed in a way new credentials cannot fix. Empty for a failure of
+	// unknown kind.
 	ErrorKind string `json:"errorKind,omitempty"`
 	// PoolAddressHash identifies the payout address behind a pool balance.
 	// It stays local so history can compare reads from the same address.

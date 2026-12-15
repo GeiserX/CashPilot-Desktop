@@ -509,12 +509,17 @@ func TestDesktopMetadataDirIsIgnored(t *testing.T) {
 		"services/_desktop/image-pins.yml":                   "pins: {}\n",
 		"services/_desktop/append/bandwidth/extra.yml":       "native:\n  command: run\n",
 		"services/_desktop/hold/services/bandwidth/held.yml": "name: Held\nslug: held\n",
+		// Look-alikes of _desktop are not Desktop metadata and must still sync.
+		"services/_desktop-foo/x.yml": "x: 1\n",
+		"services/_desktop.yml":       "y: 1\n",
 	}
 	desktopFiles := map[string]string{
 		"bandwidth/example.yml": upstreamEntry,
 		"_schema.yml":           "# schema\n",
 		"_ratings.yml":          "criteria: {}\n",
 		"_i18n/en.yml":          "example.desc: hi\n",
+		"_desktop-foo/x.yml":    "x: 1\n",
+		"_desktop.yml":          "y: 1\n",
 	}
 
 	assertSyncedCleanly := func(t *testing.T, out string) {
