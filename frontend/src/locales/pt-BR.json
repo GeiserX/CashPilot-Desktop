@@ -2220,6 +2220,8 @@
   "main.service.removedWithData": "{slug} e os dados salvos dele foram removidos.",
   "main.service.removedKeptData": "{slug} removido. Os dados salvos dele continuam neste computador. Para excluí-los depois, rode docker volume rm {volumes}, ou configure {slug} de novo e remova-o junto com os dados.",
   "main.service.removedKeptDataCopies": "{slug} removido. Os dados salvos dele continuam neste computador. Para excluí-los depois, rode docker volume rm {volumes}, ou configure {slug} de novo com o mesmo número de cópias e remova-o junto com os dados.",
+  "main.service.removedKeptDataCommand": "{slug} removido. Os dados salvos dele continuam neste computador. Para excluí-los depois, rode docker volume rm {volumes}.",
+  "main.service.removedWithDataKept": "{slug} e os dados salvos dele foram removidos, exceto estes volumes, que continuam neste computador: {volumes}. Para excluí-los, rode docker volume rm {volumes}.",
   "main.service.removedRouted": "{slug} removido. Ele rodava por um proxy, e removê-lo nunca exclui os volumes dele, então os dados que ele salvou continuam neste computador. Para excluí-los, liste-os com docker volume ls e depois rode docker volume rm com os nomes deles.",
   "main.service.removedDataUnknown": "{slug} removido. O CashPilotClub não conseguiu ler quais volumes ele usava, então os dados que ele salvou continuam neste computador. Para excluí-los, liste os volumes com docker volume ls e depois rode docker volume rm com os nomes deles.",
   "main.service.removedFoldersKept": "{slug} removido. As pastas que ele usava neste computador não foram tocadas.",

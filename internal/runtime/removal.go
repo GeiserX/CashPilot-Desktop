@@ -95,6 +95,14 @@ type RemovalPlan struct {
 	// data has to name them too. Proxied copies are not counted: they are not
 	// copies of this kind, and their volumes stay whatever is answered.
 	CopyVolumes []string `json:"copyVolumes"`
+	// CopyVolumesKept are the CopyVolumes a removal keeps even when the data is
+	// deleted. It deletes copy N's volume only when the catalog names it as copy N's
+	// own (services.Manager.copyVolumesToDelete), so a service that left the catalog,
+	// or whose entry renamed its volume, keeps them. The services Manager fills it.
+	CopyVolumesKept []string `json:"copyVolumesKept"`
+	// CopyMounts are the volumes in CopyVolumes by the copy that mounts them, so the
+	// Manager can apply that rule per copy. Never sent to the interface.
+	CopyMounts map[int][]string `json:"-"`
 	// Routed is a service that runs only as its copy through a proxy: it has no
 	// container of its own, and removing it keeps its volumes whatever is answered
 	// (docs/proxies.md), so the owner is never asked to delete them.

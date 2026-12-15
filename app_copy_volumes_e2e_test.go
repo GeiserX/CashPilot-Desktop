@@ -1,12 +1,18 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"io/fs"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
+	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
+	"github.com/GeiserX/CashPilot-Desktop/internal/services"
 )
 
 // Traffmonetizer keeps its device id in $HOME/.config/traffmonetizer, and the
@@ -172,5 +178,93 @@ func TestAScaleDownGoesOnWhenACopyVolumeStays(t *testing.T) {
 	}
 	if got := app.Docker.Volumes(); !slices.Equal(got, []string{tmVolume, tmVolume + "-3"}) {
 		t.Fatalf("volumes after the scale-down %v, want copy 1's and the refused %s-3", got, tmVolume)
+	}
+}
+
+// useCatalog gives app the embedded catalog with Traffmonetizer's entry changed by
+// edit, or dropped when edit returns nil, as after a catalog update.
+func useCatalog(t *testing.T, app *appUnderTest, edit func([]byte) []byte) {
+	t.Helper()
+	files := fstest.MapFS{}
+	err := fs.WalkDir(serviceFiles, "services", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		raw, err := fs.ReadFile(serviceFiles, path)
+		if err != nil {
+			return err
+		}
+		if path == "services/bandwidth/traffmonetizer.yml" {
+			if raw = edit(raw); raw == nil {
+				return nil
+			}
+		}
+		files[path] = &fstest.MapFile{Data: raw}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("reading the embedded catalog: %v", err)
+	}
+	cat, err := catalog.LoadEmbedded(files)
+	if err != nil {
+		t.Fatalf("catalog.LoadEmbedded: %v", err)
+	}
+	app.catalog = cat
+	app.services = services.NewManager(app.runtime, cat, app.store)
+}
+
+// keptOnDelete is the plan's copyVolumesKept as the interface reads it, from JSON.
+func keptOnDelete(t *testing.T, plan runtime.RemovalPlan) []string {
+	t.Helper()
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	var read struct {
+		CopyVolumesKept []string `json:"copyVolumesKept"`
+	}
+	if err := json.Unmarshal(raw, &read); err != nil {
+		t.Fatalf("json.Unmarshal: %v", err)
+	}
+	return read.CopyVolumesKept
+}
+
+// Deleting the data takes copy N's volume only when the catalog names it as copy
+// N's own (Manager.copyVolumesToDelete). A service that left the catalog, or whose
+// entry renamed its volume, keeps copy 2's volume even then. The plan says which
+// volumes stay, so the message after the removal can name them instead of saying
+// all the saved data went; and what it says is what the removal really does.
+func TestThePlanNamesTheCopyVolumesADeleteKeeps(t *testing.T) {
+	cases := map[string]struct {
+		edit func([]byte) []byte
+		kept []string
+	}{
+		"in the catalog":   {edit: func(raw []byte) []byte { return raw }},
+		"left the catalog": {edit: func([]byte) []byte { return nil }, kept: []string{tmVolume + "-2"}},
+		"volume renamed":   {edit: func(raw []byte) []byte { return bytes.ReplaceAll(raw, []byte(tmVolume+":"), []byte("tm-data:")) }, kept: []string{tmVolume + "-2"}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			app := newAppUnderTest(t)
+			deployTraffmonetizer(t, app, 2)
+			useCatalog(t, app, tc.edit)
+			plan, err := app.PlanServiceRemoval("traffmonetizer")
+			if err != nil {
+				t.Fatalf("PlanServiceRemoval: %v", err)
+			}
+			if !slices.Equal(plan.CopyVolumes, []string{tmVolume + "-2"}) {
+				t.Fatalf("control: the copies' own volumes are %v", plan.CopyVolumes)
+			}
+			kept := keptOnDelete(t, plan)
+			if !slices.Equal(kept, tc.kept) {
+				t.Errorf("the plan says a delete keeps %v, want %v", kept, tc.kept)
+			}
+			if err := app.RemoveService("traffmonetizer", true, true); err != nil {
+				t.Fatalf("RemoveService(deleteData): %v", err)
+			}
+			if got := app.Docker.Volumes(); !slices.Equal(got, tc.kept) && !(len(got) == 0 && len(tc.kept) == 0) {
+				t.Errorf("the removal with the data left %v, and the plan said %v", got, tc.kept)
+			}
+		})
 	}
 }

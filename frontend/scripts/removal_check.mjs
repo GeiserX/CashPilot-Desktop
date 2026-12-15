@@ -83,6 +83,12 @@ const twoCopiesData = deleteDataConfirmText("Traffmonetizer", twoCopies);
 check("the delete question of two copies lists copy 2's own volume, which goes too", twoCopiesData.includes("traffmonetizer-data-2"), twoCopiesData);
 const twoCopiesUnknown = deleteDataConfirmText("Traffmonetizer", {...twoCopies, catalogKnown: false});
 check("without the catalog, copy 2's volume is not listed: it stays", !twoCopiesUnknown.includes("traffmonetizer-data-2"), twoCopiesUnknown);
+// A catalog entry that renamed its volume: the catalog still knows the service, but the
+// removal deletes a copy's volume only when the catalog names it as that copy's own, so
+// the old traffmonetizer-data-2 stays and must not be listed as deleted.
+const renamed = {...twoCopies, copyVolumesKept: ["traffmonetizer-data-2"]};
+const renamedData = deleteDataConfirmText("Traffmonetizer", renamed);
+check("a copy volume the delete keeps is not listed as deleted", !renamedData.includes("traffmonetizer-data-2"), renamedData);
 
 // --- The message after a removal says what is really left ----------------------------
 
@@ -101,6 +107,27 @@ check(
 );
 check("the banner after deleting the data says it went", /saved data removed/i.test(removedText("mysterium", withData, true)), removedText("mysterium", withData, true));
 
+// Deleting the data of a service that left the catalog, or whose entry renamed its
+// volume, keeps copy 2's volume. The banner names it with the command to delete it,
+// and never says all the saved data went.
+const delisted = {...twoCopies, catalogKnown: false, copyVolumesKept: ["traffmonetizer-data-2"]};
+for (const [label, kept] of [["left the catalog", delisted], ["volume renamed", renamed]]) {
+  const banner = removedText("traffmonetizer", kept, true);
+  check(`${label}: the banner after deleting the data gives the command for the volume that stayed`, banner.includes("docker volume rm traffmonetizer-data-2"), banner);
+  check(`${label}: the banner after deleting the data does not name copy 1's deleted volume as kept`, !banner.includes("traffmonetizer-data "), banner);
+  check(`${label}: the banner gives no redeploy advice that cannot delete it`, !/up again/i.test(banner), banner);
+}
+// Keeping the data of a service that left the catalog: a redeploy is impossible, so the
+// banner gives only the command, with every volume.
+const delistedKeptBanner = removedText("traffmonetizer", delisted, false);
+check("a delisted service's banner names every kept volume", delistedKeptBanner.includes("docker volume rm traffmonetizer-data traffmonetizer-data-2"), delistedKeptBanner);
+check("a delisted service's banner gives no redeploy advice", !/up again/i.test(delistedKeptBanner), delistedKeptBanner);
+// The catalog renamed the volume: a redeploy mounts the new name, so removing it again
+// with its data would still leave the old one. Only the command is given.
+const renamedKeptBanner = removedText("traffmonetizer", renamed, false);
+check("a renamed volume's banner names every kept volume", renamedKeptBanner.includes("docker volume rm traffmonetizer-data traffmonetizer-data-2"), renamedKeptBanner);
+check("a renamed volume's banner gives no redeploy advice", !/up again/i.test(renamedKeptBanner), renamedKeptBanner);
+
 // A routed service has no container of its own, and its removal keeps its volumes
 // whatever is answered (docs/proxies.md): no redeploy advice, since that cannot delete
 // them, and no promise that something was deleted.
@@ -113,6 +140,26 @@ check("a routed service is not told nothing is stored", !/nothing else is stored
 check("a routed service gets no second question", deleteDataConfirmText("URnetwork", routed) === null);
 check("the banner of a routed service says its volumes stay", /never deletes its volumes/i.test(routedBanner) && routedBanner.includes("docker volume ls"), routedBanner);
 check("the banner of a routed service gives no redeploy advice", !/up again/i.test(routedBanner), routedBanner);
+
+// A routed service has no dashboard row, so its removal is Remove on its copy in Fleet
+// (RemoveProxiedCopy). That copy's question and message are the same ones.
+const removal = await import("../.harness-build/render/removal.js");
+const copyPlan = typeof removal.proxiedCopyPlan === "function" ? removal.proxiedCopyPlan("urnetwork", [{slug: "earnapp"}]) : null;
+check("a routed service's proxied copy has a removal plan", copyPlan !== null);
+// A service that also has its own row is not removed by removing one of its copies:
+// "urnetwork removed" would be false there, so that copy keeps its own short question.
+check(
+  "a proxied copy of a service with its own row gets no removal plan",
+  typeof removal.proxiedCopyPlan === "function" && removal.proxiedCopyPlan("urnetwork", [{slug: "urnetwork"}]) === null,
+);
+if (copyPlan) {
+  const copyQuestion = removeConfirmText("URnetwork", copyPlan);
+  const copyBanner = removedText("urnetwork", copyPlan, false);
+  check("removing a proxied copy says its volumes stay", /never deletes its volumes/i.test(copyQuestion) && copyQuestion.includes("docker volume ls"), copyQuestion);
+  check("removing a proxied copy gives no redeploy advice", !/up again/i.test(copyQuestion), copyQuestion);
+  check("the message after removing a proxied copy says its volumes stay", /never deletes its volumes/i.test(copyBanner) && copyBanner.includes("docker volume ls"), copyBanner);
+  check("removing a proxied copy asks nothing more", deleteDataConfirmText("URnetwork", copyPlan) === null);
+}
 
 // Host folders only: nothing to delete, and nothing to run.
 const bindBanner = removedText("storj", plan({slug: "storj", binds: [bigDisk]}), false);

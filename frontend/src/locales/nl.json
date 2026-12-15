@@ -2220,6 +2220,8 @@
   "main.service.removedWithData": "{slug} en de opgeslagen gegevens verwijderd.",
   "main.service.removedKeptData": "{slug} verwijderd. De opgeslagen gegevens staan nog op deze computer. Om ze later te verwijderen, voer je docker volume rm {volumes} uit, of stel je {slug} opnieuw in en verwijder je het met de gegevens.",
   "main.service.removedKeptDataCopies": "{slug} verwijderd. De opgeslagen gegevens staan nog op deze computer. Om ze later te verwijderen, voer je docker volume rm {volumes} uit, of stel je {slug} opnieuw in met hetzelfde aantal kopieën en verwijder je het met de gegevens.",
+  "main.service.removedKeptDataCommand": "{slug} verwijderd. De opgeslagen gegevens staan nog op deze computer. Om ze later te verwijderen, voer je docker volume rm {volumes} uit.",
+  "main.service.removedWithDataKept": "{slug} en de opgeslagen gegevens verwijderd, behalve deze volumes, die op deze computer blijven: {volumes}. Om ze te verwijderen, voer je docker volume rm {volumes} uit.",
   "main.service.removedRouted": "{slug} verwijderd. Het liep via een proxy, en bij het verwijderen worden de volumes nooit verwijderd, dus de opgeslagen gegevens staan nog op deze computer. Om ze te verwijderen, toon je ze met docker volume ls en voer je daarna docker volume rm uit met hun namen.",
   "main.service.removedDataUnknown": "{slug} verwijderd. CashPilotClub kon niet lezen welke volumes het gebruikte, dus de opgeslagen gegevens staan nog op deze computer. Om ze te verwijderen, toon je de volumes met docker volume ls en voer je daarna docker volume rm uit met hun namen.",
   "main.service.removedFoldersKept": "{slug} verwijderd. De mappen die het op deze computer gebruikte, zijn niet aangeraakt.",

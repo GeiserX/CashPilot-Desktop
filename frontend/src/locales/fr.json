@@ -2220,6 +2220,8 @@
   "main.service.removedWithData": "{slug} et ses données enregistrées supprimés.",
   "main.service.removedKeptData": "{slug} supprimé. Ses données enregistrées sont toujours sur cet ordinateur. Pour les supprimer plus tard, lancez docker volume rm {volumes}, ou reconfigurez {slug} puis supprimez-le avec ses données.",
   "main.service.removedKeptDataCopies": "{slug} supprimé. Ses données enregistrées sont toujours sur cet ordinateur. Pour les supprimer plus tard, lancez docker volume rm {volumes}, ou reconfigurez {slug} avec le même nombre de copies puis supprimez-le avec ses données.",
+  "main.service.removedKeptDataCommand": "{slug} supprimé. Ses données enregistrées sont toujours sur cet ordinateur. Pour les supprimer plus tard, lancez docker volume rm {volumes}.",
+  "main.service.removedWithDataKept": "{slug} et ses données enregistrées supprimés, sauf ces volumes, qui restent sur cet ordinateur : {volumes}. Pour les supprimer, lancez docker volume rm {volumes}.",
   "main.service.removedRouted": "{slug} supprimé. Il passait par un proxy, et le supprimer ne supprime jamais ses volumes, donc les données qu'il a enregistrées sont toujours sur cet ordinateur. Pour les supprimer, listez-les avec docker volume ls, puis lancez docker volume rm avec leurs noms.",
   "main.service.removedDataUnknown": "{slug} supprimé. CashPilotClub n'a pas pu lire quels volumes il utilisait, donc les données qu'il a enregistrées sont toujours sur cet ordinateur. Pour les supprimer, listez les volumes avec docker volume ls, puis lancez docker volume rm avec leurs noms.",
   "main.service.removedFoldersKept": "{slug} supprimé. Les dossiers qu'il utilisait sur cet ordinateur n'ont pas été touchés.",

@@ -2220,6 +2220,8 @@
   "main.service.removedWithData": "{slug}와(과) 저장된 데이터가 제거되었습니다.",
   "main.service.removedKeptData": "{slug}이(가) 제거되었습니다. 저장된 데이터는 아직 이 컴퓨터에 있습니다. 나중에 삭제하려면 docker volume rm {volumes}을(를) 실행하거나, {slug}을(를) 다시 설정한 다음 데이터와 함께 제거하십시오.",
   "main.service.removedKeptDataCopies": "{slug}이(가) 제거되었습니다. 저장된 데이터는 아직 이 컴퓨터에 있습니다. 나중에 삭제하려면 docker volume rm {volumes}을(를) 실행하거나, 같은 수의 복사본으로 {slug}을(를) 다시 설정한 다음 데이터와 함께 제거하십시오.",
+  "main.service.removedKeptDataCommand": "{slug}이(가) 제거되었습니다. 저장된 데이터는 아직 이 컴퓨터에 있습니다. 나중에 삭제하려면 docker volume rm {volumes}을(를) 실행하십시오.",
+  "main.service.removedWithDataKept": "{slug}와(과) 저장된 데이터가 제거되었습니다. 다만 다음 볼륨은 이 컴퓨터에 남아 있습니다: {volumes}. 삭제하려면 docker volume rm {volumes}을(를) 실행하십시오.",
   "main.service.removedRouted": "{slug}이(가) 제거되었습니다. 프록시를 통해 실행되었으며, 제거해도 볼륨은 절대 삭제되지 않으므로 저장된 데이터는 아직 이 컴퓨터에 있습니다. 삭제하려면 docker volume ls로 목록을 확인한 다음 이름을 넣어 docker volume rm을 실행하십시오.",
   "main.service.removedDataUnknown": "{slug}이(가) 제거되었습니다. CashPilotClub이 어떤 볼륨을 사용했는지 읽지 못했으므로 저장된 데이터는 아직 이 컴퓨터에 있습니다. 삭제하려면 docker volume ls로 볼륨 목록을 확인한 다음 이름을 넣어 docker volume rm을 실행하십시오.",
   "main.service.removedFoldersKept": "{slug}이(가) 제거되었습니다. 이 컴퓨터에서 사용하던 폴더는 건드리지 않았습니다.",

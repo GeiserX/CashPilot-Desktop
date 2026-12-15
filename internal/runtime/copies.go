@@ -110,27 +110,43 @@ func managedCopyMounts(ctx context.Context, cli inspectClient, slug string, n in
 
 // withCopyVolumes adds to plan the named volumes copies 2..N mount that the first copy
 // does not: each copy's own, read off the live copy. A removal that keeps the data
-// keeps them too (Manager.remove), so the plan has to name them. A copy that went
-// in the meantime has nothing left to name.
+// keeps them too (Manager.remove), so the plan has to name them. A copy that a
+// roll-back left only set aside is read there, as removeCopyWith finds it. A copy
+// that went in the meantime has nothing left to name.
 func withCopyVolumes(ctx context.Context, cli *client.Client, slug string, plan RemovalPlan) (RemovalPlan, error) {
 	copies, err := copiesWith(ctx, cli, slug)
 	if err != nil {
 		return RemovalPlan{}, err
 	}
-	named := map[string]bool{}
+	first := map[string]bool{}
 	for _, v := range plan.Volumes {
-		named[v.Source] = true
+		first[v.Source] = true
 	}
+	named := map[string]bool{}
 	for _, n := range copies {
 		_, mounts, err := managedCopyMounts(ctx, cli, slug, n)
 		if cerrdefs.IsNotFound(err) {
-			continue
+			left, ok, aerr := onlySetAside(ctx, cli, copyName(slug, n), slug, n)
+			if aerr != nil {
+				return RemovalPlan{}, aerr
+			}
+			if !ok {
+				continue
+			}
+			mounts, err = left.Mounts, nil
 		}
 		if err != nil {
 			return RemovalPlan{}, err
 		}
 		for _, m := range mounts {
-			if m.Type == mount.TypeVolume && m.Name != "" && !named[m.Name] {
+			if m.Type != mount.TypeVolume || m.Name == "" || first[m.Name] {
+				continue
+			}
+			if plan.CopyMounts == nil {
+				plan.CopyMounts = map[int][]string{}
+			}
+			plan.CopyMounts[n] = append(plan.CopyMounts[n], m.Name)
+			if !named[m.Name] {
 				named[m.Name] = true
 				plan.CopyVolumes = append(plan.CopyVolumes, m.Name)
 			}

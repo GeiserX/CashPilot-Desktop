@@ -290,3 +290,31 @@ func TestPlanRemovalNamesEachCopysOwnVolume(t *testing.T) {
 		t.Fatalf("the copies' own volumes are %v, want [percopy-data-2]", plan.CopyVolumes)
 	}
 }
+
+// A failed roll-back can leave copy 2 only under its set-aside name. Removing the
+// service still finds that copy and takes its own volume with the data
+// (removeCopyWith), and keeps it otherwise, so the plan names that volume too: the
+// command to delete kept data and the delete question must not leave it out.
+func TestPlanRemovalNamesTheVolumeOfACopyLeftOnlySetAside(t *testing.T) {
+	docker := startHarnessDocker(t)
+	p := NewDockerProvider()
+	ctx := context.Background()
+	for n := 1; n <= 2; n++ {
+		if _, err := p.Deploy(ctx, slughold.MintForTest(perCopyService.Slug), DeploySpec{Slug: perCopyService.Slug, Service: perCopyService, Env: map[string]string{"TOKEN": "t"}, Instance: n}, nil); err != nil {
+			t.Fatalf("Deploy copy %d: %v", n, err)
+		}
+	}
+	name := copyName(perCopyService.Slug, 2)
+	docker.SetState(name, "exited")
+	docker.Rename(name, name+setAsideSuffix)
+	if copies, err := p.Copies(ctx, perCopyService.Slug); err != nil || !slices.Equal(copies, []int{2}) {
+		t.Fatalf("control: the removal's copy list is %v (err %v), want [2]", copies, err)
+	}
+	plan, err := p.PlanRemoval(ctx, perCopyService.Slug, map[string]string{})
+	if err != nil {
+		t.Fatalf("PlanRemoval: %v", err)
+	}
+	if !slices.Equal(plan.CopyVolumes, []string{"percopy-data-2"}) {
+		t.Fatalf("the copies' own volumes are %v, want [percopy-data-2] from the set-aside copy", plan.CopyVolumes)
+	}
+}

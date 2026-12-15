@@ -2220,6 +2220,8 @@
   "main.service.removedWithData": "{slug} और इसका सहेजा गया डेटा हटाया गया।",
   "main.service.removedKeptData": "{slug} हटाया गया। इसका सहेजा गया डेटा अभी भी इस कंप्यूटर पर है। इसे बाद में हटाने के लिए docker volume rm {volumes} चलाएँ, या {slug} को फिर से सेट अप करें और डेटा समेत हटाएँ।",
   "main.service.removedKeptDataCopies": "{slug} हटाया गया। इसका सहेजा गया डेटा अभी भी इस कंप्यूटर पर है। इसे बाद में हटाने के लिए docker volume rm {volumes} चलाएँ, या {slug} को उतनी ही कॉपियों के साथ फिर से सेट अप करें और डेटा समेत हटाएँ।",
+  "main.service.removedKeptDataCommand": "{slug} हटाया गया। इसका सहेजा गया डेटा अभी भी इस कंप्यूटर पर है। इसे बाद में हटाने के लिए docker volume rm {volumes} चलाएँ।",
+  "main.service.removedWithDataKept": "{slug} और इसका सहेजा गया डेटा हटाया गया, सिवाय इन वॉल्यूम के, जो इस कंप्यूटर पर रहते हैं: {volumes}। इन्हें हटाने के लिए docker volume rm {volumes} चलाएँ।",
   "main.service.removedRouted": "{slug} हटाया गया। यह प्रॉक्सी के ज़रिए चलता था, और इसे हटाने से इसके वॉल्यूम कभी नहीं हटते, इसलिए इसका सहेजा गया डेटा अभी भी इस कंप्यूटर पर है। उन्हें हटाने के लिए docker volume ls से उनकी सूची देखें, फिर उनके नामों के साथ docker volume rm चलाएँ।",
   "main.service.removedDataUnknown": "{slug} हटाया गया। CashPilotClub यह नहीं पढ़ सका कि यह कौन-से वॉल्यूम इस्तेमाल करता था, इसलिए इसका सहेजा गया डेटा अभी भी इस कंप्यूटर पर है। उसे हटाने के लिए docker volume ls से वॉल्यूम की सूची देखें, फिर उनके नामों के साथ docker volume rm चलाएँ।",
   "main.service.removedFoldersKept": "{slug} हटाया गया। इस कंप्यूटर पर यह जिन फ़ोल्डरों का इस्तेमाल करता था, उन्हें छुआ नहीं गया।",

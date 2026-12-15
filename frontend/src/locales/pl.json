@@ -2220,6 +2220,8 @@
   "main.service.removedWithData": "Usunięto {slug} razem z zapisanymi danymi.",
   "main.service.removedKeptData": "Usunięto {slug}. Jej zapisane dane są nadal na tym komputerze. Aby usunąć je później, uruchom docker volume rm {volumes} albo skonfiguruj {slug} ponownie i usuń ją razem z danymi.",
   "main.service.removedKeptDataCopies": "Usunięto {slug}. Jej zapisane dane są nadal na tym komputerze. Aby usunąć je później, uruchom docker volume rm {volumes} albo skonfiguruj {slug} ponownie z tą samą liczbą kopii i usuń ją razem z danymi.",
+  "main.service.removedKeptDataCommand": "Usunięto {slug}. Jej zapisane dane są nadal na tym komputerze. Aby usunąć je później, uruchom docker volume rm {volumes}.",
+  "main.service.removedWithDataKept": "Usunięto {slug} razem z zapisanymi danymi, z wyjątkiem tych woluminów, które zostają na tym komputerze: {volumes}. Aby je usunąć, uruchom docker volume rm {volumes}.",
   "main.service.removedRouted": "Usunięto {slug}. Działała przez proxy, a usunięcie jej nigdy nie usuwa jej wolumenów, więc zapisane przez nią dane są nadal na tym komputerze. Aby je usunąć, wyświetl je poleceniem docker volume ls, a potem uruchom docker volume rm z ich nazwami.",
   "main.service.removedDataUnknown": "Usunięto {slug}. CashPilotClub nie mógł odczytać, których wolumenów używała, więc zapisane przez nią dane są nadal na tym komputerze. Aby je usunąć, wyświetl wolumeny poleceniem docker volume ls, a potem uruchom docker volume rm z ich nazwami.",
   "main.service.removedFoldersKept": "Usunięto {slug}. Foldery, których używała na tym komputerze, nie zostały ruszone.",

@@ -2220,6 +2220,8 @@
   "main.service.removedWithData": "{slug} и его сохранённые данные удалены.",
   "main.service.removedKeptData": "{slug} удалён. Его сохранённые данные всё ещё на этом компьютере. Чтобы удалить их позже, выполните docker volume rm {volumes} или снова настройте {slug} и удалите его вместе с данными.",
   "main.service.removedKeptDataCopies": "{slug} удалён. Его сохранённые данные всё ещё на этом компьютере. Чтобы удалить их позже, выполните docker volume rm {volumes} или снова настройте {slug} с тем же числом копий и удалите его вместе с данными.",
+  "main.service.removedKeptDataCommand": "{slug} удалён. Его сохранённые данные всё ещё на этом компьютере. Чтобы удалить их позже, выполните docker volume rm {volumes}.",
+  "main.service.removedWithDataKept": "{slug} и его сохранённые данные удалены, кроме этих томов, которые остались на этом компьютере: {volumes}. Чтобы удалить их, выполните docker volume rm {volumes}.",
   "main.service.removedRouted": "{slug} удалён. Он работал через прокси, а при удалении его тома никогда не удаляются, поэтому сохранённые им данные всё ещё на этом компьютере. Чтобы удалить их, выведите их список командой docker volume ls, а затем выполните docker volume rm с их именами.",
   "main.service.removedDataUnknown": "{slug} удалён. CashPilotClub не удалось прочитать, какие тома он использовал, поэтому сохранённые им данные всё ещё на этом компьютере. Чтобы удалить их, выведите список томов командой docker volume ls, а затем выполните docker volume rm с их именами.",
   "main.service.removedFoldersKept": "{slug} удалён. Папки, которые он использовал на этом компьютере, не затронуты.",

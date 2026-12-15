@@ -871,7 +871,34 @@ func (m *Manager) criticalTargets(slug string) map[string]string {
 // PlanRemoval reports what removing a service would delete, so the confirmation the
 // user is shown can name the data instead of saying "and its volumes".
 func (m *Manager) PlanRemoval(ctx context.Context, slug string) (runtime.RemovalPlan, error) {
-	return m.providerForSlug(slug).PlanRemoval(ctx, slug, m.criticalTargets(slug))
+	plan, err := m.providerForSlug(slug).PlanRemoval(ctx, slug, m.criticalTargets(slug))
+	if err != nil {
+		return plan, err
+	}
+	plan.CopyVolumesKept = m.copyVolumesKeptOnDelete(slug, plan)
+	return plan, nil
+}
+
+// copyVolumesKeptOnDelete are the copy volumes in plan that a removal with the data
+// still keeps, by the rule remove deletes them with: copy n takes only the volumes
+// it mounts that copyVolumesToDelete names (runtime.ownCopyVolumes).
+func (m *Manager) copyVolumesKeptOnDelete(slug string, plan runtime.RemovalPlan) []string {
+	deleted := map[string]bool{}
+	for n, volumes := range plan.CopyMounts {
+		own := m.copyVolumesToDelete(slug, n, true)
+		for _, volume := range volumes {
+			if slices.Contains(own, volume) {
+				deleted[volume] = true
+			}
+		}
+	}
+	var kept []string
+	for _, volume := range plan.CopyVolumes {
+		if !deleted[volume] {
+			kept = append(kept, volume)
+		}
+	}
+	return kept
 }
 
 // Remove removes the service. deleteData decides whether the data it stored goes with

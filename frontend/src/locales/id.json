@@ -2220,6 +2220,8 @@
   "main.service.removedWithData": "{slug} dan data tersimpannya dihapus.",
   "main.service.removedKeptData": "{slug} dihapus. Data tersimpannya masih ada di komputer ini. Untuk menghapusnya nanti, jalankan docker volume rm {volumes}, atau siapkan {slug} lagi lalu hapus beserta datanya.",
   "main.service.removedKeptDataCopies": "{slug} dihapus. Data tersimpannya masih ada di komputer ini. Untuk menghapusnya nanti, jalankan docker volume rm {volumes}, atau siapkan {slug} lagi dengan jumlah salinan yang sama lalu hapus beserta datanya.",
+  "main.service.removedKeptDataCommand": "{slug} dihapus. Data tersimpannya masih ada di komputer ini. Untuk menghapusnya nanti, jalankan docker volume rm {volumes}.",
+  "main.service.removedWithDataKept": "{slug} dan data tersimpannya dihapus, kecuali volume berikut, yang tetap ada di komputer ini: {volumes}. Untuk menghapusnya, jalankan docker volume rm {volumes}.",
   "main.service.removedRouted": "{slug} dihapus. Layanan ini berjalan melalui proxy, dan menghapusnya tidak pernah menghapus volumenya, jadi data yang disimpannya masih ada di komputer ini. Untuk menghapusnya, tampilkan daftarnya dengan docker volume ls, lalu jalankan docker volume rm dengan namanya.",
   "main.service.removedDataUnknown": "{slug} dihapus. CashPilotClub tidak dapat membaca volume mana yang digunakannya, jadi data yang disimpannya masih ada di komputer ini. Untuk menghapusnya, tampilkan daftar volume dengan docker volume ls, lalu jalankan docker volume rm dengan namanya.",
   "main.service.removedFoldersKept": "{slug} dihapus. Folder yang digunakannya di komputer ini tidak disentuh.",

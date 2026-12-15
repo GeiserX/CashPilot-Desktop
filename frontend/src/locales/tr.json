@@ -2220,6 +2220,8 @@
   "main.service.removedWithData": "{slug} ve kayıtlı verileri kaldırıldı.",
   "main.service.removedKeptData": "{slug} kaldırıldı. Kayıtlı verileri hâlâ bu bilgisayarda. Daha sonra silmek için docker volume rm {volumes} çalıştırın ya da {slug} hizmetini yeniden kurup verileriyle birlikte kaldırın.",
   "main.service.removedKeptDataCopies": "{slug} kaldırıldı. Kayıtlı verileri hâlâ bu bilgisayarda. Daha sonra silmek için docker volume rm {volumes} çalıştırın ya da {slug} hizmetini aynı kopya sayısıyla yeniden kurup verileriyle birlikte kaldırın.",
+  "main.service.removedKeptDataCommand": "{slug} kaldırıldı. Kayıtlı verileri hâlâ bu bilgisayarda. Daha sonra silmek için docker volume rm {volumes} çalıştırın.",
+  "main.service.removedWithDataKept": "{slug} ve kayıtlı verileri kaldırıldı; şu birimler hariç, bunlar bu bilgisayarda kalıyor: {volumes}. Silmek için docker volume rm {volumes} çalıştırın.",
   "main.service.removedRouted": "{slug} kaldırıldı. Bir proxy üzerinden çalışıyordu ve kaldırmak birimlerini asla silmez, bu yüzden kaydettiği veriler hâlâ bu bilgisayarda. Silmek için onları docker volume ls ile listeleyin, ardından adlarıyla docker volume rm çalıştırın.",
   "main.service.removedDataUnknown": "{slug} kaldırıldı. CashPilotClub hangi birimleri kullandığını okuyamadı, bu yüzden kaydettiği veriler hâlâ bu bilgisayarda. Silmek için birimleri docker volume ls ile listeleyin, ardından adlarıyla docker volume rm çalıştırın.",
   "main.service.removedFoldersKept": "{slug} kaldırıldı. Bu bilgisayarda kullandığı klasörlere dokunulmadı.",

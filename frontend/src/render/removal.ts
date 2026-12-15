@@ -14,7 +14,7 @@
 //
 // Pure: takes the plan the backend read off the live container, returns text.
 
-import type { DataMount, RemovalPlan } from "../wails";
+import type { DataMount, Deployment, RemovalPlan } from "../wails";
 import { t } from "./i18n.js"; // .js so the emitted ESM resolves in Node
 
 // mounts is the defensive read of a Go slice, which marshals to null when empty.
@@ -34,6 +34,16 @@ export function deletableVolumes(plan: RemovalPlan): DataMount[] {
  */
 export function keptVolumeNames(plan: RemovalPlan): string[] {
   return [...deletableVolumes(plan).map((volume) => volume.source), ...(plan.copyVolumes ?? [])];
+}
+
+/**
+ * The copy volumes a removal keeps even when the data is deleted. It deletes copy N's
+ * volume only when the catalog names it as copy N's own (Manager.copyVolumesToDelete),
+ * so without the catalog none go, and with it those the backend read as kept.
+ */
+export function copyVolumesKeptOnDelete(plan: RemovalPlan): string[] {
+  if (!plan.catalogKnown) return plan.copyVolumes ?? [];
+  return plan.copyVolumesKept ?? [];
 }
 
 /** Whether deleting the data would destroy something that cannot be recovered. */
@@ -100,9 +110,10 @@ export function deleteDataConfirmText(serviceName: string, plan: RemovalPlan): s
     lines.push(`  ${volume.source} (${volume.target})`);
     if (volume.holds) lines.push(`    ${volume.holds}`);
   }
-  // Copies 2..N take their own volumes with them, but only while the catalog still
-  // knows the service (Manager.copyVolumesToDelete); otherwise those stay.
-  if (plan.catalogKnown) for (const name of plan.copyVolumes ?? []) lines.push(`  ${name}`);
+  // Copies 2..N take their own volumes with them, but only those the catalog names
+  // as each copy's own (Manager.copyVolumesToDelete); the others stay.
+  const kept = copyVolumesKeptOnDelete(plan);
+  for (const name of plan.copyVolumes ?? []) if (!kept.includes(name)) lines.push(`  ${name}`);
   lines.push("", t("removal.data.cancel"));
   return lines.join("\n");
 }
@@ -113,16 +124,39 @@ export function deleteDataConfirmText(serviceName: string, plan: RemovalPlan): s
  * command with nothing to delete in it.
  */
 export function removedText(slug: string, plan: RemovalPlan | null, deleteData: boolean): string {
-  if (deleteData) return t("main.service.removedWithData", { slug });
+  if (deleteData) {
+    // A copy volume the catalog does not name as that copy's own stayed.
+    const left = plan ? copyVolumesKeptOnDelete(plan) : [];
+    if (left.length > 0) return t("main.service.removedWithDataKept", { slug, volumes: left.join(" ") });
+    return t("main.service.removedWithData", { slug });
+  }
   if (!plan) return t("main.service.removedDataUnknown", { slug });
   if (plan.routed) return t("main.service.removedRouted", { slug });
   const kept = keptVolumeNames(plan);
   if (kept.length > 0) {
+    // Setting it up again and removing it with its data deletes them all only while
+    // the catalog knows the service and names each copy's volume as its own; a
+    // service that left the catalog cannot be set up again at all.
+    if (!plan.catalogKnown || copyVolumesKeptOnDelete(plan).length > 0) {
+      return t("main.service.removedKeptDataCommand", { slug, volumes: kept.join(" ") });
+    }
     const key = plan.copyVolumes?.length ? "main.service.removedKeptDataCopies" : "main.service.removedKeptData";
     return t(key, { slug, volumes: kept.join(" ") });
   }
   if (mounts(plan.binds).length > 0) return t("main.service.removedFoldersKept", { slug });
   return t("main.service.removedNothingKept", { slug });
+}
+
+/**
+ * The plan of a routed service's copy through a proxy, removed in Fleet
+ * (RemoveProxiedCopy). A routed service has no dashboard row, so that copy is all
+ * there is of it, and its removal keeps its volumes whatever is answered: it gets
+ * the routed question and message. null for a service with its own row, which
+ * removing one of its copies does not remove.
+ */
+export function proxiedCopyPlan(slug: string, deployments: Pick<Deployment, "slug">[] | null | undefined): RemovalPlan | null {
+  if ((deployments ?? []).some((deployment) => deployment.slug === slug)) return null;
+  return { slug, name: slug, volumes: null, binds: null, catalogKnown: true, routed: true };
 }
 
 /** How far the user agreed to go. */

@@ -2220,6 +2220,8 @@
   "main.service.removedWithData": "{slug} と保存済みのデータを削除しました。",
   "main.service.removedKeptData": "{slug} を削除しました。保存済みのデータはまだこのコンピューターにあります。後で削除するには、docker volume rm {volumes} を実行するか、{slug} を再度セットアップしてからデータごと削除してください。",
   "main.service.removedKeptDataCopies": "{slug} を削除しました。保存済みのデータはまだこのコンピューターにあります。後で削除するには、docker volume rm {volumes} を実行するか、同じコピー数で {slug} を再度セットアップしてからデータごと削除してください。",
+  "main.service.removedKeptDataCommand": "{slug} を削除しました。保存済みのデータはまだこのコンピューターにあります。後で削除するには、docker volume rm {volumes} を実行してください。",
+  "main.service.removedWithDataKept": "{slug} と保存済みのデータを削除しました。ただし、次のボリュームはこのコンピューターに残っています: {volumes}。削除するには、docker volume rm {volumes} を実行してください。",
   "main.service.removedRouted": "{slug} を削除しました。プロキシ経由で動いていたため、削除してもボリュームは削除されず、保存されたデータはまだこのコンピューターにあります。削除するには、docker volume ls で一覧を表示してから、その名前を指定して docker volume rm を実行してください。",
   "main.service.removedDataUnknown": "{slug} を削除しました。CashPilotClub は使用していたボリュームを読み取れなかったため、保存されたデータはまだこのコンピューターにあります。削除するには、docker volume ls でボリュームの一覧を表示してから、その名前を指定して docker volume rm を実行してください。",
   "main.service.removedFoldersKept": "{slug} を削除しました。このコンピューターで使用していたフォルダーには触れていません。",

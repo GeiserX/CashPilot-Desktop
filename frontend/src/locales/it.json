@@ -2220,6 +2220,8 @@
   "main.service.removedWithData": "{slug} e i suoi dati salvati sono stati rimossi.",
   "main.service.removedKeptData": "{slug} rimosso. I suoi dati salvati sono ancora su questo computer. Per eliminarli in seguito, esegui docker volume rm {volumes}, oppure configura di nuovo {slug} e rimuovilo insieme ai suoi dati.",
   "main.service.removedKeptDataCopies": "{slug} rimosso. I suoi dati salvati sono ancora su questo computer. Per eliminarli in seguito, esegui docker volume rm {volumes}, oppure configura di nuovo {slug} con lo stesso numero di copie e rimuovilo insieme ai suoi dati.",
+  "main.service.removedKeptDataCommand": "{slug} rimosso. I suoi dati salvati sono ancora su questo computer. Per eliminarli in seguito, esegui docker volume rm {volumes}.",
+  "main.service.removedWithDataKept": "{slug} e i suoi dati salvati sono stati rimossi, tranne questi volumi, che restano su questo computer: {volumes}. Per eliminarli, esegui docker volume rm {volumes}.",
   "main.service.removedRouted": "{slug} rimosso. Passava da un proxy, e rimuoverlo non elimina mai i suoi volumi, quindi i dati che ha salvato sono ancora su questo computer. Per eliminarli, elencali con docker volume ls, poi esegui docker volume rm con i loro nomi.",
   "main.service.removedDataUnknown": "{slug} rimosso. CashPilotClub non è riuscito a leggere quali volumi usava, quindi i dati che ha salvato sono ancora su questo computer. Per eliminarli, elenca i volumi con docker volume ls, poi esegui docker volume rm con i loro nomi.",
   "main.service.removedFoldersKept": "{slug} rimosso. Le cartelle che usava su questo computer non sono state toccate.",
