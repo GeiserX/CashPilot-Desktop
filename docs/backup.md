@@ -98,7 +98,9 @@ cap: restore those with the command line steps.
 ## Restore a backup from the command line
 
 **1. Open the file** on a machine you trust (needs Go and git). Run `cpbackup` from
-a checkout of the release that made the backup:
+a checkout of the release that made the backup. The file does not record which
+release that was. If you do not know it, use the newest release: every release
+since v0.31.0 writes the same format (version 1), and `cpbackup` reads it.
 
 ```bash
 git clone --branch <version> https://github.com/GeiserX/CashPilot-Desktop
@@ -123,7 +125,9 @@ mysterium from my-mac, checksum verified.
   restored/mysterium-node.tar  ->  restores /var/lib/mysterium-node
 ```
 
-The web app's `python -m app.state_backup decrypt` does the same.
+The web app's `python -m app.state_backup decrypt` does the same, with Docker or
+with Python alone. Its steps are on the web app's
+[Restore a backup from the command line](https://geiserx.github.io/CashPilot/backup/#restore-a-backup-from-the-command-line).
 
 **2. Put it back into an empty volume, before the service starts.** A service that
 started without its state has already made a new identity. For the example above:
