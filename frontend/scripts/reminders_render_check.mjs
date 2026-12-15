@@ -14,6 +14,8 @@
 
 import { renderReminders, reminderAttention, withReminders, reminderWhen, reminderCloses, notificationMessage } from "../.harness-build/render/reminders.js";
 import { renderAttention } from "../.harness-build/render/attention.js";
+import { setLocale, currentLocale } from "../.harness-build/render/i18n.js";
+import { readFileSync, readdirSync } from "node:fs";
 
 let failures = 0;
 let checks = 0;
@@ -184,6 +186,48 @@ check("the bell's last day says only that it may be closed",
 check("the bell draws a deadline's dates", notificationMessage({ level: "info", title: "Grass deadline", message: "Due by 2027-01-21.", reminder: dated })
   === "by 21 Jan 2027, 51 days left · Closes 22 Jan 2027, at an hour the provider does not state, so act a day early.");
 check("any other notification keeps its message", notificationMessage({ level: "error", title: "x", message: "boom" }) === "boom");
+
+// Every language draws the row's controls in that language. The panel is drawn
+// with every control path: Snooze open and closed (too close, too late), both
+// Mute groups, the More menu, the note on who the actions apply to, and each
+// kind of rules link. No English text of these keys may appear, and each
+// translation must.
+const CONTROL_KEYS = [
+  "reminders.moreFor", "reminders.mute", "reminders.muteThis", "reminders.muteThisLong", "reminders.muteAllShort",
+  "reminders.snooze", "reminders.snooze1d", "reminders.snooze1dLong", "reminders.snooze7d", "reminders.snooze7dLong",
+  "reminders.tooClose", "reminders.tooLate", "reminders.rules.claim", "reminders.rules.withdraw",
+  "reminders.rules.keepActive", "reminders.rules.act", "reminders.rulesChecked", "reminders.scope",
+];
+// Text is escaped without its apostrophes (ht), attributes with them (escapeHtml).
+const escapeText = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const drawnIn = (html, f) => html.includes(escapeText(f)) || html.includes(escapeText(f).replace(/'/g, "&#039;"));
+// The literal text of a message with {name} filled in as drawn, split around its other placeholders.
+const fragments = (message) => message.replaceAll("{name}", "Grass").split(/\{[^}]+\}/).map((f) => f.trim()).filter((f) => f.length > 2);
+const localesDir = new URL("../src/locales/", import.meta.url);
+const english = JSON.parse(readFileSync(new URL("en.json", localesDir), "utf8"));
+const everyControl = {
+  joined: false, serverUrl: "", unknown: false, muted: [],
+  items: [
+    grass,
+    { ...grass, rule: "d1", stage: "d1", daysLeft: 1, canSnooze: false },
+    { ...honeygain, source: "https://www.example.com/terms", checked: "2026-11-02" },
+    { ...cash, source: "https://help.example.com/payouts", checked: "" },
+    { ...grass, rule: "other", action: "other", source: "https://help.example.com/x" },
+  ],
+};
+const languages = readdirSync(localesDir).filter((f) => f.endsWith(".json") && f !== "en.json").map((f) => f.slice(0, -5));
+check("the reminder controls are checked in every language", languages.length === 19, languages.join(" "));
+for (const code of languages) {
+  const translated = JSON.parse(readFileSync(new URL(`${code}.json`, localesDir), "utf8"));
+  setLocale(code, translated);
+  check(`${code}: the locale is selected`, currentLocale() === code, currentLocale());
+  const drawn = renderReminders(everyControl);
+  const english_left = CONTROL_KEYS.flatMap((key) => fragments(english[key]).filter((f) => drawnIn(drawn, f)).map((f) => `${key}: "${f}"`));
+  check(`${code}: no reminder control is drawn in English`, english_left.length === 0, english_left.join("; "));
+  const missing = CONTROL_KEYS.filter((key) => !fragments(translated[key] || "").every((f) => drawnIn(drawn, f)));
+  check(`${code}: every reminder control is drawn from its translation`, missing.length === 0, missing.join(", "));
+}
+setLocale("en");
 
 if (failures) {
   console.error(`\n${failures} of ${checks} reminder checks failed`);
