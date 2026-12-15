@@ -266,3 +266,27 @@ func TestRemoveCopyLeftOnlySetAsideTakesItsOwnVolume(t *testing.T) {
 		t.Fatal("the set-aside copy is still there")
 	}
 }
+
+// Removing a service that runs twice keeps copy 2's own volume as well as copy 1's when
+// the data is kept, so the plan the remove dialog reads names both, read off the live
+// copies: the command it gives to delete kept data must not leave one behind.
+func TestPlanRemovalNamesEachCopysOwnVolume(t *testing.T) {
+	startHarnessDocker(t)
+	p := NewDockerProvider()
+	ctx := context.Background()
+	for n := 1; n <= 2; n++ {
+		if _, err := p.Deploy(ctx, slughold.MintForTest(perCopyService.Slug), DeploySpec{Slug: perCopyService.Slug, Service: perCopyService, Env: map[string]string{"TOKEN": "t"}, Instance: n}, nil); err != nil {
+			t.Fatalf("Deploy copy %d: %v", n, err)
+		}
+	}
+	plan, err := p.PlanRemoval(ctx, perCopyService.Slug, map[string]string{})
+	if err != nil {
+		t.Fatalf("PlanRemoval: %v", err)
+	}
+	if len(plan.Volumes) != 1 || plan.Volumes[0].Source != "percopy-data" {
+		t.Fatalf("the service's own volumes are %+v, want only percopy-data", plan.Volumes)
+	}
+	if !slices.Equal(plan.CopyVolumes, []string{"percopy-data-2"}) {
+		t.Fatalf("the copies' own volumes are %v, want [percopy-data-2]", plan.CopyVolumes)
+	}
+}

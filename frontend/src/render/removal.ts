@@ -27,6 +27,15 @@ export function deletableVolumes(plan: RemovalPlan): DataMount[] {
   return mounts(plan.volumes);
 }
 
+/**
+ * Every named volume a removal that keeps the data leaves on this computer: the
+ * service's own, then the ones its copies 2..N mount of their own. Those stay too, so
+ * a command to delete kept data that named only the first would leave them behind.
+ */
+export function keptVolumeNames(plan: RemovalPlan): string[] {
+  return [...deletableVolumes(plan).map((volume) => volume.source), ...(plan.copyVolumes ?? [])];
+}
+
 /** Whether deleting the data would destroy something that cannot be recovered. */
 export function planHasCritical(plan: RemovalPlan): boolean {
   return deletableVolumes(plan).some((volume) => volume.critical);
@@ -42,17 +51,25 @@ export function planHasCritical(plan: RemovalPlan): boolean {
  */
 export function removeConfirmText(serviceName: string, plan: RemovalPlan): string {
   const lines = [t("removal.remove.title", { service: serviceName }), ""];
-  const volumes = deletableVolumes(plan);
+  if (plan.routed) {
+    // No container of its own, and its volumes stay whatever is answered: nothing to
+    // ask about, and a redeploy is no way to delete them.
+    lines.push(t("removal.remove.routed"));
+    return lines.join("\n");
+  }
+  const kept = keptVolumeNames(plan);
   const binds = mounts(plan.binds);
-  if (volumes.length === 0 && binds.length === 0) {
+  if (kept.length === 0 && binds.length === 0) {
     lines.push(t("removal.remove.nothingElse"));
     return lines.join("\n");
   }
   lines.push(t("removal.remove.dataStays"));
-  if (volumes.length > 0) {
+  if (kept.length > 0) {
     // Kept data goes later by docker volume rm, or by setting the service up again and
-    // removing it with its data; the volume names make the command one to copy.
-    lines.push("", t("removal.remove.askedNext", { volumes: volumes.map((volume) => volume.source).join(" ") }));
+    // removing it with its data; the volume names make the command one to copy. Copy
+    // N's own volume is mounted again only by a deploy with N copies.
+    const key = plan.copyVolumes?.length ? "removal.remove.askedNextCopies" : "removal.remove.askedNext";
+    lines.push("", t(key, { volumes: kept.join(" ") }));
   }
   if (binds.length > 0) {
     lines.push("", t("removal.remove.folders"));
@@ -83,8 +100,29 @@ export function deleteDataConfirmText(serviceName: string, plan: RemovalPlan): s
     lines.push(`  ${volume.source} (${volume.target})`);
     if (volume.holds) lines.push(`    ${volume.holds}`);
   }
+  // Copies 2..N take their own volumes with them, but only while the catalog still
+  // knows the service (Manager.copyVolumesToDelete); otherwise those stay.
+  if (plan.catalogKnown) for (const name of plan.copyVolumes ?? []) lines.push(`  ${name}`);
   lines.push("", t("removal.data.cancel"));
   return lines.join("\n");
+}
+
+/**
+ * The line shown once the service is removed. plan is null when it could not be read,
+ * and then the volume names are unknown, which the line says instead of giving a
+ * command with nothing to delete in it.
+ */
+export function removedText(slug: string, plan: RemovalPlan | null, deleteData: boolean): string {
+  if (deleteData) return t("main.service.removedWithData", { slug });
+  if (!plan) return t("main.service.removedDataUnknown", { slug });
+  if (plan.routed) return t("main.service.removedRouted", { slug });
+  const kept = keptVolumeNames(plan);
+  if (kept.length > 0) {
+    const key = plan.copyVolumes?.length ? "main.service.removedKeptDataCopies" : "main.service.removedKeptData";
+    return t(key, { slug, volumes: kept.join(" ") });
+  }
+  if (mounts(plan.binds).length > 0) return t("main.service.removedFoldersKept", { slug });
+  return t("main.service.removedNothingKept", { slug });
 }
 
 /** How far the user agreed to go. */

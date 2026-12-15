@@ -108,6 +108,37 @@ func managedCopyMounts(ctx context.Context, cli inspectClient, slug string, n in
 	return name, inspect.Container.Mounts, nil
 }
 
+// withCopyVolumes adds to plan the named volumes copies 2..N mount that the first copy
+// does not: each copy's own, read off the live copy. A removal that keeps the data
+// keeps them too (Manager.remove), so the plan has to name them. A copy that went
+// in the meantime has nothing left to name.
+func withCopyVolumes(ctx context.Context, cli *client.Client, slug string, plan RemovalPlan) (RemovalPlan, error) {
+	copies, err := copiesWith(ctx, cli, slug)
+	if err != nil {
+		return RemovalPlan{}, err
+	}
+	named := map[string]bool{}
+	for _, v := range plan.Volumes {
+		named[v.Source] = true
+	}
+	for _, n := range copies {
+		_, mounts, err := managedCopyMounts(ctx, cli, slug, n)
+		if cerrdefs.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return RemovalPlan{}, err
+		}
+		for _, m := range mounts {
+			if m.Type == mount.TypeVolume && m.Name != "" && !named[m.Name] {
+				named[m.Name] = true
+				plan.CopyVolumes = append(plan.CopyVolumes, m.Name)
+			}
+		}
+	}
+	return plan, nil
+}
+
 func (p *DockerProvider) Copies(ctx context.Context, slug string) ([]int, error) {
 	cli, err := dockerClient()
 	if err != nil {

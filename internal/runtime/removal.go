@@ -89,6 +89,16 @@ type RemovalPlan struct {
 	// CatalogKnown is false when this service is no longer in the catalog, so nothing
 	// could be checked for criticality and every volume is treated as irreplaceable.
 	CatalogKnown bool `json:"catalogKnown"`
+	// CopyVolumes are the named volumes copies 2..N mount of their own (a
+	// volume_per_copy entry's <name>-N), read off each live copy. Like Volumes they
+	// stay when the data is kept, so the command the user is given to delete kept
+	// data has to name them too. Proxied copies are not counted: they are not
+	// copies of this kind, and their volumes stay whatever is answered.
+	CopyVolumes []string `json:"copyVolumes"`
+	// Routed is a service that runs only as its copy through a proxy: it has no
+	// container of its own, and removing it keeps its volumes whatever is answered
+	// (docs/proxies.md), so the owner is never asked to delete them.
+	Routed bool `json:"routed"`
 }
 
 // HasCritical reports whether deleting the data would destroy something unrecoverable.

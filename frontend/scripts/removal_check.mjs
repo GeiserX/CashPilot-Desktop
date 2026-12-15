@@ -11,8 +11,7 @@
 //
 //   node scripts/removal_check.mjs      # against ./.harness-build
 
-import { deletableVolumes, deleteDataConfirmText, planHasCritical, removalChoice, removeConfirmText } from "../.harness-build/render/removal.js";
-import { t } from "../.harness-build/render/i18n.js";
+import { deletableVolumes, deleteDataConfirmText, planHasCritical, removalChoice, removeConfirmText, removedText } from "../.harness-build/render/removal.js";
 
 let failures = 0;
 let checks = 0;
@@ -65,8 +64,71 @@ check(
   removeConfirmText("Mysterium", plan({volumes: [keystore, scratch]})),
 );
 check("the remove question still offers removing it with its data later", /with its data/i.test(firstQuestion), firstQuestion);
-const keptBanner = t("main.service.removedKeptData", {slug: "custom-tau-box"});
-check("the banner after keeping the data names docker volume rm too", keptBanner.includes("docker volume rm"), keptBanner);
+
+// --- A service that runs more than once keeps each copy's own volume too -------------
+
+// Two Traffmonetizer copies with volume_per_copy keep traffmonetizer-data and
+// traffmonetizer-data-2. The command names both, and the way back through a redeploy
+// says it needs as many copies, or copy 2's volume would never be mounted again.
+const twoCopies = plan({slug: "traffmonetizer", volumes: [{target: "/data", source: "traffmonetizer-data", volume: true, critical: false, holds: ""}], copyVolumes: ["traffmonetizer-data-2"]});
+const twoCopiesQuestion = removeConfirmText("Traffmonetizer", twoCopies);
+check(
+  "the remove question of two copies names both copies' volumes",
+  twoCopiesQuestion.includes("docker volume rm traffmonetizer-data traffmonetizer-data-2"),
+  twoCopiesQuestion,
+);
+check("the remove question of two copies asks for the same number of copies", /same number of copies/i.test(twoCopiesQuestion), twoCopiesQuestion);
+check("a single copy is not told about copies", !/copies/i.test(firstQuestion), firstQuestion);
+const twoCopiesData = deleteDataConfirmText("Traffmonetizer", twoCopies);
+check("the delete question of two copies lists copy 2's own volume, which goes too", twoCopiesData.includes("traffmonetizer-data-2"), twoCopiesData);
+const twoCopiesUnknown = deleteDataConfirmText("Traffmonetizer", {...twoCopies, catalogKnown: false});
+check("without the catalog, copy 2's volume is not listed: it stays", !twoCopiesUnknown.includes("traffmonetizer-data-2"), twoCopiesUnknown);
+
+// --- The message after a removal says what is really left ----------------------------
+
+const keptBanner = removedText("custom-tau-box", plan({slug: "custom-tau-box", volumes: [{target: "/data", source: "cashpilot-custom-tau-box-data", volume: true, critical: false, holds: ""}]}), false);
+check(
+  "the banner after keeping the data gives the command with the volume names",
+  keptBanner.includes("docker volume rm cashpilot-custom-tau-box-data"),
+  keptBanner,
+);
+check("the banner after keeping the data offers the redeploy too", /set custom-tau-box up again/i.test(keptBanner), keptBanner);
+const twoCopiesBanner = removedText("traffmonetizer", twoCopies, false);
+check(
+  "the banner of two copies names both copies' volumes",
+  twoCopiesBanner.includes("docker volume rm traffmonetizer-data traffmonetizer-data-2") && /same number of copies/i.test(twoCopiesBanner),
+  twoCopiesBanner,
+);
+check("the banner after deleting the data says it went", /saved data removed/i.test(removedText("mysterium", withData, true)), removedText("mysterium", withData, true));
+
+// A routed service has no container of its own, and its removal keeps its volumes
+// whatever is answered (docs/proxies.md): no redeploy advice, since that cannot delete
+// them, and no promise that something was deleted.
+const routed = plan({slug: "urnetwork", routed: true});
+const routedQuestion = removeConfirmText("URnetwork", routed);
+const routedBanner = removedText("urnetwork", routed, false);
+check("the remove question of a routed service says its volumes stay", /never deletes its volumes/i.test(routedQuestion), routedQuestion);
+check("the remove question of a routed service gives no redeploy advice", !/set the service up again/i.test(routedQuestion), routedQuestion);
+check("a routed service is not told nothing is stored", !/nothing else is stored/i.test(routedQuestion), routedQuestion);
+check("a routed service gets no second question", deleteDataConfirmText("URnetwork", routed) === null);
+check("the banner of a routed service says its volumes stay", /never deletes its volumes/i.test(routedBanner) && routedBanner.includes("docker volume ls"), routedBanner);
+check("the banner of a routed service gives no redeploy advice", !/up again/i.test(routedBanner), routedBanner);
+
+// Host folders only: nothing to delete, and nothing to run.
+const bindBanner = removedText("storj", plan({slug: "storj", binds: [bigDisk]}), false);
+check("the banner of a bind-only service says its folders were not touched", /folders it used/i.test(bindBanner), bindBanner);
+check("the banner of a bind-only service gives no command", !/docker volume/i.test(bindBanner), bindBanner);
+
+// Nothing stored: the banner says so and gives no command.
+const emptyBanner = removedText("earnfm", plan({slug: "earnfm"}), false);
+check("the banner of a service with nothing stored says so", /nothing else was stored/i.test(emptyBanner), emptyBanner);
+check("the banner of a service with nothing stored gives no command", !/docker volume/i.test(emptyBanner), emptyBanner);
+
+// No plan could be read: the names are unknown, and the banner says so plainly
+// instead of printing a command with no volume in it.
+const unknownBanner = removedText("mysterium", null, false);
+check("the banner without a plan says the volumes could not be read", /could not read which volumes/i.test(unknownBanner) && unknownBanner.includes("docker volume ls"), unknownBanner);
+check("the banner without a plan gives no redeploy advice", !/up again/i.test(unknownBanner), unknownBanner);
 
 // A service with nothing stored gets the short version rather than a promise about
 // data it does not have.

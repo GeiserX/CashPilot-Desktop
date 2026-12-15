@@ -1713,6 +1713,11 @@ export interface RemovalPlan {
   volumes: DataMount[] | null;
   binds: DataMount[] | null;
   catalogKnown: boolean;
+  // Named volumes copies 2..N mount of their own; kept with the data like volumes.
+  copyVolumes?: string[] | null;
+  // Runs only as its copy through a proxy: removing it keeps its volumes whatever
+  // is answered, so there is nothing to ask about.
+  routed?: boolean;
 }
 
 export interface ActivityTop {

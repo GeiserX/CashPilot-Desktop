@@ -991,13 +991,13 @@ func (p *DockerProvider) PlanRemoval(ctx context.Context, slug string, critical 
 		if left, ok, aerr := onlySetAside(ctx, cli, name, slug, 1); aerr != nil {
 			return RemovalPlan{}, aerr
 		} else if ok {
-			return planFromMounts(slug, name+setAsideSuffix, left.Mounts, critical), nil
+			return withCopyVolumes(ctx, cli, slug, planFromMounts(slug, name+setAsideSuffix, left.Mounts, critical))
 		}
 	}
 	if err != nil {
 		return RemovalPlan{}, err
 	}
-	return planFromMounts(slug, name, mounts, critical), nil
+	return withCopyVolumes(ctx, cli, slug, planFromMounts(slug, name, mounts, critical))
 }
 
 // Remove removes the service's container. The data it kept survives unless opts asks

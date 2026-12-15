@@ -2056,6 +2056,11 @@ func (a *App) PlanServiceRemoval(slug string) (runtime.RemovalPlan, error) {
 	if err := a.ready(); err != nil {
 		return runtime.RemovalPlan{}, err
 	}
+	// A routed service has no container of its own to read, and its removal keeps
+	// its volumes whatever is answered (Manager.remove), so its plan says only that.
+	if _, routed := a.services.Route(slug); routed {
+		return runtime.RemovalPlan{Slug: slug, Name: slug, Routed: true}, nil
+	}
 	return a.services.PlanRemoval(a.ctx, slug)
 }
 

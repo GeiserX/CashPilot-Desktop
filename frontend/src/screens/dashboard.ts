@@ -19,7 +19,7 @@ import { renderIncomeExport } from "../render/income_export";
 import { renderLogLines } from "../render/logs";
 import { renderJoinedBanner } from "../render/mode";
 import { renderReminders, withReminders } from "../render/reminders";
-import { deleteDataConfirmText, type RemovalChoice, removalChoice, removeConfirmText } from "../render/removal";
+import { deleteDataConfirmText, type RemovalChoice, removalChoice, removeConfirmText, removedText } from "../render/removal";
 import { renderServerCommands } from "../render/server_commands";
 import { wireServerCommandsFirewall } from "../render/server_commands_wire";
 import { renderServicesTable } from "../render/services";
@@ -28,7 +28,7 @@ import { renderStallServerNote } from "../render/stall_server";
 import { allTimeNote, totalCaption, totalText } from "../render/total";
 import { renderUsagePanel } from "../render/usage";
 import { phraseWords, renderRevealPanel, type RevealView } from "../render/wallet";
-import type { AppState, PointsBalance, Service, UsageView } from "../wails";
+import type { AppState, PointsBalance, RemovalPlan, Service, UsageView } from "../wails";
 
 let selectedService: Service | null = null;
 
@@ -561,23 +561,26 @@ function drawReveal(slot: HTMLElement) {
 // When the plan cannot be read (the container is already gone, or the daemon is down)
 // the removal still goes ahead, but only ever as the safe kind: nothing can say what
 // the data is, so nothing is deleted.
-async function askAboutRemoval(slug: string, serviceName: string): Promise<RemovalChoice | null> {
-  let plan;
+//
+// The plan comes back with the answers, so the line after the removal names what was
+// really kept; null says it could not be read.
+async function askAboutRemoval(slug: string, serviceName: string): Promise<(RemovalChoice & {plan: RemovalPlan | null}) | null> {
+  let plan: RemovalPlan;
   try {
     plan = await PlanServiceRemoval(slug);
   } catch {
-    return confirm(t("main.service.removeConfirm", {name: serviceName})) ? {deleteData: false, allowCritical: false} : null;
+    return confirm(t("main.service.removeConfirm", {name: serviceName})) ? {deleteData: false, allowCritical: false, plan: null} : null;
   }
   if (!confirm(removeConfirmText(serviceName, plan))) return null;
   const dataQuestion = deleteDataConfirmText(serviceName, plan);
-  if (!dataQuestion) return {deleteData: false, allowCritical: false};
-  return removalChoice(plan, confirm(dataQuestion));
+  if (!dataQuestion) return {deleteData: false, allowCritical: false, plan};
+  return {...removalChoice(plan, confirm(dataQuestion)), plan};
 }
 
 async function runServiceAction(slug: string, action: string) {
   selectedService = state?.services.find((svc) => svc.slug === slug) || null;
   try {
-    let removal: RemovalChoice | null = null;
+    let removal: (RemovalChoice & {plan: RemovalPlan | null}) | null = null;
     if (action === "remove") {
       removal = await askAboutRemoval(slug, selectedService?.name || slug);
       if (!removal) return;
@@ -606,9 +609,7 @@ async function runServiceAction(slug: string, action: string) {
       // to land on top of this one, so the user never got to read which of the two
       // removals actually happened - the one fact they need after an irreversible act.
       await refreshState();
-      setOutput(removal.deleteData
-        ? t("main.service.removedWithData", {slug})
-        : t("main.service.removedKeptData", {slug}));
+      setOutput(removedText(slug, removal.plan, removal.deleteData));
       return;
     }
     await refreshState();
