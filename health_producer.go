@@ -20,14 +20,14 @@ var _ health.CopyRestarter = (*services.Manager)(nil)
 // judgement lives in that package, and every log read is bounded there.
 //
 // Note what is deliberately NOT wired in: store.HealthScores' crash count. That
-// counts rows matching '%_error', and every such row production writes is a user
-// action that failed — deploy_error, stop_error, start_error, restart_error,
-// remove_error (internal/services/manager.go). Three failed Deploy clicks while the
-// container runtime was off would have put a red "it keeps stopping unexpectedly"
-// badge on a service that is up and earning, for the rest of the day. Desktop
-// records no event at all for a container that exits on its own, so that half of the
-// restart-loop signal had no real input; the runtime's own "restarting" state, which
-// internal/health reads from the deployment status, is the one that works.
+// counts rows matching '%_error', and most such rows are a user action that failed —
+// deploy_error, stop_error, start_error, restart_error, remove_error
+// (internal/services/manager.go). Three failed Deploy clicks while the container
+// runtime was off would have put a red "it keeps stopping unexpectedly" badge on a
+// service that is up and earning, for the rest of the day. What is wired in is the
+// runtime's own word: its "restarting" state, and its restart count with the start of
+// the current run, which say a container it keeps starting again is looping even in
+// the second it is "running".
 func (a *App) producerStates(deployments []store.Deployment) map[string]health.Report {
 	// a.services is nil in the scheduler tests, and a.catalog before startup finishes;
 	// health.Collect treats either as "could not look" rather than dereferencing it.
@@ -45,11 +45,15 @@ func (a *App) producerStates(deployments []store.Deployment) map[string]health.R
 	}
 	deployed := make([]health.Deployed, 0, len(deployments))
 	for _, dep := range deployments {
-		deployed = append(deployed, health.Deployed{
+		d := health.Deployed{
 			Slug:           dep.Slug,
 			ContainerState: dep.Status,
 			Runtime:        dep.Runtime,
-		})
+		}
+		if a.services != nil {
+			d.Restarts, d.StartedAt = a.services.RuntimeRestarts(dep.Slug)
+		}
+		deployed = append(deployed, d)
 	}
 	var logs health.LogReader
 	if a.services != nil {

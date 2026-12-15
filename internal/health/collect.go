@@ -40,7 +40,20 @@ type Deployed struct {
 	ContainerState string
 	// Runtime is which backend is running it: "docker", "podman" or NativeRuntime.
 	Runtime string
+	// Restarts is how often the runtime started the container again after it stopped
+	// on its own, and StartedAt when its current run began (zero when unknown).
+	Restarts  int
+	StartedAt time.Time
 }
+
+// crashLoopWindow is how long a restarted container must stay up before it counts as
+// recovered: until then a restart policy at work and a container that exits at once
+// look the same. The same two minutes as the runtime's refusedRunProvenAfter.
+const crashLoopWindow = 2 * time.Minute
+
+// lastErrorLines is how much of the last run's log is searched for its last error: a
+// Go panic prints its message above a stack trace of a few dozen lines.
+const lastErrorLines = 200
 
 // logLines is how much log tail to match against. Enough to catch a signal that
 // repeats (the ones in the catalog were all seen repeating for hours or days), small
@@ -83,6 +96,8 @@ func Collect(ctx context.Context, logs LogReader, services ServiceLookup, deploy
 			ContainerState: dep.ContainerState,
 			Native:         dep.Runtime == NativeRuntime,
 		}
+		in.Looping = dep.ContainerState == containerRestarting ||
+			(dep.ContainerState == containerRunning && dep.Restarts > 0 && !dep.StartedAt.IsZero() && listedAt.Sub(dep.StartedAt) < crashLoopWindow)
 		if services != nil && !in.Native {
 			if svc, ok := services.Get(dep.Slug); ok {
 				in.Signals = svc.Docker.HealthSignals
@@ -110,6 +125,15 @@ func Collect(ctx context.Context, logs LogReader, services ServiceLookup, deploy
 				defer wg.Done()
 				if out, ok := readLogs(ctx, runs.LastRunLogs, in.Slug, refusalLines); ok {
 					in.Refusal = MatchRefusal(out, in.Signals)
+				}
+			}()
+		}
+		if canRun && !in.Native && in.Looping {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if out, ok := readLogs(ctx, runs.LastRunLogs, in.Slug, lastErrorLines); ok {
+					in.LastError = lastErrorLine(out)
 				}
 			}()
 		}

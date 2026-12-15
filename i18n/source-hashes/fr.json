@@ -884,6 +884,7 @@
   "go.compose.unknownService": "20230a13a097",
   "go.health.lanAddress.remoteDocker": "b91520051bfa",
   "go.health.lanAddress.unknown": "148b901af7a0",
+  "go.health.lastError": "ed41cc2c770a",
   "go.health.logsUnread": "7d76a0b36572",
   "go.health.matchedDefault": "99d32dff2bf6",
   "go.health.native": "8b7458ff2418",

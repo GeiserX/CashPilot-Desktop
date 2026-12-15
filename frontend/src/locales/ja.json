@@ -1360,6 +1360,7 @@
   "go.health.stateUnknown": "このサービスが動作しているかどうか判断できなかったため、ここでは何も評価していません。",
   "go.health.notRunning": "動作していないため、評価する対象がありません。",
   "go.health.restarting": "再起動を繰り返しているため、収益を得られるほど長く動作しません。",
+  "go.health.lastError": "最後に出力したエラー: {line}",
   "go.health.native": "このサービスはコンテナではなくコンピューター上で直接動作しており、これらのチェックはコンテナでのみ機能します。",
   "go.health.noSignals": "CashPilotClub はまだ、このサービス自身のメッセージから収益が発生しているかどうかを判断できません。",
   "go.health.logsUnread": "ログを読み取れなかったため、その内容は何も評価していません。",

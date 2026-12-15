@@ -1360,6 +1360,7 @@
   "go.health.stateUnknown": "Nous n'avons pas pu savoir si ce service tourne, donc rien n'est évalué ici.",
   "go.health.notRunning": "Il ne tourne pas, il n'y a donc rien à évaluer.",
   "go.health.restarting": "Il redémarre sans cesse, il ne tourne donc jamais assez longtemps pour rapporter.",
+  "go.health.lastError": "La dernière erreur qu'il a affichée : {line}",
   "go.health.native": "Ce service tourne directement sur votre ordinateur plutôt que dans un conteneur, et ces vérifications ne fonctionnent que sur un conteneur.",
   "go.health.noSignals": "CashPilotClub ne peut pas encore déterminer à partir des messages de ce service s'il rapporte.",
   "go.health.logsUnread": "Nous n'avons pas pu lire ses journaux, donc rien n'y est évalué.",

@@ -1360,6 +1360,7 @@
   "go.health.stateUnknown": "Hindi namin matukoy kung tumatakbo ang serbisyong ito, kaya walang hinuhusgahan dito.",
   "go.health.notRunning": "Hindi ito tumatakbo, kaya walang dapat husgahan.",
   "go.health.restarting": "Paulit-ulit itong nagre-restart, kaya hindi ito tumatakbo nang sapat na tagal para kumita.",
+  "go.health.lastError": "Ang huling error na ipinakita nito: {line}",
   "go.health.native": "Direktang tumatakbo ang serbisyong ito sa computer mo sa halip na sa container, at gumagana lang ang mga pagsusuring ito sa container.",
   "go.health.noSignals": "Hindi pa masabi ng CashPilotClub mula sa sariling mga mensahe ng serbisyong ito kung kumikita ito.",
   "go.health.logsUnread": "Hindi namin mabasa ang logs nito, kaya walang hinuhusgahan sa mga iyon.",

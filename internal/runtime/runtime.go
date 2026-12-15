@@ -165,6 +165,17 @@ type ContainerInfo struct {
 	ProxyID int64 `json:"-"`
 	// ImageUpdate is what a deploy with SettleSeconds did with the old image.
 	ImageUpdate *ImageUpdateResult `json:"-"`
+	// What the runtime remembers about the runs of an up container, which the list's
+	// one-word state does not say: a container whose app exits at once is "running"
+	// for a second per restart. RestartCount is how often the restart policy started
+	// it again after it stopped on its own (a start by hand sets it back to 0),
+	// ExitCode how its last finished run ended, and StartedAt when the current run
+	// began (zero when unknown). Created is when the container was made. A runtime
+	// that cannot tell leaves them zero.
+	RestartCount int       `json:"-"`
+	ExitCode     int       `json:"-"`
+	StartedAt    time.Time `json:"-"`
+	Created      time.Time `json:"-"`
 }
 
 type DockerProvider struct {
@@ -1254,7 +1265,31 @@ func (p *DockerProvider) List(ctx context.Context) ([]ContainerInfo, error) {
 			items = append(items, c)
 		}
 	}
-	return p.statsForContainers(ctx, cli, withoutSetAside(items)), nil
+	out := p.statsForContainers(ctx, cli, withoutSetAside(items))
+	withRunFacts(ctx, cli, out)
+	return out, nil
+}
+
+// withRunFacts adds to each up container what only its inspect says: how often the
+// runtime restarted it on its own, how its last run ended and when this run began.
+// A failed inspect leaves them zero, which is the claim the list made before.
+func withRunFacts(ctx context.Context, cli inspectClient, infos []ContainerInfo) {
+	for i := range infos {
+		if infos[i].Status != "running" && infos[i].Status != "restarting" {
+			continue
+		}
+		got, err := cli.ContainerInspect(ctx, infos[i].ContainerID, client.ContainerInspectOptions{})
+		if err != nil {
+			continue
+		}
+		infos[i].RestartCount = got.Container.RestartCount
+		if st := got.Container.State; st != nil {
+			infos[i].ExitCode = st.ExitCode
+			if started, ok := dockerTime(st.StartedAt); ok {
+				infos[i].StartedAt = started
+			}
+		}
+	}
 }
 
 // statsForContainers builds the ContainerInfo list, sampling every container's CPU
@@ -1289,7 +1324,12 @@ func toContainerInfo(c container.Summary, cpu, mem float64) ContainerInfo {
 	if len(c.Names) > 0 {
 		name = strings.TrimPrefix(c.Names[0], "/")
 	}
+	var created time.Time
+	if c.Created > 0 {
+		created = time.Unix(c.Created, 0)
+	}
 	return ContainerInfo{
+		Created:     created,
 		Slug:        c.Labels[LabelService],
 		ContainerID: c.ID,
 		Name:        name,

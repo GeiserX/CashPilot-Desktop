@@ -1360,6 +1360,7 @@
   "go.health.stateUnknown": "Bu hizmetin çalışıp çalışmadığını anlayamadık, bu yüzden burada hiçbir şey değerlendirilmiyor.",
   "go.health.notRunning": "Çalışmıyor, bu yüzden değerlendirilecek bir şey yok.",
   "go.health.restarting": "Sürekli yeniden başlıyor, bu yüzden kazanacak kadar uzun süre hiç çalışmıyor.",
+  "go.health.lastError": "Yazdırdığı son hata: {line}",
   "go.health.native": "Bu hizmet bir konteynerde değil doğrudan bilgisayarınızda çalışıyor ve bu kontroller yalnızca konteynerlerde çalışır.",
   "go.health.noSignals": "CashPilotClub, bu hizmetin kendi mesajlarından kazanıp kazanmadığını henüz anlayamıyor.",
   "go.health.logsUnread": "Günlüklerini okuyamadık, bu yüzden içlerindeki hiçbir şey değerlendirilmiyor.",

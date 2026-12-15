@@ -1360,6 +1360,7 @@
   "go.health.stateUnknown": "We konden niet zien of deze dienst draait, dus hier wordt niets beoordeeld.",
   "go.health.notRunning": "Hij draait niet, dus er is niets te beoordelen.",
   "go.health.restarting": "Hij blijft herstarten, dus hij draait nooit lang genoeg om te verdienen.",
+  "go.health.lastError": "De laatste fout die het meldde: {line}",
   "go.health.native": "Deze dienst draait direct op je computer in plaats van in een container, en deze controles werken alleen bij een container.",
   "go.health.noSignals": "CashPilotClub kan aan de eigen berichten van deze dienst nog niet zien of hij verdient.",
   "go.health.logsUnread": "We konden de logboeken niet lezen, dus niets daarin wordt beoordeeld.",

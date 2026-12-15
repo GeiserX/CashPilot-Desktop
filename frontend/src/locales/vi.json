@@ -1360,6 +1360,7 @@
   "go.health.stateUnknown": "Chúng tôi không thể biết dịch vụ này có đang chạy không, nên không đánh giá gì ở đây.",
   "go.health.notRunning": "Nó không chạy, nên không có gì để đánh giá.",
   "go.health.restarting": "Nó liên tục khởi động lại, nên không bao giờ chạy đủ lâu để kiếm tiền.",
+  "go.health.lastError": "Lỗi cuối cùng mà nó in ra: {line}",
   "go.health.native": "Dịch vụ này chạy trực tiếp trên máy tính của bạn thay vì trong container, và các kiểm tra này chỉ hoạt động với container.",
   "go.health.noSignals": "CashPilotClub chưa thể biết từ chính thông điệp của dịch vụ này liệu nó có đang kiếm tiền không.",
   "go.health.logsUnread": "Chúng tôi không đọc được nhật ký của nó, nên không đánh giá nội dung trong đó.",

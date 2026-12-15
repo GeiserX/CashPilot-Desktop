@@ -1360,6 +1360,7 @@
   "go.health.stateUnknown": "Non siamo riusciti a capire se questo servizio è in esecuzione, quindi qui non viene valutato nulla.",
   "go.health.notRunning": "Non è in esecuzione, quindi non c'è nulla da valutare.",
   "go.health.restarting": "Continua a riavviarsi, quindi non resta mai in esecuzione abbastanza a lungo da guadagnare.",
+  "go.health.lastError": "L'ultimo errore che ha scritto: {line}",
   "go.health.native": "Questo servizio gira direttamente sul tuo computer invece che in un container, e questi controlli funzionano solo su un container.",
   "go.health.noSignals": "CashPilotClub non può ancora capire dai messaggi di questo servizio se sta guadagnando.",
   "go.health.logsUnread": "Non siamo riusciti a leggere i suoi log, quindi non viene valutato nulla di quanto contengono.",

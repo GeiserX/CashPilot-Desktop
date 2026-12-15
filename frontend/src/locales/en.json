@@ -1361,6 +1361,7 @@
   "go.health.stateUnknown": "We could not tell whether this service is running, so nothing here is judged.",
   "go.health.notRunning": "It is not running, so there is nothing to judge.",
   "go.health.restarting": "It keeps restarting, so it never runs long enough to earn.",
+  "go.health.lastError": "The last error it printed: {line}",
   "go.health.native": "This service runs directly on your computer rather than in a container, and these checks only work on a container.",
   "go.health.noSignals": "CashPilotClub cannot yet tell from this service's own messages whether it is earning.",
   "go.health.logsUnread": "We could not read its logs, so nothing in them is judged.",

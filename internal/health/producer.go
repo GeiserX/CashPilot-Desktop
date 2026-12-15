@@ -121,6 +121,12 @@ type Input struct {
 	// Refusal is the explanation of the account_disabled signal the last finished
 	// run printed, or "" when none did (see MatchRefusal).
 	Refusal string
+	// Looping says the runtime keeps starting the container again: it is
+	// "restarting" now, or it was restarted and its current run is too young to count
+	// as a recovery (crashLoopWindow). LastError is the last error line its last
+	// finished run printed, or "".
+	Looping   bool
+	LastError string
 }
 
 // Hit is one declared signal that was found in the logs.
@@ -257,8 +263,12 @@ func Assess(in Input) Report {
 
 	// A container the runtime is restarting right now is starting up far more than it
 	// is working, whatever its logs say.
-	if in.ContainerState == containerRestarting {
+	// The same for one it keeps starting again that happens to be up for its second.
+	if in.ContainerState == containerRestarting || in.Looping {
 		add(StateFailing, i18n.T("go.health.restarting"))
+		if in.LastError != "" {
+			add(StateFailing, i18n.T("go.health.lastError", "line", in.LastError))
+		}
 	}
 
 	switch {
@@ -288,4 +298,30 @@ func Assess(in Input) Report {
 
 func report(slug string, state State, reason string) Report {
 	return Report{Slug: slug, State: state, Reasons: []string{reason}}
+}
+
+// errorLine finds a line a program prints when it gives up: a word such as panic,
+// fatal or error, followed by a colon or a space so that a file name (errors.go) or a
+// method (.Error(...)) in a stack trace does not count.
+var errorLine = regexp.MustCompile(`(?i)(^|[^a-z])(panic|fatal|error|err|failed|failure|invalid|denied|refused|unauthori[sz]ed|forbidden)([:\s]|$)`)
+
+// maxErrorLineRunes caps the error line shown in a one-line tooltip.
+const maxErrorLineRunes = 240
+
+// lastErrorLine returns the last error line of a run's log, or "". Indented lines are
+// stack frames and are skipped.
+func lastErrorLine(logs string) string {
+	lines := strings.Split(logs, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimRight(lines[i], "\r ")
+		if line == "" || line[0] == ' ' || line[0] == '\t' || !errorLine.MatchString(line) {
+			continue
+		}
+		line = strings.TrimSpace(line)
+		if r := []rune(line); len(r) > maxErrorLineRunes {
+			line = string(r[:maxErrorLineRunes]) + "…"
+		}
+		return line
+	}
+	return ""
 }

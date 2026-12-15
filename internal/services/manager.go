@@ -77,6 +77,10 @@ type Manager struct {
 	// stops is when the owner last stopped each service, so an automatic restart
 	// does not start it again (auto_restart.go).
 	stops ownerStops
+
+	// restarts is the runtime's own restart count of each service's first copy as
+	// the last refresh read it (runtime_restarts.go).
+	restarts runtimeRestarts
 }
 
 // NewManager builds a Manager whose registry holds the given provider under
@@ -94,6 +98,7 @@ func NewManager(provider runtime.Provider, cat *catalog.Catalog, st *store.Store
 		catalog:     cat,
 		store:       st,
 	}
+	m.restarts.since = time.Now()
 	m.shareLocks(provider)
 	return m
 }
@@ -1476,6 +1481,7 @@ func (m *Manager) recordListed(h HeldSlug, kind string, info runtime.ContainerIn
 		CPUPercent:  info.CPUPercent,
 		MemoryMB:    info.MemoryMB,
 	})
+	m.noteRestarts(info)
 }
 
 // dropMissing deletes slug's row, which a refresh found no unit of, under

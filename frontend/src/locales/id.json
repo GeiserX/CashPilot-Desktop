@@ -1360,6 +1360,7 @@
   "go.health.stateUnknown": "Kami tidak dapat mengetahui apakah layanan ini berjalan, jadi tidak ada yang dinilai di sini.",
   "go.health.notRunning": "Layanan ini tidak berjalan, jadi tidak ada yang perlu dinilai.",
   "go.health.restarting": "Layanan ini terus dimulai ulang, jadi tidak pernah berjalan cukup lama untuk menghasilkan.",
+  "go.health.lastError": "Error terakhir yang ditampilkannya: {line}",
   "go.health.native": "Layanan ini berjalan langsung di komputer Anda, bukan di kontainer, dan pemeriksaan ini hanya berfungsi pada kontainer.",
   "go.health.noSignals": "CashPilotClub belum dapat mengetahui dari pesan layanan ini sendiri apakah layanan ini menghasilkan.",
   "go.health.logsUnread": "Kami tidak dapat membaca lognya, jadi tidak ada isinya yang dinilai.",
