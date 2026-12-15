@@ -4,6 +4,8 @@ The Secure VM is a separate Windows 11 PC inside your PC, for earners that run o
 
 It is opt-in. Open **Security** in CashPilotClub Desktop. Install, Verify and Remove are one click each, and each one shows one Windows permission prompt.
 
+This page is about Windows. On a Mac with Apple silicon, macOS 26 or newer and at least 16 GB of memory, the same **Security** page installs a macOS VM instead. It asks for the administrator password once. CashPilotClub proves the fence before the VM goes online, and a guard checks it at every start of the Mac, after sleep and every minute, and cuts the VM off the network on any change. An Intel Mac has no Secure VM.
+
 ## What it needs
 
 - Windows 11 Pro, Pro for Workstations, Education or Enterprise, on an Intel or AMD PC. Windows 11 Home has no Hyper-V, and the Security page says so.
