@@ -37,7 +37,9 @@ The same as a catalog service with no special needs, and nothing more:
 - never privileged, never on the host network, no host devices and no GPU;
 - no host folders: its only mount is its own named volume;
 - no published ports;
-- Docker's default bridge network, like every service Desktop runs.
+- the same network as every other earner, which the LAN isolation setting chooses: on a new
+  install, CashPilotClub's own fenced bridge, which cannot reach your LAN
+  ([LAN isolation](configuration.md#lan-isolation)).
 
 The definition has no field for any of those grants, so nothing typed in the form can add one.
 No catalog entry may use the `custom-` prefix either, so a catalog update can never take over a
@@ -61,7 +63,9 @@ https://github.com/GeiserX/CashPilot
 ## Removing it
 
 1. On the dashboard, choose **Remove** on it. You are asked separately whether to delete its data
-   volume too; saying no keeps the data for a later deploy.
+   volume too; saying no keeps the data for a later deploy. While the service is still listed
+   under **Your custom services**, you can delete kept data later by deploying it again and
+   removing it with its data.
 2. Then, under **Catalog**, **Your custom services**, choose **Delete**. CashPilotClub refuses while
    the service is still deployed here. A data volume you kept in step 1 stays; a new custom
    service never gets the same internal name, so it never mounts it. Delete it by hand when you

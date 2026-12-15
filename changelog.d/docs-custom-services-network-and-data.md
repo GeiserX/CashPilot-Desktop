@@ -1,0 +1,1 @@
+- Docs: the custom services page now says a custom service joins the same network as every other earner, which on a new install is CashPilotClub's fenced bridge, and that kept data can also be deleted by deploying the service again and removing it with its data, while it is still listed.
