@@ -2,9 +2,11 @@
 
 The Secure VM is a separate Windows 11 PC inside your PC, for earners that run only as desktop apps. A network fence keeps it off your files, your home network and the logins CashPilotClub keeps. CashPilotClub proves the fence before the VM goes online, and a guard keeps it cut off when the fence changes.
 
+**Not in a release yet.** In v2.3.0, the current release, the Security page has no Secure VM on Windows. This page describes the Windows Secure VM on main, which comes with the next release. That release has no date yet. To hear when it is out, choose **Watch > Custom > Releases** on the repository's GitHub page.
+
 It is opt-in. Open **Security** in CashPilotClub Desktop. Install, Verify and Remove are one click each, and each one shows one Windows permission prompt.
 
-This page is about Windows. On a Mac with Apple silicon, macOS 26 or newer and at least 16 GB of memory, the same **Security** page installs a macOS VM instead. It asks for the administrator password once. CashPilotClub proves the fence before the VM goes online, and a guard checks it at every start of the Mac, after sleep and every minute, and cuts the VM off the network on any change. An Intel Mac has no Secure VM.
+This page is about Windows. On a Mac, the Secure VM is released: it shipped in v2.1.0. On a Mac with Apple silicon, macOS 26 or newer and 16 GB of memory installed, the same **Security** page installs a macOS VM instead. Install needs 60 GB of free disk, which includes the 20 GB macOS download; after that the VM's disk grows as it fills, up to 80 GB. It asks for the administrator password once. CashPilotClub proves the fence before the VM goes online, and a guard checks it at every start of the Mac, after sleep and every minute, and cuts the VM off the network on any change. An Intel Mac has no Secure VM.
 
 ## What it needs
 
