@@ -1050,6 +1050,13 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
   .topbar-runtime { display: none; }
 }
 @media (max-width: 900px) {
+  .topbar { height: auto; padding: 0 12px; flex-wrap: wrap; gap: 0 10px; }
+  .topbar-brand, .topbar-right { min-height: 40px; }
+  .topnav { order: 1; flex-basis: 100%; overflow-x: auto; }
+  .sidebar-link { min-height: 40px; margin-bottom: 0; }
+  .notification-popover { max-width: calc(100vw - 24px); overflow-wrap: anywhere; }
+  .gate-steps, .wizard-progress { flex-wrap: wrap; gap: 8px 16px; }
+  .wizard-step-connector { display: none; }
   .grid.two,
   .collector-grid,
   .connection-grid,
@@ -1063,6 +1070,20 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
   .money-strip .stat-card-ops { margin-inline-start: 0; align-items: flex-start; text-align: start; }
   /* "+" alone; the aria-label still says "Add service". */
   .topbar-add .topbar-add-label { display: none; }
+}
+
+@media (max-width: 540px) {
+  .topbar-brand { display: none; }
+  .topbar-right { width: 100%; justify-content: space-between; }
+  .topbar-earnings { overflow: hidden; text-overflow: ellipsis; }
+  .gate-steps, .wizard-progress { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gate-step, .wizard-step-label { overflow-wrap: anywhere; }
+  .gate-actions, .page-head, .page-actions { flex-wrap: wrap; }
+  .page-content { padding-inline: 12px; }
+  .filter-tabs { max-width: 100%; overflow-x: auto; }
+  .wizard-setup-card { min-width: 0; overflow-wrap: anywhere; }
+  .compose-arch { flex-wrap: wrap; min-width: 0; }
+  .compose-arch select { max-width: 100%; }
 }
 
 /* Activity page (frontend/src/render/activity.ts) */
