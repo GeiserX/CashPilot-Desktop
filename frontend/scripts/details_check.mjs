@@ -393,7 +393,17 @@ check(
   composeExportControl({...honeygain, manualOnly: true}) === "",
 );
 
-const selection = composeSelectionExport([honeygain, traffmonetizer, {...honeygain, slug: "manual-one", manualOnly: true}]);
+check(
+  "a custom service offers no compose export, because the backend refuses to export one",
+  composeExportControl({...honeygain, slug: "custom-tau-box", custom: true}) === "",
+);
+
+const selection = composeSelectionExport([
+  honeygain,
+  traffmonetizer,
+  {...honeygain, slug: "manual-one", manualOnly: true},
+  {...honeygain, slug: "custom-tau-box", custom: true},
+]);
 
 check(
   "exporting a selection names every container service in it",
@@ -407,11 +417,22 @@ check(
   selection,
 );
 
+check(
+  "a custom service is left out of the selection, because the backend refuses the whole file with it in",
+  !selection.includes("custom-tau-box"),
+  selection,
+);
+
 check("the button says how many services the file will hold", selection.includes("Export all 2"), selection);
 
 check(
   "a page with nothing exportable shows no export control",
   composeSelectionExport([{...honeygain, manualOnly: true}]) === "",
+);
+
+check(
+  "a page holding only a custom service shows no export control",
+  composeSelectionExport([{...honeygain, slug: "custom-tau-box", custom: true}]) === "",
 );
 
 // ---------------------------------------------------------------------------
