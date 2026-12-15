@@ -26,7 +26,7 @@ function checkOnboardingScroll(leaveBy) {
   const state = {
     config: { mode: "", firstRunComplete: false },
     runtime: { kind: "existing-docker", available: true, reason: "running", message: "Docker's engine answered.", nativeAvailable: false, nativeServices: [] },
-    notifications: [{ title: "No services deployed", message: "Use the setup wizard or register a mobile device to start tracking earnings." }],
+    notifications: Array(40).fill({ title: "No services deployed", message: "Use the setup wizard or register a mobile device to start tracking earnings." }),
     guides: [],
     services: Array.from({ length: 40 }, (_, i) => service(i + 1)),
     deployments: [],
@@ -85,15 +85,21 @@ function checkOnboardingScroll(leaveBy) {
     for (let i = 0; i < 10; i++) await pause();
     const dashboardAtTop = window.scrollY === 0;
     measure("dashboard");
+    const barHeight = q(".topbar").offsetHeight;
     const nav = q(".topnav");
     const lastTab = nav.lastElementChild;
     nav.scrollLeft = nav.scrollWidth;
+    lastTab.focus({ preventScroll: true });
+    const focus = getComputedStyle(lastTab);
+    const ring = parseFloat(focus.outlineWidth) + parseFloat(focus.outlineOffset);
+    const focusFits = (getComputedStyle(nav).overflowX === "visible" ||
+      (lastTab.matches(":focus-visible") && parseFloat(focus.outlineWidth) > 0 && ring <= 0));
     const last = lastTab.getBoundingClientRect();
     const tabsFit = last.right <= innerWidth && last.left >= 0 &&
       last.right <= nav.getBoundingClientRect().right + 1;
     q(".notification-menu").open = true;
     const popover = q(".notification-popover").getBoundingClientRect();
-    const alertsFit = popover.left >= 0 && popover.right <= innerWidth;
+    const alertsFit = popover.left >= 0 && popover.right <= innerWidth && popover.bottom <= innerHeight;
     q(".notification-menu").open = false;
     q(".topbar-add").click();
     await until(() => q(".wizard-progress"), "wizard");
@@ -108,7 +114,7 @@ function checkOnboardingScroll(leaveBy) {
     measure("catalog");
     // Headless Chrome can suspend timers while Catalog is the active screen.
     q('[data-view="dashboard"]').click();
-    return { scrolled, runtimeStep, atTop, runtimeScrolled, dashboardAtTop, widths, alertsFit, tabsFit };
+    return { scrolled, runtimeStep, atTop, runtimeScrolled, dashboardAtTop, widths, barHeight, focusFits, alertsFit, tabsFit };
   }
 
   document.addEventListener("DOMContentLoaded", async () => {
@@ -130,7 +136,7 @@ const bundle = readFileSync(join(dist, asset), "utf8");
 const [, stylesheet] = index.match(/href="\/(assets\/[^"]+\.css)"/);
 const css = readFileSync(join(dist, stylesheet), "utf8");
 let failed = false;
-for (const [leaveBy, width] of [["continue", 320], ["skip", 390], ["continue", 1366]]) {
+for (const [leaveBy, width] of [["continue", 320], ["skip", 390], ["continue", 899], ["skip", 900], ["continue", 1366]]) {
   const temp = mkdtempSync(join(tmpdir(), "cashpilot-onboarding-scroll-"));
   try {
     const page = join(temp, "test.html");
@@ -151,7 +157,7 @@ for (const [leaveBy, width] of [["continue", 320], ["skip", 390], ["continue", 1
     try {
       console.log("layout", width, JSON.stringify(result));
       assert.deepEqual(result, {
-        ...expected, alertsFit: true, tabsFit: true,
+        ...expected, barHeight: width < 900 ? 81 : 48, focusFits: true, alertsFit: true, tabsFit: true,
         widths: { welcome: width, providers: width, dashboard: width, wizard: width, setup: width, catalog: width },
       });
       console.log(`onboarding scroll DOM: ${leaveBy} passed`);

@@ -1049,14 +1049,17 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
   .topbar { gap: 16px; }
   .topbar-runtime { display: none; }
 }
-@media (max-width: 900px) {
+@media (max-width: 899px) {
   .topbar { height: auto; padding: 0 12px; flex-wrap: wrap; gap: 0 10px; }
   .topbar-brand, .topbar-right { min-height: 40px; }
   .topnav { order: 1; flex-basis: 100%; overflow-x: auto; }
   .sidebar-link { min-height: 40px; margin-bottom: 0; }
+  .topnav .sidebar-link:focus-visible { outline-offset: -2px; }
   .notification-popover { max-width: calc(100vw - 24px); overflow-wrap: anywhere; }
   .gate-steps, .wizard-progress { flex-wrap: wrap; gap: 8px 16px; }
   .wizard-step-connector { display: none; }
+}
+@media (max-width: 900px) {
   .grid.two,
   .collector-grid,
   .connection-grid,
