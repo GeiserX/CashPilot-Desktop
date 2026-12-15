@@ -286,6 +286,13 @@ func applyHolds(upstream, extra map[string][]byte, vendor []single, holds map[st
 	return nil
 }
 
+// isIgnoredCatalogPath reports whether a slash-separated path relative to
+// services/ sits under services/_desktop/, which holds Desktop's own sync
+// metadata in the web repository and is never vendored into Desktop's services/.
+func isIgnoredCatalogPath(rel string) bool {
+	return rel == "_desktop" || strings.HasPrefix(rel, "_desktop/")
+}
+
 // readDir reads every .yml file under root into a map keyed by slash-separated path
 // relative to root. A missing root is an empty catalog, not an error: -check must be
 // able to say "everything is missing" rather than fail to run. Line endings are
@@ -297,18 +304,25 @@ func readDir(root string) (map[string][]byte, error) {
 		if walkErr != nil {
 			return walkErr
 		}
-		if d.IsDir() || !strings.HasSuffix(d.Name(), ".yml") {
-			return nil
-		}
 		rel, err := filepath.Rel(root, p)
 		if err != nil {
 			return err
+		}
+		relSlash := filepath.ToSlash(rel)
+		if d.IsDir() {
+			if isIgnoredCatalogPath(relSlash) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(d.Name(), ".yml") || isIgnoredCatalogPath(relSlash) {
+			return nil
 		}
 		raw, err := os.ReadFile(p)
 		if err != nil {
 			return err
 		}
-		files[filepath.ToSlash(rel)] = catalogsync.NormaliseEOL(raw)
+		files[relSlash] = catalogsync.NormaliseEOL(raw)
 		return nil
 	})
 	if errors.Is(err, os.ErrNotExist) {
@@ -453,8 +467,13 @@ func fetchOnce(client *http.Client, url string) (map[string][]byte, map[string][
 		for _, s := range singles() {
 			isSingle = isSingle || rel == s.web
 		}
-		if !isSingle && (!strings.HasPrefix(rel, "services/") || !strings.HasSuffix(rel, ".yml")) {
-			continue
+		if !isSingle {
+			if !strings.HasPrefix(rel, "services/") || !strings.HasSuffix(rel, ".yml") {
+				continue
+			}
+			if isIgnoredCatalogPath(strings.TrimPrefix(rel, "services/")) {
+				continue
+			}
 		}
 		body, err := io.ReadAll(tr)
 		if err != nil {
