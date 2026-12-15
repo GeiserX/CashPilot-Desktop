@@ -49,8 +49,10 @@ identity sits on a named Docker volume. Mysterium runs only behind the LAN fence
 ([LAN isolation](configuration.md#lan-isolation)). With isolation off, on Podman or
 with Windows containers, its deploy is refused, and so is the restore: it stops at
 the step that creates the container, before it writes any data. The error says
-Mysterium runs only behind the LAN fence. The restore then removes the volumes it
-made, so nothing is left behind. Restore Mysterium only where its deploy is allowed.
+Mysterium runs only behind the LAN fence. The restore then tries to remove the
+volumes it made. If it cannot remove one, the error names it and the service stays
+held: delete the partial restore under **Settings > Restore from a backup**. Restore
+Mysterium only where its deploy is allowed.
 With isolation on, a node whose data was restored waits until the fence holds (see
 **Checked before it starts** below).
 
