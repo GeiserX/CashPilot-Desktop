@@ -1672,6 +1672,7 @@
   "attention.start": "開始",
   "attention.tag.unstable": "不安定",
   "attention.crashes": "{n, plural, other {過去 7 日間に {n} 回クラッシュ}}",
+  "attention.tag.looping": "再起動の繰り返し",
   "attention.tag.noNodeRead": "ノード読み取りなし",
   "attention.retry": "再試行",
   "attention.tag.noReading": "読み取りなし",

@@ -1672,6 +1672,7 @@
   "attention.start": "Başlat",
   "attention.tag.unstable": "Kararsız",
   "attention.crashes": "{n, plural, one {son 7 günde {n} çökme} other {son 7 günde {n} çökme}}",
+  "attention.tag.looping": "Sürekli yeniden başlıyor",
   "attention.tag.noNodeRead": "Düğüm okunamadı",
   "attention.retry": "Yeniden dene",
   "attention.tag.noReading": "Veri yok",

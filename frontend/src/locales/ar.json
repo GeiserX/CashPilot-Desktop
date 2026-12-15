@@ -1672,6 +1672,7 @@
   "attention.start": "تشغيل",
   "attention.tag.unstable": "غير مستقر",
   "attention.crashes": "{n, plural, zero {{n} عطل في آخر 7 أيام} one {عطل واحد في آخر 7 أيام} two {عطلان في آخر 7 أيام} few {{n} أعطال في آخر 7 أيام} many {{n} عطلًا في آخر 7 أيام} other {{n} عطل في آخر 7 أيام}}",
+  "attention.tag.looping": "يعيد التشغيل باستمرار",
   "attention.tag.noNodeRead": "لم تُقرأ أي عقدة",
   "attention.retry": "إعادة المحاولة",
   "attention.tag.noReading": "لا توجد قراءة",

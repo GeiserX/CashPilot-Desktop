@@ -1672,6 +1672,7 @@
   "attention.start": "Iniciar",
   "attention.tag.unstable": "Instável",
   "attention.crashes": "{n, plural, one {{n} falha nos últimos 7 dias} other {{n} falhas nos últimos 7 dias}}",
+  "attention.tag.looping": "Reiniciando sem parar",
   "attention.tag.noNodeRead": "Nenhum nó lido",
   "attention.retry": "Tentar novamente",
   "attention.tag.noReading": "Sem leitura",

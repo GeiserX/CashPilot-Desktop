@@ -1672,6 +1672,7 @@
   "attention.start": "Starten",
   "attention.tag.unstable": "Instabiel",
   "attention.crashes": "{n, plural, one {{n} crash in de laatste 7 dagen} other {{n} crashes in de laatste 7 dagen}}",
+  "attention.tag.looping": "Start steeds opnieuw",
   "attention.tag.noNodeRead": "Geen node gelezen",
   "attention.retry": "Opnieuw proberen",
   "attention.tag.noReading": "Geen meting",

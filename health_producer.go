@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"time"
+
 	"github.com/GeiserX/CashPilot-Desktop/internal/health"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/services"
@@ -20,14 +23,15 @@ var _ health.CopyRestarter = (*services.Manager)(nil)
 // judgement lives in that package, and every log read is bounded there.
 //
 // Note what is deliberately NOT wired in: store.HealthScores' crash count. That
-// counts rows matching '%_error', and most such rows are a user action that failed —
-// deploy_error, stop_error, start_error, restart_error, remove_error
-// (internal/services/manager.go). Three failed Deploy clicks while the container
-// runtime was off would have put a red "it keeps stopping unexpectedly" badge on a
-// service that is up and earning, for the rest of the day. What is wired in is the
-// runtime's own word: its "restarting" state, and the restarts the restart watch saw
-// with the start of the current run (restart_watch.go), which say a container it keeps
-// starting again is looping even in the second it is "running".
+// counts rows matching '%_error', and every such row production writes is a user
+// action that failed — deploy_error, stop_error, start_error, restart_error,
+// remove_error (internal/services/manager.go). Three failed Deploy clicks while the
+// container runtime was off would have put a red "it keeps stopping unexpectedly"
+// badge on a service that is up and earning, for the rest of the day. Desktop
+// records no event at all for a container that exits on its own. What is wired in
+// is the runtime's own answer, read now for each service's first copy
+// (deployedNow): its restart count and the start of its current run, which say a
+// container it keeps starting again is looping even in the second it is "running".
 func (a *App) producerStates(deployments []store.Deployment) map[string]health.Report {
 	// a.services is nil in the scheduler tests, and a.catalog before startup finishes;
 	// health.Collect treats either as "could not look" rather than dereferencing it.
@@ -43,6 +47,31 @@ func (a *App) producerStates(deployments []store.Deployment) map[string]health.R
 	if len(deployments) == 0 {
 		return nil
 	}
+	deployed := a.deployedNow(a.ctx, deployments)
+	var logs health.LogReader
+	if a.services != nil {
+		logs = a.services
+	}
+	return health.Collect(a.ctx, logs, lookup, deployed)
+}
+
+// runFactsTimeout bounds the runtime read behind the loop status, so a wedged runtime
+// costs a missing loop verdict (the rows' own word is used), never a frozen window.
+const runFactsTimeout = 3 * time.Second
+
+// deployedNow is the deployment rows with what the runtime says about each service's
+// first copy right now. The dashboard (producerStates) and the restart watch both
+// judge a loop from it, so they always agree.
+func (a *App) deployedNow(ctx context.Context, deployments []store.Deployment) []health.Deployed {
+	var facts map[string][]health.RunFacts
+	if a.services != nil && len(deployments) > 0 {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		readCtx, cancel := context.WithTimeout(ctx, runFactsTimeout)
+		facts = a.services.RunFacts(readCtx)
+		cancel()
+	}
 	deployed := make([]health.Deployed, 0, len(deployments))
 	for _, dep := range deployments {
 		d := health.Deployed{
@@ -51,16 +80,15 @@ func (a *App) producerStates(deployments []store.Deployment) map[string]health.R
 			Runtime:        dep.Runtime,
 			ContainerID:    dep.ContainerID,
 		}
-		if a.services != nil {
-			d.Run = a.services.RunFacts(dep.Slug)
+		for _, f := range facts[dep.Slug] {
+			if health.SameContainer(f.ContainerID, dep.ContainerID) {
+				d.Run = &f
+				break
+			}
 		}
 		deployed = append(deployed, d)
 	}
-	var logs health.LogReader
-	if a.services != nil {
-		logs = a.services
-	}
-	return health.Collect(a.ctx, logs, lookup, deployed)
+	return deployed
 }
 
 // otherCopies is every copy the windowed check judges besides a service's first:

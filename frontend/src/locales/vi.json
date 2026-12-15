@@ -1672,6 +1672,7 @@
   "attention.start": "Khởi động",
   "attention.tag.unstable": "Không ổn định",
   "attention.crashes": "{n, plural, other {{n} lần sập trong 7 ngày qua}}",
+  "attention.tag.looping": "Liên tục khởi động lại",
   "attention.tag.noNodeRead": "Không đọc được nút",
   "attention.retry": "Thử lại",
   "attention.tag.noReading": "Chưa có số đo",

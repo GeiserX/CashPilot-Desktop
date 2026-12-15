@@ -1672,6 +1672,7 @@
   "attention.start": "启动",
   "attention.tag.unstable": "不稳定",
   "attention.crashes": "{n, plural, other {过去 7 天崩溃 {n} 次}}",
+  "attention.tag.looping": "反复重启",
   "attention.tag.noNodeRead": "未读取到节点",
   "attention.retry": "重试",
   "attention.tag.noReading": "无读数",

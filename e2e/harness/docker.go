@@ -15,9 +15,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	goruntime "runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -100,6 +102,16 @@ type Container struct {
 	Created    time.Time
 	StartedAt  time.Time
 	FinishedAt time.Time
+	// printed is what Print wrote, each line with when it was printed; when there
+	// is any, the log route answers it, honouring since, until and tail as Docker
+	// does, instead of the shared SetLogs text.
+	printed []printedLine
+}
+
+// printedLine is one log line and when it was printed.
+type printedLine struct {
+	at   time.Time
+	text string
 }
 
 // DeviceRequest is one HostConfig device request (an NVIDIA GPU).
@@ -1065,6 +1077,9 @@ func (d *Docker) container(w http.ResponseWriter, r *http.Request, rest string) 
 		text := d.logs
 		c := d.find(id)
 		found := c != nil
+		if found && len(c.printed) > 0 {
+			text = printedWindow(c.printed, r.URL.Query())
+		}
 		if found && d.failLogs && c.Labels["cashpilot.probe"] == "" && c.Labels["cashpilot.wallet-helper"] == "" {
 			d.mu.Unlock()
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "cannot read the log"})
@@ -1212,6 +1227,58 @@ func (d *Docker) RunAgain(name string) {
 	if c := d.find(name); c != nil {
 		c.State, c.ExitCode, c.StartedAt = "running", 0, time.Now()
 	}
+}
+
+// Print adds one line to a container's own log, printed now, as its app would
+// print it during the current run.
+func (d *Docker) Print(name, line string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c := d.find(name); c != nil {
+		c.printed = append(c.printed, printedLine{at: time.Now(), text: line})
+	}
+}
+
+// printedWindow is the printed lines inside the query's since and until (both
+// inclusive, as Docker filters them), the last tail of them.
+func printedWindow(lines []printedLine, q url.Values) string {
+	since, hasSince := apiTime(q.Get("since"))
+	until, hasUntil := apiTime(q.Get("until"))
+	var kept []string
+	for _, l := range lines {
+		if (hasSince && l.at.Before(since)) || (hasUntil && l.at.After(until)) {
+			continue
+		}
+		kept = append(kept, l.text)
+	}
+	if n, err := strconv.Atoi(q.Get("tail")); err == nil && n >= 0 && n < len(kept) {
+		kept = kept[len(kept)-n:]
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	return strings.Join(kept, "\n") + "\n"
+}
+
+// apiTime reads the Engine API's since/until, "seconds[.nanoseconds]" since the
+// epoch; false for none ("" or "0").
+func apiTime(v string) (time.Time, bool) {
+	if v == "" || v == "0" {
+		return time.Time{}, false
+	}
+	secs, frac, _ := strings.Cut(v, ".")
+	sec, err := strconv.ParseInt(secs, 10, 64)
+	if err != nil {
+		return time.Time{}, false
+	}
+	var nsec int64
+	if frac != "" {
+		frac = (frac + "000000000")[:9]
+		if nsec, err = strconv.ParseInt(frac, 10, 64); err != nil {
+			return time.Time{}, false
+		}
+	}
+	return time.Unix(sec, nsec), true
 }
 
 // unixOrZero is t as the list's Created, 0 for the zero time.

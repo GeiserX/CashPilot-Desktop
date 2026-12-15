@@ -1672,6 +1672,7 @@
   "attention.start": "เริ่ม",
   "attention.tag.unstable": "ไม่เสถียร",
   "attention.crashes": "{n, plural, other {ล่ม {n} ครั้งใน 7 วันล่าสุด}}",
+  "attention.tag.looping": "รีสตาร์ตซ้ำไม่หยุด",
   "attention.tag.noNodeRead": "อ่านโหนดไม่ได้",
   "attention.retry": "ลองอีกครั้ง",
   "attention.tag.noReading": "ไม่มีค่าที่อ่านได้",

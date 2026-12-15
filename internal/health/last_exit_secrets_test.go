@@ -56,7 +56,7 @@ func secretRuns(t *testing.T) []secretRun {
 func TestALoopsLastErrorNeverCarriesLogTextIntoTheReport(t *testing.T) {
 	for _, run := range secretRuns(t) {
 		t.Run(run.name, func(t *testing.T) {
-			got := Collect(context.Background(), &fakeRunLogs{lastRun: run.logs}, fakeCatalog{}, []Deployed{loopingDeployed("urnetwork")})["urnetwork"]
+			got := Collect(context.Background(), &fakeWindowLogs{run: run.logs}, fakeCatalog{}, []Deployed{loopingDeployed("urnetwork")})["urnetwork"]
 			if got.State != StateFailing {
 				t.Fatalf("a crash loop must be failing, got %+v", got)
 			}
@@ -88,13 +88,13 @@ func TestALoopsLastErrorPicksAWrittenExplanation(t *testing.T) {
 		"FATAL: could not open /data/state.db\n":                                                                      "go.health.exit.other",
 	}
 	for logs, key := range cases {
-		got := Collect(context.Background(), &fakeRunLogs{lastRun: logs}, fakeCatalog{}, []Deployed{loopingDeployed("urnetwork")})["urnetwork"]
+		got := Collect(context.Background(), &fakeWindowLogs{run: logs}, fakeCatalog{}, []Deployed{loopingDeployed("urnetwork")})["urnetwork"]
 		if !strings.Contains(reasonText(got), i18n.T(key)) {
 			t.Errorf("last run %q: want the %s explanation, got %q", logs, key, reasonText(got))
 		}
 	}
 	// A run that printed no error line adds nothing beyond "it keeps restarting".
-	got := Collect(context.Background(), &fakeRunLogs{lastRun: "all good\nshutting down\n"}, fakeCatalog{}, []Deployed{loopingDeployed("urnetwork")})["urnetwork"]
+	got := Collect(context.Background(), &fakeWindowLogs{run: "all good\nshutting down\n"}, fakeCatalog{}, []Deployed{loopingDeployed("urnetwork")})["urnetwork"]
 	for _, key := range []string{"go.health.exit.login", "go.health.exit.rateLimited", "go.health.exit.network", "go.health.exit.other"} {
 		if strings.Contains(reasonText(got), i18n.T(key)) {
 			t.Errorf("a run with no error line must add no cause, got %q", reasonText(got))
@@ -116,11 +116,11 @@ func predefinedReason(reason string) bool {
 	return false
 }
 
-// loopingDeployed is a first copy the runtime keeps starting again, up for two seconds.
+// loopingDeployed is a first copy the runtime started again nine times, up for two
+// seconds now.
 func loopingDeployed(slug string) Deployed {
 	now := time.Now()
 	return Deployed{Slug: slug, ContainerState: "running", Runtime: "docker", ContainerID: "c1", Run: &RunFacts{
-		ContainerID: "c1", Status: "running", StartedAt: now.Add(-2 * time.Second),
-		Restarts: []time.Time{now.Add(-time.Minute), now.Add(-30 * time.Second), now.Add(-2 * time.Second)},
+		ContainerID: "c1", Status: "running", RestartCount: 9, StartedAt: now.Add(-2 * time.Second), ReadAt: now,
 	}}
 }

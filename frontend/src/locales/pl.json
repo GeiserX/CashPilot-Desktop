@@ -1672,6 +1672,7 @@
   "attention.start": "Uruchom",
   "attention.tag.unstable": "Niestabilna",
   "attention.crashes": "{n, plural, one {{n} awaria w ciągu ostatnich 7 dni} few {{n} awarie w ciągu ostatnich 7 dni} many {{n} awarii w ciągu ostatnich 7 dni} other {{n} awarii w ciągu ostatnich 7 dni}}",
+  "attention.tag.looping": "Ciągle się restartuje",
   "attention.tag.noNodeRead": "Brak odczytu węzła",
   "attention.retry": "Ponów",
   "attention.tag.noReading": "Brak odczytu",

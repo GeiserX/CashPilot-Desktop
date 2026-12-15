@@ -82,6 +82,34 @@ check("RULE 1: a native-only install with Docker absent is not an outage", !nati
 const orphanCopy = attentionItems({ runtime: runtimeOk, services, deployments: [], copies: { iproyal: [{ slug: "iproyal", containerId: "c", name: "cashpilot-iproyal-2", image: "i", status: "exited", cpuPercent: 0, memoryMb: 0, instance: 2 }] }, earnings: [] });
 check("RULE 1: a stopped copy is listed even when its first copy is missing", orphanCopy.some((i) => i.tag === "Down" && i.where === "copy 2"), JSON.stringify(orphanCopy));
 check("RULE 1: an unreadable balance can be retried as well as fixed", noReading && /data-row-action="collect" data-slug="repocket"/.test(noReading.actions), noReading?.actions);
+// A service the runtime keeps starting again is ONE row, from the loop the health
+// check computed, whatever the crash count: a loop found from the runtime's restart
+// count has no crash recorded at all. Its why is the check's own sentences, escaped.
+const loopReport = { slug: "honeygain", state: "failing", looping: true, reasons: ["It keeps restarting, so it never runs long enough to earn.", "<b>refused</b>"] };
+const loopInput = (crashes, status) => ({
+  runtime: runtimeOk,
+  services,
+  deployments: [dep("honeygain", status)],
+  earnings: [],
+  health: { honeygain: { score: 90, uptimePercent: 99, samples: 9, restarts: 0, crashes, stops: 0 } },
+  producerStates: { honeygain: loopReport },
+});
+for (const crashes of [0, 1, 2, 3, 7]) {
+  for (const status of ["running", "restarting"]) {
+    const html = renderAttention(attentionItems(loopInput(crashes, status)), 0, 1);
+    const rows = (html.match(/class="attn-row /g) || []).length;
+    check(`LOOP: ${crashes} crashes, row ${status}: one row, for the loop`, rows === 1 && html.includes("Restarting repeatedly") && html.includes("Honeygain"), html);
+    check(`LOOP: ${crashes} crashes, row ${status}: no second Unstable or Degraded row`, !html.includes("Unstable") && !html.includes("Degraded"), html);
+    check(`LOOP: ${crashes} crashes, row ${status}: the why is the check's sentence, escaped`, html.includes("It keeps restarting") && html.includes("&lt;b&gt;refused") && !html.includes("<b>refused"), html);
+    check(`LOOP: ${crashes} crashes, row ${status}: the row offers the logs`, /data-row-action="logs" data-slug="honeygain"/.test(html), html);
+  }
+}
+// The controls: no loop, no loop row; and the unstable row still stands on its own.
+const noLoop = renderAttention(attentionItems({ ...loopInput(3, "running"), producerStates: { honeygain: { ...loopReport, looping: false } } }), 1, 1);
+check("LOOP CONTROL: no loop, no loop row", !noLoop.includes("Restarting repeatedly") && noLoop.includes("Unstable"), noLoop);
+const disabledLoop = renderAttention(attentionItems({ ...loopInput(0, "running"), producerStates: { honeygain: { ...loopReport, state: "account_disabled" } } }), 0, 1);
+check("LOOP CONTROL: a disabled account is its one card, not a loop as well", !disabledLoop.includes("Restarting repeatedly"), disabledLoop);
+
 const quiet = renderAttention([], 3, 3);
 check("RULE 1: an empty list says what it checked", quiet.includes("Nothing needs you. 3 of 3 containers up.") && !quiet.includes("attn-row"), quiet);
 const loud = renderAttention(items, 1, 3);

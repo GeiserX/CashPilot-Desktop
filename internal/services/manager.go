@@ -77,10 +77,6 @@ type Manager struct {
 	// stops is when the owner last stopped each service, so an automatic restart
 	// does not start it again (auto_restart.go).
 	stops ownerStops
-
-	// restarts is what the restart watch last read of each service's first copy
-	// (runtime_restarts.go).
-	restarts runtimeRestarts
 }
 
 // NewManager builds a Manager whose registry holds the given provider under
@@ -98,7 +94,6 @@ func NewManager(provider runtime.Provider, cat *catalog.Catalog, st *store.Store
 		catalog:     cat,
 		store:       st,
 	}
-	m.restarts.since = restartNow()
 	m.shareLocks(provider)
 	return m
 }

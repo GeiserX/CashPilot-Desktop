@@ -117,6 +117,7 @@
   "attention.tag.exposed": "d85cdd4a3e9b",
   "attention.tag.fenceDown": "c9d684f5b729",
   "attention.tag.fenceUnknown": "a2cbeaf35900",
+  "attention.tag.looping": "6a3a52e1c186",
   "attention.tag.needsFixing": "3cd915ebdad9",
   "attention.tag.noNodeRead": "7342c87b8e8f",
   "attention.tag.noReading": "713f2bddd180",

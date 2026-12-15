@@ -1672,6 +1672,7 @@
   "attention.start": "시작",
   "attention.tag.unstable": "불안정",
   "attention.crashes": "{n, plural, other {지난 7일 동안 충돌 {n}회}}",
+  "attention.tag.looping": "계속 다시 시작됨",
   "attention.tag.noNodeRead": "노드를 읽지 못함",
   "attention.retry": "다시 시도",
   "attention.tag.noReading": "읽은 값 없음",

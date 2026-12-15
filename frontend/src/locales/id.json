@@ -1672,6 +1672,7 @@
   "attention.start": "Mulai",
   "attention.tag.unstable": "Tidak stabil",
   "attention.crashes": "{n, plural, other {{n} kali crash dalam 7 hari terakhir}}",
+  "attention.tag.looping": "Terus memulai ulang",
   "attention.tag.noNodeRead": "Node tidak terbaca",
   "attention.retry": "Coba lagi",
   "attention.tag.noReading": "Tidak ada pembacaan",

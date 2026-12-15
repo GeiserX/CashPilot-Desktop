@@ -145,14 +145,36 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
       blocked: native ? undefined : blockedNote || undefined,
     });
   };
-  for (const dep of input.deployments) down(dep.slug, dep.name, dep.status, 1, dep.runtime === "native");
+  // A service the container runtime keeps starting again, from the same answer its
+  // health badge reads (producerStates[slug].looping): ONE row, saying why in the
+  // fixed sentences the check wrote, never the app's own log line. It stands in for
+  // the first copy's container-state row and the unstable row, which would each be a
+  // second card for the same loop; the loop shows whatever the crash count is.
+  const looping = new Map(
+    Object.values(input.producerStates || {})
+      .filter((r) => r && r.looping && !disabled.has(r.slug))
+      .map((r) => [r.slug, r] as const)
+  );
+  for (const [slug, report] of looping) {
+    items.push({
+      level: "fail",
+      tag: t("attention.tag.looping"),
+      what: nameOf(slug),
+      why: (report.reasons || []).map((r) => escapeHtml(r)).join(" "),
+      actions: `<button class="btn btn-ghost btn-sm" data-row-action="logs" data-slug="${escapeHtml(slug)}">${ht("attention.logs")}</button>`,
+    });
+  }
+
+  for (const dep of input.deployments) {
+    if (!looping.has(dep.slug)) down(dep.slug, dep.name, dep.status, 1, dep.runtime === "native");
+  }
   for (const list of Object.values(input.copies || {})) {
     for (const copy of list) down(copy.slug, copy.name, copy.status, copy.instance);
   }
 
   for (const dep of input.deployments) {
     const crashes = input.health?.[dep.slug]?.crashes ?? 0;
-    if (crashes >= 3 && !disabled.has(dep.slug)) {
+    if (crashes >= 3 && !disabled.has(dep.slug) && !looping.has(dep.slug)) {
       items.push({ level: "warn", tag: t("attention.tag.unstable"), what: nameOf(dep.slug), why: ht("attention.crashes", { n: crashes }), actions: "" });
     }
   }

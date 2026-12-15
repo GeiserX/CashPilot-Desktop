@@ -1672,6 +1672,7 @@
   "attention.start": "Démarrer",
   "attention.tag.unstable": "Instable",
   "attention.crashes": "{n, plural, one {{n} plantage au cours des 7 derniers jours} other {{n} plantages au cours des 7 derniers jours}}",
+  "attention.tag.looping": "Redémarre sans cesse",
   "attention.tag.noNodeRead": "Aucun nœud lu",
   "attention.retry": "Réessayer",
   "attention.tag.noReading": "Aucune lecture",

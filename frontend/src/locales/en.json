@@ -1707,6 +1707,7 @@
   "attention.start": "Start",
   "attention.tag.unstable": "Unstable",
   "attention.crashes": "{n, plural, one {{n} crash in the last 7 days} other {{n} crashes in the last 7 days}}",
+  "attention.tag.looping": "Restarting repeatedly",
   "attention.tag.noNodeRead": "No node read",
   "attention.retry": "Retry",
   "attention.tag.noReading": "No reading",

@@ -17,13 +17,14 @@
 //     (docker.health_signals). Service-specific knowledge lives in the catalog, never
 //     here, and for the catalogued services with no earnings collector this is the
 //     only signal there is.
-//   - Restart loops — a container the runtime itself reports as "restarting", or one
-//     the restart watch saw started again by the runtime at least twice in ten
-//     minutes and up for less than two minutes now (Looping), spends most of its life
-//     starting up rather than working. These are the runtime's own observations, not
-//     the '%_error' events: most of those are a user action that failed, and counting
-//     them would accuse a healthy service of looping because the user clicked Deploy
-//     three times while the container runtime was off.
+//   - Restart loops — a container whose restart policy has started it again at least
+//     twice and that is "restarting" or up for less than two minutes now (Looping)
+//     spends most of its life starting up rather than working. That is the runtime's
+//     own answer at the moment of asking, never a tally kept here, and never the
+//     '%_error' events: most of those are a user action that failed, and counting them
+//     would accuse a healthy service of looping because the user clicked Deploy three
+//     times while the container runtime was off. Only when the runtime could not be
+//     asked does a deployment row's "restarting" still count.
 //
 // What is NOT here matters just as much. There is no "producing" verdict: nothing
 // Desktop can see from a container proves money moved, and a green "earning" badge
@@ -91,6 +92,9 @@ type Report struct {
 	Slug    string   `json:"slug"`
 	State   State    `json:"state"`
 	Reasons []string `json:"reasons"`
+	// Looping says the runtime keeps starting its first copy again (see Looping),
+	// so Needs attention can list the loop once, from this same answer.
+	Looping bool `json:"looping,omitempty"`
 }
 
 // Input is everything Assess is allowed to reason from, gathered by the caller.
@@ -122,11 +126,14 @@ type Input struct {
 	// Refusal is the explanation of the account_disabled signal the last finished
 	// run printed, or "" when none did (see MatchRefusal).
 	Refusal string
+	// RunKnown says ContainerState is the runtime's answer now, read for the
+	// container the deployment row names, rather than the row's own older word.
 	// Looping says the runtime keeps starting the container again (see Looping).
-	// LastExit is what kind of error its last finished run printed as it gave up,
-	// or "" when it printed none we could read. Only the kind is kept: the line
-	// itself is the third-party program's and can hold a token, a password or a
-	// wallet's recovery phrase, so it never leaves classifyExit.
+	// LastExit is what kind of error the one run read for it printed as it gave up,
+	// or "" when it printed none, or no single run could be read. Only the kind is
+	// kept: the line itself is the third-party program's and can hold a token, a
+	// password or a wallet's recovery phrase, so it never leaves classifyExit.
+	RunKnown bool
 	Looping  bool
 	LastExit ExitCause
 }
@@ -263,13 +270,15 @@ func Assess(in Input) Report {
 		reasons = append(reasons, reason)
 	}
 
-	// A container the runtime is restarting right now is starting up far more than it
-	// is working, whatever its logs say.
-	// The same for one it keeps starting again that happens to be up for its second.
-	if in.ContainerState == containerRestarting || in.Looping {
+	// A container the runtime keeps starting again is starting up far more than it is
+	// working, whatever its logs say. When the runtime could not be asked, the row's
+	// "restarting" is the only word there is, and it still counts.
+	if in.Looping || (!in.RunKnown && in.ContainerState == containerRestarting) {
 		add(StateFailing, i18n.T("go.health.restarting"))
-		if in.LastExit != "" {
-			add(StateFailing, i18n.T("go.health.exit."+string(in.LastExit)))
+		if in.Looping {
+			if text := exitText(in.LastExit); text != "" {
+				add(StateFailing, text)
+			}
 		}
 	}
 
@@ -295,7 +304,7 @@ func Assess(in Input) Report {
 		}
 	}
 
-	return Report{Slug: in.Slug, State: state, Reasons: reasons}
+	return Report{Slug: in.Slug, State: state, Reasons: reasons, Looping: in.Looping}
 }
 
 func report(slug string, state State, reason string) Report {
@@ -331,6 +340,22 @@ var exitCauses = []struct {
 	{ExitRateLimited, regexp.MustCompile(`(?i)(^|[^0-9])429([^0-9]|$)|too many (requests|attempts|recent|login|sign)|rate.?limit`)},
 	{ExitLogin, regexp.MustCompile(`(?i)(invalid|wrong|incorrect|bad) (user|username|e-?mail|password|credentials?|login)|(authentication|auth|login|sign-?in) (failed|refused|rejected)|unauthori[sz]ed|(^|[^0-9])401([^0-9]|$)|invalid_grant`)},
 	{ExitNetwork, regexp.MustCompile(`(?i)no such host|connection refused|network is unreachable|i/o timeout|dial tcp|tls handshake|timed out`)},
+}
+
+// exitText is the written explanation of cause, or "" for none. Each key is spelled
+// out so the key check finds it.
+func exitText(cause ExitCause) string {
+	switch cause {
+	case ExitLogin:
+		return i18n.T("go.health.exit.login")
+	case ExitRateLimited:
+		return i18n.T("go.health.exit.rateLimited")
+	case ExitNetwork:
+		return i18n.T("go.health.exit.network")
+	case ExitOther:
+		return i18n.T("go.health.exit.other")
+	}
+	return ""
 }
 
 // classifyExit returns the kind of the last error line of a run's log, or "" when it

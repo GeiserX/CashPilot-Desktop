@@ -2,6 +2,7 @@ package health
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -41,70 +42,116 @@ type Deployed struct {
 	// Runtime is which backend is running it: "docker", "podman" or NativeRuntime.
 	Runtime string
 	// ContainerID is the container the deployment row names, and Run what the
-	// restart watch last read about the runs of the service's first copy; nil when
-	// it has read nothing. Run counts only while its ContainerID is this one: facts
-	// about a container a redeploy replaced say nothing about the new one.
+	// runtime says right now about the service's first copy (nil when it could not be
+	// read). Run counts only while its ContainerID is this one: facts about another
+	// container say nothing about the one the row names.
 	ContainerID string
 	Run         *RunFacts
 }
 
-// RunFacts is what the restart watch (internal/services runtime_restarts.go) read
-// about a container's runs: the runtime's word for it at that read, when its current
-// run began (zero when unknown), and when the watch saw each restart the runtime made
-// on its own, oldest first.
+// RunFacts is what the runtime says right now about a service's first copy
+// (internal/services Manager.RunFacts): its word for the container, how often its
+// restart policy started it again, when its current (or, while restarting, its last)
+// run began and its last run ended, and when this was read. It is one read, never a
+// history kept here.
 type RunFacts struct {
-	ContainerID string
-	Status      string
-	StartedAt   time.Time
-	Restarts    []time.Time
+	ContainerID  string
+	Status       string
+	RestartCount int
+	StartedAt    time.Time
+	FinishedAt   time.Time
+	ReadAt       time.Time
 }
 
 // crashLoopWindow is how long a restarted container must stay up before it counts as
 // recovered: until then a restart policy at work and a container that exits at once
-// look the same. The same two minutes as the runtime's refusedRunProvenAfter.
+// look the same. The same two minutes as the runtime's refusedRunProvenAfter. A start
+// up to this far in the future also counts as young: the runtime's clock (a Linux VM
+// on macOS and Windows) can run a little ahead of this one.
 const crashLoopWindow = 2 * time.Minute
 
-// loopWindow and minLoopRestarts: a loop is at least two restarts in ten minutes. One
-// restart is a hiccup a container recovers from; Docker's own back-off waits up to a
-// minute between the starts of a container that keeps exiting, so a real loop makes
-// ten in that time.
-const (
-	loopWindow      = 10 * time.Minute
-	minLoopRestarts = 2
-)
+// minLoopRestarts is how many restarts the runtime must have made before a young run
+// counts as a loop: one restart is a hiccup a container recovers from.
+const minLoopRestarts = 2
 
-// Looping says the runtime keeps starting dep's container again: it says
-// "restarting" now, or the watch saw it restarted at least minLoopRestarts times in
-// loopWindow and its current run is younger than crashLoopWindow. A time in the
-// future (a clock that moved) proves nothing and counts as no evidence.
-func Looping(dep Deployed, now time.Time) bool {
-	if dep.ContainerState == containerRestarting {
-		return true
+// current returns the runtime's facts when they are about the container the row
+// names, else nil.
+func (dep Deployed) current() *RunFacts {
+	if dep.Run == nil || !SameContainer(dep.Run.ContainerID, dep.ContainerID) {
+		return nil
 	}
-	run := dep.Run
-	if dep.ContainerState != containerRunning || run == nil || run.ContainerID == "" || run.ContainerID != dep.ContainerID {
-		return false
-	}
-	if run.Status == containerRestarting {
-		return true
-	}
-	if run.Status != containerRunning || run.StartedAt.IsZero() {
-		return false
-	}
-	if up := now.Sub(run.StartedAt); up < 0 || up >= crashLoopWindow {
-		return false
-	}
-	recent := 0
-	for _, at := range run.Restarts {
-		if ago := now.Sub(at); ago >= 0 && ago < loopWindow {
-			recent++
-		}
-	}
-	return recent >= minLoopRestarts
+	return dep.Run
 }
 
-// lastErrorLines is how much of the last run's log is searched for its last error: a
-// Go panic prints its message above a stack trace of a few dozen lines.
+// SameContainer says a and b name one container: equal, or one the short form of
+// the other (Docker's 12-character IDs).
+func SameContainer(a, b string) bool {
+	if len(a) < 12 || len(b) < 12 {
+		return a != "" && a == b
+	}
+	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
+}
+
+// Looping says the runtime keeps starting dep's container again. It is a pure
+// function of what the runtime says right now about the container the row names:
+// its restart policy started it again at least minLoopRestarts times, and it is
+// either "restarting" or running a run younger than crashLoopWindow. Docker and
+// Podman both report the restart count and the run's start, so the rule holds on
+// Podman, whose API never says "restarting". Nothing is counted here, so nothing can
+// be counted twice, and a deployment row's older word never decides it.
+func Looping(dep Deployed, now time.Time) bool {
+	run := dep.current()
+	if run == nil || run.RestartCount < minLoopRestarts {
+		return false
+	}
+	switch run.Status {
+	case containerRestarting:
+		return true
+	case containerRunning:
+		if run.StartedAt.IsZero() {
+			return false
+		}
+		up := now.Sub(run.StartedAt)
+		return up > -crashLoopWindow && up < crashLoopWindow
+	}
+	return false
+}
+
+// runWindow is the one run whose log may explain a loop: while restarting, the run
+// that just ended (from its start to its end); while running, the current run so far.
+// The run before a running one cannot be told apart from earlier runs (the runtime
+// keeps only the current start), so it is never read, and false means no window.
+func runWindow(run RunFacts, now time.Time) (since, until time.Time, ok bool) {
+	if run.StartedAt.IsZero() {
+		return time.Time{}, time.Time{}, false
+	}
+	switch run.Status {
+	case containerRestarting:
+		if run.FinishedAt.IsZero() || run.FinishedAt.Before(run.StartedAt) {
+			return time.Time{}, time.Time{}, false
+		}
+		return run.StartedAt, run.FinishedAt, true
+	case containerRunning:
+		until = run.ReadAt
+		if until.IsZero() {
+			until = now
+		}
+		if until.Before(run.StartedAt) {
+			return time.Time{}, time.Time{}, false
+		}
+		return run.StartedAt, until, true
+	}
+	return time.Time{}, time.Time{}, false
+}
+
+// RunWindowReader reads what one container printed between two times: one run's log,
+// never a tail that may hold an earlier run's words.
+type RunWindowReader interface {
+	RunWindowLogs(ctx context.Context, slug, containerID string, since, until time.Time, lines int) (string, error)
+}
+
+// lastErrorLines is how much of one run's log is searched for its last error: a Go
+// panic prints its message above a stack trace of a few dozen lines.
 const lastErrorLines = 200
 
 // logLines is how much log tail to match against. Enough to catch a signal that
@@ -139,6 +186,8 @@ func Collect(ctx context.Context, logs LogReader, services ServiceLookup, deploy
 	// read: a Stop after it wins over a restart a windowed check asks for.
 	listedAt := time.Now()
 	inputs := make([]Input, 0, len(deployed))
+	// facts[i] is the runtime's word now about inputs[i]'s container, or nil.
+	facts := make([]*RunFacts, 0, len(deployed))
 	for _, dep := range deployed {
 		if dep.Slug == "" {
 			continue
@@ -148,17 +197,24 @@ func Collect(ctx context.Context, logs LogReader, services ServiceLookup, deploy
 			ContainerState: dep.ContainerState,
 			Native:         dep.Runtime == NativeRuntime,
 		}
-		in.Looping = Looping(dep, listedAt)
+		run := dep.current()
+		if run != nil {
+			// The runtime's word now beats the row's, which a refresh wrote earlier.
+			in.ContainerState, in.RunKnown = run.Status, true
+			in.Looping = Looping(dep, listedAt)
+		}
 		if services != nil && !in.Native {
 			if svc, ok := services.Get(dep.Slug); ok {
 				in.Signals = svc.Docker.HealthSignals
 			}
 		}
 		inputs = append(inputs, in)
+		facts = append(facts, run)
 	}
 
 	reader, canWindow := logs.(WindowReader)
 	runs, canRun := logs.(RunLogReader)
+	windowRuns, canWindowRun := logs.(RunWindowReader)
 	var wg sync.WaitGroup
 	for i := range inputs {
 		in := &inputs[i]
@@ -179,14 +235,20 @@ func Collect(ctx context.Context, logs LogReader, services ServiceLookup, deploy
 				}
 			}()
 		}
-		if canRun && !in.Native && in.Looping {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				if out, ok := readLogs(ctx, runs.LastRunLogs, in.Slug, lastErrorLines); ok {
-					in.LastExit = classifyExit(out)
+		if run := facts[i]; canWindowRun && !in.Native && in.Looping && run != nil {
+			if since, until, ok := runWindow(*run, listedAt); ok {
+				id := run.ContainerID
+				read := func(ctx context.Context, slug string, lines int) (string, error) {
+					return windowRuns.RunWindowLogs(ctx, slug, id, since, until, lines)
 				}
-			}()
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					if out, ok := readLogs(ctx, read, in.Slug, lastErrorLines); ok {
+						in.LastExit = classifyExit(out)
+					}
+				}()
+			}
 		}
 		if len(in.Signals) == 0 || logs == nil || !isUp(in.ContainerState) {
 			continue

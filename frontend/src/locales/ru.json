@@ -1672,6 +1672,7 @@
   "attention.start": "Запустить",
   "attention.tag.unstable": "Нестабильно",
   "attention.crashes": "{n, plural, one {{n} сбой за последние 7 дней} few {{n} сбоя за последние 7 дней} many {{n} сбоев за последние 7 дней} other {{n} сбоя за последние 7 дней}}",
+  "attention.tag.looping": "Постоянно перезапускается",
   "attention.tag.noNodeRead": "Узел не прочитан",
   "attention.retry": "Повторить",
   "attention.tag.noReading": "Нет данных",

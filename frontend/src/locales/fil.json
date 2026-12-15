@@ -1672,6 +1672,7 @@
   "attention.start": "Simulan",
   "attention.tag.unstable": "Hindi stable",
   "attention.crashes": "{n, plural, one {{n} crash sa nakaraang 7 araw} other {{n} crash sa nakaraang 7 araw}}",
+  "attention.tag.looping": "Paulit-ulit na nagre-restart",
   "attention.tag.noNodeRead": "Walang nabasang node",
   "attention.retry": "Subukang muli",
   "attention.tag.noReading": "Walang reading",

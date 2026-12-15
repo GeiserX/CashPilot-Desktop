@@ -1672,6 +1672,7 @@
   "attention.start": "शुरू करें",
   "attention.tag.unstable": "अस्थिर",
   "attention.crashes": "{n, plural, one {पिछले 7 दिनों में {n} क्रैश} other {पिछले 7 दिनों में {n} क्रैश}}",
+  "attention.tag.looping": "बार-बार रीस्टार्ट हो रहा है",
   "attention.tag.noNodeRead": "कोई नोड नहीं पढ़ा गया",
   "attention.retry": "फिर से कोशिश करें",
   "attention.tag.noReading": "कोई रीडिंग नहीं",
