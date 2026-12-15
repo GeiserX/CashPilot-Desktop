@@ -87,7 +87,10 @@ would create, type the passphrase and confirm. The rules:
 - **Nothing kept.** The app reads the file where it is and keeps only its path and
   SHA-256 for 15 minutes; the restore reads it again and refuses a file that
   changed. The passphrase is used once and never stored or logged. The service's
-  saved settings are used, so fill them in on its deploy form first.
+  saved settings are used, so fill them in on its deploy form first and choose
+  **Save Credentials**, not **Deploy**. Save Credentials stores them without
+  creating the service; a deploy creates its container, and the restore then
+  refuses.
 
 Storj and Sia keep their state in host folders, and Storj's is over the export
 cap: restore those with the command line steps.
