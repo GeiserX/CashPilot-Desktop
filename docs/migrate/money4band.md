@@ -118,6 +118,15 @@ money4band's `.data/mysterium-node` folder
 ([app-config.json](https://github.com/MRColorR/money4band/blob/3bfafb1d9a738aac11f2049d6f2c3515ff783bb8/config/app-config.json)).
 Settle them first.
 
+To keep the old identity instead, put that folder into CashPilotClub's
+`mysterium-data` volume before you deploy Mysterium. money4band and CashPilotClub
+both keep the node's data at `/var/lib/mysterium-node`, so step 2 of
+[Restore a backup from the command line](../backup.md#restore-a-backup-from-the-command-line)
+applies, with a tar of money4band's folder in place of the restored one. Make it
+in money4band's folder with `tar -C .data -cf mysterium-node.tar mysterium-node`
+(with `sudo` if tar cannot read a file). Stop money4band's node first: one
+identity must not run twice.
+
 A 3.x `.env` cannot tell whether you ran Mysterium: its template always
 lists the dashboard port. From a 3.x file Mysterium is not imported, so add
 it from the catalog if you ran it.
