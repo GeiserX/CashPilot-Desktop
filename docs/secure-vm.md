@@ -17,7 +17,7 @@ This page is about Windows. On a Mac, the Secure VM is released: it shipped in v
 - A Windows 11 ISO and a Windows 11 licence for the VM. The VM is a separate Windows install, so the key of this PC does not cover it. A Home or a Pro retail key works, and it moves to a rebuilt VM. Very cheap keys from marketplaces often stop working later.
 - No other Hyper-V NAT on the PC whose address range overlaps the VM's, and an internet route that does not go through a VPN or a Tailscale exit node. Setup checks both and stops with the reason.
 
-Before you buy a licence for it, compare the cost with what the VM can earn. Count two costs: the Windows 11 licence for the VM, and, if this PC runs Windows 11 Home, the upgrade of this PC to Pro, which Hyper-V needs (Settings > System > Activation). Prices differ by country, so check them in the Microsoft Store. In our lab, seven earners in the VM made about $0 to $1.50 a month on a hosting-class line. A home line can earn more, but we have not measured it.
+Before you buy a licence for it, compare the cost with what the VM can earn. Count two costs: the Windows 11 licence for the VM, and, if this PC runs Windows 11 Home, the upgrade of this PC to Pro, which Hyper-V needs. We do not list prices: Microsoft sets them per country and changes them. The Microsoft Store shows yours. A Home licence is enough for the VM: https://www.microsoft.com/d/windows-11-home/dg7gmgf0krt0. For the upgrade of this PC, open Settings > System > Activation, then **Upgrade your edition of Windows**; the Store shows its price before you buy. In our lab, seven earners in the VM made about $0 to $1.50 a month on a hosting-class line. A home line can earn more, but we have not measured it.
 
 ## Install
 
