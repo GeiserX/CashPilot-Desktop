@@ -357,8 +357,15 @@ func writeDownloads(b *strings.Builder, r Release) {
 		} else {
 			b.WriteString("\nWhy the warnings: the Windows files are not code-signed yet. Windows warns about any unsigned file that few people have downloaded. ")
 		}
-		b.WriteString("To check that your file is the one this release built, compare it with `SHA256SUMS`, or run ")
-		fmt.Fprintf(b, "`gh attestation verify <file> -R %s`.\n", r.Repo)
+		// The real file name, so the command runs as pasted: a literal <file>
+		// is a shell redirection.
+		file := installer
+		if file == "" {
+			file = portable
+		}
+		fmt.Fprintf(b, "To check that your file is the one this release built, compare it with `SHA256SUMS` "+
+			"([how](https://github.com/%s/blob/main/docs/secure-vm.md#the-windows-download-is-not-code-signed)), "+
+			"or run `gh attestation verify %s -R %s` (sign the GitHub CLI in first with `gh auth login`).\n", r.Repo, file, r.Repo)
 		if !r.WindowsSigned {
 			// Smart App Control has no per-app exception, so a reader it blocks
 			// needs the choices the guide lists, not only the warning.

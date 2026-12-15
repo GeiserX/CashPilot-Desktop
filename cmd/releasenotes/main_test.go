@@ -149,6 +149,25 @@ func TestOnlyThePortableExe(t *testing.T) {
 	}
 }
 
+// The verify command is pasted into a shell, where a literal <file> is a
+// redirection, and gh refuses it until the CLI is signed in.
+func TestTheVerifyCommandRunsAsPasted(t *testing.T) {
+	for _, assets := range [][]string{
+		{"CashPilot-Desktop-windows-amd64-setup.exe", "CashPilot-Desktop-windows-amd64.exe", "SHA256SUMS"},
+		{"CashPilot-Desktop-windows-amd64.exe", "SHA256SUMS"},
+	} {
+		download := section(t, render(v160, assets), "## Download", "## What changed for you")
+		if strings.Contains(download, "<file>") {
+			t.Errorf("the verify command has a placeholder:\n%s", download)
+		}
+		for _, want := range []string{"gh attestation verify " + assets[0] + " -R", "gh auth login", "secure-vm.md#the-windows-download-is-not-code-signed"} {
+			if !strings.Contains(download, want) {
+				t.Errorf("the verify line lacks %q:\n%s", want, download)
+			}
+		}
+	}
+}
+
 func TestAReleaseWithNoUserChangeSaysSo(t *testing.T) {
 	body := render([]string{"ci: pin an action (#1)", "docs(design): write down a decision (#2)", "feat(winvm): add a fence rule (#3)"}, allAssets)
 	forYou := section(t, body, "## What changed for you", "<details>")

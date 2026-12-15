@@ -85,6 +85,6 @@ CashPilotClub Desktop for Windows is not code-signed yet.
     - macOS: `shasum -a 256 CashPilot-Desktop-windows-amd64-setup.exe`
     - Linux: `sha256sum -c SHA256SUMS --ignore-missing`, with `SHA256SUMS` in the same folder, checks every file you downloaded and prints `OK` for each.
 
-    With the GitHub CLI, `gh attestation verify <file> -R GeiserX/CashPilot-Desktop` checks that the release workflow built it. The command needs the GitHub CLI signed in to any GitHub account first: run `gh auth login`.
+    With the GitHub CLI, `gh attestation verify CashPilot-Desktop-windows-amd64-setup.exe -R GeiserX/CashPilot-Desktop` checks that the release workflow built it. The command needs the GitHub CLI signed in to any GitHub account first: run `gh auth login`.
 
 The admin prompt is not affected: it elevates Windows PowerShell, which Microsoft signs.
