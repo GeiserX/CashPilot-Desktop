@@ -1,0 +1,1 @@
+- **Needs attention** now shows the number of alerts and outstanding backups when there are no other problems to list.

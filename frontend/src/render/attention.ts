@@ -9,7 +9,8 @@
 // Pure: takes plain state, returns HTML.
 
 import { deployNotice, type DeployStatus } from "./deploy_consent.js";
-import type { FenceStatus, HealthScore, ProducerReport, Service, ServiceCopy } from "../wails";
+import { pendingBackups } from "./backups.js";
+import type { AppState, FenceStatus, HealthScore, ProducerReport, Service, ServiceCopy } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { accountLink, type UseSnapshot, useStateOf } from "./domain.js";
 import { ht, t } from "./i18n.js";
@@ -271,7 +272,16 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
  * The whole block. `up` and `total` are the container counts for the all-clear
  * line, so a quiet list still says what it checked.
  */
-export function renderAttention(items: AttentionItem[], up: number, total: number, completedDeploys: DeployStatus[] = []): string {
+export function renderAttention(items: AttentionItem[], up: number, total: number, completedDeploys: DeployStatus[] = [],
+  dashboard?: Pick<AppState, "notifications" | "stateBackups">,
+): string {
+  const alerts = dashboard?.notifications?.length || 0;
+  const backups = pendingBackups(dashboard?.stateBackups);
+  const summary = [
+    alerts && !total ? ht("services.empty.title") : "",
+    alerts ? `${ht("main.alerts.title")} ${alerts}` : "",
+    backups ? `${ht("backups.title")} ${backups}` : "",
+  ].filter(Boolean).join(" · ");
   const rows = items.map((i) => `
     <div class="attn-row attn-${i.level}">
       <span class="attn-tag">${escapeHtml(i.tag)}</span>
@@ -288,6 +298,7 @@ export function renderAttention(items: AttentionItem[], up: number, total: numbe
       </div>
       ${items.length
         ? `<div class="attn-list">${rows}</div>`
+        : summary ? `<p class="text-warn">${summary}</p>`
         : `<p class="attn-clear">${ht("attention.allClear", { up, total })}</p>`}
       ${completedDeploys.length ? `<div class="drift-deploy-results">${completedDeploys.map((result) => deployNotice(result.kind, result.text)).join("")}</div>` : ""}
     </section>

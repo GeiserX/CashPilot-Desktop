@@ -137,7 +137,7 @@ export function renderDashboard(current: AppState) {
         </section>
 
         ${renderFenceStatusLine(current.isolation, current.runtime)}
-        ${renderAttention(attention, upCount, containers.length, completedDriftDeploys)}
+        ${renderAttention(attention, upCount, containers.length, completedDriftDeploys, current)}
         ${renderStallServerNote(current.stallsServer)}
 
         ${renderReminders(current.reminders, current.services, current)}
