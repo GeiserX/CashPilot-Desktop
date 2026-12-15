@@ -11,9 +11,7 @@ trims what you type, and marked to retype here.
 Stop money4band on this computer before you deploy the same services from
 CashPilotClub. Two copies behind one connection earn as one, and the same EarnApp
 or ProxyRack device id must not run twice. Use **Stop apps stack** in
-money4band's menu
-([m4b-config.json](https://github.com/MRColorR/money4band/blob/3bfafb1d9a738aac11f2049d6f2c3515ff783bb8/config/m4b-config.json)),
-or run `docker compose down` in its folder. If you set up extra proxy
+money4band's menu, or run `docker compose down` in its folder. If you set up extra proxy
 instances, stop each of them too.
 
 ## Which file to use
