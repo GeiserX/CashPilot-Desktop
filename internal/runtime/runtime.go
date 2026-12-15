@@ -472,12 +472,8 @@ func (p *DockerProvider) Deploy(ctx context.Context, h slughold.HeldSlug, spec D
 	if problem := fenceGateProblem(svc, hostConfig, fenced, facts.OSType, p.fence.Status().Mode); problem != "" {
 		return ContainerInfo{}, errors.New(problem)
 	}
-	defer func() {
-		// Its bound starts when the deploy ends, not when it starts.
-		ctx, cancel := detachedCleanup(heldChangeBound)
-		defer cancel()
-		p.fence.refreshOutside(ctx, cli)
-	}()
+	// When the deploy ends, outside its lock and with a bound of its own.
+	defer p.requestRecount()
 
 	// From here to the end no other deploy of this name, and no recovery, runs:
 	// either would take this deploy's replacement for a leftover. After the
@@ -800,7 +796,7 @@ func (p *DockerProvider) Stop(ctx context.Context, h slughold.HeldSlug, slug str
 		return err
 	}
 	defer cli.Close()
-	defer p.recountFence(cli)
+	defer p.requestRecount()
 	name := containerName(slug)
 	timeout := stopTimeoutForContainer(ctx, cli, name, stopTimeoutSeconds)
 	got, inspectErr := cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
@@ -846,7 +842,7 @@ func (p *DockerProvider) Start(ctx context.Context, h slughold.HeldSlug, slug st
 		return err
 	}
 	defer cli.Close()
-	defer p.recountFence(cli)
+	defer p.requestRecount()
 	name := containerName(slug)
 	return p.startGuarded(ctx, cli, name, func() error {
 		_, err := cli.ContainerStart(ctx, name, client.ContainerStartOptions{})
@@ -951,6 +947,7 @@ func (p *DockerProvider) Restart(ctx context.Context, h slughold.HeldSlug, slug 
 		return err
 	}
 	defer cli.Close()
+	defer p.requestRecount()
 	name := containerName(slug)
 	timeout := stopTimeoutForContainer(ctx, cli, name, stopTimeoutSeconds)
 	return p.startGuarded(ctx, cli, name, func() error {
@@ -1014,19 +1011,8 @@ func (p *DockerProvider) Remove(ctx context.Context, h slughold.HeldSlug, slug s
 		return err
 	}
 	defer cli.Close()
-	defer p.recountFence(cli)
+	defer p.requestRecount()
 	return p.removeWith(ctx, cli, slug, opts)
-}
-
-// recountFence recounts the earners behind and outside the fence after a change
-// to which earners run: a removal, a stop or a start, as a deploy does. The
-// dashboard's fence line reads the cached status, so without it a removed or
-// stopped earner stayed counted until the next FenceRecheck. Its bound starts
-// when the change ends.
-func (p *DockerProvider) recountFence(cli fenceAPI) {
-	ctx, cancel := detachedCleanup(heldChangeBound)
-	defer cancel()
-	p.fence.refreshOutside(ctx, cli)
 }
 
 // removeWith is Remove on cli.

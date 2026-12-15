@@ -29,6 +29,8 @@ func TestRemoveDesktopContainersTakesOnlyDesktopContainers(t *testing.T) {
 	// What a CashPilot worker's container looks like: same managed label, no runtime label.
 	worker := copyName("cmd-example", 2)
 	docker.SetLabel(worker, LabelRuntime, "")
+	// The deploys' recounts run after they return; they are not this list.
+	p.fence.recounts.wait()
 
 	docker.ResetCalls()
 	removed, err := RemoveDesktopContainers(ctx)

@@ -77,8 +77,9 @@ func TestDetachedCleanupEndsOnCancelAndAtItsBound(t *testing.T) {
 	}
 }
 
-// The fence's view is refreshed when a deploy ends, with a bound that starts
-// then: a deploy that took longer than heldChangeBound still refreshes it.
+// The fence's view is refreshed when a deploy ends, with a bound of its own
+// that starts then: a deploy that took longer than heldChangeBound still
+// refreshes it. The recount runs after the deploy returns.
 func TestTheFenceRefreshAfterALongDeployStillRuns(t *testing.T) {
 	docker, p, _ := rollbackDaemon(t)
 	svc := plainEarner()
@@ -93,6 +94,7 @@ func TestTheFenceRefreshAfterALongDeployStillRuns(t *testing.T) {
 	if _, err := p.Deploy(context.Background(), slughold.MintForTest(svc.Slug), DeploySpec{Slug: svc.Slug, Service: svc}, nil); err != nil {
 		t.Fatalf("deploy: %v", err)
 	}
+	p.fence.recounts.wait()
 	calls := docker.Calls()
 	// The node's own start; the fence's helper has starts of its own before it.
 	start := slices.IndexFunc(calls, func(c string) bool {
