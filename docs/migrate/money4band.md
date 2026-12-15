@@ -116,15 +116,31 @@ Importing turns Mysterium on, but CashPilotClub starts a new node with a new
 identity. The old node's keystore and any unsettled earnings stay in
 money4band's `.data/mysterium-node` folder
 ([app-config.json](https://github.com/MRColorR/money4band/blob/3bfafb1d9a738aac11f2049d6f2c3515ff783bb8/config/app-config.json)).
-Settle them first: CashPilotClub's Mysterium guide says how, under
-[Cashing out](https://geiserx.github.io/CashPilot/guides/mysterium/#cashing-out).
+There is no settle button: the old node settles by itself once it holds 5 MYST
+unsettled ([Cashing out](https://geiserx.github.io/CashPilot/guides/mysterium/#cashing-out)
+in CashPilotClub's Mysterium guide). Before you give up the old identity, keep its
+node running until that last settlement reaches your wallet, or keep the identity
+as below. Below 5 MYST, the old node does not settle by itself.
 
 To keep the old identity instead, put that folder into CashPilotClub's
 `mysterium-data` volume before you deploy Mysterium. money4band and CashPilotClub
 both keep the node's data at `/var/lib/mysterium-node`. This works only when
 CashPilotClub runs Mysterium on Docker on this computer, and the `docker` command
 reaches that same Docker. Stop money4band's node first: one identity must not run
-twice. Then, in money4band's folder (add `sudo` to `tar` if it cannot read a file):
+twice.
+
+The volume must be new. Docker reuses a volume that already exists, with no error,
+so check first:
+
+```bash
+docker volume inspect mysterium-data
+```
+
+It must answer `no such volume`. If it prints a volume, CashPilotClub already made
+`mysterium-data`: stop here and read step 2 of
+[Restore a backup from the command line](../backup.md#restore-a-backup-from-the-command-line)
+first. If the volume is absent, run these in money4band's folder (add `sudo` to
+`tar` if it cannot read a file):
 
 ```bash
 tar -C .data -cf mysterium-node.tar mysterium-node
@@ -133,10 +149,7 @@ docker run --rm -i --network none -v mysterium-data:/var/lib/mysterium-node \
   alpine:3.22 tar -x -C /var/lib < mysterium-node.tar
 ```
 
-These are step 2 of
-[Restore a backup from the command line](../backup.md#restore-a-backup-from-the-command-line),
-with the tar made from money4band's folder. The volume must be new: if
-CashPilotClub already made `mysterium-data`, read that step first.
+These are step 2 of that page, with the tar made from money4band's folder.
 
 A 3.x `.env` cannot tell whether you ran Mysterium: its template always
 lists the dashboard port. From a 3.x file Mysterium is not imported, so add
