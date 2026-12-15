@@ -95,12 +95,14 @@ cap: restore those with the command line steps.
 ## Restore a backup from the command line
 
 **1. Open the file** on a machine you trust (needs Go and git). Run `cpbackup` from
-a checkout of the release that made the backup:
+a checkout of the release that made the backup. Put the `.cpbackup` file in the
+folder where you run `git clone`. After `cd` it is one level up, so the decrypt
+line names it `../<file>.cpbackup`:
 
 ```bash
 git clone --branch <version> https://github.com/GeiserX/CashPilot-Desktop
 cd CashPilot-Desktop
-go run ./cmd/cpbackup decrypt <file>.cpbackup --out restored
+go run ./cmd/cpbackup decrypt ../<file>.cpbackup --out restored
 ```
 
 It asks for the passphrase or private key at the prompt, never on the command

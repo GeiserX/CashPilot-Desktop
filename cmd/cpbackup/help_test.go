@@ -27,7 +27,7 @@ func TestHelpPrintsTheFullUsageOnStdout(t *testing.T) {
 		}
 		for _, want := range []string{
 			"usage: cpbackup decrypt FILE --out DIR | cpbackup keygen",
-			"keygen", "--out DIR", "Example:", "decrypt worker.cpbackup --out restored",
+			"keygen", "--out DIR", "Example:", "decrypt ../worker.cpbackup --out restored",
 			"git clone --branch", "go run ./cmd/cpbackup", "docs/backup.md",
 		} {
 			if !strings.Contains(stdout.String(), want) {
@@ -90,5 +90,83 @@ func TestNoInstallLineUsesAModuleVersion(t *testing.T) {
 	run([]string{"help"}, &stdout, &stderr, noSecret(t), createArchive)
 	if strings.Contains(stdout.String(), "cmd/cpbackup@") {
 		t.Errorf("help runs cpbackup at a module version:\n%s", stdout.String())
+	}
+}
+
+// The help's release-checkout example runs as written: the backup sits in the folder
+// where the user ran git clone, and the decrypt line runs inside the clone after cd.
+func TestHelpCheckoutExampleFindsTheBackupAfterCd(t *testing.T) {
+	var help, stderr bytes.Buffer
+	run([]string{"help"}, &help, &stderr, noSecret(t), createArchive)
+	var cloneDir string
+	var decryptArgs []string
+	for _, line := range strings.Split(help.String(), "\n") {
+		fields := strings.Fields(line)
+		switch {
+		case len(fields) == 2 && fields[0] == "cd":
+			cloneDir = fields[1]
+		case len(fields) > 3 && fields[0] == "go" && fields[1] == "run" && fields[2] == "./cmd/cpbackup" && fields[3] == "decrypt":
+			decryptArgs = fields[3:]
+		}
+	}
+	if cloneDir == "" || len(decryptArgs) == 0 {
+		t.Fatalf("help has no cd and decrypt lines in its checkout example:\n%s", help.String())
+	}
+	if !strings.Contains(help.String(), "where you run git clone") {
+		t.Errorf("help does not say where to put the backup file:\n%s", help.String())
+	}
+
+	// The folder where git clone ran, holding the backup and, after the clone, the checkout.
+	parent := t.TempDir()
+	fixture, secret := writeWebBackupFixture(t, t.TempDir())
+	data, err := os.ReadFile(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(parent, "worker.cpbackup"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(parent, cloneDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(filepath.Join(parent, cloneDir))
+
+	var stdout bytes.Buffer
+	stderr.Reset()
+	if code := run(decryptArgs, &stdout, &stderr, secret, createArchive); code != 0 {
+		t.Fatalf("help example %q from inside the clone: exit %d, stderr %q", decryptArgs, code, stderr.String())
+	}
+}
+
+// keygen takes no arguments: help is help, anything else is a usage error, and
+// neither makes a key.
+func TestKeygenArguments(t *testing.T) {
+	for _, args := range [][]string{{"keygen", "--help"}, {"keygen", "-h"}} {
+		var stdout, stderr bytes.Buffer
+		if code := run(args, &stdout, &stderr, noSecret(t), createArchive); code != 0 {
+			t.Errorf("%q: exit %d, want 0 (stderr %q)", args, code, stderr.String())
+		}
+		if stdout.String() != helpText || stderr.Len() != 0 {
+			t.Errorf("%q: stdout %q stderr %q, want only the help on stdout", args, stdout.String(), stderr.String())
+		}
+	}
+	cases := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"keygen", "--oops"}, "error: flag provided but not defined: -oops"},
+		{[]string{"keygen", "extra"}, `error: unexpected argument "extra"`},
+	}
+	for _, c := range cases {
+		var stdout, stderr bytes.Buffer
+		if code := run(c.args, &stdout, &stderr, noSecret(t), createArchive); code != 2 {
+			t.Errorf("%q: exit %d, want 2", c.args, code)
+		}
+		if stdout.Len() != 0 {
+			t.Errorf("%q: made a key or wrote stdout: %q", c.args, stdout.String())
+		}
+		if got := stderr.String(); !strings.HasPrefix(got, c.want+"\n") || !strings.Contains(got, usageLine) {
+			t.Errorf("%q: stderr %q, want %q then the usage line", c.args, got, c.want)
+		}
 	}
 }

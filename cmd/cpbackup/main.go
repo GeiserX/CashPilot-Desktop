@@ -1,10 +1,11 @@
 // Command cpbackup opens a CashPilot backup (.cpbackup) on your own machine.
 //
-// Run it from a checkout of the release that made the backup:
+// Run it from a checkout of the release that made the backup. Put the backup in
+// the folder where you run git clone; after cd it is one level up:
 //
 //	git clone --branch <version> https://github.com/GeiserX/CashPilot-Desktop
 //	cd CashPilot-Desktop
-//	go run ./cmd/cpbackup decrypt FILE --out DIR
+//	go run ./cmd/cpbackup decrypt ../worker.cpbackup --out restored
 //	go run ./cmd/cpbackup keygen
 //
 // Do not "go run" the module at @latest or at a tag: the module path has no /v2
@@ -76,12 +77,13 @@ The passphrase or private key is asked for at the prompt (read from stdin when
 piped), never taken from the command line.
 
 Example:
-  cpbackup decrypt worker.cpbackup --out restored
-
-Run it from a checkout of the release that made the backup:
+Run it from a checkout of the release that made the backup, and replace
+<version> with that release's tag, such as v2.3.0. Put worker.cpbackup in the
+folder where you run git clone. After cd it is one level up, so the decrypt
+line names it ../worker.cpbackup:
   git clone --branch <version> https://github.com/GeiserX/CashPilot-Desktop
   cd CashPilot-Desktop
-  go run ./cmd/cpbackup decrypt worker.cpbackup --out restored
+  go run ./cmd/cpbackup decrypt ../worker.cpbackup --out restored
 
 Restore steps: docs/backup.md
 (https://github.com/GeiserX/CashPilot-Desktop/blob/main/docs/backup.md)
@@ -105,6 +107,19 @@ func run(args []string, stdout, stderr io.Writer, secret func(string) (string, e
 		fmt.Fprint(stdout, helpText)
 		return 0
 	case "keygen":
+		fs := flag.NewFlagSet("keygen", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		// Settle the command line before making a key, so a typo never prints one.
+		if err := fs.Parse(args[1:]); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				fmt.Fprint(stdout, helpText)
+				return 0
+			}
+			return usageError(stderr, "%v", err)
+		}
+		if fs.NArg() > 0 {
+			return usageError(stderr, "unexpected argument %q", fs.Arg(0))
+		}
 		priv, pub, err := statebackup.GenerateKeypair()
 		if err != nil {
 			fmt.Fprintln(stderr, "error:", err)
