@@ -25,7 +25,7 @@
 //
 //   node scripts/wizard_render_check.mjs      # against ./.harness-build
 
-import { renderWizardServiceSetup, wizardServiceMeta } from "../.harness-build/render/wizard.js";
+import { categoryTile, renderWizardServiceSetup, serviceTile, wizardServiceMeta } from "../.harness-build/render/wizard.js";
 import { SESSION_DISCLOSURE_VERSION } from "../.harness-build/render/session.js";
 
 let failures = 0;
@@ -36,6 +36,16 @@ function check(name, condition, detail = "") {
   if (condition) return;
   failures++;
   console.error(`FAIL  ${name}${detail ? `\n      ${detail}` : ""}`);
+}
+
+for (const selected of [true, false]) {
+  for (const [kind, tile] of [
+    ["category", categoryTile("Bandwidth", "Share bandwidth", "bandwidth", selected)],
+    ["service", serviceTile({ name: "Bytelixir", slug: "bytelixir", category: "bandwidth" }, selected)],
+  ]) {
+    check(kind + " exposes pressed=" + selected, tile.includes(`aria-pressed="${selected}"`) && tile.includes("✓") === selected);
+    if (kind === "service") check("no initial masquerades as a grade", tile && !tile.includes(">B<"));
+  }
 }
 
 // Whether text names host or one of its subdomains as a word, wherever it sits: in

@@ -53,6 +53,27 @@ export function wizardServiceMeta(service: Service): string {
   return `${mode} / ${ip}`;
 }
 
+function selectionMark(selected: boolean): string {
+  return `<span class="wizard-check" aria-hidden="true">${selected ? "✓" : ""}</span>`;
+}
+
+export function categoryTile(name: string, copy: string, category: string, selected: boolean): string {
+  return `
+    <button class="wizard-category" aria-pressed="${selected}" data-category="${escapeHtml(category)}">
+      <strong>${selectionMark(selected)}${escapeHtml(name)}</strong>
+      <span>${escapeHtml(copy)}</span>
+    </button>`;
+}
+
+export function serviceTile(service: Service, selected: boolean): string {
+  return `
+    <button class="wizard-service" aria-pressed="${selected}" data-wizard-service="${escapeHtml(service.slug)}">
+      <strong>${selectionMark(selected)}${escapeHtml(service.name)}</strong>
+      <span>${escapeHtml(service.shortDescription || service.category)}</span>
+      <small>${wizardServiceMeta(service)}</small>
+    </button>`;
+}
+
 /**
  * Render the setup card for one service.
  *

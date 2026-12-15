@@ -997,16 +997,16 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
 }
 .wizard-category, .wizard-service { padding: 10px 12px; }
 .wizard-category:hover, .wizard-service:hover { background: var(--bg-hover); border-color: var(--border-light); }
-.wizard-category { display: grid; gap: 2px; align-content: start; min-height: 96px; }
+.wizard-category, .wizard-service { display: grid; gap: 2px; align-content: start; min-height: 96px; }
 .wizard-category span, .wizard-service span, .wizard-service small { color: var(--text-muted); font-size: var(--fs-2); }
-.wizard-category.selected, .wizard-service.selected { border-color: var(--text-primary); box-shadow: inset 2px 0 0 var(--text-primary); }
-.wizard-service { display: flex; gap: 10px; }
-.service-icon {
-  width: 28px; height: 28px; display: grid; place-items: center; flex-shrink: 0;
-  color: var(--text-primary); background: var(--bg-tertiary);
-  border: 1px solid var(--border-light); border-radius: var(--radius);
-  font-family: var(--font-mono); font-weight: 500;
+.wizard-category[aria-pressed="true"], .wizard-service[aria-pressed="true"] {
+  border-color: var(--success); background: var(--success-soft);
 }
+.wizard-check {
+  display: inline-grid; place-items: center; vertical-align: middle; margin-inline-end: 6px;
+  width: 18px; height: 18px; border: 1px solid var(--border-light); border-radius: var(--radius);
+}
+[aria-pressed="true"] .wizard-check { color: var(--bg-primary); background: var(--success); }
 .wizard-setup-list { display: grid; gap: 16px; margin-top: 12px; }
 .wizard-setup-card { padding: 12px 14px; }
 .wizard-output { min-height: 0; }

@@ -1,0 +1,1 @@
+- **Setup** shows the score and main concern beside each provider grade. Category and service choices have checkmarks, announce their selection to screen readers and let you clear the last selection.

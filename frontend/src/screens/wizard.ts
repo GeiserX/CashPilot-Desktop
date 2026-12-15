@@ -23,7 +23,7 @@ import { routeChoice, routedDeployText, runRouteDeploy, wizardAfterNav } from ".
 import { thirdPartyAckGiven } from "../render/third_party";
 import { type PhrasePanelView, phraseWords, pickPositions, renderPhrasePanel, seedFileVar, walletChoiceRefusal, walletDeployAnswer, wordsMatch } from "../render/wallet";
 import { runWorkerDeploy, whereChoice, workerDeployText } from "../render/where";
-import { renderWizardServiceSetup, wizardServiceMeta } from "../render/wizard";
+import { categoryTile, renderWizardServiceSetup, serviceTile } from "../render/wizard";
 import type { AdminStep, AppState, CredentialCheckResult, Deployment, PreflightReport, RouteState, Service, WalletChoice, WorkerTarget } from "../wails";
 import { useStateOf } from "../render/domain";
 
@@ -125,7 +125,7 @@ export function openWizard(input?: string | Event) {
   wizardRouteDrafts = {};
   wizardWhereDrafts = {};
   const service = state?.services.find((svc) => svc.slug === slug);
-  wizardCategories = service ? [service.category] : [];
+  wizardCategories = service ? [service.category] : wizardCategoryChoices(state?.services || []).slice(0, 1);
   render();
 }
 
@@ -137,9 +137,6 @@ export function renderSetupWizard(current: AppState) {
     .map((input) => [wizardInputKey(input), { value: input.value, edited: input.dataset.edited }]));
   const services = current.services || [];
   const categories = wizardCategoryChoices(services);
-  if (wizardCategories.length === 0 && categories.length > 0) {
-    wizardCategories = [categories[0]];
-  }
   const filtered = services.filter((svc) => wizardCategories.includes(svc.category));
   const selectedServices = services.filter((svc) => wizardSelected.includes(svc.slug));
   root.innerHTML = withChrome(`
@@ -158,7 +155,7 @@ export function renderSetupWizard(current: AppState) {
         </section>
         <div class="wizard-footer">
           <button class="secondary" id="wizard-prev" ${wizardStep === 1 ? "disabled" : ""}>${ht("main.wizard.back")}</button>
-          <button class="primary" id="wizard-next">${wizardStep === 4 ? ht("main.wizard.goToDashboard") : wizardStep === 3 ? ht("main.wizard.toSummary") : ht("main.wizard.next")}</button>
+          <button class="primary" id="wizard-next" ${(wizardStep === 1 && !wizardCategories.length) || (wizardStep === 2 && !wizardSelected.length) ? "disabled" : ""}>${wizardStep === 4 ? ht("main.wizard.goToDashboard") : wizardStep === 3 ? ht("main.wizard.toSummary") : ht("main.wizard.next")}</button>
         </div>
       </main>
         ${pageFoot()}
@@ -355,12 +352,9 @@ function renderWizardCategories(categories: string[]) {
     <h2>${ht("main.wizard.categories.title")}</h2>
     <p class="muted">${ht("main.wizard.categories.lede")}</p>
     <div class="wizard-category-grid">
-      ${categories.map((category) => `
-        <button class="wizard-category ${wizardCategories.includes(category) ? "selected" : ""}" data-category="${category}">
-          <strong>${escapeHtml(wizardCategoryName(category))}</strong>
-          <span>${escapeHtml(wizardCategoryCopy(category))}</span>
-        </button>
-      `).join("")}
+      ${categories.map((category) => categoryTile(
+        wizardCategoryName(category), wizardCategoryCopy(category), category, wizardCategories.includes(category),
+      )).join("")}
     </div>
   `;
 }
@@ -376,16 +370,7 @@ function renderWizardServices(services: Service[]) {
     <h2>${ht("main.wizard.services.title")}</h2>
     <p class="muted">${ht("main.wizard.services.lede")}</p>
     <div class="wizard-service-grid">
-      ${services.map((service) => `
-        <button class="wizard-service ${wizardSelected.includes(service.slug) ? "selected" : ""}" data-wizard-service="${escapeHtml(service.slug)}">
-          <div class="service-icon">${escapeHtml(service.name[0] || "?")}</div>
-          <div>
-            <strong>${escapeHtml(service.name)}</strong>
-            <span>${escapeHtml(service.shortDescription || service.category)}</span>
-            <small>${wizardServiceMeta(service)}</small>
-          </div>
-        </button>
-      `).join("") || `<p class="muted">${ht("main.wizard.services.none")}</p>`}
+      ${services.map((service) => serviceTile(service, wizardSelected.includes(service.slug))).join("") || `<p class="muted">${ht("main.wizard.services.none")}</p>`}
     </div>
   `;
 }
@@ -467,6 +452,10 @@ function closeWizard() {
 
 // A click on a tab starts the wizard over, at the step wizardAfterNav says.
 export function resetWizardForNav(view: View) {
+  // Default only on entry. Redrawing after the last deselection must keep it off.
+  if (view === "wizard" && !wizardCategories.length) {
+    wizardCategories = wizardCategoryChoices(state?.services || []).slice(0, 1);
+  }
   ({ step: wizardStep, drafts: wizardRouteDrafts } = wizardAfterNav(view, wizardStep));
   wizardWhereDrafts = {};
 }

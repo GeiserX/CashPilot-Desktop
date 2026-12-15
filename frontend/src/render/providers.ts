@@ -68,6 +68,9 @@ export function signupProviders(services: Service[] | null | undefined, inUse?: 
 function providerRow(p: SignupProvider): string {
   const s = p.service;
   const grade = p.grade ? gradeBadge(s.ratingResult) : "";
+  const explanation = grade && s.ratingResult
+    ? [s.ratingResult.summary, s.ratingResult.topCons?.[0]?.text].filter(Boolean).join(" · ")
+    : "";
   const kind = kindLabel(s.category) || s.category;
   const bonus = p.refereeBonus ? `<p class="onboarding-provider-bonus">${ht("details.bonus", { bonus: p.refereeBonus })}</p>` : "";
   const entry = (s.referral?.codeEntry || "").trim();
@@ -82,6 +85,7 @@ function providerRow(p: SignupProvider): string {
           ${grade}
           ${kind ? `<span class="badge">${escapeHtml(kind)}</span>` : ""}
         </div>
+        ${explanation ? `<p class="muted compact-copy">${escapeHtml(explanation)}</p>` : ""}
         ${bonus}
         ${code}
       </div>

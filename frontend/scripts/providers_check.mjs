@@ -168,5 +168,10 @@ const row = (html, slug) => {
   check("the name is escaped", renderProvidersStep([svc("x", { name: "<b>X</b>" })], []).includes("&lt;b&gt;X&lt;/b&gt;"));
 }
 
+const explained = renderProvidersStep([svc("risk", { ratingResult: {
+  ...rating("D", 8), summary: "8 of 20", topCons: [{ text: "Avoid <hosting>." }],
+} })], []);
+check("the grade reason is readable without hover", explained.replace(/<[^>]*>/g, "").includes("Avoid &lt;hosting&gt;.") && explained.includes("8 of 20"));
+
 console.log(`providers_check: ${checks - failures}/${checks} passed`);
 if (failures) process.exit(1);
