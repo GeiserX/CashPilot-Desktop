@@ -314,9 +314,12 @@ function wirePaste() {
 
 // The Proxies section's buttons, in scope: the whole page, or one card drawn again
 // (refreshProxyCard). Every action that works re-renders the Fleet page, which reads
-// the proxies again, so what is shown is always what the backend now holds.
+// the proxies again, so what is shown is always what the backend now holds. A handler
+// that returns false changed nothing and said why itself: nothing is redrawn.
+type ProxyAction = (button: HTMLButtonElement) => Promise<void | boolean> | void | boolean;
+
 function wireProxies(scope: ParentNode = document) {
-  const on = (selector: string, handler: (button: HTMLButtonElement) => Promise<void> | void) => {
+  const on = (selector: string, handler: ProxyAction) => {
     scope.querySelectorAll<HTMLButtonElement>(selector).forEach((button) => {
       button.addEventListener("click", () => void runProxyAction(button, handler));
     });
@@ -404,20 +407,41 @@ function wireProxies(scope: ParentNode = document) {
     }
     const service = proxiesState?.candidates.find((item) => item.slug === slug)?.name || slug;
     const proxy = proxyById(id)?.name || t("main.proxy.selected");
-    await runDeployWithStatus(t("main.proxy.deploying", {service, proxy}), say, async () => {
+    // A failed deploy is said next to the form (say); a redraw would wipe the worker
+    // name being typed, the focus and both choices for nothing.
+    const answer = await runDeployWithStatus(t("main.proxy.deploying", {service, proxy}), say, async () => {
       const result = await DeployProxiedCopy(slug, id, readAcks("data-proxy-ack-for", slug));
       return {
         kind: "ok",
         text: `${result.exitIp ? t("main.proxy.running", {service, proxy, ip: result.exitIp}) : t("main.proxy.runningNoIp", {service, proxy})}${result.warning ? ` ${result.warning}` : ""}`,
       };
     });
+    return answer.kind === "ok";
   });
 }
 
-async function runProxyAction(button: HTMLButtonElement, handler: (button: HTMLButtonElement) => Promise<void> | void) {
+// Numbers, per proxy, each action on its card and each read of the card after a
+// failure. A read that a newer one, a newer action on that card or a Fleet redraw
+// (fleetRequest) overtook is stale and draws nothing: an older failure must never
+// replace a newer result.
+const proxyCardRuns = new Map<number, number>();
+
+function nextProxyCardRun(id: number): number {
+  const run = (proxyCardRuns.get(id) ?? 0) + 1;
+  proxyCardRuns.set(id, run);
+  return run;
+}
+
+async function runProxyAction(button: HTMLButtonElement, handler: ProxyAction) {
+  const card = button.closest<HTMLElement>("[data-proxy]");
+  const id = card ? Number(card.dataset.proxy) : 0;
+  if (card) nextProxyCardRun(id);
   button.disabled = true;
   try {
-    await handler(button);
+    if (await handler(button) === false) {
+      button.disabled = false;
+      return;
+    }
     render();
   } catch (error) {
     showErrorToast({scope: "proxies", error: String(error)});
@@ -425,22 +449,25 @@ async function runProxyAction(button: HTMLButtonElement, handler: (button: HTMLB
     // A failed action can still change what the backend holds: a failed Test
     // records its result on the proxy, and that result belongs on the card now,
     // not after a reload. Only that card is drawn again.
-    const card = button.closest<HTMLElement>("[data-proxy]");
-    if (card) await refreshProxyCard(Number(card.dataset.proxy));
+    if (card) await refreshProxyCard(id);
   }
 }
 
 // refreshProxyCard reads the proxies again and draws one proxy's card from them, in
 // place. A test can take a minute to fail; meanwhile the owner may type in the Add
 // Worker form, pick a Run a copy choice or leave Fleet. Nothing but this card is
-// drawn, so all of that stays, and nothing at all is drawn once Fleet is closed.
+// drawn, so all of that stays, and nothing at all is drawn once Fleet is closed. The
+// focus on one of the card's controls moves to the same control on the new card.
 async function refreshProxyCard(id: number) {
+  const run = nextProxyCardRun(id);
+  const redraw = fleetRequest;
   let read: ProxiesState;
   try {
     read = await GetProxiesState();
   } catch {
     return; // the toast said why the action failed; the card stays as it was
   }
+  if (proxyCardRuns.get(id) !== run || fleetRequest !== redraw) return;
   const fresh = read.proxies?.find((proxy) => proxy.id === id);
   const card = document.querySelector<HTMLElement>(`.proxies-panel [data-proxy="${id}"]`);
   if (activeView !== "fleet" || !state || !proxiesState || !fresh || !card) return;
@@ -449,9 +476,20 @@ async function refreshProxyCard(id: number) {
   holder.innerHTML = renderProxyCard(fresh, dockerBlocked(state.runtime));
   const drawn = holder.querySelector<HTMLElement>("[data-proxy]");
   if (!drawn) return;
+  const focused = document.activeElement instanceof HTMLElement && card.contains(document.activeElement) ? controlSelector(document.activeElement) : "";
   card.replaceWith(drawn);
   wireShellNav(drawn);
   wireProxies(drawn);
+  if (focused) drawn.querySelector<HTMLElement>(focused)?.focus();
+}
+
+// controlSelector names a card control by its tag and data attributes, which say
+// what it does and to what (data-proxy-edit="7", data-proxy-copy-stop with its
+// data-slug), so the same control is found on a card drawn again.
+function controlSelector(control: HTMLElement): string {
+  const data = [...control.attributes].filter((attr) => attr.name.startsWith("data-"));
+  if (!data.length) return "";
+  return control.tagName.toLowerCase() + data.map((attr) => `[${attr.name}="${CSS.escape(attr.value)}"]`).join("");
 }
 
 async function addFleetDevice() {
