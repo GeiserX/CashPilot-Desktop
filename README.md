@@ -34,7 +34,7 @@ CashPilotClub Desktop does not update itself: get new versions from the [release
 - **Proxied copies** -- Run extra copies through a SOCKS5, HTTP CONNECT or Tailscale exit-node proxy, so one computer earns on several IPs ([docs](docs/proxies.md))
 - **Node identities kept safe** -- Removing a service keeps its data, and encrypted backups take one click ([docs](docs/backup.md))
 - **Provider grades** -- Every catalog provider gets a letter grade on the web app's published criteria ([how we grade](https://geiserx.github.io/CashPilot/ratings/))
-- **Secure VM (Windows 11 Pro, or a Mac with Apple silicon and macOS 26 or newer)** -- An opt-in VM for desktop-only earners (Hyper-V on Windows, a macOS VM on a Mac), fenced off your files and home network, with the fence proven before it goes online ([docs](docs/secure-vm.md))
+- **Secure VM** -- An opt-in VM for desktop-only earners, fenced off your files and home network, with the fence proven before it goes online. In v2.3.0 it runs only on a Mac with Apple silicon, macOS 26 or newer, at least 16 GB of memory and 60 GB of free disk. Windows 11 Pro (Hyper-V) and Linux (an x86_64 computer with KVM and systemd) are on main for the next release ([docs](docs/secure-vm.md))
 - **Secure storage** -- Credentials encrypted at rest with AES-256-GCM and the master key in the OS keychain; the macOS build is signed and notarized by Apple
 
 ## Quick start

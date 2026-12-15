@@ -116,4 +116,4 @@ proxy, so this computer earns on more than one IP. See
 
 ## Security
 
-**Security** in the top bar holds the Secure VM: a separate virtual machine for earners that run only as desktop apps, fenced off your files and your home network. The page installs, verifies and removes it, and shows when its fence was last proven. It needs Windows 11 Pro, or a Mac with Apple silicon and macOS 26 or newer. [Secure VM on Windows](secure-vm.md) gives what it needs and every step.
+**Security** in the top bar holds the Secure VM: a separate virtual machine for earners that run only as desktop apps, fenced off your files and your home network. The page installs, verifies and removes it, and shows when its fence was last proven. In v2.3.0 it runs only on a Mac with Apple silicon, macOS 26 or newer, at least 16 GB of memory and 60 GB of free disk. Windows 11 Pro and Linux (an x86_64 computer with KVM and systemd) are on main for the next release. [Secure VM on Windows](secure-vm.md) gives what it needs and every step.
