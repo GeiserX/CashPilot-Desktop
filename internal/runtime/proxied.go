@@ -778,7 +778,8 @@ func (d liveTunnelDocker) restart(ctx context.Context, id string, timeout int) e
 	return err
 }
 func (d liveTunnelDocker) remove(ctx context.Context, id string) error {
-	_, err := d.cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+	anonymous, _ := containerTakes(roleProxied, false, nil, nil)
+	_, err := d.cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: anonymous})
 	return err
 }
 func (d liveTunnelDocker) rename(ctx context.Context, id, name string) error {
@@ -1591,15 +1592,9 @@ func removeProxied(ctx context.Context, d tunnelDocker, slug string, proxyID int
 }
 
 func removeAllProxied(ctx context.Context, d tunnelDocker, slug string) ([]string, error) {
-	found, err := d.list(ctx, LabelManaged+"=true", LabelRuntime+"="+desktopRuntime, LabelService+"="+slug, LabelProxy)
+	mine, err := proxiedOf(ctx, d, slug)
 	if err != nil {
 		return nil, err
-	}
-	var mine []container.Summary
-	for _, c := range found {
-		if c.Labels[LabelService] == slug && IsDesktopContainer(c.Labels) && c.Labels[LabelProxy] != "" {
-			mine = append(mine, c)
-		}
 	}
 	// Earners first, so no tunnel is removed under a running earner.
 	sort.SliceStable(mine, func(i, j int) bool {
@@ -1615,6 +1610,22 @@ func removeAllProxied(ctx context.Context, d tunnelDocker, slug string) ([]strin
 		dropGate(d, c.Labels[LabelGate])
 	}
 	return removed, nil
+}
+
+// proxiedOf are slug's proxied containers, earners and tunnels: the ones
+// removeAllProxied takes, and the removal plan reads.
+func proxiedOf(ctx context.Context, d tunnelDocker, slug string) ([]container.Summary, error) {
+	found, err := d.list(ctx, LabelManaged+"=true", LabelRuntime+"="+desktopRuntime, LabelService+"="+slug, LabelProxy)
+	if err != nil {
+		return nil, err
+	}
+	var mine []container.Summary
+	for _, c := range found {
+		if c.Labels[LabelService] == slug && IsDesktopContainer(c.Labels) && c.Labels[LabelProxy] != "" {
+			mine = append(mine, c)
+		}
+	}
+	return mine, nil
 }
 
 func summaryName(c container.Summary) string {

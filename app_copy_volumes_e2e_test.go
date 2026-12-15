@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 
+	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/services"
@@ -213,58 +215,144 @@ func useCatalog(t *testing.T, app *appUnderTest, edit func([]byte) []byte) {
 	app.services = services.NewManager(app.runtime, cat, app.store)
 }
 
-// keptOnDelete is the plan's copyVolumesKept as the interface reads it, from JSON.
-func keptOnDelete(t *testing.T, plan runtime.RemovalPlan) []string {
+// leftAfter is the plan's list of the volumes a removal leaves, as the interface
+// reads it from JSON: leftWhenDeleted when the data goes, leftWhenKept otherwise.
+func leftAfter(t *testing.T, plan runtime.RemovalPlan, deleteData bool) []string {
 	t.Helper()
 	raw, err := json.Marshal(plan)
 	if err != nil {
 		t.Fatalf("json.Marshal: %v", err)
 	}
 	var read struct {
-		CopyVolumesKept []string `json:"copyVolumesKept"`
+		LeftWhenKept    []string `json:"leftWhenKept"`
+		LeftWhenDeleted []string `json:"leftWhenDeleted"`
 	}
 	if err := json.Unmarshal(raw, &read); err != nil {
 		t.Fatalf("json.Unmarshal: %v", err)
 	}
-	return read.CopyVolumesKept
+	left := read.LeftWhenKept
+	if deleteData {
+		left = read.LeftWhenDeleted
+	}
+	out := slices.Clone(left)
+	slices.Sort(out)
+	return out
 }
 
-// Deleting the data takes copy N's volume only when the catalog names it as copy
-// N's own (Manager.copyVolumesToDelete). A service that left the catalog, or whose
-// entry renamed its volume, keeps copy 2's volume even then. The plan says which
-// volumes stay, so the message after the removal can name them instead of saying
-// all the saved data went; and what it says is what the removal really does.
-func TestThePlanNamesTheCopyVolumesADeleteKeeps(t *testing.T) {
+// anonymousVolume is a name the way Docker names an anonymous volume: 64 hex digits.
+func anonymousVolume(n int) string { return fmt.Sprintf("%064x", 0xa0000+n) }
+
+// seedDesktop seeds a container the app made, with labels on top of Desktop's own.
+func seedDesktop(app *appUnderTest, name string, labels map[string]string, mounts ...harness.Mount) {
+	all := map[string]string{runtime.LabelManaged: "true", runtime.LabelRuntime: "existing-docker", runtime.LabelService: "traffmonetizer"}
+	for k, v := range labels {
+		all[k] = v
+	}
+	app.Docker.Seed(harness.Container{Name: name, Image: "traffmonetizer/cli_v2:1.0.0", State: "running", Labels: all, Mounts: mounts})
+}
+
+// After a removal, the volumes still on the daemon are exactly the ones the plan
+// said would be left, for both answers to "delete the data too". The message after
+// the removal names that list and nothing else, so every container a removal
+// touches counts: the service, its copies, what a deploy set aside beside either,
+// and the copies that run through a proxy.
+func TestThePlanNamesEveryVolumeARemovalLeaves(t *testing.T) {
 	cases := map[string]struct {
-		edit func([]byte) []byte
-		kept []string
+		copies int
+		edit   func([]byte) []byte
+		setup  func(app *appUnderTest)
+		kept   []string
+		delete []string
 	}{
-		"in the catalog":   {edit: func(raw []byte) []byte { return raw }},
-		"left the catalog": {edit: func([]byte) []byte { return nil }, kept: []string{tmVolume + "-2"}},
-		"volume renamed":   {edit: func(raw []byte) []byte { return bytes.ReplaceAll(raw, []byte(tmVolume+":"), []byte("tm-data:")) }, kept: []string{tmVolume + "-2"}},
+		// A direct service with a copy through proxy 3: removing the service removes
+		// that copy's containers, but never its own volume. The tunnel's anonymous
+		// secret volume goes with the tunnel either way.
+		"with a proxied copy": {
+			copies: 1,
+			setup: func(app *appUnderTest) {
+				seedDesktop(app, "cashpilot-traffmonetizer-p3", map[string]string{runtime.LabelProxy: "3"},
+					harness.Mount{Source: tmVolume + "-p3", Target: "/var/lib/tm"})
+				seedDesktop(app, "cashpilot-tunnel-traffmonetizer-p3", map[string]string{runtime.LabelProxy: "3", runtime.LabelRole: runtime.RoleTunnel},
+					harness.Mount{Source: anonymousVolume(1), Target: "/run/secrets", Anonymous: true})
+			},
+			kept:   []string{tmVolume, tmVolume + "-p3"},
+			delete: []string{tmVolume + "-p3"},
+		},
+		// The catalog renamed the volume of a single-copy service: the volume the
+		// container mounts goes with the data all the same.
+		"single copy, volume renamed": {
+			copies: 1,
+			edit:   func(raw []byte) []byte { return bytes.ReplaceAll(raw, []byte(tmVolume+":"), []byte("tm-data:")) },
+			kept:   []string{tmVolume},
+			delete: nil,
+		},
+		// The catalog renamed the volume of a service that runs twice: copy 2's old
+		// volume is no longer the one the catalog names as its own, so it stays.
+		"two copies, volume renamed": {
+			copies: 2,
+			edit:   func(raw []byte) []byte { return bytes.ReplaceAll(raw, []byte(tmVolume+":"), []byte("tm-data:")) },
+			kept:   []string{tmVolume, tmVolume + "-2"},
+			delete: []string{tmVolume + "-2"},
+		},
+		// A service that left the catalog: nothing names copy 2's volume as its own,
+		// so it stays even when the data is deleted.
+		"left the catalog": {
+			copies: 2,
+			edit:   func([]byte) []byte { return nil },
+			kept:   []string{tmVolume, tmVolume + "-2"},
+			delete: []string{tmVolume + "-2"},
+		},
+		// What a deploy set aside beside the service and beside copy 2. The service's
+		// goes with its anonymous volumes when the data is deleted, a copy's without
+		// them, and neither takes a named volume the live container does not mount.
+		"set aside": {
+			copies: 2,
+			setup: func(app *appUnderTest) {
+				seedDesktop(app, "cashpilot-traffmonetizer-replaced", nil,
+					harness.Mount{Source: "tm-old-data", Target: "/var/lib/tm"},
+					harness.Mount{Source: anonymousVolume(2), Target: "/cache", Anonymous: true})
+				seedDesktop(app, "cashpilot-traffmonetizer-2-replaced", map[string]string{runtime.LabelInstance: "2"},
+					harness.Mount{Source: tmVolume + "-2", Target: "/var/lib/tm"},
+					harness.Mount{Source: anonymousVolume(3), Target: "/cache", Anonymous: true})
+			},
+			kept:   []string{anonymousVolume(2), anonymousVolume(3), "tm-old-data", tmVolume, tmVolume + "-2"},
+			delete: []string{anonymousVolume(3), "tm-old-data"},
+		},
 	}
 	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			app := newAppUnderTest(t)
-			deployTraffmonetizer(t, app, 2)
-			useCatalog(t, app, tc.edit)
-			plan, err := app.PlanServiceRemoval("traffmonetizer")
-			if err != nil {
-				t.Fatalf("PlanServiceRemoval: %v", err)
-			}
-			if !slices.Equal(plan.CopyVolumes, []string{tmVolume + "-2"}) {
-				t.Fatalf("control: the copies' own volumes are %v", plan.CopyVolumes)
-			}
-			kept := keptOnDelete(t, plan)
-			if !slices.Equal(kept, tc.kept) {
-				t.Errorf("the plan says a delete keeps %v, want %v", kept, tc.kept)
-			}
-			if err := app.RemoveService("traffmonetizer", true, true); err != nil {
-				t.Fatalf("RemoveService(deleteData): %v", err)
-			}
-			if got := app.Docker.Volumes(); !slices.Equal(got, tc.kept) && !(len(got) == 0 && len(tc.kept) == 0) {
-				t.Errorf("the removal with the data left %v, and the plan said %v", got, tc.kept)
-			}
-		})
+		for _, deleteData := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/deleteData=%v", name, deleteData), func(t *testing.T) {
+				app := newAppUnderTest(t)
+				deployTraffmonetizer(t, app, tc.copies)
+				if tc.setup != nil {
+					tc.setup(app)
+				}
+				if tc.edit != nil {
+					useCatalog(t, app, tc.edit)
+				}
+				plan, err := app.PlanServiceRemoval("traffmonetizer")
+				if err != nil {
+					t.Fatalf("PlanServiceRemoval: %v", err)
+				}
+				said := leftAfter(t, plan, deleteData)
+				if err := app.RemoveService("traffmonetizer", deleteData, deleteData); err != nil {
+					t.Fatalf("RemoveService(%v): %v", deleteData, err)
+				}
+				if names := app.Docker.Names(); len(names) != 0 {
+					t.Fatalf("containers left: %v", names)
+				}
+				got := app.Docker.Volumes()
+				want := tc.kept
+				if deleteData {
+					want = tc.delete
+				}
+				if !slices.Equal(got, want) && !(len(got) == 0 && len(want) == 0) {
+					t.Fatalf("control: the removal left %v, want %v", got, want)
+				}
+				if !slices.Equal(said, got) && !(len(said) == 0 && len(got) == 0) {
+					t.Errorf("the plan said %v would be left, and the removal left %v", said, got)
+				}
+			})
+		}
 	}
 }

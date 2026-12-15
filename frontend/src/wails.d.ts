@@ -1713,11 +1713,10 @@ export interface RemovalPlan {
   volumes: DataMount[] | null;
   binds: DataMount[] | null;
   catalogKnown: boolean;
-  // Named volumes copies 2..N mount of their own; kept with the data like volumes.
-  copyVolumes?: string[] | null;
-  // The copyVolumes a removal keeps even when the data is deleted: copy N's volume
-  // goes only when the catalog names it as copy N's own.
-  copyVolumesKept?: string[] | null;
+  // Every volume still on this computer after the removal, when the data is kept and
+  // when it is deleted, as the backend read it off every container the removal takes.
+  leftWhenKept?: string[] | null;
+  leftWhenDeleted?: string[] | null;
   // Runs only as its copy through a proxy: removing it keeps its volumes whatever
   // is answered, so there is nothing to ask about.
   routed?: boolean;

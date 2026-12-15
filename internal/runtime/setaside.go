@@ -196,27 +196,39 @@ func recoverSetAside(ctx context.Context, cli *client.Client, name string, unche
 }
 
 // removeSetAside removes name's set-aside container, if a deploy that did not finish
-// left one of this copy of this service, with its anonymous volumes when volumes is
-// set. A removal of the service calls it, or the next app start would put it back.
+// left one of this copy of this service (setAsideOf), with its anonymous volumes when
+// volumes is set. A removal of the service calls it, or the next app start would put
+// it back.
 func removeSetAside(ctx context.Context, cli *client.Client, name string, volumes bool) error {
+	left, ok, err := setAsideOf(ctx, cli, name)
+	if err != nil || !ok {
+		return err
+	}
+	if _, err := cli.ContainerRemove(ctx, left.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: volumes}); err != nil && !cerrdefs.IsNotFound(err) {
+		return fmt.Errorf("%s: %w", i18n.T("go.runtime.aside.removeAsideFailed", "name", name+setAsideSuffix), err)
+	}
+	return nil
+}
+
+// setAsideOf is the container a deploy that did not finish set aside under name's
+// set-aside name, if it is that copy of that service. removeSetAside takes it, and
+// the removal plan reads it.
+func setAsideOf(ctx context.Context, cli inspectClient, name string) (container.InspectResponse, bool, error) {
 	aside := name + setAsideSuffix
 	left, err := cli.ContainerInspect(ctx, aside, client.ContainerInspectOptions{})
 	if cerrdefs.IsNotFound(err) {
-		return nil
+		return container.InspectResponse{}, false, nil
 	}
 	if err != nil {
-		return fmt.Errorf("%s: %w", i18n.T("go.runtime.aside.checkFailed", "name", aside), err)
+		return container.InspectResponse{}, false, fmt.Errorf("%s: %w", i18n.T("go.runtime.aside.checkFailed", "name", aside), err)
 	}
 	if left.Container.Config == nil {
-		return nil
+		return container.InspectResponse{}, false, nil
 	}
 	if base, ok := setAsideBase(aside, left.Container.Config.Labels); !ok || base != name {
-		return nil
+		return container.InspectResponse{}, false, nil
 	}
-	if _, err := cli.ContainerRemove(ctx, left.Container.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: volumes}); err != nil && !cerrdefs.IsNotFound(err) {
-		return fmt.Errorf("%s: %w", i18n.T("go.runtime.aside.removeAsideFailed", "name", aside), err)
-	}
-	return nil
+	return left.Container, true, nil
 }
 
 // onlySetAside reports whether copy n of slug exists only set aside: nothing holds

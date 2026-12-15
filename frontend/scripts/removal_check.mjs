@@ -23,9 +23,18 @@ function check(name, condition, detail = "") {
   console.error(`FAIL  ${name}${detail ? `\n      ${detail}` : ""}`);
 }
 
+// A plan as the backend sends it. leftWhenKept and leftWhenDeleted are what the
+// backend says the removal leaves; by default the service's own volumes stay when the
+// data is kept and all go when it is deleted, as for a single-copy service.
 function plan(overrides = {}) {
-  return {slug: "mysterium", name: "cashpilot-mysterium", volumes: null, binds: null, catalogKnown: true, ...overrides};
+  const sources = (overrides.volumes ?? []).map((volume) => volume.source);
+  return {slug: "mysterium", name: "cashpilot-mysterium", volumes: null, binds: null, catalogKnown: true, leftWhenKept: sources, leftWhenDeleted: [], ...overrides};
 }
+
+// No text may tell the owner to set the service up again to delete its data: a
+// service that left the catalog cannot be set up again, and one whose entry renamed a
+// volume would mount the new name and leave the old one behind.
+const redeployAdvice = /up again|redeploy|deploy it again|same number of copies/i;
 
 const keystore = {
   target: "/var/lib/mysterium-node",
@@ -54,79 +63,60 @@ check(
   firstQuestion,
 );
 
-// Kept data can be deleted later two ways: docker volume rm, or deploying the service
-// again and removing it with its data. The question must not call either the only one,
-// and it names the volumes, so the command it gives can be run as written.
-check("the remove question does not claim one way is the only way", !/only way/i.test(firstQuestion), firstQuestion);
-check(
-  "the remove question gives docker volume rm with every volume it keeps",
-  removeConfirmText("Mysterium", plan({volumes: [keystore, scratch]})).includes("docker volume rm mysterium-data scratch-data"),
-  removeConfirmText("Mysterium", plan({volumes: [keystore, scratch]})),
-);
-check("the remove question still offers removing it with its data later", /with its data/i.test(firstQuestion), firstQuestion);
+// The question says the data stays and that a second question follows, and gives no
+// way to delete it later that could be false.
+check("the remove question says it asks next", /asked next whether to delete it too/i.test(firstQuestion), firstQuestion);
+check("the remove question gives no redeploy advice", !redeployAdvice.test(firstQuestion), firstQuestion);
 
-// --- A service that runs more than once keeps each copy's own volume too -------------
+// --- What is left is the backend's list, never a guess -------------------------------
 
-// Two Traffmonetizer copies with volume_per_copy keep traffmonetizer-data and
-// traffmonetizer-data-2. The command names both, and the way back through a redeploy
-// says it needs as many copies, or copy 2's volume would never be mounted again.
-const twoCopies = plan({slug: "traffmonetizer", volumes: [{target: "/data", source: "traffmonetizer-data", volume: true, critical: false, holds: ""}], copyVolumes: ["traffmonetizer-data-2"]});
-const twoCopiesQuestion = removeConfirmText("Traffmonetizer", twoCopies);
-check(
-  "the remove question of two copies names both copies' volumes",
-  twoCopiesQuestion.includes("docker volume rm traffmonetizer-data traffmonetizer-data-2"),
-  twoCopiesQuestion,
-);
-check("the remove question of two copies asks for the same number of copies", /same number of copies/i.test(twoCopiesQuestion), twoCopiesQuestion);
-check("a single copy is not told about copies", !/copies/i.test(firstQuestion), firstQuestion);
-const twoCopiesData = deleteDataConfirmText("Traffmonetizer", twoCopies);
-check("the delete question of two copies lists copy 2's own volume, which goes too", twoCopiesData.includes("traffmonetizer-data-2"), twoCopiesData);
-const twoCopiesUnknown = deleteDataConfirmText("Traffmonetizer", {...twoCopies, catalogKnown: false});
-check("without the catalog, copy 2's volume is not listed: it stays", !twoCopiesUnknown.includes("traffmonetizer-data-2"), twoCopiesUnknown);
-// A catalog entry that renamed its volume: the catalog still knows the service, but the
-// removal deletes a copy's volume only when the catalog names it as that copy's own, so
-// the old traffmonetizer-data-2 stays and must not be listed as deleted.
-const renamed = {...twoCopies, copyVolumesKept: ["traffmonetizer-data-2"]};
-const renamedData = deleteDataConfirmText("Traffmonetizer", renamed);
-check("a copy volume the delete keeps is not listed as deleted", !renamedData.includes("traffmonetizer-data-2"), renamedData);
-
-// --- The message after a removal says what is really left ----------------------------
-
-const keptBanner = removedText("custom-tau-box", plan({slug: "custom-tau-box", volumes: [{target: "/data", source: "cashpilot-custom-tau-box-data", volume: true, critical: false, holds: ""}]}), false);
-check(
-  "the banner after keeping the data gives the command with the volume names",
-  keptBanner.includes("docker volume rm cashpilot-custom-tau-box-data"),
-  keptBanner,
-);
-check("the banner after keeping the data offers the redeploy too", /set custom-tau-box up again/i.test(keptBanner), keptBanner);
-const twoCopiesBanner = removedText("traffmonetizer", twoCopies, false);
-check(
-  "the banner of two copies names both copies' volumes",
-  twoCopiesBanner.includes("docker volume rm traffmonetizer-data traffmonetizer-data-2") && /same number of copies/i.test(twoCopiesBanner),
-  twoCopiesBanner,
-);
-check("the banner after deleting the data says it went", /saved data removed/i.test(removedText("mysterium", withData, true)), removedText("mysterium", withData, true));
-
-// Deleting the data of a service that left the catalog, or whose entry renamed its
-// volume, keeps copy 2's volume. The banner names it with the command to delete it,
-// and never says all the saved data went.
-const delisted = {...twoCopies, catalogKnown: false, copyVolumesKept: ["traffmonetizer-data-2"]};
-for (const [label, kept] of [["left the catalog", delisted], ["volume renamed", renamed]]) {
-  const banner = removedText("traffmonetizer", kept, true);
-  check(`${label}: the banner after deleting the data gives the command for the volume that stayed`, banner.includes("docker volume rm traffmonetizer-data-2"), banner);
-  check(`${label}: the banner after deleting the data does not name copy 1's deleted volume as kept`, !banner.includes("traffmonetizer-data "), banner);
-  check(`${label}: the banner gives no redeploy advice that cannot delete it`, !/up again/i.test(banner), banner);
+const tmData = {target: "/var/lib/tm", source: "traffmonetizer-data", volume: true, critical: false, holds: ""};
+// Each case is a plan the backend could send. The text after a removal names exactly
+// the list for the answer given, and nothing else.
+const cases = {
+  "single copy": plan({slug: "traffmonetizer", volumes: [tmData]}),
+  "two copies": plan({slug: "traffmonetizer", volumes: [tmData], leftWhenKept: ["traffmonetizer-data", "traffmonetizer-data-2"], leftWhenDeleted: []}),
+  "left the catalog": plan({slug: "traffmonetizer", volumes: [tmData], catalogKnown: false, leftWhenKept: ["traffmonetizer-data", "traffmonetizer-data-2"], leftWhenDeleted: ["traffmonetizer-data-2"]}),
+  "renamed single copy": plan({slug: "traffmonetizer", volumes: [tmData], leftWhenKept: ["traffmonetizer-data"], leftWhenDeleted: []}),
+  "with a proxied copy": plan({slug: "urnetwork", volumes: [{...tmData, source: "urnetwork-data"}], leftWhenKept: ["urnetwork-data", "urnetwork-data-p3"], leftWhenDeleted: ["urnetwork-data-p3"]}),
+  "set aside": plan({slug: "traffmonetizer", volumes: [tmData], leftWhenKept: ["tm-old-data", "traffmonetizer-data"], leftWhenDeleted: ["tm-old-data"]}),
+};
+for (const [label, p] of Object.entries(cases)) {
+  for (const deleteData of [false, true]) {
+    const left = deleteData ? p.leftWhenDeleted : p.leftWhenKept;
+    const banner = removedText(p.slug, p, deleteData);
+    const answer = deleteData ? "deleting" : "keeping";
+    if (left.length > 0) {
+      check(`${label}, ${answer}: the banner names what is left and how to delete it`, banner.includes(`still on this computer: ${left.join(" ")}`) && banner.includes(`docker volume rm ${left.join(" ")}`), banner);
+      check(`${label}, ${answer}: the banner never says all the data went`, !/saved data removed/i.test(banner), banner);
+    } else {
+      check(`${label}, ${answer}: the banner says the data went`, deleteData ? banner === `${p.slug} and its saved data removed.` : !/docker volume/i.test(banner), banner);
+    }
+    for (const name of ["traffmonetizer-data", "traffmonetizer-data-2", "urnetwork-data", "urnetwork-data-p3", "tm-old-data"]) {
+      if (!left.includes(name)) check(`${label}, ${answer}: the banner does not name ${name}, which is gone`, !banner.split(/[\s:]+/).includes(name), banner);
+    }
+    check(`${label}, ${answer}: the banner gives no redeploy advice`, !redeployAdvice.test(banner), banner);
+  }
+  const question = removeConfirmText(p.slug, p);
+  check(`${label}: the remove question gives no redeploy advice`, !redeployAdvice.test(question), question);
+  // The second question lists what deleting takes: what keeping leaves and deleting does not.
+  const data = deleteDataConfirmText(p.slug, p);
+  for (const name of p.leftWhenKept) {
+    const goes = !p.leftWhenDeleted.includes(name);
+    check(`${label}: the delete question ${goes ? "lists" : "does not list"} ${name}`, (data ?? "").split(/\s+/).includes(name) === goes, data);
+  }
+  check(`${label}: the delete question gives no redeploy advice`, !redeployAdvice.test(data ?? ""), data);
 }
-// Keeping the data of a service that left the catalog: a redeploy is impossible, so the
-// banner gives only the command, with every volume.
-const delistedKeptBanner = removedText("traffmonetizer", delisted, false);
-check("a delisted service's banner names every kept volume", delistedKeptBanner.includes("docker volume rm traffmonetizer-data traffmonetizer-data-2"), delistedKeptBanner);
-check("a delisted service's banner gives no redeploy advice", !/up again/i.test(delistedKeptBanner), delistedKeptBanner);
-// The catalog renamed the volume: a redeploy mounts the new name, so removing it again
-// with its data would still leave the old one. Only the command is given.
-const renamedKeptBanner = removedText("traffmonetizer", renamed, false);
-check("a renamed volume's banner names every kept volume", renamedKeptBanner.includes("docker volume rm traffmonetizer-data traffmonetizer-data-2"), renamedKeptBanner);
-check("a renamed volume's banner gives no redeploy advice", !/up again/i.test(renamedKeptBanner), renamedKeptBanner);
+
+// Nothing a delete would take: no second question, and the first does not promise one.
+const onlyProxied = plan({slug: "urnetwork", leftWhenKept: ["urnetwork-data-p3"], leftWhenDeleted: ["urnetwork-data-p3"]});
+check("nothing a delete takes means no second question", deleteDataConfirmText("URnetwork", onlyProxied) === null);
+const onlyProxiedQuestion = removeConfirmText("URnetwork", onlyProxied);
+check("nothing a delete takes means the first question promises no second", !/asked next/i.test(onlyProxiedQuestion) && /stays on this computer/i.test(onlyProxiedQuestion), onlyProxiedQuestion);
+
+// Host folders stay whatever is answered: after deleting the volumes, the banner says so.
+const deletedWithFolder = removedText("storj", plan({slug: "storj", volumes: [keystore], binds: [bigDisk]}), true);
+check("deleting the data of a service with a folder says the folder was not touched", /saved data removed/i.test(deletedWithFolder) && /folders it used/i.test(deletedWithFolder), deletedWithFolder);
 
 // A routed service has no container of its own, and its removal keeps its volumes
 // whatever is answered (docs/proxies.md): no redeploy advice, since that cannot delete
@@ -135,11 +125,11 @@ const routed = plan({slug: "urnetwork", routed: true});
 const routedQuestion = removeConfirmText("URnetwork", routed);
 const routedBanner = removedText("urnetwork", routed, false);
 check("the remove question of a routed service says its volumes stay", /never deletes its volumes/i.test(routedQuestion), routedQuestion);
-check("the remove question of a routed service gives no redeploy advice", !/set the service up again/i.test(routedQuestion), routedQuestion);
+check("the remove question of a routed service gives no redeploy advice", !redeployAdvice.test(routedQuestion), routedQuestion);
 check("a routed service is not told nothing is stored", !/nothing else is stored/i.test(routedQuestion), routedQuestion);
 check("a routed service gets no second question", deleteDataConfirmText("URnetwork", routed) === null);
 check("the banner of a routed service says its volumes stay", /never deletes its volumes/i.test(routedBanner) && routedBanner.includes("docker volume ls"), routedBanner);
-check("the banner of a routed service gives no redeploy advice", !/up again/i.test(routedBanner), routedBanner);
+check("the banner of a routed service gives no redeploy advice", !redeployAdvice.test(routedBanner), routedBanner);
 
 // A routed service has no dashboard row, so its removal is Remove on its copy in Fleet
 // (RemoveProxiedCopy). That copy's question and message are the same ones.
@@ -156,10 +146,15 @@ if (copyPlan) {
   const copyQuestion = removeConfirmText("URnetwork", copyPlan);
   const copyBanner = removedText("urnetwork", copyPlan, false);
   check("removing a proxied copy says its volumes stay", /never deletes its volumes/i.test(copyQuestion) && copyQuestion.includes("docker volume ls"), copyQuestion);
-  check("removing a proxied copy gives no redeploy advice", !/up again/i.test(copyQuestion), copyQuestion);
+  check("removing a proxied copy gives no redeploy advice", !redeployAdvice.test(copyQuestion), copyQuestion);
   check("the message after removing a proxied copy says its volumes stay", /never deletes its volumes/i.test(copyBanner) && copyBanner.includes("docker volume ls"), copyBanner);
   check("removing a proxied copy asks nothing more", deleteDataConfirmText("URnetwork", copyPlan) === null);
 }
+
+// A proxied copy of a service with its own row is removed in Fleet with Fleet's own
+// question. Its volumes stay whatever is answered, and the question says so.
+const {t} = await import("../.harness-build/render/i18n.js");
+check("removing a proxied copy in Fleet says its saved data stays", /saved data stays on this computer/i.test(t("main.proxy.removeCopyConfirm")), t("main.proxy.removeCopyConfirm"));
 
 // Host folders only: nothing to delete, and nothing to run.
 const bindBanner = removedText("storj", plan({slug: "storj", binds: [bigDisk]}), false);
@@ -175,7 +170,7 @@ check("the banner of a service with nothing stored gives no command", !/docker v
 // instead of printing a command with no volume in it.
 const unknownBanner = removedText("mysterium", null, false);
 check("the banner without a plan says the volumes could not be read", /could not read which volumes/i.test(unknownBanner) && unknownBanner.includes("docker volume ls"), unknownBanner);
-check("the banner without a plan gives no redeploy advice", !/up again/i.test(unknownBanner), unknownBanner);
+check("the banner without a plan gives no redeploy advice", !redeployAdvice.test(unknownBanner), unknownBanner);
 
 // A service with nothing stored gets the short version rather than a promise about
 // data it does not have.
@@ -235,18 +230,13 @@ check("null binds do not throw", removeConfirmText("EarnFM", plan({volumes: [scr
 // --- Keeping the data must not be a dead end -----------------------------------------
 
 // A user who keeps the data has no button anywhere in the app to delete it later: the
-// plan and the delete both start from the live container, and it is gone. So the first
-// question has to say how it IS done, or the answer is a silent trap.
-check(
-  "the remove question says how to delete the kept data later",
-  /set the service up again and remove it with its data/i.test(firstQuestion),
-  firstQuestion,
-);
-check(
-  "a service with nothing stored is not told about deleting data later",
-  !/set the service up again/i.test(bare),
-  bare,
-);
+// plan and the delete both start from the live container, and it is gone. So the text
+// after the removal gives the command, with the names, and the remove question never
+// offers a redeploy, which cannot always delete it.
+const keptBanner = removedText("mysterium", plan({volumes: [keystore, scratch]}), false);
+check("the banner after keeping the data gives docker volume rm with every volume", keptBanner.includes("docker volume rm mysterium-data scratch-data"), keptBanner);
+check("the remove question gives no redeploy advice", !redeployAdvice.test(removeConfirmText("Mysterium", plan({volumes: [keystore, scratch]}))));
+check("a service with nothing stored is not told about deleting data later", !/docker volume|asked next/i.test(bare), bare);
 
 // --- The two answers, turned into what the backend may do ----------------------------
 

@@ -28,22 +28,18 @@ export function deletableVolumes(plan: RemovalPlan): DataMount[] {
 }
 
 /**
- * Every named volume a removal that keeps the data leaves on this computer: the
- * service's own, then the ones its copies 2..N mount of their own. Those stay too, so
- * a command to delete kept data that named only the first would leave them behind.
+ * Every volume still on this computer after the removal, for the answer given. The
+ * backend reads it off every container the removal takes, by the rule the removal
+ * deletes with, so the text never has to guess what is left.
  */
-export function keptVolumeNames(plan: RemovalPlan): string[] {
-  return [...deletableVolumes(plan).map((volume) => volume.source), ...(plan.copyVolumes ?? [])];
+export function volumesLeft(plan: RemovalPlan, deleteData: boolean): string[] {
+  return (deleteData ? plan.leftWhenDeleted : plan.leftWhenKept) ?? [];
 }
 
-/**
- * The copy volumes a removal keeps even when the data is deleted. It deletes copy N's
- * volume only when the catalog names it as copy N's own (Manager.copyVolumesToDelete),
- * so without the catalog none go, and with it those the backend read as kept.
- */
-export function copyVolumesKeptOnDelete(plan: RemovalPlan): string[] {
-  if (!plan.catalogKnown) return plan.copyVolumes ?? [];
-  return plan.copyVolumesKept ?? [];
+/** What deleting the data takes: the volumes keeping it leaves and deleting it does not. */
+export function deletedWithData(plan: RemovalPlan): string[] {
+  const left = volumesLeft(plan, true);
+  return volumesLeft(plan, false).filter((name) => !left.includes(name));
 }
 
 /** Whether deleting the data would destroy something that cannot be recovered. */
@@ -67,20 +63,15 @@ export function removeConfirmText(serviceName: string, plan: RemovalPlan): strin
     lines.push(t("removal.remove.routed"));
     return lines.join("\n");
   }
-  const kept = keptVolumeNames(plan);
+  const kept = volumesLeft(plan, false);
   const binds = mounts(plan.binds);
   if (kept.length === 0 && binds.length === 0) {
     lines.push(t("removal.remove.nothingElse"));
     return lines.join("\n");
   }
   lines.push(t("removal.remove.dataStays"));
-  if (kept.length > 0) {
-    // Kept data goes later by docker volume rm, or by setting the service up again and
-    // removing it with its data; the volume names make the command one to copy. Copy
-    // N's own volume is mounted again only by a deploy with N copies.
-    const key = plan.copyVolumes?.length ? "removal.remove.askedNextCopies" : "removal.remove.askedNext";
-    lines.push("", t(key, { volumes: kept.join(" ") }));
-  }
+  // Promised only when the second question is really asked.
+  if (deletedWithData(plan).length > 0) lines.push("", t("removal.remove.askedNext"));
   if (binds.length > 0) {
     lines.push("", t("removal.remove.folders"));
     for (const bind of binds) lines.push(`  ${bind.source}`);
@@ -91,13 +82,14 @@ export function removeConfirmText(serviceName: string, plan: RemovalPlan): strin
 /**
  * The second question: also delete the saved data.
  *
- * Returns null when the service has no named volume, so the app never asks a question
- * whose answer changes nothing. Cancel keeps the data, which is said out loud: a dialog
+ * Returns null when deleting the data would delete nothing the removal leaves
+ * otherwise, so the app never asks a question whose answer changes nothing. Cancel keeps the data, which is said out loud: a dialog
  * where the safe choice is the unlabelled one is a trap.
  */
 export function deleteDataConfirmText(serviceName: string, plan: RemovalPlan): string | null {
-  const volumes = deletableVolumes(plan);
-  if (volumes.length === 0) return null;
+  const deleted = deletedWithData(plan);
+  if (deleted.length === 0) return null;
+  const volumes = deletableVolumes(plan).filter((volume) => deleted.includes(volume.source));
 
   const lines = [t("removal.data.title", { service: serviceName }), ""];
   if (planHasCritical(plan)) {
@@ -110,10 +102,8 @@ export function deleteDataConfirmText(serviceName: string, plan: RemovalPlan): s
     lines.push(`  ${volume.source} (${volume.target})`);
     if (volume.holds) lines.push(`    ${volume.holds}`);
   }
-  // Copies 2..N take their own volumes with them, but only those the catalog names
-  // as each copy's own (Manager.copyVolumesToDelete); the others stay.
-  const kept = copyVolumesKeptOnDelete(plan);
-  for (const name of plan.copyVolumes ?? []) if (!kept.includes(name)) lines.push(`  ${name}`);
+  // The rest it takes: copies' own volumes, and what a deploy set aside.
+  for (const name of deleted) if (!volumes.some((volume) => volume.source === name)) lines.push(`  ${name}`);
   lines.push("", t("removal.data.cancel"));
   return lines.join("\n");
 }
@@ -124,27 +114,13 @@ export function deleteDataConfirmText(serviceName: string, plan: RemovalPlan): s
  * command with nothing to delete in it.
  */
 export function removedText(slug: string, plan: RemovalPlan | null, deleteData: boolean): string {
-  if (deleteData) {
-    // A copy volume the catalog does not name as that copy's own stayed.
-    const left = plan ? copyVolumesKeptOnDelete(plan) : [];
-    if (left.length > 0) return t("main.service.removedWithDataKept", { slug, volumes: left.join(" ") });
-    return t("main.service.removedWithData", { slug });
-  }
-  if (!plan) return t("main.service.removedDataUnknown", { slug });
-  if (plan.routed) return t("main.service.removedRouted", { slug });
-  const kept = keptVolumeNames(plan);
-  if (kept.length > 0) {
-    // Setting it up again and removing it with its data deletes them all only while
-    // the catalog knows the service and names each copy's volume as its own; a
-    // service that left the catalog cannot be set up again at all.
-    if (!plan.catalogKnown || copyVolumesKeptOnDelete(plan).length > 0) {
-      return t("main.service.removedKeptDataCommand", { slug, volumes: kept.join(" ") });
-    }
-    const key = plan.copyVolumes?.length ? "main.service.removedKeptDataCopies" : "main.service.removedKeptData";
-    return t(key, { slug, volumes: kept.join(" ") });
-  }
-  if (mounts(plan.binds).length > 0) return t("main.service.removedFoldersKept", { slug });
-  return t("main.service.removedNothingKept", { slug });
+  if (!plan) return t("main.service.removedDataUnknown", {slug});
+  if (plan.routed) return t("main.service.removedRouted", {slug});
+  const left = volumesLeft(plan, deleteData);
+  if (left.length > 0) return t("main.service.removedKeptData", {slug, volumes: left.join(" ")});
+  const folders = mounts(plan.binds).length > 0;
+  if (deleteData) return t(folders ? "main.service.removedWithDataFoldersKept" : "main.service.removedWithData", {slug});
+  return t(folders ? "main.service.removedFoldersKept" : "main.service.removedNothingKept", {slug});
 }
 
 /**

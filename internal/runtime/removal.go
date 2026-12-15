@@ -89,24 +89,133 @@ type RemovalPlan struct {
 	// CatalogKnown is false when this service is no longer in the catalog, so nothing
 	// could be checked for criticality and every volume is treated as irreplaceable.
 	CatalogKnown bool `json:"catalogKnown"`
-	// CopyVolumes are the named volumes copies 2..N mount of their own (a
-	// volume_per_copy entry's <name>-N), read off each live copy. Like Volumes they
-	// stay when the data is kept, so the command the user is given to delete kept
-	// data has to name them too. Proxied copies are not counted: they are not
-	// copies of this kind, and their volumes stay whatever is answered.
-	CopyVolumes []string `json:"copyVolumes"`
-	// CopyVolumesKept are the CopyVolumes a removal keeps even when the data is
-	// deleted. It deletes copy N's volume only when the catalog names it as copy N's
-	// own (services.Manager.copyVolumesToDelete), so a service that left the catalog,
-	// or whose entry renamed its volume, keeps them. The services Manager fills it.
-	CopyVolumesKept []string `json:"copyVolumesKept"`
-	// CopyMounts are the volumes in CopyVolumes by the copy that mounts them, so the
-	// Manager can apply that rule per copy. Never sent to the interface.
-	CopyMounts map[int][]string `json:"-"`
+	// LeftWhenKept and LeftWhenDeleted are every volume still on this computer after
+	// this removal, when the data is kept and when it is deleted (VolumesLeft): the
+	// volumes of every container the removal takes that its removal does not delete.
+	// The message after a removal names this list and nothing else. The services
+	// Manager fills them, since it decides which volumes a copy takes.
+	LeftWhenKept    []string `json:"leftWhenKept"`
+	LeftWhenDeleted []string `json:"leftWhenDeleted"`
+	// taken are the containers this removal takes, with what each mounts.
+	taken []takenContainer
 	// Routed is a service that runs only as its copy through a proxy: it has no
 	// container of its own, and removing it keeps its volumes whatever is answered
 	// (docs/proxies.md), so the owner is never asked to delete them.
 	Routed bool `json:"routed"`
+}
+
+// removalRole is what one container a removal takes is to the service.
+type removalRole int
+
+const (
+	// roleService is the service's container, or what a roll-back left set aside
+	// in its place (removeWith).
+	roleService removalRole = iota
+	// roleSetAside is the service's container a deploy set aside beside the live one.
+	roleSetAside
+	// roleCopy is copy N, or what a roll-back left set aside in its place
+	// (removeCopyWith).
+	roleCopy
+	// roleCopySetAside is copy N's container set aside beside the live copy.
+	roleCopySetAside
+	// roleProxied is the earner or the tunnel of a copy through a proxy
+	// (removeAllProxied).
+	roleProxied
+)
+
+// takenContainer is one container a removal takes, and what it mounts.
+type takenContainer struct {
+	role   removalRole
+	copy   int // N for roleCopy
+	mounts []container.MountPoint
+}
+
+// containerTakes is what removing one container of a service deletes of the volumes
+// it mounts: its anonymous ones (anonymous, ContainerRemove's RemoveVolumes), and the
+// ones it then deletes by name (named). deleteData is the owner's answer. ownCopy is
+// what the caller deletes with copy N (services.Manager.copyVolumesToDelete), which
+// carries that answer already, so a copy does not read deleteData.
+//
+// Every removal step takes its volumes by this, and the plan reads it too
+// (VolumesLeft), so the volumes the plan says are left are the ones the removal
+// leaves.
+func containerTakes(role removalRole, deleteData bool, mounts []container.MountPoint, ownCopy []string) (anonymous bool, named []string) {
+	switch role {
+	case roleService:
+		if !deleteData {
+			return false, nil
+		}
+		return true, volumeNames(mounts)
+	case roleSetAside:
+		return deleteData, nil
+	case roleCopy:
+		return false, ownCopyVolumes(mounts, ownCopy)
+	case roleProxied:
+		// A proxied copy's own volumes stay whatever is answered (docs/proxies.md);
+		// its tunnel's secrets are in an anonymous volume, which goes with it.
+		return true, nil
+	}
+	return false, nil
+}
+
+// volumeNames are the volumes in mounts, named or anonymous.
+func volumeNames(mounts []container.MountPoint) []string {
+	var names []string
+	for _, m := range mounts {
+		if m.Type == mount.TypeVolume && m.Name != "" {
+			names = append(names, m.Name)
+		}
+	}
+	return names
+}
+
+// anonymousVolume reports whether name is a volume Docker or Podman made for an
+// image's VOLUME path, which they name with 64 hex digits. ContainerRemove's
+// RemoveVolumes deletes only those; a named volume survives it.
+func anonymousVolume(name string) bool {
+	if len(name) != 64 {
+		return false
+	}
+	for _, r := range name {
+		if !('0' <= r && r <= '9' || 'a' <= r && r <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// VolumesLeft is every volume still on this computer after this removal, with the
+// data deleted or kept: each volume a container the removal takes mounts, unless
+// removing one of them deletes it (containerTakes). ownCopy(n, deleteData) is what
+// the removal deletes with copy n (services.Manager.copyVolumesToDelete). Sorted,
+// and empty rather than nil.
+func (p RemovalPlan) VolumesLeft(deleteData bool, ownCopy func(n int, deleteData bool) []string) []string {
+	mounted := map[string]bool{}
+	gone := map[string]bool{}
+	for _, c := range p.taken {
+		var own []string
+		if c.role == roleCopy && ownCopy != nil {
+			own = ownCopy(c.copy, deleteData)
+		}
+		anonymous, named := containerTakes(c.role, deleteData, c.mounts, own)
+		for _, name := range volumeNames(c.mounts) {
+			mounted[name] = true
+			if anonymous && anonymousVolume(name) {
+				gone[name] = true
+			}
+		}
+		for _, name := range named {
+			gone[name] = true
+		}
+	}
+	left := make([]string, 0, len(mounted))
+	for name := range mounted {
+		if !gone[name] {
+			left = append(left, name)
+		}
+	}
+	sort.Strings(left)
+	return left
 }
 
 // HasCritical reports whether deleting the data would destroy something unrecoverable.

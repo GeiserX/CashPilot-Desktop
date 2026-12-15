@@ -108,48 +108,50 @@ func managedCopyMounts(ctx context.Context, cli inspectClient, slug string, n in
 	return name, inspect.Container.Mounts, nil
 }
 
-// withCopyVolumes adds to plan the named volumes copies 2..N mount that the first copy
-// does not: each copy's own, read off the live copy. A removal that keeps the data
-// keeps them too (Manager.remove), so the plan has to name them. A copy that a
-// roll-back left only set aside is read there, as removeCopyWith finds it. A copy
-// that went in the meantime has nothing left to name.
-func withCopyVolumes(ctx context.Context, cli *client.Client, slug string, plan RemovalPlan) (RemovalPlan, error) {
+// removalTaken adds to plan the other containers a removal of the service takes,
+// with what each mounts: copies 2..N (removeCopyWith), each as a roll-back may have
+// left it only set aside, and what a deploy set aside beside it, then the copies
+// through a proxy (removeAllProxied). A container that went in the meantime has
+// nothing left to name.
+func removalTaken(ctx context.Context, cli *client.Client, slug string, plan RemovalPlan) (RemovalPlan, error) {
 	copies, err := copiesWith(ctx, cli, slug)
 	if err != nil {
 		return RemovalPlan{}, err
 	}
-	first := map[string]bool{}
-	for _, v := range plan.Volumes {
-		first[v.Source] = true
-	}
-	named := map[string]bool{}
 	for _, n := range copies {
-		_, mounts, err := managedCopyMounts(ctx, cli, slug, n)
+		name, mounts, err := managedCopyMounts(ctx, cli, slug, n)
 		if cerrdefs.IsNotFound(err) {
 			left, ok, aerr := onlySetAside(ctx, cli, copyName(slug, n), slug, n)
 			if aerr != nil {
 				return RemovalPlan{}, aerr
 			}
-			if !ok {
-				continue
+			if ok {
+				plan.taken = append(plan.taken, takenContainer{role: roleCopy, copy: n, mounts: left.Mounts})
 			}
-			mounts, err = left.Mounts, nil
+			continue
 		}
 		if err != nil {
 			return RemovalPlan{}, err
 		}
-		for _, m := range mounts {
-			if m.Type != mount.TypeVolume || m.Name == "" || first[m.Name] {
-				continue
-			}
-			if plan.CopyMounts == nil {
-				plan.CopyMounts = map[int][]string{}
-			}
-			plan.CopyMounts[n] = append(plan.CopyMounts[n], m.Name)
-			if !named[m.Name] {
-				named[m.Name] = true
-				plan.CopyVolumes = append(plan.CopyVolumes, m.Name)
-			}
+		plan.taken = append(plan.taken, takenContainer{role: roleCopy, copy: n, mounts: mounts})
+		if aside, ok, err := setAsideOf(ctx, cli, name); err != nil {
+			return RemovalPlan{}, err
+		} else if ok {
+			plan.taken = append(plan.taken, takenContainer{role: roleCopySetAside, copy: n, mounts: aside.Mounts})
+		}
+	}
+	d := liveTunnelDocker{cli: cli}
+	proxied, err := proxiedOf(ctx, d, slug)
+	if err != nil {
+		return RemovalPlan{}, err
+	}
+	for _, c := range proxied {
+		got, ok, err := d.inspect(ctx, c.ID)
+		if err != nil {
+			return RemovalPlan{}, err
+		}
+		if ok {
+			plan.taken = append(plan.taken, takenContainer{role: roleProxied, mounts: got.Mounts})
 		}
 	}
 	return plan, nil
@@ -309,8 +311,8 @@ func (p *DockerProvider) removeCopyWith(ctx context.Context, cli *client.Client,
 		if left, ok, aerr := onlySetAside(ctx, cli, copyName(slug, n), slug, n); aerr != nil {
 			return aerr
 		} else if ok {
-			own := ownCopyVolumes(left.Mounts, volumes)
-			if err := removeSetAside(ctx, cli, copyName(slug, n), false); err != nil {
+			anonymous, own := containerTakes(roleCopy, len(volumes) > 0, left.Mounts, volumes)
+			if err := removeSetAside(ctx, cli, copyName(slug, n), anonymous); err != nil {
 				return err
 			}
 			return removeCopyVolumes(ctx, cli, copyName(slug, n), own)
@@ -319,15 +321,17 @@ func (p *DockerProvider) removeCopyWith(ctx context.Context, cli *client.Client,
 	if err != nil {
 		return err
 	}
-	own := ownCopyVolumes(mounts, volumes)
+	// What this removal deletes of the volumes, by the rule the plan reads too.
+	anonymous, own := containerTakes(roleCopy, len(volumes) > 0, mounts, volumes)
+	asideAnonymous, _ := containerTakes(roleCopySetAside, len(volumes) > 0, nil, nil)
 	// Stopped first with its grace period, as every other removal here is.
 	timeout := stopTimeoutForContainer(ctx, cli, name, stopTimeoutSeconds)
 	_, _ = cli.ContainerStop(ctx, name, client.ContainerStopOptions{Timeout: &timeout})
 	// Its set-aside leftover first, as Remove does, so a failure here can be retried.
-	if err := removeSetAside(ctx, cli, name, false); err != nil {
+	if err := removeSetAside(ctx, cli, name, asideAnonymous); err != nil {
 		return err
 	}
-	if _, err := cli.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true}); err != nil {
+	if _, err := cli.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true, RemoveVolumes: anonymous}); err != nil {
 		return err
 	}
 	return removeCopyVolumes(ctx, cli, name, own)

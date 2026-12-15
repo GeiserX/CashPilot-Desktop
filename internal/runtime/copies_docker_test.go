@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -286,8 +287,17 @@ func TestPlanRemovalNamesEachCopysOwnVolume(t *testing.T) {
 	if len(plan.Volumes) != 1 || plan.Volumes[0].Source != "percopy-data" {
 		t.Fatalf("the service's own volumes are %+v, want only percopy-data", plan.Volumes)
 	}
-	if !slices.Equal(plan.CopyVolumes, []string{"percopy-data-2"}) {
-		t.Fatalf("the copies' own volumes are %v, want [percopy-data-2]", plan.CopyVolumes)
+	if got := plan.VolumesLeft(false, nil); !slices.Equal(got, []string{"percopy-data", "percopy-data-2"}) {
+		t.Fatalf("keeping the data leaves %v, want both copies' volumes", got)
+	}
+	own := func(n int, deleteData bool) []string {
+		if !deleteData {
+			return nil
+		}
+		return []string{fmt.Sprintf("percopy-data-%d", n)}
+	}
+	if got := plan.VolumesLeft(true, own); len(got) != 0 {
+		t.Fatalf("deleting the data leaves %v, want none", got)
 	}
 }
 
@@ -314,7 +324,11 @@ func TestPlanRemovalNamesTheVolumeOfACopyLeftOnlySetAside(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PlanRemoval: %v", err)
 	}
-	if !slices.Equal(plan.CopyVolumes, []string{"percopy-data-2"}) {
-		t.Fatalf("the copies' own volumes are %v, want [percopy-data-2] from the set-aside copy", plan.CopyVolumes)
+	if got := plan.VolumesLeft(false, nil); !slices.Equal(got, []string{"percopy-data", "percopy-data-2"}) {
+		t.Fatalf("keeping the data leaves %v, want percopy-data-2 from the set-aside copy too", got)
+	}
+	own := func(n int, deleteData bool) []string { return []string{"percopy-data-2"} }
+	if got := plan.VolumesLeft(true, own); len(got) != 0 {
+		t.Fatalf("deleting the data leaves %v, want none: the set-aside copy takes its own", got)
 	}
 }

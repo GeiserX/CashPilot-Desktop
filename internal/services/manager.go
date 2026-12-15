@@ -875,30 +875,11 @@ func (m *Manager) PlanRemoval(ctx context.Context, slug string) (runtime.Removal
 	if err != nil {
 		return plan, err
 	}
-	plan.CopyVolumesKept = m.copyVolumesKeptOnDelete(slug, plan)
+	// What is left by the same rule remove deletes copies' volumes with.
+	ownCopy := func(n int, deleteData bool) []string { return m.copyVolumesToDelete(slug, n, deleteData) }
+	plan.LeftWhenKept = plan.VolumesLeft(false, ownCopy)
+	plan.LeftWhenDeleted = plan.VolumesLeft(true, ownCopy)
 	return plan, nil
-}
-
-// copyVolumesKeptOnDelete are the copy volumes in plan that a removal with the data
-// still keeps, by the rule remove deletes them with: copy n takes only the volumes
-// it mounts that copyVolumesToDelete names (runtime.ownCopyVolumes).
-func (m *Manager) copyVolumesKeptOnDelete(slug string, plan runtime.RemovalPlan) []string {
-	deleted := map[string]bool{}
-	for n, volumes := range plan.CopyMounts {
-		own := m.copyVolumesToDelete(slug, n, true)
-		for _, volume := range volumes {
-			if slices.Contains(own, volume) {
-				deleted[volume] = true
-			}
-		}
-	}
-	var kept []string
-	for _, volume := range plan.CopyVolumes {
-		if !deleted[volume] {
-			kept = append(kept, volume)
-		}
-	}
-	return kept
 }
 
 // Remove removes the service. deleteData decides whether the data it stored goes with
@@ -1066,8 +1047,8 @@ func (m *Manager) remove(ctx context.Context, h HeldSlug, slug string, deleteDat
 	}
 	// Proxied copies go first, earners before their tunnels, so no tunnel is left
 	// running for a service the app no longer shows. Their own volumes stay, even
-	// with deleteData: the plan above names the service's volumes only, and a copy
-	// added again keeps its identity (docs/proxies.md).
+	// with deleteData, so a copy added again keeps its identity (docs/proxies.md);
+	// the plan names them among the volumes left.
 	if err := removeProxied(ctx, slug); err != nil {
 		m.store.RecordEvent(slug, "remove_error", "proxied copies: "+err.Error())
 		return err

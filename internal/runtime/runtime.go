@@ -977,7 +977,8 @@ func waitStopped(cli *client.Client, id string, limit time.Duration) (client.Con
 	}
 }
 
-// PlanRemoval reports what removing this service would delete.
+// PlanRemoval reports what removing this service would delete, and reads every
+// container the removal takes (removalTaken), so the plan can say what is left.
 func (p *DockerProvider) PlanRemoval(ctx context.Context, slug string, critical map[string]string) (RemovalPlan, error) {
 	cli, err := dockerClient()
 	if err != nil {
@@ -986,18 +987,29 @@ func (p *DockerProvider) PlanRemoval(ctx context.Context, slug string, critical 
 	defer cli.Close()
 	name := containerName(slug)
 	mounts, err := managedContainerMounts(ctx, cli, name)
+	var plan RemovalPlan
 	if cerrdefs.IsNotFound(err) {
 		// Only its set-aside container may be left (setaside.go).
 		if left, ok, aerr := onlySetAside(ctx, cli, name, slug, 1); aerr != nil {
 			return RemovalPlan{}, aerr
 		} else if ok {
-			return withCopyVolumes(ctx, cli, slug, planFromMounts(slug, name+setAsideSuffix, left.Mounts, critical))
+			plan = planFromMounts(slug, name+setAsideSuffix, left.Mounts, critical)
+			plan.taken = []takenContainer{{role: roleService, copy: 1, mounts: left.Mounts}}
+			return removalTaken(ctx, cli, slug, plan)
 		}
 	}
 	if err != nil {
 		return RemovalPlan{}, err
 	}
-	return withCopyVolumes(ctx, cli, slug, planFromMounts(slug, name, mounts, critical))
+	plan = planFromMounts(slug, name, mounts, critical)
+	plan.taken = []takenContainer{{role: roleService, copy: 1, mounts: mounts}}
+	// What a deploy set aside beside it goes too (removeWith).
+	if aside, ok, err := setAsideOf(ctx, cli, name); err != nil {
+		return RemovalPlan{}, err
+	} else if ok {
+		plan.taken = append(plan.taken, takenContainer{role: roleSetAside, copy: 1, mounts: aside.Mounts})
+	}
+	return removalTaken(ctx, cli, slug, plan)
 }
 
 // Remove removes the service's container. The data it kept survives unless opts asks
@@ -1052,6 +1064,13 @@ func (p *DockerProvider) removeWith(ctx context.Context, cli *client.Client, slu
 		return err
 	}
 
+	// What this removal deletes of the volumes, by the rule the plan reads too.
+	anonymous, named := containerTakes(roleService, opts.DeleteData, mounts, nil)
+	asideAnonymous, _ := containerTakes(roleSetAside, opts.DeleteData, nil, nil)
+	if asideOnly {
+		asideAnonymous = anonymous
+	}
+
 	// Stop it cleanly first, with its own grace period. Data that is being kept has
 	// to be left consistent, and a SIGKILL mid-write is how a keystore or a node
 	// database ends up half written.
@@ -1064,7 +1083,7 @@ func (p *DockerProvider) removeWith(ctx context.Context, cli *client.Client, slu
 	// container gone, a retry would no longer find the service. A removal by ID
 	// takes its one container, set aside or not, and nothing else.
 	if opts.ContainerID == "" {
-		if err := removeSetAside(ctx, cli, name, opts.DeleteData); err != nil {
+		if err := removeSetAside(ctx, cli, name, asideAnonymous); err != nil {
 			return err
 		}
 	}
@@ -1072,19 +1091,16 @@ func (p *DockerProvider) removeWith(ctx context.Context, cli *client.Client, slu
 	// It is tied to the same choice: an anonymous volume is still the service's data,
 	// and nothing can say it is not the one thing that mattered.
 	if !asideOnly {
-		if _, err := cli.ContainerRemove(ctx, ref, client.ContainerRemoveOptions{Force: true, RemoveVolumes: opts.DeleteData}); err != nil {
+		if _, err := cli.ContainerRemove(ctx, ref, client.ContainerRemoveOptions{Force: true, RemoveVolumes: anonymous}); err != nil {
 			return err
 		}
 	}
-	if !opts.DeleteData {
-		return nil
-	}
-	for _, volume := range plan.Volumes {
-		if _, err := cli.VolumeRemove(ctx, volume.Source, client.VolumeRemoveOptions{Force: true}); err != nil {
+	for _, volume := range named {
+		if _, err := cli.VolumeRemove(ctx, volume, client.VolumeRemoveOptions{Force: true}); err != nil {
 			if volumeGone(err) {
 				continue
 			}
-			return fmt.Errorf("%s: %w", i18n.T("go.runtime.deploy.volumeDeleteFailed", "volume", volume.Source), err)
+			return fmt.Errorf("%s: %w", i18n.T("go.runtime.deploy.volumeDeleteFailed", "volume", volume), err)
 		}
 	}
 	return nil
