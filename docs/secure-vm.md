@@ -78,6 +78,11 @@ CashPilotClub Desktop for Windows is not code-signed yet.
     - Keep it on, and run CashPilotClub on another computer until the Windows build is code-signed.
 
     Microsoft's [Smart App Control FAQ](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions) explains turning it off and on again.
-- **Check the download.** Each release has a `SHA256SUMS` file. In PowerShell, compare the output of `Get-FileHash .\CashPilot-Desktop-windows-amd64-setup.exe` with the line for that file. With the GitHub CLI, `gh attestation verify <file> -R GeiserX/CashPilot-Desktop` checks that the release workflow built it.
+- **Check the download.** Each release has a `SHA256SUMS` file with one line per file. Print the SHA-256 of your file and compare it with that file's line:
+    - Windows, in PowerShell: `Get-FileHash .\CashPilot-Desktop-windows-amd64-setup.exe`
+    - macOS: `shasum -a 256 CashPilot-Desktop-windows-amd64-setup.exe`
+    - Linux: `sha256sum -c SHA256SUMS --ignore-missing`, with `SHA256SUMS` in the same folder, checks every file you downloaded and prints `OK` for each.
+
+    With the GitHub CLI, `gh attestation verify <file> -R GeiserX/CashPilot-Desktop` checks that the release workflow built it. The command needs the GitHub CLI signed in to any GitHub account first: run `gh auth login`.
 
 The admin prompt is not affected: it elevates Windows PowerShell, which Microsoft signs.
