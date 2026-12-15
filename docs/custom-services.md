@@ -38,7 +38,8 @@ The same as a catalog service with no special needs, and nothing more:
 - no host folders: its only mount is its own named volume;
 - no published ports;
 - the same network as every other earner, which the LAN isolation setting chooses: on a new
-  install, CashPilotClub's own fenced bridge, which cannot reach your LAN
+  Docker install, CashPilotClub's own fenced bridge, which cannot reach your LAN. Podman is
+  not fenced yet, and an upgraded install or the `off` setting keeps Docker's default bridge
   ([LAN isolation](configuration.md#lan-isolation)).
 
 The definition has no field for any of those grants, so nothing typed in the form can add one.
