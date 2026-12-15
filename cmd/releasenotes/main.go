@@ -359,6 +359,12 @@ func writeDownloads(b *strings.Builder, r Release) {
 		}
 		b.WriteString("To check that your file is the one this release built, compare it with `SHA256SUMS`, or run ")
 		fmt.Fprintf(b, "`gh attestation verify <file> -R %s`.\n", r.Repo)
+		if !r.WindowsSigned {
+			// Smart App Control has no per-app exception, so a reader it blocks
+			// needs the choices the guide lists, not only the warning.
+			fmt.Fprintf(b, "\nSmart App Control (Windows 11) may block an unsigned app outright, with no exception for one app. "+
+				"[What you can do then](https://github.com/%s/blob/main/docs/secure-vm.md#the-windows-download-is-not-code-signed).\n", r.Repo)
+		}
 	}
 	if mac != "" || macIntel != "" {
 		b.WriteString("\n### Install on macOS\n\n")

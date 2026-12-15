@@ -186,6 +186,9 @@ func TestTheUnsignedLineFollowsTheSignature(t *testing.T) {
 	if !strings.Contains(unsigned, "the Windows files are not code-signed yet") {
 		t.Errorf("an unsigned release must say so:\n%s", unsigned)
 	}
+	if !strings.Contains(unsigned, "Smart App Control") || !strings.Contains(unsigned, "docs/secure-vm.md#the-windows-download-is-not-code-signed") {
+		t.Errorf("an unsigned release must say what to do when Smart App Control blocks it:\n%s", unsigned)
+	}
 	r.WindowsSigned = true
 	signed := section(t, Render(r), "## Download", "## What changed for you")
 	if strings.Contains(signed, "not code-signed") || strings.Contains(signed, "unsigned") {
