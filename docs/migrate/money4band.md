@@ -38,6 +38,8 @@ not guess: it asks you to retype that value.
    value marked missing.
 4. Press **Save the ticked services**, then **Deploy** each one from the same
    page, or later from the catalog: the deploy form opens with the saved values.
+   If you will bring back Mysterium's old identity, do not deploy Mysterium
+   yet: see [Mysterium](#mysterium) below.
 
 ## What comes over
 
@@ -149,6 +151,15 @@ docker run --rm -i --network none -v mysterium-data:/var/lib/mysterium-node \
 ```
 
 These are step 2 of that page, with the tar made from money4band's folder.
+
+If you have a `.cpbackup` file of the identity instead, from CashPilotClub's web
+app or Desktop, restore it with
+**Settings > Restore from a backup** ([Restore from the app](../backup.md#restore-from-the-app)).
+Saving the import is fine: it only stores values, and the restore uses them.
+Deploying Mysterium is not: it makes a new node and its volume, and the restore
+then refuses. So tick Mysterium and save, or leave it unticked, but do not
+deploy it before the restore. The restore creates and starts it. Stop
+money4band's node first here too.
 
 A 3.x `.env` cannot tell whether you ran Mysterium: its template always
 lists the dashboard port. From a 3.x file Mysterium is not imported, so add
