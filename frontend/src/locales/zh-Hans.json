@@ -2683,6 +2683,7 @@
   "go.linuxvm.cannotCut": "守护程序无法让 VM 断网。请在终端中运行 {command}。",
   "go.linuxvm.networkChanged": "网络发生了变化。守护程序正在检查。",
   "go.linuxvm.guestStopped": "VM 没有运行。",
+  "go.linuxvm.guestUnknown": "CashPilotClub 无法确认 VM 是否正在运行。",
   "go.linuxvm.workerSilent": "VM 的工作进程没有响应。",
   "go.linuxvm.badKey": "VM 工作进程的密钥不是安装时生成的那个，所以 CashPilotClub 不会发送它。请移除 Secure VM，然后重新安装。",
   "go.linuxvm.noDocker": "VM 中的 Docker 尚未就绪。",

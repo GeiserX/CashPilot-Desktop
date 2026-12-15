@@ -2683,6 +2683,7 @@
   "go.linuxvm.cannotCut": "Strażnik nie mógł odciąć systemu gościa od sieci. Uruchom {command} w terminalu.",
   "go.linuxvm.networkChanged": "Sieć się zmieniła. Strażnik ją sprawdza.",
   "go.linuxvm.guestStopped": "VM nie działa.",
+  "go.linuxvm.guestUnknown": "CashPilotClub nie może potwierdzić, czy VM działa.",
   "go.linuxvm.workerSilent": "Proces roboczy VM nie odpowiedział.",
   "go.linuxvm.badKey": "Klucz procesu roboczego VM nie jest tym, który utworzyła instalacja, więc CashPilotClub go nie wysyła. Usuń Secure VM, a potem zainstaluj ją ponownie.",
   "go.linuxvm.noDocker": "Docker w VM nie jest jeszcze gotowy.",

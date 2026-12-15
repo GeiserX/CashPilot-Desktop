@@ -2683,6 +2683,7 @@
   "go.linuxvm.cannotCut": "गार्ड गेस्ट को नेटवर्क से नहीं काट सका। टर्मिनल में {command} चलाएँ।",
   "go.linuxvm.networkChanged": "नेटवर्क बदल गया है। गार्ड उसे जाँच रहा है।",
   "go.linuxvm.guestStopped": "VM नहीं चल रहा।",
+  "go.linuxvm.guestUnknown": "CashPilotClub यह पुष्टि नहीं कर सकता कि VM चल रहा है या नहीं।",
   "go.linuxvm.workerSilent": "VM के वर्कर ने जवाब नहीं दिया।",
   "go.linuxvm.badKey": "VM की वर्कर कुंजी वह नहीं है जो इंस्टॉल ने बनाई थी, इसलिए CashPilotClub उसे नहीं भेजता। Secure VM हटाएँ, फिर उसे दोबारा इंस्टॉल करें।",
   "go.linuxvm.noDocker": "VM में Docker अभी तैयार नहीं है।",

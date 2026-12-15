@@ -277,11 +277,14 @@ func mapStatus(r Readings) securevm.Status {
 	switch {
 	case s.Tap == TapUnreadable || !pathOK:
 		st.Network = securevm.NetUnknown
-	case s.Tap != TapUp || s.Guest != GuestRunning || s.HostRules != RulesOK:
+	case s.Tap != TapUp || s.HostRules != RulesOK:
 		st.Network = securevm.NetDisconnected
-		if s.Guest != GuestRunning {
-			netWhy = i18n.T("go.linuxvm.guestStopped")
-		}
+	case s.Guest == GuestUnknown:
+		st.Network = securevm.NetUnknown
+		netWhy = i18n.T("go.linuxvm.guestUnknown")
+	case s.Guest != GuestRunning:
+		st.Network = securevm.NetDisconnected
+		netWhy = i18n.T("go.linuxvm.guestStopped")
 	case worker.State != securevm.Yes:
 		st.Network, netWhy = securevm.NetDisconnected, i18n.T("go.linuxvm.workerSilent")
 		if worker.Detail != "" {
@@ -327,8 +330,9 @@ func netFacts(r Readings, s *GuardStatus) (worker, docker, internet securevm.Net
 	}
 	switch {
 	case s.Tap != TapUp || s.Guest != GuestRunning:
-		// The guest cannot reach out now. guest_internet_up keeps its last
-		// good reading for up to 150 s after a cut, so it says nothing now.
+		// The guest cannot reach out now, or its state is not confirmed.
+		// guest_internet_up keeps its last good reading for up to 150 s
+		// after a cut, so it says nothing now.
 		internet.State = securevm.Unknown
 	case s.GuestInternetUp == nil || upAge(r.Uptime, *s.GuestInternetUp) < 0 || upAge(r.Uptime, *s.GuestInternetUp) > GuestInternetFresh:
 		internet.State = securevm.No

@@ -2683,6 +2683,7 @@
   "go.linuxvm.cannotCut": "Penjaga tidak dapat memutus guest dari jaringan. Jalankan {command} di terminal.",
   "go.linuxvm.networkChanged": "Jaringan berubah. Penjaga sedang memeriksanya.",
   "go.linuxvm.guestStopped": "VM tidak berjalan.",
+  "go.linuxvm.guestUnknown": "CashPilotClub tidak dapat memastikan apakah VM sedang berjalan.",
   "go.linuxvm.workerSilent": "Worker VM tidak menjawab.",
   "go.linuxvm.badKey": "Kunci worker VM bukan kunci yang dibuat saat pemasangan, jadi CashPilotClub tidak mengirimnya. Hapus Secure VM, lalu pasang lagi.",
   "go.linuxvm.noDocker": "Docker di VM belum siap.",

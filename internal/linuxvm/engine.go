@@ -438,6 +438,8 @@ func (e *Engine) read(ctx context.Context) Readings {
 	} else {
 		r.HostErr = err
 	}
+	// Only ask the worker when the guest is confirmed running (never on
+	// GuestStopped or GuestUnknown).
 	if s.Stopped || s.Tap != TapUp || s.Guest != GuestRunning {
 		return r
 	}

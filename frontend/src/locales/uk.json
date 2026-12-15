@@ -2683,6 +2683,7 @@
   "go.linuxvm.cannotCut": "Вартовий не зміг відключити гостьову систему від мережі. Виконайте {command} у терміналі.",
   "go.linuxvm.networkChanged": "Мережа змінилася. Вартовий її перевіряє.",
   "go.linuxvm.guestStopped": "VM не працює.",
+  "go.linuxvm.guestUnknown": "CashPilotClub не може підтвердити, чи працює VM.",
   "go.linuxvm.workerSilent": "Робочий агент VM не відповів.",
   "go.linuxvm.badKey": "Ключ робочого агента VM не той, який створило встановлення, тому CashPilotClub його не надсилає. Видаліть Secure VM, потім установіть її знову.",
   "go.linuxvm.noDocker": "Docker у VM ще не готовий.",

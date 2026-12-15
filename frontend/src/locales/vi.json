@@ -2683,6 +2683,7 @@
   "go.linuxvm.cannotCut": "Bộ canh gác không ngắt được VM khách khỏi mạng. Hãy chạy {command} trong terminal.",
   "go.linuxvm.networkChanged": "Mạng đã thay đổi. Bộ canh gác đang kiểm tra nó.",
   "go.linuxvm.guestStopped": "VM không chạy.",
+  "go.linuxvm.guestUnknown": "CashPilotClub không thể xác nhận liệu VM có đang chạy hay không.",
   "go.linuxvm.workerSilent": "Worker của VM không phản hồi.",
   "go.linuxvm.badKey": "Khóa worker của VM không phải khóa mà bản cài đã tạo, nên CashPilotClub không gửi nó. Hãy gỡ Secure VM, rồi cài lại.",
   "go.linuxvm.noDocker": "Docker trong VM chưa sẵn sàng.",

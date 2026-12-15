@@ -31,13 +31,13 @@ const (
 	// ScriptSHA256 is the SHA-256 of the embedded script. The install command
 	// checks the copy root runs against it, and install.json's script_sha
 	// must equal it, or the page asks for Undo, then Install.
-	ScriptSHA256 = "dd64385113c18ab3cb131e6fdbb6a12f6fce2255830dd44c0f91e74f43c2ea27"
+	ScriptSHA256 = "7475a214e71146250ca5ccc6c087e3eb1b361ec5956d478b7f960c1fd52a71e9"
 	// ScriptCommit is the full commit the script comes from, passed as
 	// --ref. The guest downloads docker-compose.worker.yml at this commit
 	// and checks it against the script's COMPOSE_SHA256, so it must be a
 	// commit that serves that file (a0355038 or later, never the v3.5.0
 	// tag 9a2bebdc).
-	ScriptCommit = "f05b1fe87cb74a255178ba5affb01fb8ceb2b057"
+	ScriptCommit = "cc98a41bb238b4b9d7c1372da03e743f6f46aad4"
 	// WorkerImage is the script's WORKER_IMAGE (its line 76): the one image
 	// both worker services in the guest run. The guest's architecture,
 	// amd64, comes from this pin; /api/status does not report one.

@@ -960,6 +960,7 @@
   "go.linuxvm.guardSilent": "f42a1bb902cf",
   "go.linuxvm.guestReports": "9557b6077635",
   "go.linuxvm.guestStopped": "e369ee060ef4",
+  "go.linuxvm.guestUnknown": "88a11c4c3d41",
   "go.linuxvm.hostCopies": "f02a9f99347c",
   "go.linuxvm.hostCopiesOther": "7462669ca934",
   "go.linuxvm.hostCopiesUnread": "715e38f64a73",

@@ -131,6 +131,7 @@ const (
 
 	GuestRunning = "running"
 	GuestStopped = "stopped"
+	GuestUnknown = "unknown"
 
 	RulesOK     = "ok"
 	RulesFailed = "failed"
@@ -208,7 +209,7 @@ func ParseStatus(b []byte) (GuardStatus, error) {
 	}{
 		{"guard.state", s.Guard.State, []string{GuardOK, GuardFailed, GuardUnknown}},
 		{"tap", s.Tap, []string{TapUp, TapDown, TapUnreadable}},
-		{"guest", s.Guest, []string{GuestRunning, GuestStopped}},
+		{"guest", s.Guest, []string{GuestRunning, GuestStopped, GuestUnknown}},
 		{"host_rules", s.HostRules, []string{RulesOK, RulesFailed}},
 	}
 	for _, c := range checks {
