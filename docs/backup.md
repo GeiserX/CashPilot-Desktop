@@ -106,6 +106,16 @@ confirm. The rules:
 Storj and Sia keep their state in host folders, and Storj's is over the export
 cap: restore those with the command line steps.
 
+**On Windows.** Backup and restore work only on Docker. An earner that
+CashPilotClub runs natively, without Docker, keeps no volume the catalog marks,
+so it has nothing to export or restore. With Docker Desktop and Linux containers,
+the restore takes the same steps as above, but we have not tested it on Windows.
+With Windows containers, Mysterium's restore is refused, as its deploy is.
+Mysterium also needs the LAN fence, which is not tested on Docker Desktop or
+Windows ([LAN isolation](configuration.md#lan-isolation)). Until the fence holds,
+a restored Mysterium waits and does not start. The command line steps below work
+on Windows too; step 2 has a PowerShell version.
+
 ## Restore a backup from the command line
 
 **1. Open the file** on a machine you trust (needs Go and git). Run `cpbackup` from
@@ -152,6 +162,14 @@ started without its state has already made a new identity. For the example above
 docker volume create mysterium-data
 docker run --rm -i --network none -v mysterium-data:/var/lib/mysterium-node \
   alpine:3.22 tar -x -C /var/lib < restored/mysterium-node.tar
+```
+
+PowerShell has no `<` redirect. On Windows, mount the `restored` folder instead,
+from the folder that holds it:
+
+```powershell
+docker volume create mysterium-data
+docker run --rm --network none -v mysterium-data:/var/lib/mysterium-node -v "${PWD}\restored:/restored:ro" alpine:3.22 tar -x -C /var/lib -f /restored/mysterium-node.tar
 ```
 
 The volume name and path are the ones in the service's catalog entry
