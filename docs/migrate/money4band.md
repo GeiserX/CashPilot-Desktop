@@ -152,14 +152,14 @@ docker run --rm -i --network none -v mysterium-data:/var/lib/mysterium-node \
 
 These are step 2 of that page, with the tar made from money4band's folder.
 
-If you have a `.cpbackup` file of the identity instead, from CashPilotClub's web
-app or Desktop, restore it with
+If Desktop runs Mysterium on Docker and you have a passphrase-protected
+`.cpbackup` of the identity instead, from CashPilotClub's web app or Desktop,
+stop money4band's node first. You can save the import, but do not deploy
+Mysterium or create its volume: either one makes the restore refuse. Then choose
 **Settings > Restore from a backup** ([Restore from the app](../backup.md#restore-from-the-app)).
-Saving the import is fine: it only stores values, and the restore uses them.
-Deploying Mysterium is not: it makes a new node and its volume, and the restore
-then refuses. So tick Mysterium and save, or leave it unticked, but do not
-deploy it before the restore. The restore creates and starts it. Stop
-money4band's node first here too.
+The restore creates the node and starts it once the LAN fence holds. Desktop
+cannot restore a native Mysterium node this way, and a public-key backup needs
+the [command line](../backup.md#restore-a-backup-from-the-command-line).
 
 A 3.x `.env` cannot tell whether you ran Mysterium: its template always
 lists the dashboard port. From a 3.x file Mysterium is not imported, so add

@@ -45,7 +45,9 @@ app's backups.
 
 **Settings > Restore from a backup** puts a node identity or wallet back on this
 machine from a `.cpbackup` file. It covers Mysterium, ProxyBase and Anyone, whose
-identity sits on a named Docker volume. Mysterium runs only behind the LAN fence
+identity sits on a named Docker volume. On a Mac, on Windows x64 and on Linux
+x86_64, Desktop runs Mysterium as a native program instead, so its identity is
+not on a Docker volume and the app refuses to restore it there. Mysterium runs only behind the LAN fence
 ([LAN isolation](configuration.md#lan-isolation)). With isolation off, on Podman or
 with Windows containers, its deploy is refused, and so is the restore: it stops at
 the step that creates the container, before it writes any data. The error says
@@ -106,15 +108,14 @@ confirm. The rules:
 Storj and Sia keep their state in host folders, and Storj's is over the export
 cap: restore those with the command line steps.
 
-**On Windows.** Backup and restore work only on Docker. An earner that
-CashPilotClub runs natively, without Docker, keeps no volume the catalog marks,
-so it has nothing to export or restore. With Docker Desktop and Linux containers,
-the restore takes the same steps as above, but we have not tested it on Windows.
-With Windows containers, Mysterium's restore is refused, as its deploy is.
-Mysterium also needs the LAN fence, which is not tested on Docker Desktop or
-Windows ([LAN isolation](configuration.md#lan-isolation)). Until the fence holds,
-a restored Mysterium waits and does not start. The command line steps below work
-on Windows too; step 2 has a PowerShell version.
+**On Windows.** Backup and restore cover Docker volumes only. With Docker
+Desktop running Linux containers, the same steps apply to Docker earners such as
+ProxyBase and Anyone, but we have not tested this on Windows. Desktop runs
+Mysterium natively on Windows x64, even when Docker is installed. The app cannot
+restore its identity, and the Docker volume example below does not restore a
+native node. The LAN fence applies only to Docker deployments of Mysterium
+([LAN isolation](configuration.md#lan-isolation)). The command line steps below
+run on Windows too; steps 1 and 2 have a PowerShell version.
 
 ## Restore a backup from the command line
 
@@ -129,6 +130,12 @@ For example, with release v2.3.0 and a Mysterium backup in your Downloads folder
 git clone --branch v2.3.0 https://github.com/GeiserX/CashPilot-Desktop
 cd CashPilot-Desktop
 go run ./cmd/cpbackup decrypt ~/Downloads/cashpilot-mysterium-my-mac-20261215.cpbackup --out restored
+```
+
+In Windows PowerShell, use `$HOME` for your home folder:
+
+```powershell
+go run ./cmd/cpbackup decrypt "$HOME\Downloads\cashpilot-mysterium-my-mac-20261215.cpbackup" --out restored
 ```
 
 Use your release's tag and your file's path. The app names each export

@@ -6,7 +6,7 @@ The Secure VM is a separate Windows 11 PC inside your PC, for earners that run o
 
 It is opt-in. Open **Security** in CashPilotClub Desktop. Install, Verify and Remove are one click each, and each one shows one Windows permission prompt.
 
-This page is about Windows. On a Mac, the Secure VM is released: it shipped in v2.1.0. On a Mac with Apple silicon, macOS 26 or newer and 16 GB of memory installed, the same **Security** page installs a macOS VM instead. Install needs 60 GB of free disk, which includes the 20 GB macOS download; after that the VM's disk grows as it fills, up to 80 GB. It asks for the administrator password once. CashPilotClub proves the fence before the VM goes online, and a guard checks it at every start of the Mac, after sleep and every minute, and cuts the VM off the network on any change. An Intel Mac has no Secure VM.
+This page is about Windows. On a Mac, the Secure VM is released: it shipped in v2.1.0. On a Mac with Apple silicon, macOS 26 or newer and 16 GB of memory installed, the same **Security** page installs a macOS VM instead. Install needs about 65 GB of free disk (60 GiB), which includes the 20 GB macOS download; after that the VM's disk grows as it fills, up to 80 GB. It asks for the administrator password once. CashPilotClub proves the fence before the VM goes online, and a guard checks it at every start of the Mac, after sleep and every minute, and cuts the VM off the network on any change. An Intel Mac has no Secure VM.
 
 ## What it needs
 
@@ -87,7 +87,7 @@ The admin prompt is not affected: it elevates Windows PowerShell, which Microsof
 
 ### Check the download
 
-Each release has a `SHA256SUMS` file with one line per file. Print the SHA-256 of your file and compare it with that file's line. The commands below use the installer, `CashPilot-Desktop-windows-amd64-setup.exe`. For the portable app, put `CashPilot-Desktop-windows-amd64.exe` in its place.
+The current release has a `SHA256SUMS` file with one line per download. Print the SHA-256 of your file and compare it with that file's line. The commands below use the installer, `CashPilot-Desktop-windows-amd64-setup.exe`. For the portable app, put `CashPilot-Desktop-windows-amd64.exe` in its place.
 
 On Windows, in PowerShell:
 
@@ -107,7 +107,7 @@ On Linux, with `SHA256SUMS` in the same folder, this checks every file you downl
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
-With the GitHub CLI, you can also check that the release workflow built the file. The command needs the GitHub CLI signed in to any GitHub account first: run `gh auth login`. For the installer:
+With the GitHub CLI, you can also check that the file has a build attestation from the CashPilot-Desktop repository. The command needs the GitHub CLI signed in to any GitHub account first: run `gh auth login`. For the installer:
 
 ```bash
 gh attestation verify CashPilot-Desktop-windows-amd64-setup.exe -R GeiserX/CashPilot-Desktop
