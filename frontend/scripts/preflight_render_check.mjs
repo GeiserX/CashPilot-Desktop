@@ -96,17 +96,32 @@ check("and it says so without inventing findings", !clean.includes("<li"), clean
 // The rest: ordering, tone, escaping, and the shapes Go can actually send.
 // ---------------------------------------------------------------------------
 const reassuring = report({ verdict: "looks_fine", summary: "Nothing stands out — should work normally here.", findings: [] });
-for (const [reason, service] of [
-  ["low grade", { ratingResult: { rated: true, grade: "D" } }],
-  ["thin evidence", { ratingResult: { rated: true, grade: "B", thinEvidence: true } }],
-  ["connection risk", { disclosure: { ispRisk: "Real on home connections" } }],
-  ["unknown disclosures", { disclosure: {} }],
-  ["unchecked image", { custom: true, docker: { image: "busyboxx:1.36" } }],
-]) {
-  const panel = renderPreflight(reassuring, null, "", service);
-  check(reason + " gets a qualified verdict", panel.includes("check these") && !/looks fine|Nothing stands out/.test(panel));
-  if (service.custom) check("image availability is explicitly unchecked", panel.includes("image can be pulled"));
+const ratingResult = { rated: true, grade: "A", summary: "A, 19 of 20", thinEvidence: false };
+const disclosure = { sells: "Bandwidth", thirdPartyTraffic: "Yes", dataCollected: "IP", ispRisk: "None", accountRules: "One per IP" };
+const panelFor = (overrides = {}) => renderPreflight(reassuring, null, "", { ratingResult, disclosure, ...overrides });
+for (const grade of ["A", "B", "C"]) {
+  const panel = panelFor({ ratingResult: { ...ratingResult, grade } });
+  check(grade + " with full evidence keeps the green local verdict", panel.includes("looks fine") && panel.includes("var(--success)") &&
+    panel.includes("No problems found on this computer.") && !/check these|should work normally|Rating/.test(panel));
 }
+check("connection prose alone does not change the local verdict",
+  panelFor({ disclosure: { ...disclosure, ispRisk: "Real on home connections" } }).includes("looks fine"));
+for (const [reason, rating] of [
+  ["unrated", { rated: false }], ["absent rating", null],
+  ["D", { rated: true, grade: "D" }], ["F", { rated: true, grade: "F" }],
+  ["thin evidence", { ...ratingResult, thinEvidence: true }],
+]) {
+  const panel = panelFor({ ratingResult: rating });
+  check(reason + " alone prompts review without claiming missing disclosures", panel.includes("check these") &&
+    panel.includes(rating?.rated ? rating.summary || rating.grade : "not rated") && panel.includes("Review the provider rating") &&
+    !/looks fine|Nothing stands out|A dash|Fleet/.test(panel));
+}
+for (const field of Object.keys(disclosure)) {
+  const panel = panelFor({ disclosure: { ...disclosure, [field]: "  " } });
+  check("missing " + field + " alone explains the dash", panel.includes("check these") && panel.includes("A dash") && !panel.includes("Fleet"));
+}
+const image = panelFor({ custom: true });
+check("custom image alone gets the pull warning", image.includes("check these") && image.includes("image can be pulled") && !image.includes("Rating"));
 check("the review never replaces a stronger verdict", renderPreflight(report(), null, "", { custom: true }).includes("will earn nothing here"));
 
 const twoFindings = renderPreflight(

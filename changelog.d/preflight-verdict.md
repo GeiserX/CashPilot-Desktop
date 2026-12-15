@@ -1,1 +1,1 @@
-- **Before you deploy** shows the provider rating and points out connection risks and missing information even when local checks pass. For custom services it tells you that image availability is unchecked until deployment.
+- **Before you deploy** limits a clean result to this computer. It flags unrated or low-rated providers, thin evidence, missing details and unchecked custom images.
