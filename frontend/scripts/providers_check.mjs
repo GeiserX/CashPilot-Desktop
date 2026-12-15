@@ -169,9 +169,15 @@ const row = (html, slug) => {
 }
 
 const explained = renderProvidersStep([svc("risk", { ratingResult: {
-  ...rating("D", 8), summary: "8 of 20", topCons: [{ text: "Avoid <hosting>." }],
+  ...rating("D", 8, 5), max: 20, thinEvidence: true, summary: "D, 8 of 20, thin evidence: 5 of 10 criteria unchecked",
+  topCons: [{ text: "Avoid <hosting>.", checkedOn: "2026-07-01" }],
 } })], []);
-check("the grade reason is readable without hover", explained.replace(/<[^>]*>/g, "").includes("Avoid &lt;hosting&gt;.") && explained.includes("8 of 20"));
+const visible = explained.replace(/<[^>]*>/g, "");
+check("the grade reason and check date are readable without hover", visible.includes("Avoid &lt;hosting&gt;.") && visible.includes("checked 2026-07-01"));
+check("the score and localized thin evidence appear once outside the tooltip", visible.includes("8/20") &&
+  visible.includes("Thin evidence: 5 criteria unchecked.") && visible.match(/thin evidence/gi)?.length === 1);
+const full = renderProvidersStep([svc("full", { ratingResult: { ...rating("A", 19), summary: "A, 19 of 20" } })], []).replace(/<[^>]*>/g, "");
+check("full evidence without a con has no warning or date", full.includes("19 of 20") && !/thin evidence|checked/i.test(full));
 
 console.log(`providers_check: ${checks - failures}/${checks} passed`);
 if (failures) process.exit(1);
