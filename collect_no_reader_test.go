@@ -22,8 +22,9 @@ func TestCollectServiceWithoutAReaderSavesNoErrorRow(t *testing.T) {
 		t.Fatalf("%s has a balance reader now; pick a service without one", slug)
 	}
 	_, err := app.CollectService(slug)
-	if err == nil || err.Error() != i18n.T("go.collectors.noReader") {
-		t.Fatalf("CollectService(%s) error = %v, want %q", slug, err, i18n.T("go.collectors.noReader"))
+	want := i18n.T("go.collectors.noReaderNoAccount", "name", "ProxyBase Markets")
+	if err == nil || err.Error() != want {
+		t.Fatalf("CollectService(%s) error = %v, want %q", slug, err, want)
 	}
 	for _, record := range app.store.ListLatestEarnings() {
 		if record.Platform == slug {
@@ -35,7 +36,7 @@ func TestCollectServiceWithoutAReaderSavesNoErrorRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, n := range state.Notifications {
-		if strings.Contains(n.Title, slug) || strings.Contains(n.Message, i18n.T("go.collectors.noReader")) {
+		if strings.Contains(n.Title, slug) || strings.Contains(n.Message, want) {
 			t.Errorf("an alert was left for it: %+v", n)
 		}
 	}

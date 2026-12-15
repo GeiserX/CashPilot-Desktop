@@ -611,6 +611,8 @@ export interface AppState {
   releaseNotice?: ReleaseNotice | null;
   // The services whose deploy form has a Test login button.
   credentialChecks?: string[] | null;
+  // The services whose balance the backend can read; null when it does not know (joined).
+  balanceReaders?: string[] | null;
 }
 
 // ReleaseNotice mirrors the Go ReleaseNotice (app_release_check.go).

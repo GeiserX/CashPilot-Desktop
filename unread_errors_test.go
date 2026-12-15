@@ -1,0 +1,110 @@
+package main
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/config"
+	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
+	"github.com/GeiserX/CashPilot-Desktop/internal/services"
+	"github.com/GeiserX/CashPilot-Desktop/internal/store"
+)
+
+func unreadApp(t *testing.T) *App {
+	t.Helper()
+	t.Setenv("CASHPILOT_DESKTOP_DATA_DIR", t.TempDir())
+	cfg, err := config.NewManager()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(cfg.DataDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	cat, err := catalog.LoadEmbedded(serviceFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := stubProvider{}
+	return &App{ctx: context.Background(), cfg: cfg, catalog: cat, store: st, runtime: provider, services: services.NewManager(provider, cat, st)}
+}
+
+// A database from before the fix holds the error a Collect on a service with no
+// balance reader saved: "Collector for proxybase-xyz is not ported yet". No retry and
+// no login clears it, yet the dashboard showed it as "No reading" with a "Fix
+// credentials" button, and the bell and the Alerts list counted it, for as long as the
+// row was the latest. Those rows are not shown any more. A balance read before stays,
+// and an error of a service that has a reader is a real one and stays too.
+func TestAnOldNoReaderErrorIsNotShownAndRealReadingsStay(t *testing.T) {
+	app := unreadApp(t)
+	save := func(r store.EarningsRecord) {
+		t.Helper()
+		if _, err := app.store.SaveEarnings(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// golem has no reader today; a balance it had stays, the error after it goes.
+	save(store.EarningsRecord{Platform: "golem", Balance: 4.2, Currency: "USD"})
+	save(store.EarningsRecord{Platform: "golem", Currency: "USD", Error: "Collector for golem is not ported yet"})
+	save(store.EarningsRecord{Platform: "proxybase-xyz", Currency: "USD", Error: "Collector for proxybase-xyz is not ported yet"})
+	save(store.EarningsRecord{Platform: "honeygain", Currency: "USD", Error: "Honeygain login failed"})
+
+	state, err := app.GetAppState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	byPlatform := map[string]store.EarningsRecord{}
+	for _, r := range state.Earnings {
+		byPlatform[r.Platform] = r
+	}
+	if _, ok := byPlatform["proxybase-xyz"]; ok {
+		t.Errorf("the old no-reader error is still on the dashboard: %+v", byPlatform["proxybase-xyz"])
+	}
+	if got, ok := byPlatform["golem"]; !ok || got.Error != "" || got.Balance != 4.2 {
+		t.Errorf("golem: want its last balance 4.2 kept, got %+v (shown %v)", got, ok)
+	}
+	if got := byPlatform["honeygain"]; got.Error == "" {
+		t.Errorf("a service with a reader keeps its real error, got %+v", got)
+	}
+	for _, n := range state.Notifications {
+		if strings.Contains(n.Message, "not ported") {
+			t.Errorf("the bell still counts an old no-reader error: %+v", n)
+		}
+	}
+}
+
+// Pressing Collect on a service with no reader says so, and where to look instead
+// fits the service: ProxyBase Markets sellers have no web account (its catalog entry
+// says so), so they are not sent to a website or app that does not exist.
+func TestCollectOnAServiceWithNoReaderSaysWhereToLookForThatProvider(t *testing.T) {
+	app := unreadApp(t)
+	app.collectors = fakeCollectorsNoReader{}
+	_, err := app.CollectService("proxybase-xyz")
+	if err == nil || err.Error() != i18n.T("go.collectors.noReaderNoAccount", "name", "ProxyBase Markets") {
+		t.Errorf("ProxyBase Markets: got %v", err)
+	}
+	if err != nil && strings.Contains(err.Error(), "website or app") {
+		t.Errorf("ProxyBase Markets has no seller web account; got %q", err)
+	}
+	_, err = app.CollectService("packetshare")
+	if err == nil || err.Error() != i18n.T("go.collectors.noReaderAccount", "name", "PacketShare") {
+		t.Errorf("PacketShare: got %v", err)
+	}
+	if got := app.store.ListLatestEarnings(); len(got) != 0 {
+		t.Errorf("nothing is saved for a service with no reader, got %+v", got)
+	}
+}
+
+// fakeCollectorsNoReader reads nothing.
+type fakeCollectorsNoReader struct{}
+
+func (fakeCollectorsNoReader) CollectSaved(context.Context, string, map[string]string) (store.EarningsRecord, error) {
+	panic("a service with no reader must not reach a collector")
+}
+func (fakeCollectorsNoReader) Supports(string) bool { return false }
+
+var _ = runtime.Status{}

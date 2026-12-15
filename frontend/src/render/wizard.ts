@@ -97,6 +97,7 @@ export function renderWizardServiceSetup(
   deployFeedback?: DeployFeedback,
   credentialChecks?: string[] | null,
   inUse?: InUse,
+  balanceReaders?: string[] | null,
 ): string {
   // A custom service runs its saved definition: no credentials, no Image box.
   if (service.custom) return renderCustomServiceCard(service, scaling, instances, deployFeedback);
@@ -143,6 +144,7 @@ export function renderWizardServiceSetup(
         : pool ? `<p class="tip">${ht("wizard.poolTip")}</p>`
         : service.manualOnly && !externalMiner ? `<p class="tip">${ht("wizard.manualTip")}</p>` : ""}
       ${credentialHint(service)}
+      ${noBalanceReaderNote(service, balanceReaders)}
       <div class="credential-grid">
         ${fields.map((item) => {
           // Guidance stays on screen under the input; only a short hint is a placeholder.
@@ -178,4 +180,13 @@ export function renderWizardServiceSetup(
       <div data-wallet-panel="${escapeHtml(service.slug)}"></div>
     </article>
   `;
+}
+
+// The balance of a service the backend has no reader for is never read, so the
+// dashboard will not show what it earns: said before the deploy, not after a Collect
+// that cannot work. No list (an older backend, or a joined Desktop, whose server
+// reads the balances) is unknown and says nothing.
+function noBalanceReaderNote(service: Service, readers?: string[] | null): string {
+  if (!readers || readers.includes(service.slug)) return "";
+  return `<p class="tip" data-no-balance-reader>${ht("wizard.noBalanceReader", { name: service.name })}</p>`;
 }

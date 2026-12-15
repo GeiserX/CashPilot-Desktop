@@ -87,7 +87,7 @@ function wizardFeedback(slug: string): DeployFeedback | undefined {
 }
 
 function wizardCard(service: Service): string {
-  return renderWizardServiceSetup(service, state?.collectorFields, state?.hostname, state?.summary?.breakdown, deploymentOf(service.slug)?.customImage, state?.scaling?.[service.slug], deploymentOf(service.slug)?.instances, state?.route, wizardRouteDrafts[service.slug], state?.config?.sessionConsent, Boolean(deploymentOf(service.slug)), state?.workerTargets, wizardWhereDrafts[service.slug], wizardFeedback(service.slug), state?.credentialChecks, useStateOf(state, service.slug));
+  return renderWizardServiceSetup(service, state?.collectorFields, state?.hostname, state?.summary?.breakdown, deploymentOf(service.slug)?.customImage, state?.scaling?.[service.slug], deploymentOf(service.slug)?.instances, state?.route, wizardRouteDrafts[service.slug], state?.config?.sessionConsent, Boolean(deploymentOf(service.slug)), state?.workerTargets, wizardWhereDrafts[service.slug], wizardFeedback(service.slug), state?.credentialChecks, useStateOf(state, service.slug), state?.balanceReaders);
 }
 
 /**

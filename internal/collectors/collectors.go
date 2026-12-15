@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -171,8 +172,20 @@ var collectorDispatch = map[string]collectorFunc{
 // uses it to skip deployed services that have no automated collector rather than
 // persisting a spurious "no balance reader" error row for them on every cycle.
 func (r *Registry) Supports(slug string) bool {
+	return HasReader(slug)
+}
+
+// HasReader reports whether slug has a balance reader (a native collector). Without
+// one, nothing this app does can read its balance: no retry and no login changes it.
+func HasReader(slug string) bool {
 	_, ok := collectorDispatch[slug]
 	return ok
+}
+
+// ReaderSlugs lists every service with a balance reader, so the deploy card can say
+// before a deploy that a service's balance will not be tracked.
+func ReaderSlugs() []string {
+	return slices.Sorted(maps.Keys(collectorDispatch))
 }
 
 func (r *Registry) Collect(ctx context.Context, slug string, credentials map[string]string) (store.EarningsRecord, error) {

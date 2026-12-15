@@ -547,6 +547,10 @@ type AppState struct {
 	// CredentialChecks lists the services whose deploy form has a Test login
 	// button (internal/collectors/check.go).
 	CredentialChecks []string `json:"credentialChecks"`
+	// BalanceReaders lists the services whose balance this app can read, so the
+	// deploy card can say before a deploy that one's will not be tracked. Nil while
+	// joined: the server reads the balances then, and its readers may differ.
+	BalanceReaders []string `json:"balanceReaders"`
 	// Scaling is, per slug, how many copies of the service this machine may run and
 	// why not more: the deploy form's Instances box.
 	Scaling map[string]services.ScalingLimit `json:"scaling"`
@@ -809,7 +813,7 @@ func (a *App) GetAppState() (AppState, error) {
 	// each helper re-run its own full-table scan (they were each queried up to 3x
 	// per GetAppState call before this).
 	deployments := a.store.ListDeployments()
-	earnings := a.store.ListLatestEarnings()
+	earnings := a.latestEarnings()
 	visible := a.catalog.ListVisible()
 	// Docker's status with the native runtime's part added (host_check.go), so the
 	// frontend can proceed, and say honestly what runs, on Docker OR native.
@@ -843,6 +847,7 @@ func (a *App) GetAppState() (AppState, error) {
 		Hostname:         runtime.DeviceHostname(),
 		CollectorFields:  collectors.AllFields(),
 		CredentialChecks: collectors.CheckSlugs(),
+		BalanceReaders:   a.balanceReaders(),
 		Scaling:          a.services.ScalingLimits(visible),
 		Copies:           a.services.Copies(),
 		AddedDevices:     a.addedDeviceIDs(),
@@ -1049,7 +1054,7 @@ func (a *App) GetEarningsSummary() (EarningsSummary, error) {
 	if err := a.ready(); err != nil {
 		return EarningsSummary{}, err
 	}
-	return a.computeEarningsSummary(a.store.ListLatestEarnings()), nil
+	return a.computeEarningsSummary(a.latestEarnings()), nil
 }
 
 // computeEarningsSummary converts the per-service CUMULATIVE daily balances into
@@ -2182,7 +2187,7 @@ func (a *App) CollectService(slug string) (store.EarningsRecord, error) {
 	// nothing is saved for Needs attention and the bell to count, and the button
 	// says what to do instead.
 	if !a.collectors.Supports(slug) {
-		return store.EarningsRecord{}, errors.New(i18n.T("go.collectors.noReader"))
+		return store.EarningsRecord{}, errors.New(a.noReaderMessage(slug))
 	}
 	creds, err := a.store.GetCredentials(slug)
 	if err != nil {
@@ -2197,6 +2202,52 @@ func (a *App) CollectService(slug string) (store.EarningsRecord, error) {
 	}
 	a.emitEvent("earnings:changed", record)
 	return record, nil
+}
+
+// noReaderMessage says that slug's balance cannot be read, and where to look instead.
+// A service whose catalog entry says it has no account (a client that mints its own
+// wallet, such as ProxyBase Markets) has no website to send anyone to.
+func (a *App) noReaderMessage(slug string) string {
+	name, account := slug, true
+	if a.catalog != nil {
+		if svc, ok := a.catalog.Get(slug); ok {
+			name = svc.Name
+			account = svc.Referral.Account == nil || *svc.Referral.Account
+		}
+	}
+	if !account {
+		return i18n.T("go.collectors.noReaderNoAccount", "name", name)
+	}
+	return i18n.T("go.collectors.noReaderAccount", "name", name)
+}
+
+// balanceReaders is AppState.BalanceReaders.
+func (a *App) balanceReaders() []string {
+	if a.joined() {
+		return nil
+	}
+	return collectors.ReaderSlugs()
+}
+
+// latestEarnings is each platform's latest reading, as every surface shows it (the
+// dashboard, Needs attention, the bell, the total, the metrics), less the errors of
+// services with no balance reader. Such an error can only say that nothing reads
+// this balance, which no retry and no login changes; Collect stopped saving it, and
+// rows saved before stay in the database. For those platforms the latest reading
+// without an error is shown, if there is one.
+func (a *App) latestEarnings() []store.EarningsRecord {
+	all := a.store.ListLatestEarnings()
+	out := all[:0:0]
+	for _, record := range all {
+		if record.Error != "" && !collectors.HasReader(record.Platform) {
+			if earlier, ok := a.store.LatestSuccessfulEarning(record.Platform); ok {
+				out = append(out, earlier)
+			}
+			continue
+		}
+		out = append(out, record)
+	}
+	return out
 }
 
 // startPostDeployCollect kicks collectOne for slug under a cancellable context
