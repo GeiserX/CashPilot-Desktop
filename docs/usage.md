@@ -113,3 +113,7 @@ proxy, so this computer earns on more than one IP. See
 [Proxied copies](proxies.md).
 
 ![Fleet](images/screenshots/05-fleet.png)
+
+## Security
+
+**Security** in the top bar holds the Secure VM: a separate virtual machine for earners that run only as desktop apps, fenced off your files and your home network. The page installs, verifies and removes it, and shows when its fence was last proven. It needs Windows 11 Pro, or a Mac with Apple silicon and macOS 26 or newer. [Secure VM on Windows](secure-vm.md) gives what it needs and every step.
