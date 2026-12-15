@@ -47,9 +47,15 @@ app's backups.
 machine from a `.cpbackup` file. It covers Mysterium, ProxyBase and Anyone, whose
 identity sits on a named Docker volume. Mysterium runs only behind the LAN fence
 ([LAN isolation](configuration.md#lan-isolation)). With isolation off, on Podman or
-with Windows containers, the restore puts its identity back but the node waits and
-never starts. Restore Mysterium only where its deploy is allowed. Choose the file, read what the restore
-would create, type the passphrase and confirm. The rules:
+with Windows containers, its deploy is refused, and so is the restore: it stops at
+the step that creates the container, before it writes any data. The error says
+Mysterium runs only behind the LAN fence. The restore then removes the volumes it
+made, so nothing is left behind. Restore Mysterium only where its deploy is allowed.
+With isolation on, a node whose data was restored waits until the fence holds (see
+**Checked before it starts** below).
+
+Choose the file, read what the restore would create, type the passphrase and
+confirm. The rules:
 
 - **It only creates.** This machine must not have the service in any state (no
   container, no copy, nothing set aside), and its identity volume must not exist.
