@@ -20,6 +20,7 @@
 import { credentialCheckControl } from "./credential_check.js";
 import type { CollectorField, RouteState, ScalingLimit, Service, ServiceEarning, SessionConsent, WorkerTarget } from "../wails";
 import { accountLink, type InUse, signupLink } from "./domain.js";
+import { hasBalanceReader } from "./actions.js";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht } from "./i18n.js";
 import { fieldGuidance, fieldMark, serviceFormFields } from "./fields.js";
@@ -171,7 +172,7 @@ export function renderWizardServiceSetup(
       ${externalMiner ? "" : `<div class="actions left">
         ${pool ? "" : `<button class="secondary" data-wizard-action="save" data-slug="${escapeHtml(service.slug)}">${ht("wizard.save")}</button>`}
         <button class="primary" data-wizard-action="deploy" data-slug="${escapeHtml(service.slug)}" ${service.manualOnly ? "disabled" : ""}>${ht("wizard.deploy")}</button>
-        <button class="secondary" data-wizard-action="collect" data-slug="${escapeHtml(service.slug)}">${pool ? ht("wizard.checkPool") : ht("wizard.collect")}</button>
+        ${hasBalanceReader(service.slug, balanceReaders) ? `<button class="secondary" data-wizard-action="collect" data-slug="${escapeHtml(service.slug)}">${pool ? ht("wizard.checkPool") : ht("wizard.collect")}</button>` : ""}
       </div>`}
       ${renderDeployPanel(service.slug, deployFeedback)}
       ${composeExportControl(service)}
@@ -186,7 +187,8 @@ export function renderWizardServiceSetup(
 // dashboard will not show what it earns: said before the deploy, not after a Collect
 // that cannot work. No list (an older backend, or a joined Desktop, whose server
 // reads the balances) is unknown and says nothing.
+// The same list hides the card's Collect, which the backend would refuse.
 function noBalanceReaderNote(service: Service, readers?: string[] | null): string {
-  if (!readers || readers.includes(service.slug)) return "";
+  if (hasBalanceReader(service.slug, readers)) return "";
   return `<p class="tip" data-no-balance-reader>${ht("wizard.noBalanceReader", { name: service.name })}</p>`;
 }

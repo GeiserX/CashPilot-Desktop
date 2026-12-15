@@ -6,6 +6,15 @@
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { t } from "./i18n.js";
 
+/**
+ * Whether the backend can read slug's balance, so a Collect for it can work.
+ * `readers` is AppState.balanceReaders. No list (an older backend, or a joined
+ * Desktop, whose server reads the balances) is unknown: Collect stays.
+ */
+export function hasBalanceReader(slug: string, readers?: string[] | null): boolean {
+  return !readers || readers.includes(slug);
+}
+
 const ICON = {
   collect: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/></svg>',
   logs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>',

@@ -193,6 +193,7 @@ export function renderDashboard(current: AppState) {
               copies,
               displayCurrency: disp,
               runtime: current.runtime,
+              balanceReaders: current.balanceReaders,
             })}
           </div>
         </section>

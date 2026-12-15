@@ -19,7 +19,7 @@ import { renderHealthBadge, renderProducerBadge } from "./health.js";
 import { customImageBadge } from "./image.js";
 import { copyRows, firstCopyLabel } from "./instances.js";
 import { renderMystNodes } from "./myst.js";
-import { rowButton } from "./actions.js";
+import { hasBalanceReader, rowButton } from "./actions.js";
 import { containerState } from "./attention.js";
 import { customBadge } from "./custom.js";
 import { outdatedBadge } from "./catalog.js";
@@ -43,6 +43,11 @@ export interface ServicesTableInput {
   displayCurrency: string;
   /** The shared Docker status: Start on a container waits for Docker. */
   runtime?: Pick<RuntimeInput, "available" | "reason">;
+  /**
+   * AppState.balanceReaders: a row whose balance the backend cannot read has no
+   * Collect, which the backend would refuse. No list keeps every Collect.
+   */
+  balanceReaders?: string[] | null;
 }
 
 /** Status as a square and a word, the web console's form. */
@@ -151,7 +156,7 @@ export function renderServicesTable(input: ServicesTableInput): string {
         <td class="c-pay">${payoutCell(itemBy.get(slug))}</td>
         <td class="c-act">
           <div class="action-btns">
-            ${custom ? "" : rowButton("collect", slug, t("services.action.collect"))}
+            ${custom || !hasBalanceReader(slug, input.balanceReaders) ? "" : rowButton("collect", slug, t("services.action.collect"))}
             ${rowButton("logs", slug, t("services.action.logs"))}
             ${running ? rowButton("stop", slug, t("services.action.stop")) : disabledAccount ? "" : rowButton("start", slug, t("services.action.start"), 1, deployment.runtime === "native" ? "" : blocked)}
             ${rowButton("remove", slug, t("services.action.remove"))}
@@ -173,7 +178,7 @@ export function renderServicesTable(input: ServicesTableInput): string {
         <td class="c-num"><span class="muted">&mdash;</span></td>
         <td class="c-num"><span class="muted">&mdash;</span></td>
         <td class="c-pay">${payoutCell(itemBy.get(slug))}</td>
-        <td class="c-act"><div class="action-btns">${rowButton("collect", slug, t("services.action.collect"))}</div></td>
+        <td class="c-act"><div class="action-btns">${hasBalanceReader(slug, input.balanceReaders) ? rowButton("collect", slug, t("services.action.collect")) : ""}</div></td>
       </tr>
     `);
   }

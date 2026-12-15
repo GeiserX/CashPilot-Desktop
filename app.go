@@ -2234,7 +2234,8 @@ func (a *App) balanceReaders() []string {
 // services with no balance reader. Such an error can only say that nothing reads
 // this balance, which no retry and no login changes; Collect stopped saving it, and
 // rows saved before stay in the database. For those platforms the latest reading
-// without an error is shown, if there is one.
+// without an error is shown, if there is one. An error older versions worded
+// differently for the same case reads as today's message (collectors.CurrentMessage).
 func (a *App) latestEarnings() []store.EarningsRecord {
 	all := a.store.ListLatestEarnings()
 	out := all[:0:0]
@@ -2244,6 +2245,9 @@ func (a *App) latestEarnings() []store.EarningsRecord {
 				out = append(out, earlier)
 			}
 			continue
+		}
+		if record.Error != "" {
+			record.Error = collectors.CurrentMessage(record.Platform, record.Error)
 		}
 		out = append(out, record)
 	}

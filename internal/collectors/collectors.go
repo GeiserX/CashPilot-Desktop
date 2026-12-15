@@ -188,6 +188,25 @@ func ReaderSlugs() []string {
 	return slices.Sorted(maps.Keys(collectorDispatch))
 }
 
+// legacyMissingKey is, per service, the build setting whose absence older versions
+// reported as "<setting> must be configured to collect <provider> earnings", in the
+// language the app ran in (go.collectors.keyMustBeConfigured, removed). Every
+// translation named the setting, so the name identifies the message.
+var legacyMissingKey = map[string]struct{ setting, provider string }{
+	"earnfm":   {"CASHPILOT_EARNFM_SUPABASE_ANON_KEY", "Earn.fm"},
+	"repocket": {"CASHPILOT_REPOCKET_FIREBASE_KEY", "Repocket"},
+}
+
+// CurrentMessage is the saved error of platform as it reads today. An old
+// missing-setting message names a variable the user cannot set; it reads as what
+// the collector says now for the same case. Any other error is returned unchanged.
+func CurrentMessage(platform, saved string) string {
+	if legacy, ok := legacyMissingKey[platform]; ok && strings.Contains(saved, legacy.setting) {
+		return i18n.T("go.collectors.readerUnavailable", "provider", legacy.provider)
+	}
+	return saved
+}
+
 func (r *Registry) Collect(ctx context.Context, slug string, credentials map[string]string) (store.EarningsRecord, error) {
 	record := r.collectRecord(ctx, slug, credentials)
 	saved, _, err := r.store.SaveEarningsIfCredentialsMatch(record, accountSelector(slug, credentials), nil)

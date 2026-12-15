@@ -26,6 +26,7 @@ import { runWorkerDeploy, whereChoice, workerDeployText } from "../render/where"
 import { renderWizardServiceSetup, wizardServiceMeta } from "../render/wizard";
 import type { AdminStep, AppState, CredentialCheckResult, Deployment, PreflightReport, RouteState, Service, WalletChoice, WorkerTarget } from "../wails";
 import { useStateOf } from "../render/domain";
+import { hasBalanceReader } from "../render/actions";
 
 export let wizardStep = 1;
 
@@ -674,8 +675,11 @@ async function runWizardAction(slug: string, action: string) {
     return;
   }
   if (action !== "save" && action !== "collect") return;
+  // The backend refuses a Collect for a service it has no balance reader for, and the
+  // card hides the button then. A card drawn before the list arrived still only saves.
+  const collect = action === "collect" && hasBalanceReader(slug, state?.balanceReaders);
   const { values, secretKeys, typedSecrets } = readWizardForm(slug);
-  const pool = action === "collect" ? state?.services?.find((service) => service.slug === slug && service.collector?.accrual === "pool") : undefined;
+  const pool = collect ? state?.services?.find((service) => service.slug === slug && service.collector?.accrual === "pool") : undefined;
   const card = pool ? output?.closest(".wizard-setup-card") : null;
   const facts = card?.querySelector<HTMLElement>("[data-payout-facts]");
   const controls = card?.querySelectorAll<HTMLInputElement | HTMLButtonElement>('[data-wizard-env], [data-wizard-action="collect"]');
@@ -691,7 +695,7 @@ async function runWizardAction(slug: string, action: string) {
       delete feedback.retrySecret;
       setWizardDeployFeedback(slug, feedback);
     }
-    if (action === "save") {
+    if (!collect) {
       if (output) output.textContent = t("main.wizard.credentialsSaved");
       // A save can put a service in use (an account saved for a node), so the
       // card's links follow the backend's new answer.

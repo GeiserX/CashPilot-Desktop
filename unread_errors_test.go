@@ -108,3 +108,67 @@ func (fakeCollectorsNoReader) CollectSaved(context.Context, string, map[string]s
 func (fakeCollectorsNoReader) Supports(string) bool { return false }
 
 var _ = runtime.Status{}
+
+// Older versions saved, for Earn.fm and Repocket, the message that a build setting was
+// missing: "CASHPILOT_EARNFM_SUPABASE_ANON_KEY must be configured to collect Earn.fm
+// earnings", in the language the app ran in. Those services do have a reader, so the
+// rows passed the no-reader filter and kept naming a variable the user cannot set, on
+// the dashboard and in the bell. They now read as today's explanation. A real error
+// from the provider stays as it was saved.
+func TestOldMissingKeyErrorsReadAsTodaysExplanation(t *testing.T) {
+	app := unreadApp(t)
+	save := func(r store.EarningsRecord) {
+		t.Helper()
+		if _, err := app.store.SaveEarnings(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(store.EarningsRecord{Platform: "earnfm", Currency: "USD", Error: "CASHPILOT_EARNFM_SUPABASE_ANON_KEY must be configured to collect Earn.fm earnings"})
+	// Saved while the app ran in Spanish.
+	save(store.EarningsRecord{Platform: "repocket", Currency: "USD", Error: "Hay que configurar CASHPILOT_REPOCKET_FIREBASE_KEY para recoger las ganancias de Repocket"})
+	save(store.EarningsRecord{Platform: "honeygain", Currency: "USD", Error: "Honeygain login failed"})
+
+	state, err := app.GetAppState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	byPlatform := map[string]store.EarningsRecord{}
+	for _, r := range state.Earnings {
+		byPlatform[r.Platform] = r
+	}
+	want := map[string]string{
+		"earnfm":   i18n.T("go.collectors.readerUnavailable", "provider", "Earn.fm"),
+		"repocket": i18n.T("go.collectors.readerUnavailable", "provider", "Repocket"),
+	}
+	for platform, msg := range want {
+		if got := byPlatform[platform].Error; got != msg {
+			t.Errorf("%s: want today's explanation %q, got %q", platform, msg, got)
+		}
+	}
+	if got := byPlatform["honeygain"].Error; got != "Honeygain login failed" {
+		t.Errorf("a real provider error must stay as saved, got %q", got)
+	}
+	for _, n := range state.Notifications {
+		if strings.Contains(n.Message, "CASHPILOT_") {
+			t.Errorf("the bell still names a build setting: %+v", n)
+		}
+	}
+}
+
+// Only each service's own old missing-key message is translated. A real Earn.fm
+// error stays as saved, and so does a Repocket key named on an Earn.fm row.
+func TestARealProviderErrorIsNotTranslated(t *testing.T) {
+	for _, saved := range []string{
+		"Earn.fm login failed: invalid email or password",
+		"CASHPILOT_REPOCKET_FIREBASE_KEY must be configured to collect Repocket earnings",
+	} {
+		app := unreadApp(t)
+		if _, err := app.store.SaveEarnings(store.EarningsRecord{Platform: "earnfm", Currency: "USD", Error: saved}); err != nil {
+			t.Fatal(err)
+		}
+		got := app.latestEarnings()
+		if len(got) != 1 || got[0].Error != saved {
+			t.Errorf("an Earn.fm row saved as %q changed: %+v", saved, got)
+		}
+	}
+}
