@@ -6,6 +6,11 @@
 // passed or failed, so the card must show that result once the button is done,
 // without a reload. A failed test used to leave the card as it was: the result
 // appeared only after the page was reloaded.
+//
+// A test can take a minute to fail. Its result redraws that proxy's card and nothing
+// else: what the owner typed meanwhile (the Add Worker form, the Run a copy choice)
+// and where the focus is stay as they are, and once the owner has left Fleet the
+// late failure draws nothing at all.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -27,16 +32,27 @@ function proxyScenario(scenario) {
     lastExitIp: "", lastCountry: "", lastCheckedAt: "", lastTest: null, copies: [],
   };
   const failure = "The tunnel did not reach the internet through the proxy within 45 s, so nothing was started behind it.";
+  const other = { ...structuredClone(proxy), id: 8, name: "198.51.100.4:1080", host: "198.51.100.4" };
   window.runtime = { EventsOnMultiple() { return () => {}; } };
   window.go = { main: { App: new Proxy({
     GetAppState: () => structuredClone(state),
     GetFleetState: () => ({ workers: 0, mobiles: 0, online: 0, services: 0, devices: [], uiUrl: "", localApiUrl: "",
       reach: {}, apiKey: "", apiListening: false, workerSnippet: "", mobileSnippet: "" }),
-    GetProxiesState: () => ({ proxies: [structuredClone(proxy)], candidates: [], tunnelImage: "", tunnelImageError: "" }),
+    GetProxiesState: () => ({ proxies: [structuredClone(proxy), structuredClone(other)], tunnelImage: "", tunnelImageError: "",
+      candidates: [{ slug: "honeygain", name: "Honeygain", refusal: "" }, { slug: "earnapp", name: "EarnApp", refusal: "" }] }),
     TestProxy() {
       if (scenario === "failed") {
         proxy.lastTest = { ok: false, at: "2026-12-15T19:05:13Z", error: failure };
         return Promise.reject(failure);
+      }
+      if (scenario === "late-typing" || scenario === "late-away") {
+        // Fails when the exercise says so, after the owner did something else.
+        return new Promise((_, reject) => {
+          window.failTest = () => {
+            proxy.lastTest = { ok: false, at: "2026-12-15T19:05:13Z", error: failure };
+            reject(failure);
+          };
+        });
       }
       proxy.lastTest = { ok: true, at: "2026-12-15T19:05:13Z", error: "" };
       proxy.lastExitIp = "203.0.113.20";
@@ -53,8 +69,12 @@ function proxyScenario(scenario) {
     throw Error("Waiting for " + label);
   }
 
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
+
   async function exercise() {
     await until(() => q('[data-view="fleet"]'), "Fleet navigation");
+    if (scenario === "late-typing") return lateTyping();
+    if (scenario === "late-away") return lateAway();
     q('[data-view="fleet"]').click();
     await until(() => q("[data-proxy-test]"), "the proxy's Test button");
     const before = q('[data-proxy="7"]').textContent.includes("Last test");
@@ -64,6 +84,45 @@ function proxyScenario(scenario) {
     const card = q('[data-proxy="7"]')?.textContent || "";
     return [before, card.includes(scenario === "failed" ? `Last test failed 2026-12-15T19:05:13Z: ${failure}` : "Last test passed 2026-12-15T19:05:13Z."),
       !!q("[data-proxy-test]") && !q("[data-proxy-test]").disabled];
+  }
+
+  // [the card shows the failure, the typed name is kept, the focus is still in it,
+  //  the Run a copy choices are kept, the rest of the page was not redrawn]
+  async function lateTyping() {
+    q('[data-view="fleet"]').click();
+    await until(() => q("[data-proxy-test]") && q("#fleet-name") && q("[data-proxy-run-proxy]"), "the Fleet page");
+    q('[data-proxy-test="7"]').click();
+    const name = q("#fleet-name");
+    name.focus();
+    name.value = "box-3";
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+    q("[data-proxy-run-service]").value = "earnapp";
+    q("[data-proxy-run-proxy]").value = "8";
+    q(".stats-grid").dataset.untouched = "1";
+    window.failTest();
+    await until(() => (q('[data-proxy="7"]')?.textContent || "").includes("Last test failed"), "the card to show the failure", 300).catch(() => {});
+    await settle();
+    return [
+      (q('[data-proxy="7"]')?.textContent || "").includes(`Last test failed 2026-12-15T19:05:13Z: ${failure}`),
+      q("#fleet-name")?.value === "box-3",
+      document.activeElement === q("#fleet-name"),
+      q("[data-proxy-run-service]")?.value === "earnapp" && q("[data-proxy-run-proxy]")?.value === "8",
+      q(".stats-grid")?.dataset.untouched === "1" && !!q('[data-proxy-test="7"]') && !q('[data-proxy-test="7"]').disabled,
+    ];
+  }
+
+  // [the owner is on another page, it was not redrawn, no proxy card appeared on it]
+  async function lateAway() {
+    q('[data-view="fleet"]').click();
+    await until(() => q("[data-proxy-test]"), "the proxy's Test button");
+    q('[data-proxy-test="7"]').click();
+    q('[data-view="dashboard"]').click();
+    await until(() => !q("[data-proxy-test]") && q("main"), "the dashboard");
+    await settle();
+    q("main").dataset.untouched = "1";
+    window.failTest();
+    await settle();
+    return [!q("#fleet-name"), q("main")?.dataset.untouched === "1", !q('[data-proxy="7"]')];
   }
 
   exercise().then(
@@ -80,6 +139,8 @@ const bundle = readFileSync(join(dist, asset), "utf8");
 const expected = {
   passed: [false, true, true],
   failed: [false, true, true],
+  "late-typing": [true, true, true, true, true],
+  "late-away": [true, true, true],
 };
 let failed = false;
 for (const [scenario, wanted] of Object.entries(expected)) {

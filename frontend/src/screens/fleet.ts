@@ -14,7 +14,8 @@ import { escapeHtml } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { renderThisLine, thisLineHolder } from "../render/ipquality";
 import { minerRows, minersToDraw, minerTick, renderMiners, tickGate, watchesMiners } from "../render/miners";
-import { fleetRedrawIsCurrent, keepsLiveProxyEditor, openProxyPasting, proxyListAddDone, proxyListAddInput, proxyListAddStarted, proxyListCheckDone, proxyListEdited, type ProxyListInput, proxyListFileRefusal, proxyListValuesFrom, type ProxyPasting, proxyPastingForRedraw, proxyValuesFrom, renderProxiesSection } from "../render/proxies";
+import { fleetRedrawIsCurrent, keepsLiveProxyEditor, openProxyPasting, proxyListAddDone, proxyListAddInput, proxyListAddStarted, proxyListCheckDone, proxyListEdited, type ProxyListInput, proxyListFileRefusal, proxyListValuesFrom, type ProxyPasting, proxyPastingForRedraw, proxyValuesFrom, renderProxiesSection, renderProxyCard } from "../render/proxies";
+import { dockerBlocked } from "../render/runtime_state";
 import { copyCommandQuestion, workerCopiesSection } from "../render/workercopies";
 import type { AppState, FleetState, MinerSnapshot, ProxiesState, ProxyView } from "../wails";
 
@@ -311,11 +312,12 @@ function wirePaste() {
   });
 }
 
-// The Proxies section's buttons. Every action re-renders the Fleet page, which reads
+// The Proxies section's buttons, in scope: the whole page, or one card drawn again
+// (refreshProxyCard). Every action that works re-renders the Fleet page, which reads
 // the proxies again, so what is shown is always what the backend now holds.
-function wireProxies() {
+function wireProxies(scope: ParentNode = document) {
   const on = (selector: string, handler: (button: HTMLButtonElement) => Promise<void> | void) => {
-    document.querySelectorAll<HTMLButtonElement>(selector).forEach((button) => {
+    scope.querySelectorAll<HTMLButtonElement>(selector).forEach((button) => {
       button.addEventListener("click", () => void runProxyAction(button, handler));
     });
   };
@@ -323,7 +325,7 @@ function wireProxies() {
   on("[data-proxy-new]", () => { proxyEditing = "new"; });
   on("[data-proxy-edit]", (b) => { proxyEditing = proxyById(Number(b.dataset.proxyEdit)); });
   on("[data-proxy-cancel]", () => { proxyEditing = null; });
-  wirePaste();
+  if (scope === document) wirePaste();
   on("[data-proxy-list-open]", () => { pasteRevision += 1; proxyPasting = openProxyPasting(); });
   on("[data-proxy-list-cancel]", () => { pasteRevision += 1; proxyPasting = null; });
   // Check adds nothing; the redraw shows its table under the live form. A result for
@@ -422,9 +424,34 @@ async function runProxyAction(button: HTMLButtonElement, handler: (button: HTMLB
     button.disabled = false;
     // A failed action can still change what the backend holds: a failed Test
     // records its result on the proxy, and that result belongs on the card now,
-    // not after a reload.
-    render();
+    // not after a reload. Only that card is drawn again.
+    const card = button.closest<HTMLElement>("[data-proxy]");
+    if (card) await refreshProxyCard(Number(card.dataset.proxy));
   }
+}
+
+// refreshProxyCard reads the proxies again and draws one proxy's card from them, in
+// place. A test can take a minute to fail; meanwhile the owner may type in the Add
+// Worker form, pick a Run a copy choice or leave Fleet. Nothing but this card is
+// drawn, so all of that stays, and nothing at all is drawn once Fleet is closed.
+async function refreshProxyCard(id: number) {
+  let read: ProxiesState;
+  try {
+    read = await GetProxiesState();
+  } catch {
+    return; // the toast said why the action failed; the card stays as it was
+  }
+  const fresh = read.proxies?.find((proxy) => proxy.id === id);
+  const card = document.querySelector<HTMLElement>(`.proxies-panel [data-proxy="${id}"]`);
+  if (activeView !== "fleet" || !state || !proxiesState || !fresh || !card) return;
+  proxiesState = { ...proxiesState, proxies: proxiesState.proxies.map((proxy) => proxy.id === id ? fresh : proxy) };
+  const holder = document.createElement("div");
+  holder.innerHTML = renderProxyCard(fresh, dockerBlocked(state.runtime));
+  const drawn = holder.querySelector<HTMLElement>("[data-proxy]");
+  if (!drawn) return;
+  card.replaceWith(drawn);
+  wireShellNav(drawn);
+  wireProxies(drawn);
 }
 
 async function addFleetDevice() {
