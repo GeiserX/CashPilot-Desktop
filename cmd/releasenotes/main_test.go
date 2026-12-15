@@ -150,17 +150,31 @@ func TestOnlyThePortableExe(t *testing.T) {
 }
 
 // The verify command is pasted into a shell, where a literal <file> is a
-// redirection, and gh refuses it until the CLI is signed in.
+// redirection, and gh refuses it until the CLI is signed in. When both Windows
+// files ship, each gets its own command: a portable-app user who pasted the
+// installer's command would check a file they do not have.
 func TestTheVerifyCommandRunsAsPasted(t *testing.T) {
-	for _, assets := range [][]string{
-		{"CashPilot-Desktop-windows-amd64-setup.exe", "CashPilot-Desktop-windows-amd64.exe", "SHA256SUMS"},
-		{"CashPilot-Desktop-windows-amd64.exe", "SHA256SUMS"},
+	const installer, portable = "CashPilot-Desktop-windows-amd64-setup.exe", "CashPilot-Desktop-windows-amd64.exe"
+	for _, c := range []struct {
+		assets, verify []string
+	}{
+		{[]string{installer, portable, "SHA256SUMS"}, []string{installer, portable}},
+		{[]string{installer, "SHA256SUMS"}, []string{installer}},
+		{[]string{portable, "SHA256SUMS"}, []string{portable}},
 	} {
-		download := section(t, render(v160, assets), "## Download", "## What changed for you")
+		download := section(t, render(v160, c.assets), "## Download", "## What changed for you")
 		if strings.Contains(download, "<file>") {
 			t.Errorf("the verify command has a placeholder:\n%s", download)
 		}
-		for _, want := range []string{"gh attestation verify " + assets[0] + " -R", "gh auth login", "secure-vm.md#the-windows-download-is-not-code-signed"} {
+		for _, file := range c.verify {
+			if want := "`gh attestation verify " + file + " -R GeiserX/CashPilot-Desktop`"; !strings.Contains(download, want) {
+				t.Errorf("no verify command for %s:\n%s", file, download)
+			}
+		}
+		if got := strings.Count(download, "gh attestation verify "); got != len(c.verify) {
+			t.Errorf("want %d verify commands, got %d:\n%s", len(c.verify), got, download)
+		}
+		for _, want := range []string{"gh auth login", "secure-vm.md#the-windows-download-is-not-code-signed"} {
 			if !strings.Contains(download, want) {
 				t.Errorf("the verify line lacks %q:\n%s", want, download)
 			}
