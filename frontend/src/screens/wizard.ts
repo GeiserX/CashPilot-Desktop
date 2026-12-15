@@ -539,7 +539,7 @@ async function hydrateWizardPreflight(service: Service) {
     const worker = whereChoice(select?.value);
     const gap = localDockerGap(service, state.runtime);
     if (deploy) deploy.disabled = service.manualOnly || (worker === null && !!gap);
-    slot.innerHTML = renderPreflight(report, worker, gap);
+    slot.innerHTML = renderPreflight(report, worker, gap, service);
     slot.querySelector('[data-view="runtime"]')?.addEventListener("click", () => {
       ({ step: wizardStep, drafts: wizardRouteDrafts } = wizardAfterNav("runtime", wizardStep));
       wizardWhereDrafts = {};

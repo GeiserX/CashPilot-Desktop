@@ -95,6 +95,20 @@ check("and it says so without inventing findings", !clean.includes("<li"), clean
 // ---------------------------------------------------------------------------
 // The rest: ordering, tone, escaping, and the shapes Go can actually send.
 // ---------------------------------------------------------------------------
+const reassuring = report({ verdict: "looks_fine", summary: "Nothing stands out — should work normally here.", findings: [] });
+for (const [reason, service] of [
+  ["low grade", { ratingResult: { rated: true, grade: "D" } }],
+  ["thin evidence", { ratingResult: { rated: true, grade: "B", thinEvidence: true } }],
+  ["connection risk", { disclosure: { ispRisk: "Real on home connections" } }],
+  ["unknown disclosures", { disclosure: {} }],
+  ["unchecked image", { custom: true, docker: { image: "busyboxx:1.36" } }],
+]) {
+  const panel = renderPreflight(reassuring, null, "", service);
+  check(reason + " gets a qualified verdict", panel.includes("check these") && !/looks fine|Nothing stands out/.test(panel));
+  if (service.custom) check("image availability is explicitly unchecked", panel.includes("image can be pulled"));
+}
+check("the review never replaces a stronger verdict", renderPreflight(report(), null, "", { custom: true }).includes("will earn nothing here"));
+
 const twoFindings = renderPreflight(
   report({
     verdict: "will_earn_nothing",

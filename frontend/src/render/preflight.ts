@@ -113,10 +113,21 @@ export function minerFee(service: Service | undefined): string {
  * `report` is null while the check is still running, or when it failed — both
  * render nothing rather than an empty panel that implies an answer.
  */
-export function renderPreflight(report: PreflightReport | null | undefined, workerId: number | null = null, dockerGap = ""): string {
-  const summary = dockerGap || report?.summary;
+export function renderPreflight(report: PreflightReport | null | undefined, workerId: number | null = null, dockerGap = "", service?: Service): string {
+  let summary = dockerGap || report?.summary;
   if (workerId !== null || !summary) return "";
-  const verdict = tone(dockerGap ? "will_earn_nothing" : report?.verdict ?? "");
+  // The local checks do not assess the provider, the line or image availability.
+  // Risk is catalog prose, so never infer safety from its wording or a missing field.
+  let level = dockerGap ? "will_earn_nothing" : report?.verdict ?? "";
+  if (level === "looks_fine" && service && !report?.blocking) {
+    level = "check_these";
+    const rating = service.ratingResult;
+    const grade = rating?.rated ? rating.summary || rating.grade : t("rating.notRated");
+    summary = service.custom
+      ? t("preflight.uncheckedImage")
+      : `${t("rating.title")} · ${grade}. ${t("preflight.review")}`;
+  }
+  const verdict = tone(level);
   const findings = report?.findings || [];
   const notChecked = report?.notChecked || [];
 
