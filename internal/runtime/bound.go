@@ -29,6 +29,7 @@ func (b Bound) Remove(ctx context.Context, h slughold.HeldSlug, slug string, opt
 	if err := slughold.Verify(h, slug); err != nil {
 		return err
 	}
+	defer b.p.recountFence(b.cli)
 	return b.p.removeWith(ctx, b.cli, slug, opts)
 }
 

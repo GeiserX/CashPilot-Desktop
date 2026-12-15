@@ -800,6 +800,7 @@ func (p *DockerProvider) Stop(ctx context.Context, h slughold.HeldSlug, slug str
 		return err
 	}
 	defer cli.Close()
+	defer p.recountFence(cli)
 	name := containerName(slug)
 	timeout := stopTimeoutForContainer(ctx, cli, name, stopTimeoutSeconds)
 	got, inspectErr := cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
@@ -845,6 +846,7 @@ func (p *DockerProvider) Start(ctx context.Context, h slughold.HeldSlug, slug st
 		return err
 	}
 	defer cli.Close()
+	defer p.recountFence(cli)
 	name := containerName(slug)
 	return p.startGuarded(ctx, cli, name, func() error {
 		_, err := cli.ContainerStart(ctx, name, client.ContainerStartOptions{})
@@ -1012,7 +1014,19 @@ func (p *DockerProvider) Remove(ctx context.Context, h slughold.HeldSlug, slug s
 		return err
 	}
 	defer cli.Close()
+	defer p.recountFence(cli)
 	return p.removeWith(ctx, cli, slug, opts)
+}
+
+// recountFence recounts the earners behind and outside the fence after a change
+// to which earners run: a removal, a stop or a start, as a deploy does. The
+// dashboard's fence line reads the cached status, so without it a removed or
+// stopped earner stayed counted until the next FenceRecheck. Its bound starts
+// when the change ends.
+func (p *DockerProvider) recountFence(cli fenceAPI) {
+	ctx, cancel := detachedCleanup(heldChangeBound)
+	defer cancel()
+	p.fence.refreshOutside(ctx, cli)
 }
 
 // removeWith is Remove on cli.

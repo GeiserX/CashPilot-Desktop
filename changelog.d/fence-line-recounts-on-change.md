@@ -1,0 +1,1 @@
+- The dashboard's LAN fence line ("In place: N running earners behind it") now recounts when a service is removed, stopped or started, instead of keeping the old count for up to five minutes, so it no longer counts an earner that was just removed.
