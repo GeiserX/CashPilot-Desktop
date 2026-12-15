@@ -955,6 +955,9 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
 .fleet-snippets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; margin: 12px 0; }
 .snippet-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .fleet-form { display: grid; grid-template-columns: 1fr 130px 1fr 1fr auto; gap: 8px; align-items: center; margin-top: 8px; }
+/* Run a copy: service, proxy, button. The proxy needs the room of its whole name,
+   since proxies often differ only in the last digit of the address. */
+.proxy-run-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
 .fleet-list { display: grid; gap: 0; margin-top: 4px; }
 .fleet-device {
   display: grid; gap: 6px;

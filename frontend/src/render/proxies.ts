@@ -445,7 +445,7 @@ export function renderProxiesSection(state: ProxiesState, editing: ProxyView | "
   const proxyOptions = proxies.map((p) => `<option value="${p.id}" ${p.cap.cappedAt ? "disabled" : ""}>${p.cap.cappedAt ? ht("proxies.proxyCapped", { name: p.name }) : escapeHtml(p.name)}</option>`).join("");
   const runForm = proxies.length && candidates.some((c) => !c.refusal)
     ? `
-      <div class="fleet-form" data-proxy-run>
+      <div class="fleet-form proxy-run-form" data-proxy-run>
         <select data-proxy-run-service>${options}</select>
         <select data-proxy-run-proxy>${proxyOptions}</select>
         <button class="primary compact-btn" data-proxy-run-deploy${deployStatus?.kind === "busy" || blocked ? " disabled" : ""}>${ht("proxies.runCopy")}</button>
