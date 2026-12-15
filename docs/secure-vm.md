@@ -82,11 +82,39 @@ CashPilotClub Desktop for Windows is not code-signed yet.
     - Keep it on, and run CashPilotClub on another computer until the Windows build is code-signed.
 
     Microsoft's [Smart App Control FAQ](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions) explains turning it off and on again.
-- **Check the download.** Each release has a `SHA256SUMS` file with one line per file. Print the SHA-256 of your file and compare it with that file's line. The commands below use the installer, `CashPilot-Desktop-windows-amd64-setup.exe`. For the portable app, put `CashPilot-Desktop-windows-amd64.exe` in its place:
-    - Windows, in PowerShell: `Get-FileHash .\CashPilot-Desktop-windows-amd64-setup.exe`
-    - macOS: `shasum -a 256 CashPilot-Desktop-windows-amd64-setup.exe`
-    - Linux: `sha256sum -c SHA256SUMS --ignore-missing`, with `SHA256SUMS` in the same folder, checks every file you downloaded and prints `OK` for each.
-
-    With the GitHub CLI, `gh attestation verify CashPilot-Desktop-windows-amd64-setup.exe -R GeiserX/CashPilot-Desktop` checks that the release workflow built the installer, and `gh attestation verify CashPilot-Desktop-windows-amd64.exe -R GeiserX/CashPilot-Desktop` the portable app. The command needs the GitHub CLI signed in to any GitHub account first: run `gh auth login`.
 
 The admin prompt is not affected: it elevates Windows PowerShell, which Microsoft signs.
+
+### Check the download
+
+Each release has a `SHA256SUMS` file with one line per file. Print the SHA-256 of your file and compare it with that file's line. The commands below use the installer, `CashPilot-Desktop-windows-amd64-setup.exe`. For the portable app, put `CashPilot-Desktop-windows-amd64.exe` in its place.
+
+On Windows, in PowerShell:
+
+```powershell
+Get-FileHash .\CashPilot-Desktop-windows-amd64-setup.exe
+```
+
+On macOS:
+
+```bash
+shasum -a 256 CashPilot-Desktop-windows-amd64-setup.exe
+```
+
+On Linux, with `SHA256SUMS` in the same folder, this checks every file you downloaded and prints `OK` for each:
+
+```bash
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+With the GitHub CLI, you can also check that the release workflow built the file. The command needs the GitHub CLI signed in to any GitHub account first: run `gh auth login`. For the installer:
+
+```bash
+gh attestation verify CashPilot-Desktop-windows-amd64-setup.exe -R GeiserX/CashPilot-Desktop
+```
+
+For the portable app:
+
+```bash
+gh attestation verify CashPilot-Desktop-windows-amd64.exe -R GeiserX/CashPilot-Desktop
+```
