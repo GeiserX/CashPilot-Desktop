@@ -169,7 +169,7 @@ var collectorDispatch = map[string]collectorFunc{
 
 // Supports reports whether slug has a native collector wired up. The scheduler
 // uses it to skip deployed services that have no automated collector rather than
-// persisting a spurious "not ported yet" error row for them on every cycle.
+// persisting a spurious "no balance reader" error row for them on every cycle.
 func (r *Registry) Supports(slug string) bool {
 	_, ok := collectorDispatch[slug]
 	return ok
@@ -205,7 +205,7 @@ func (r *Registry) collectRecord(ctx context.Context, slug string, credentials m
 	if fn, ok := collectorDispatch[slug]; ok {
 		result, err = fn(r, ctx, credentials)
 	} else {
-		err = errors.New(i18n.T("go.collectors.notPorted", "slug", slug))
+		err = errors.New(i18n.T("go.collectors.noReader"))
 	}
 	if err != nil {
 		result = Result{Platform: slug, Balance: 0, Currency: "USD", Error: err.Error()}
@@ -454,7 +454,7 @@ func (r *Registry) collectEarnFM(ctx context.Context, credentials map[string]str
 	}
 	anonKey := os.Getenv("CASHPILOT_EARNFM_SUPABASE_ANON_KEY")
 	if anonKey == "" {
-		return Result{}, errors.New(i18n.T("go.collectors.keyMustBeConfigured", "var", "CASHPILOT_EARNFM_SUPABASE_ANON_KEY", "provider", "Earn.fm"))
+		return Result{}, errors.New(i18n.T("go.collectors.readerUnavailable", "provider", "Earn.fm"))
 	}
 	authReq := map[string]string{"email": email, "password": password}
 	headers := map[string]string{"apikey": anonKey}
@@ -832,7 +832,7 @@ func (r *Registry) collectRepocket(ctx context.Context, credentials map[string]s
 	}
 	firebaseKey := os.Getenv("CASHPILOT_REPOCKET_FIREBASE_KEY")
 	if firebaseKey == "" {
-		return Result{}, errors.New(i18n.T("go.collectors.keyMustBeConfigured", "var", "CASHPILOT_REPOCKET_FIREBASE_KEY", "provider", "Repocket"))
+		return Result{}, errors.New(i18n.T("go.collectors.readerUnavailable", "provider", "Repocket"))
 	}
 	var login struct {
 		IDToken string `json:"idToken"`

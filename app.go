@@ -1943,7 +1943,7 @@ func (a *App) deployVia(ctx context.Context, deploy func(context.Context, string
 	// Collect this service's balance right away so the dashboard shows a figure
 	// shortly after deploy instead of waiting for the next scheduled tick. Only
 	// services with a native collector are worth kicking; the rest would merely
-	// persist a "not ported yet" error row.
+	// persist a "no balance reader" error row.
 	if a.collectors != nil && a.collectors.Supports(slug) {
 		a.startPostDeployCollect(slug)
 	}
@@ -2177,6 +2177,12 @@ func (a *App) CollectService(slug string) (store.EarningsRecord, error) {
 	a.refreshConfig()
 	if a.joined() {
 		return store.EarningsRecord{}, errJoinedNoCollect
+	}
+	// No balance reader for this service: no retry and no login changes that, so
+	// nothing is saved for Needs attention and the bell to count, and the button
+	// says what to do instead.
+	if !a.collectors.Supports(slug) {
+		return store.EarningsRecord{}, errors.New(i18n.T("go.collectors.noReader"))
 	}
 	creds, err := a.store.GetCredentials(slug)
 	if err != nil {
