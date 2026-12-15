@@ -420,6 +420,10 @@ async function runProxyAction(button: HTMLButtonElement, handler: (button: HTMLB
   } catch (error) {
     showErrorToast({scope: "proxies", error: String(error)});
     button.disabled = false;
+    // A failed action can still change what the backend holds: a failed Test
+    // records its result on the proxy, and that result belongs on the card now,
+    // not after a reload.
+    render();
   }
 }
 

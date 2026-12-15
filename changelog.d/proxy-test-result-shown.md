@@ -1,0 +1,1 @@
+- Proxies: after Test, the proxy's card shows the result straight away, including a failed test and why it failed. Before, a failed test showed up only after the page was reloaded.
