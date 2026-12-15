@@ -14,6 +14,10 @@ or ProxyRack device id must not run twice. Use **Stop apps stack** in
 money4band's menu, or run `docker compose down` in its folder. If you set up extra proxy
 instances, stop each of them too.
 
+The device ids come over with your config, so the same rule holds across machines.
+If money4band runs on another computer with the same config, stop it there too, or
+leave EarnApp and ProxyRack unticked in this import.
+
 ## Which file to use
 
 Use `config/user-config.json` in your money4band folder. money4band writes it
