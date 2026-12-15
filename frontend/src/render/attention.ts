@@ -177,9 +177,10 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
       what: nameOf(record.platform),
       why: ht("attention.couldNotRead", { error: record.error }),
       // A timeout or a provider outage clears on a retry; a rejected login needs
-      // the credentials. The message cannot always tell which, so offer both.
+      // the credentials. A shape error means the provider's page or sign-in flow
+      // changed or blocked automatic sign-in, so changing credentials will not help.
       actions: `<button class="btn btn-ghost btn-sm" data-row-action="collect" data-slug="${escapeHtml(record.platform)}">${ht("attention.retry")}</button>${
-        known(record.platform)
+        known(record.platform) && record.errorKind !== "shape"
           ? `\n        <button class="btn btn-ghost btn-sm" data-open-service="${escapeHtml(record.platform)}">${ht("attention.fixCredentials")}</button>`
           : ""
       }`,

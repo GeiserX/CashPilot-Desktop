@@ -3,6 +3,7 @@ package collectors
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"math"
 	"net/http"
@@ -237,6 +238,7 @@ func (r *Registry) CheckCredentials(ctx context.Context, slug string, creds map[
 // transport covers a reply whose body was cut off as well as one that never
 // came.
 func classifyCheck(err error, requests, status int, transport bool) string {
+	var classified collectorError
 	switch {
 	case err == nil:
 		return CheckOK
@@ -244,6 +246,8 @@ func classifyCheck(err error, requests, status int, transport bool) string {
 		return CheckMissing
 	case transport:
 		return CheckUnreachable
+	case errors.As(err, &classified) && classified.kind == "shape":
+		return CheckUnexpected
 	case status == http.StatusTooManyRequests:
 		return CheckProviderBusy
 	case status >= 500:

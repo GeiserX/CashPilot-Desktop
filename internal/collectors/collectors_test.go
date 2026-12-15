@@ -476,17 +476,11 @@ func TestCollectVast(t *testing.T) {
 // would otherwise silently stop earning data from being collected.
 func TestCatalogCollectorParity(t *testing.T) {
 	// Active api/scrape/auto catalog slugs that do NOT yet have a native collector.
-	// Each is a deliberate, known gap. Remove a slug the moment its collector lands:
-	// the checks below fail if an allowlisted slug is actually supported or is no
-	// longer an active automatable service, so this list cannot silently rot.
-	// vast-ai is intentionally absent — this slice ports it.
-	knownUnported := map[string]bool{
-		"dawn":      true,
-		"golem":     true,
-		"helium":    true,
-		"nosana":    true,
-		"proxylite": true,
-	}
+	// Each is a deliberate, known gap. Remove a slug the moment its collector lands
+	// or the catalog stops claiming automatic collection: the checks below fail if
+	// an allowlisted slug is actually supported or is no longer an active
+	// automatable service, so this list cannot silently rot.
+	knownUnported := map[string]bool{}
 
 	cat, err := catalog.LoadEmbedded(os.DirFS("../.."))
 	if err != nil {
