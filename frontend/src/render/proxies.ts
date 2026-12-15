@@ -13,7 +13,7 @@
 
 import type { IPScore, ProxiesState, ProxyCopyView, ProxyImportLine, ProxyImportResult, ProxyView } from "../wails";
 import { deployNotice, type DeployStatus } from "./deploy_consent.js";
-import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
+import { escapeHtml, localStamp } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, raw, t } from "./i18n.js";
 import { ipBadge } from "./ipquality.js";
 import { ackText } from "./route.js";
@@ -105,8 +105,8 @@ export function renderProxyCard(p: ProxyView, blocked = ""): string {
     .join("");
   const test = p.lastTest
     ? p.lastTest.ok
-      ? `<p class="muted compact-copy">${ht("proxies.testPassed", { at: p.lastTest.at ?? "" })}</p>`
-      : `<p class="tip">${ht("proxies.testFailed", { at: p.lastTest.at ?? "", error: p.lastTest.error ?? "" })}</p>`
+      ? `<p class="muted compact-copy">${ht("proxies.testPassed", { at: localStamp(p.lastTest.at ?? "") })}</p>`
+      : `<p class="tip">${ht("proxies.testFailed", { at: localStamp(p.lastTest.at ?? ""), error: p.lastTest.error ?? "" })}</p>`
     : "";
   const capped = p.cap.cappedAt ? `<p class="tip">${p.cap.capReason ? ht("proxies.stoppedReason", { reason: p.cap.capReason }) : ht("proxies.stoppedCap")}</p>` : "";
   return `

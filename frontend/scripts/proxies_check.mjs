@@ -25,6 +25,8 @@
 //
 //   node scripts/proxies_check.mjs      # against ./.harness-build
 
+// DI-11 needs a zone that is not UTC, so a time left in UTC shows.
+process.env.TZ = "Europe/Madrid";
 import { chosenAcks } from "../.harness-build/render/route.js";
 import { capText, fleetRedrawIsCurrent, formatGB, keepsLiveProxyEditor, PROXIES_DOCS_URL, proxyValuesFrom, renderProxiesSection, renderProxyCard, renderProxyEditor } from "../.harness-build/render/proxies.js";
 
@@ -189,6 +191,20 @@ for (const status of [{ kind: "busy", text: "Deploying through Gate..." }, { kin
   check("RULE 13: a tripped copy says its watchdog stopped it", tripped.includes("The watchdog of its tunnel stopped it") && tripped.includes("It stays stopped until you start it."), tripped);
   check("RULE 13: a tripped copy offers Start", tripped.includes('data-proxy-copy-start="3"'), tripped);
   check("RULE 13: a copy that is not tripped says nothing of a watchdog", !plain.includes("watchdog"));
+}
+
+// DI-11: a proxy test's time showed as the raw UTC stamp "…T18:07:23Z" while
+// the Logs panel shows local time. It now uses the same local clock, with the
+// day because the test may be from another day.
+{
+  const failedCard = renderProxyCard({ ...proxy, lastTest: { ok: false, at: "2025-12-15T18:07:23Z", error: "The tunnel did not reach the proxy" } });
+  check("DI-11: a failed test's time is local (Madrid 19:07:23), not the UTC stamp",
+    failedCard.includes("Last test failed 2025-12-15 19:07:23: The tunnel did not reach the proxy") && !failedCard.includes("T18:07:23Z"),
+    failedCard.match(/Last test[^<]*/)?.[0]);
+  const passedCard = renderProxyCard({ ...proxy, lastTest: { ok: true, at: "2025-12-15T18:07:23Z", error: "" } });
+  check("DI-11: a passed test's time is local too",
+    passedCard.includes("Last test passed 2025-12-15 19:07:23.") && !passedCard.includes("T18:07:23Z"),
+    passedCard.match(/Last test[^<]*/)?.[0]);
 }
 
 if (failures) {
