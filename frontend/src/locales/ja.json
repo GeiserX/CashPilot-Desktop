@@ -2089,7 +2089,7 @@
   "main.deploy.deploying": "{name} をデプロイ中...",
   "main.deploy.deployingToWorker": "{name} を {worker} にデプロイ中...",
   "main.deploy.deployed": "デプロイしました。",
-  "main.deploy.attached": "デプロイが完了しました。保存されていたデータを含むボリューム {volume} をマウントしました。",
+  "main.deploy.attached": "デプロイが完了しました。ボリューム {volume} をマウントしました（保存されているデータがあれば、それも含みます）。",
   "main.deploy.nothingDeployed": "何もデプロイされませんでした。",
   "main.deploy.setupClosed": "セットアップが閉じられました。何もデプロイされませんでした。",
   "main.deploy.redeployHere": "このコンピューターで {name} を再デプロイしますか? 既存のノードは置き換えられます。保存済みのデータは保持されます。",

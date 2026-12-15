@@ -2089,7 +2089,7 @@
   "main.deploy.deploying": "Déploiement de {name}...",
   "main.deploy.deployingToWorker": "Déploiement de {name} sur {worker}...",
   "main.deploy.deployed": "Déployé.",
-  "main.deploy.attached": "Déploiement terminé. Le volume {volume} a été monté avec les données qui y avaient été conservées.",
+  "main.deploy.attached": "Déploiement terminé. Le volume {volume} a été monté, avec les éventuelles données qui y sont conservées.",
   "main.deploy.nothingDeployed": "Rien n'a été déployé.",
   "main.deploy.setupClosed": "La configuration a été fermée. Rien n'a été déployé.",
   "main.deploy.redeployHere": "Redéployer {name} sur cet ordinateur ? Le nœud existant sera remplacé. Ses données enregistrées sont conservées.",
