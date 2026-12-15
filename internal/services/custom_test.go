@@ -289,6 +289,11 @@ func TestCustomServiceScaling(t *testing.T) {
 	if m.ScalingLimit(with).Max != 1 || m.ScalingLimit(without).Max != MaxInstances {
 		t.Fatalf("scaling: with data %d, without %d", m.ScalingLimit(with).Max, m.ScalingLimit(without).Max)
 	}
+	// Its only mount is its own named volume, never a host directory, so the reason
+	// must not say otherwise beside the card's "no host folders".
+	if reason := m.ScalingLimit(with).Reason; strings.Contains(reason, "host") || !strings.Contains(reason, "named volume") {
+		t.Fatalf("scaling reason %q, want the named volume and no host directory", reason)
+	}
 }
 
 // THE RULE: a memory limit past 16g is refused however many digits it has. Before

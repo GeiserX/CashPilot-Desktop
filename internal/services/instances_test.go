@@ -169,7 +169,7 @@ func TestScalingLimit(t *testing.T) {
 		"scalable":     {MaxInstances, ""},
 		"undocumented": {MaxInstances, ""},
 		"one-per-ip":   {1, "One Per IP allows one device per IP address"},
-		"volume":       {1, "Volume keeps data in a host directory"},
+		"volume":       {1, "Volume keeps data in a named volume, which two copies would share"},
 		"port":         {1, "Port publishes a port on the host"},
 	} {
 		svc, _ := m.catalog.Get(slug)
@@ -177,6 +177,18 @@ func TestScalingLimit(t *testing.T) {
 		if got.Max != want.max || !strings.HasPrefix(got.Reason, want.reason) || (want.reason == "") != (got.Reason == "") {
 			t.Errorf("ScalingLimit(%s) = %+v, want max %d with reason %q", slug, got, want.max, want.reason)
 		}
+	}
+
+	// A host folder is shared by every copy, as a named volume without
+	// volume_per_copy is; the reason names which of the two it is.
+	folder := catalog.Service{Name: "Folder", Slug: "folder", Docker: catalog.DockerConfig{Image: "example/folder:1.0", Volumes: []string{"/srv/folder:/data"}}}
+	if got := m.ScalingLimit(folder); got.Max != 1 || got.Reason != "Folder keeps data in a host directory, which two copies would share." {
+		t.Errorf("ScalingLimit(folder) = %+v, want one copy because of the host directory", got)
+	}
+	mixed := folder
+	mixed.Docker.Volumes = []string{"folder-data:/state", "/srv/folder:/data"}
+	if got := m.ScalingLimit(mixed); !strings.Contains(got.Reason, "host directory") {
+		t.Errorf("ScalingLimit(volume and folder) = %+v, want the host directory named", got)
 	}
 
 	native := NewManager(newCopyFake(), newNativeTestCatalog(t), newTestStore(t))
@@ -264,7 +276,7 @@ func TestDeployWithRefusesACountItCannotRun(t *testing.T) {
 		n          int
 	}{
 		{"one-per-ip", "allows one device per IP", 2},
-		{"volume", "keeps data in a host directory", 2},
+		{"volume", "keeps data in a named volume", 2},
 		{"port", "publishes a port on the host", 2},
 		{"scalable", "between 1 and 10", MaxInstances + 1},
 		{"scalable", "between 1 and 10", 0},
