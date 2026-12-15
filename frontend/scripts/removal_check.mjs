@@ -12,6 +12,7 @@
 //   node scripts/removal_check.mjs      # against ./.harness-build
 
 import { deletableVolumes, deleteDataConfirmText, planHasCritical, removalChoice, removeConfirmText } from "../.harness-build/render/removal.js";
+import { t } from "../.harness-build/render/i18n.js";
 
 let failures = 0;
 let checks = 0;
@@ -53,6 +54,19 @@ check(
   !/delete[^.]*volume/i.test(firstQuestion),
   firstQuestion,
 );
+
+// Kept data can be deleted later two ways: docker volume rm, or deploying the service
+// again and removing it with its data. The question must not call either the only one,
+// and it names the volumes, so the command it gives can be run as written.
+check("the remove question does not claim one way is the only way", !/only way/i.test(firstQuestion), firstQuestion);
+check(
+  "the remove question gives docker volume rm with every volume it keeps",
+  removeConfirmText("Mysterium", plan({volumes: [keystore, scratch]})).includes("docker volume rm mysterium-data scratch-data"),
+  removeConfirmText("Mysterium", plan({volumes: [keystore, scratch]})),
+);
+check("the remove question still offers removing it with its data later", /with its data/i.test(firstQuestion), firstQuestion);
+const keptBanner = t("main.service.removedKeptData", {slug: "custom-tau-box"});
+check("the banner after keeping the data names docker volume rm too", keptBanner.includes("docker volume rm"), keptBanner);
 
 // A service with nothing stored gets the short version rather than a promise about
 // data it does not have.

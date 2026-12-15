@@ -50,7 +50,9 @@ export function removeConfirmText(serviceName: string, plan: RemovalPlan): strin
   }
   lines.push(t("removal.remove.dataStays"));
   if (volumes.length > 0) {
-    lines.push("", t("removal.remove.askedNext"));
+    // Kept data goes later by docker volume rm, or by setting the service up again and
+    // removing it with its data; the volume names make the command one to copy.
+    lines.push("", t("removal.remove.askedNext", { volumes: volumes.map((volume) => volume.source).join(" ") }));
   }
   if (binds.length > 0) {
     lines.push("", t("removal.remove.folders"));

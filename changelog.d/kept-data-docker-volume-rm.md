@@ -1,0 +1,1 @@
+- Fix: the remove dialog no longer says that setting a service up again is the only way to delete the data it kept. It now gives the docker volume rm command with the volume names too, and so does the message after a removal that kept the data, as the docs say.
