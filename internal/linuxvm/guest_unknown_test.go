@@ -144,8 +144,8 @@ func TestProducerStatusFixturesEngine(t *testing.T) {
 		if st.Fence != securevm.FenceUnproven {
 			t.Fatalf("fence = %q, want %q", st.Fence, securevm.FenceUnproven)
 		}
-		if st.Reason == i18n.T("go.linuxvm.guestStopped") {
-			t.Fatalf("guest=unknown collapsed to guestStopped")
+		if want := i18n.T("go.linuxvm.guestUnknown"); st.Reason != want {
+			t.Fatalf("reason = %q, want %q", st.Reason, want)
 		}
 		for _, c := range st.NetChecks {
 			if c.State != securevm.Unknown {

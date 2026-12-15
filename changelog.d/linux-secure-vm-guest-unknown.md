@@ -1,0 +1,1 @@
+- Linux Secure VM: Desktop now runs the CashPilot script with the honest stop, undo and start fixes. When the script cannot tell whether the VM is running, the network row says so as unknown, instead of refusing the whole status.

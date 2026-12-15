@@ -242,7 +242,12 @@ func mapStatus(r Readings) securevm.Status {
 	case base:
 		st.Fence = securevm.FenceUnproven
 		st.Reason = i18n.T("go.linuxvm.checking")
-		if !r.ListingOK {
+		switch {
+		case s.Guest == GuestUnknown:
+			// The worker is not asked while the guest cannot be confirmed,
+			// so the listing is never read: say why.
+			st.Reason = i18n.T("go.linuxvm.guestUnknown")
+		case !r.ListingOK:
 			st.Reason = i18n.T("go.linuxvm.listingUnread")
 		}
 	case s.Tap == TapDown:

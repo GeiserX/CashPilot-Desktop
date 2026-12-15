@@ -75,8 +75,8 @@ const (
 	// ServerUnit is the guest unit; with no DesktopDir it is a server-mode
 	// install, which Desktop leaves alone.
 	ServerUnit = "/etc/systemd/system/cashpilot-vm.service"
-	// InstallLock is held (flock, fd 6) by an install or a remove for as
-	// long as it runs. It is root 0600, so Desktop reads /proc/locks.
+	// InstallLock is held (flock) by an install or a remove for as long as
+	// it runs, and shared by a Start. It is root 0600, so Desktop reads /proc/locks.
 	InstallLock = "/run/cashpilot-vm.install.lock"
 	KVMDevice   = "/dev/kvm"
 	SystemdDir  = "/run/systemd/system"
