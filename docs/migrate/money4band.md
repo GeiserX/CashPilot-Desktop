@@ -136,8 +136,7 @@ so check first:
 docker volume inspect mysterium-data
 ```
 
-It must answer `no such volume`. If it prints a volume, CashPilotClub already made
-`mysterium-data`: stop here and read step 2 of
+It must answer `no such volume`. If it prints a volume, `mysterium-data` already exists: stop here and read step 2 of
 [Restore a backup from the command line](../backup.md#restore-a-backup-from-the-command-line)
 first. If the volume is absent, run these in money4band's folder (add `sudo` to
 `tar` if it cannot read a file):
