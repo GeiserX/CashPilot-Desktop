@@ -25,9 +25,9 @@ var _ health.CopyRestarter = (*services.Manager)(nil)
 // (internal/services/manager.go). Three failed Deploy clicks while the container
 // runtime was off would have put a red "it keeps stopping unexpectedly" badge on a
 // service that is up and earning, for the rest of the day. What is wired in is the
-// runtime's own word: its "restarting" state, and its restart count with the start of
-// the current run, which say a container it keeps starting again is looping even in
-// the second it is "running".
+// runtime's own word: its "restarting" state, and the restarts the restart watch saw
+// with the start of the current run (restart_watch.go), which say a container it keeps
+// starting again is looping even in the second it is "running".
 func (a *App) producerStates(deployments []store.Deployment) map[string]health.Report {
 	// a.services is nil in the scheduler tests, and a.catalog before startup finishes;
 	// health.Collect treats either as "could not look" rather than dereferencing it.
@@ -49,9 +49,10 @@ func (a *App) producerStates(deployments []store.Deployment) map[string]health.R
 			Slug:           dep.Slug,
 			ContainerState: dep.Status,
 			Runtime:        dep.Runtime,
+			ContainerID:    dep.ContainerID,
 		}
 		if a.services != nil {
-			d.Restarts, d.StartedAt = a.services.RuntimeRestarts(dep.Slug)
+			d.Run = a.services.RunFacts(dep.Slug)
 		}
 		deployed = append(deployed, d)
 	}

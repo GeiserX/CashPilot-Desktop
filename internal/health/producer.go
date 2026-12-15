@@ -17,12 +17,13 @@
 //     (docker.health_signals). Service-specific knowledge lives in the catalog, never
 //     here, and for the catalogued services with no earnings collector this is the
 //     only signal there is.
-//   - Restart loops — a container the runtime itself reports as "restarting" spends
-//     most of its life starting up rather than working. This is the runtime's own
-//     observation, not a tally kept here: Desktop records an event for a user action
-//     that failed, never for a container that exited on its own, so counting those
-//     events would accuse a healthy service of looping because the user clicked
-//     Deploy three times while the container runtime was off.
+//   - Restart loops — a container the runtime itself reports as "restarting", or one
+//     the restart watch saw started again by the runtime at least twice in ten
+//     minutes and up for less than two minutes now (Looping), spends most of its life
+//     starting up rather than working. These are the runtime's own observations, not
+//     the '%_error' events: most of those are a user action that failed, and counting
+//     them would accuse a healthy service of looping because the user clicked Deploy
+//     three times while the container runtime was off.
 //
 // What is NOT here matters just as much. There is no "producing" verdict: nothing
 // Desktop can see from a container proves money moved, and a green "earning" badge
@@ -121,12 +122,13 @@ type Input struct {
 	// Refusal is the explanation of the account_disabled signal the last finished
 	// run printed, or "" when none did (see MatchRefusal).
 	Refusal string
-	// Looping says the runtime keeps starting the container again: it is
-	// "restarting" now, or it was restarted and its current run is too young to count
-	// as a recovery (crashLoopWindow). LastError is the last error line its last
-	// finished run printed, or "".
-	Looping   bool
-	LastError string
+	// Looping says the runtime keeps starting the container again (see Looping).
+	// LastExit is what kind of error its last finished run printed as it gave up,
+	// or "" when it printed none we could read. Only the kind is kept: the line
+	// itself is the third-party program's and can hold a token, a password or a
+	// wallet's recovery phrase, so it never leaves classifyExit.
+	Looping  bool
+	LastExit ExitCause
 }
 
 // Hit is one declared signal that was found in the logs.
@@ -266,8 +268,8 @@ func Assess(in Input) Report {
 	// The same for one it keeps starting again that happens to be up for its second.
 	if in.ContainerState == containerRestarting || in.Looping {
 		add(StateFailing, i18n.T("go.health.restarting"))
-		if in.LastError != "" {
-			add(StateFailing, i18n.T("go.health.lastError", "line", in.LastError))
+		if in.LastExit != "" {
+			add(StateFailing, i18n.T("go.health.exit."+string(in.LastExit)))
 		}
 	}
 
@@ -300,28 +302,52 @@ func report(slug string, state State, reason string) Report {
 	return Report{Slug: slug, State: state, Reasons: []string{reason}}
 }
 
+// ExitCause is the kind of error a run printed as it gave up. Each one has a written
+// explanation, go.health.exit.<cause>; the run's own words are never shown.
+type ExitCause string
+
+const (
+	// ExitLogin: the provider refused the sign-in (a wrong email or password).
+	ExitLogin ExitCause = "login"
+	// ExitRateLimited: the provider refuses sign-ins for now, after too many.
+	ExitRateLimited ExitCause = "rateLimited"
+	// ExitNetwork: it could not reach the provider's servers.
+	ExitNetwork ExitCause = "network"
+	// ExitOther: an error none of the above describes.
+	ExitOther ExitCause = "other"
+)
+
 // errorLine finds a line a program prints when it gives up: a word such as panic,
 // fatal or error, followed by a colon or a space so that a file name (errors.go) or a
 // method (.Error(...)) in a stack trace does not count.
 var errorLine = regexp.MustCompile(`(?i)(^|[^a-z])(panic|fatal|error|err|failed|failure|invalid|denied|refused|unauthori[sz]ed|forbidden)([:\s]|$)`)
 
-// maxErrorLineRunes caps the error line shown in a one-line tooltip.
-const maxErrorLineRunes = 240
+// exitCauses are tried in order on a run's last error line. A rate limit comes first:
+// its message also speaks of sign-ins ("too many recent sign-in attempts").
+var exitCauses = []struct {
+	cause   ExitCause
+	pattern *regexp.Regexp
+}{
+	{ExitRateLimited, regexp.MustCompile(`(?i)(^|[^0-9])429([^0-9]|$)|too many (requests|attempts|recent|login|sign)|rate.?limit`)},
+	{ExitLogin, regexp.MustCompile(`(?i)(invalid|wrong|incorrect|bad) (user|username|e-?mail|password|credentials?|login)|(authentication|auth|login|sign-?in) (failed|refused|rejected)|unauthori[sz]ed|(^|[^0-9])401([^0-9]|$)|invalid_grant`)},
+	{ExitNetwork, regexp.MustCompile(`(?i)no such host|connection refused|network is unreachable|i/o timeout|dial tcp|tls handshake|timed out`)},
+}
 
-// lastErrorLine returns the last error line of a run's log, or "". Indented lines are
-// stack frames and are skipped.
-func lastErrorLine(logs string) string {
+// classifyExit returns the kind of the last error line of a run's log, or "" when it
+// printed none. Indented lines are stack frames and are skipped.
+func classifyExit(logs string) ExitCause {
 	lines := strings.Split(logs, "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
 		line := strings.TrimRight(lines[i], "\r ")
 		if line == "" || line[0] == ' ' || line[0] == '\t' || !errorLine.MatchString(line) {
 			continue
 		}
-		line = strings.TrimSpace(line)
-		if r := []rune(line); len(r) > maxErrorLineRunes {
-			line = string(r[:maxErrorLineRunes]) + "…"
+		for _, c := range exitCauses {
+			if c.pattern.MatchString(line) {
+				return c.cause
+			}
 		}
-		return line
+		return ExitOther
 	}
 	return ""
 }

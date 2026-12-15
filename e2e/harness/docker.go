@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Mount is one named volume attached to a container: the volume's name on the
@@ -92,6 +93,13 @@ type Container struct {
 	// restarted it, and its image health check's status ("" for none).
 	RestartCount int
 	Health       string
+	// Created is when it was made, as the list reports it: zero (the epoch) unless
+	// a test sets it, which every sweep that ages containers relies on. StartedAt and
+	// FinishedAt are when its current run began and its last one ended, as inspect
+	// reports them; zero for never (Docker's "0001-01-01T00:00:00Z").
+	Created    time.Time
+	StartedAt  time.Time
+	FinishedAt time.Time
 }
 
 // DeviceRequest is one HostConfig device request (an NVIDIA GPU).
@@ -1008,6 +1016,7 @@ func (d *Docker) list(w http.ResponseWriter, r *http.Request) {
 			"ImageID":         c.ImageID,
 			"State":           c.State,
 			"Status":          c.State,
+			"Created":         unixOrZero(c.Created),
 			"Labels":          c.Labels,
 			"HostConfig":      map[string]any{"NetworkMode": c.NetworkMode},
 			"NetworkSettings": map[string]any{"Networks": c.networks()},
@@ -1111,7 +1120,8 @@ func (d *Docker) inspect(w http.ResponseWriter, id string) {
 	for _, m := range c.Mounts {
 		mounts = append(mounts, map[string]any{"Type": "volume", "Name": m.Source, "Destination": m.Target, "RW": true})
 	}
-	state := map[string]any{"Status": c.State, "Running": c.State == "running", "Restarting": c.State == "restarting", "Error": c.StateError, "ExitCode": c.ExitCode}
+	state := map[string]any{"Status": c.State, "Running": c.State == "running", "Restarting": c.State == "restarting", "Error": c.StateError, "ExitCode": c.ExitCode,
+		"StartedAt": dockerTime(c.StartedAt), "FinishedAt": dockerTime(c.FinishedAt)}
 	if c.Health != "" {
 		state["Health"] = map[string]any{"Status": c.Health}
 	}
@@ -1180,6 +1190,44 @@ func (d *Docker) SetExited(name string, code int) {
 	if c := d.find(name); c != nil {
 		c.State, c.ExitCode = "exited", code
 	}
+}
+
+// ExitOnItsOwn ends a running container's run with code, and starts it again as
+// Docker's restart policy does: its restart count goes up and, until RunAgain, it is
+// "restarting" with that exit code.
+func (d *Docker) ExitOnItsOwn(name string, code int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c := d.find(name); c != nil {
+		c.State, c.ExitCode, c.FinishedAt = "restarting", code, time.Now()
+		c.RestartCount++
+	}
+}
+
+// RunAgain begins a restarting container's next run. Docker sets the exit code back
+// to 0 when a run begins.
+func (d *Docker) RunAgain(name string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c := d.find(name); c != nil {
+		c.State, c.ExitCode, c.StartedAt = "running", 0, time.Now()
+	}
+}
+
+// unixOrZero is t as the list's Created, 0 for the zero time.
+func unixOrZero(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
+}
+
+// dockerTime is t as Docker's API writes it, its zero time for never.
+func dockerTime(t time.Time) string {
+	if t.IsZero() {
+		return "0001-01-01T00:00:00Z"
+	}
+	return t.UTC().Format(time.RFC3339Nano)
 }
 
 // SetLabel sets (or, with value "", removes) one label of a container, the way a

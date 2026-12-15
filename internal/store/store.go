@@ -1511,6 +1511,9 @@ func (s *Store) migrate() error {
 	if _, err = s.execWrite(routesDDL); err != nil {
 		return err
 	}
+	if _, err = s.execWrite(restartCheckpointsDDL); err != nil {
+		return err
+	}
 	if _, err = s.execWrite(pendingDeviceLinksDDL); err != nil {
 		return err
 	}

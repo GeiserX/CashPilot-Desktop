@@ -164,6 +164,8 @@ type App struct {
 	walletReveals  *fleetRateLimiter
 	// usageStop stops the usage sampler (usage_sampler.go) and waits for it.
 	usageStop func()
+	// restartWatchStop stops the restart watch (restart_watch.go) and waits for it.
+	restartWatchStop func()
 	// stalls is the stall alerts by container name (stall_alerts.go), guarded by stallMu.
 	stallMu sync.Mutex
 	stalls  map[string]StallAlert
@@ -375,6 +377,8 @@ func (a *App) startCore(ctx context.Context) error {
 	a.startScheduler(ctx)
 	// CPU, memory and traffic per container for the usage graphs.
 	a.startUsageSampler(ctx)
+	// Restarts the runtime makes on its own, so a crash loop reaches the dashboard.
+	a.startRestartWatch(ctx)
 	// Proxied copies: traffic per proxy, the cap, and earners whose tunnel came back.
 	a.startProxyTicker(ctx)
 	// Device registrations the provider asked to retry later.
@@ -474,6 +478,7 @@ func (a *App) Shutdown(_ context.Context) {
 	a.stopScheduler()
 	a.stopPostDeploy()
 	a.stopUsageSampler()
+	a.stopRestartWatch()
 	a.stopProxyTicker()
 	a.stopDeviceLinkRetry()
 	a.stopActivitySampler()
