@@ -35,7 +35,8 @@ class Element {
     this.innerHTML = content;
   }
   get isConnected() { return true; }
-  appendChild() {}
+  appended = [];
+  appendChild(child) { this.appended.push(child); }
   addEventListener(event, fn) { this.listeners.set(event, fn); }
   click() {
     assert.equal(this.disabled, false, "cannot click a disabled button");
@@ -216,6 +217,56 @@ async function checkCase(name, run) {
     process.exitCode = 1;
   }
 }
+
+// Read the actual toast HTML appended outside the page that refresh replaces.
+function notices() {
+  return document.body.appended.flatMap(stack => stack.appended.map(toast => toast.innerHTML)).join(" ");
+}
+
+await checkCase("manual refresh feedback", async () => {
+  let fail = false;
+  const { root } = await openApp("manual-refresh", ready, true, async () => answered, {
+    GetUsage: async () => null,
+    RefreshDeployments: async () => {
+      if (fail) throw Error("refresh offline");
+      return [];
+    },
+  });
+  assert.equal(notices(), "");
+  root.querySelector("#refresh").click();
+  await setImmediate();
+  assert.match(notices(), /Dashboard refreshed/);
+  fail = true;
+  root.querySelector("#refresh").click();
+  await setImmediate();
+  assert.match(notices(), /refresh offline/);
+  assert.equal(notices().match(/Dashboard refreshed/g).length, 1);
+});
+
+await checkCase("accounting guide feedback", async () => {
+  const { root } = await openApp("basis", ready, true, async () => answered, { GetUsage: async () => null });
+  const guide = root.querySelectorAll("[data-url]").find(button => button.dataset.url.includes("choose-an-accounting-basis"));
+  guide.click();
+  assert.match(notices(), /count.*twice/i);
+});
+
+await checkCase("custom delete feedback", async () => {
+  const view = { slug: "custom-box", name: "Box", image: "box:1", env: [] };
+  let deleted = false;
+  const { root } = await openApp("delete", ready, true, async () => answered, {
+    GetUsage: async () => null,
+    ListCustomServices: async () => deleted ? [] : [view],
+    DeleteCustomService: async () => { deleted = true; },
+  });
+  globalThis.confirm = () => true;
+  root.querySelector('[data-view="catalog"]').click();
+  await setImmediate();
+  root.querySelector("[data-custom-delete]").click();
+  await setImmediate();
+  assert.ok(deleted);
+  assert.match(notices(), /Box deleted/);
+  assert.equal(root.querySelector("[data-custom-delete]"), null);
+});
 
 for (const nativeAvailable of [false, true]) {
   const name = `Docker stops before first run opens Dashboard (native apps: ${nativeAvailable})`;

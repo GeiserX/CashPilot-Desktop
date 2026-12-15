@@ -179,6 +179,7 @@ async function deleteCustomService(slug: string) {
   if (!confirm(question)) return;
   try {
     await DeleteCustomService(slug);
+    showInfoToast({ scope: "custom service", message: t("main.custom.deleted", { name: view.name }) });
     customViews = await ListCustomServices();
     await loadAppState();
     render();

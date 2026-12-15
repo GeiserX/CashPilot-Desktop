@@ -12,6 +12,7 @@ import { credentialCheckTone, credentialEdits, renderCredentialCheck } from "../
 import { wireWalletCopy } from "../app/wallet_copy";
 import { kindLabel, wizardCategoryChoices, wizardCategoryCopy } from "../render/catalog";
 import { cancelledText, type DeployAnswer, deployErrorText, type DeployFeedback, type DeployStatus, renderDeployFeedback, runCheckedDeploy } from "../render/deploy_consent";
+import { localDeployText } from "../render/custom";
 import { composeSelectionExport, deviceLinkText, deviceLinkValues, payoutLedger, renderPayoutFacts } from "../render/details";
 import { serviceFormFields } from "../render/fields";
 import { escapeHtml, formatBalance } from "../render/format";
@@ -888,7 +889,8 @@ async function deployFromCard(
     instancesInput.value = String(deployment.instances || 1);
     instancesInput.dataset.initial = String(deployment.instances || 1);
   }
-  return { kind: "ok", text: t("main.deploy.deployed"), followUp };
+  const service = state?.services?.find((item) => item.slug === slug);
+  return { kind: "ok", text: localDeployText(service), followUp };
 }
 
 // After a deploy: read the state again and redraw the card's links from it.

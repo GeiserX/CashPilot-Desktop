@@ -212,7 +212,14 @@ export function renderDashboard(current: AppState) {
   wireShellNav();
   maybeResetScroll();
 
-  document.querySelector("#refresh")?.addEventListener("click", refreshState);
+  document.querySelector("#refresh")?.addEventListener("click", async () => {
+    try {
+      await refreshState(true);
+      showInfoToast(t("main.dashboard.refreshed"));
+    } catch (error) {
+      showErrorToast(String(error));
+    }
+  });
   document.querySelector("#open-wizard-empty")?.addEventListener("click", openWizard);
   document.querySelectorAll<HTMLButtonElement>("[data-chart-days]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -234,7 +241,7 @@ export function renderDashboard(current: AppState) {
   });
   document.querySelector<HTMLInputElement>("[data-server-commands-switch]")?.addEventListener("change", (event) => {
     const on = (event.target as HTMLInputElement).checked;
-    void SetServerCommands(on).then(refreshState, (error) => setOutput(t("main.serverCommands.switchFailed", {error: String(error)})));
+    void SetServerCommands(on).then(() => refreshState(), (error) => setOutput(t("main.serverCommands.switchFailed", {error: String(error)})));
   });
   wireServerCommandsFirewall(document, {
     allow: AllowServerCommandsThroughFirewall,
@@ -289,6 +296,9 @@ function syncIncomeExportDOM() {
 }
 
 function wireIncomeExport() {
+  document.querySelector("[data-income-basis]")?.addEventListener("click", () => {
+    showInfoToast(t("incomeExport.basisHelp"));
+  });
   const form = document.querySelector<HTMLFormElement>("#income-export-form");
   if (!form) return;
   const startInput = form.elements.namedItem("start") as HTMLInputElement | null;
