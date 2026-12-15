@@ -555,19 +555,57 @@ check(
 // so in words (not colour only); a service that is not deployed gets no mark.
 // ---------------------------------------------------------------------------
 {
-  const mark = wizardModule.wizardServiceDeployedMark ?? (() => "(wizardServiceDeployedMark missing)");
+  const rawMark = wizardModule.wizardServiceDeployedMark ?? (() => "(wizardServiceDeployedMark missing)");
+  // A mark that throws on a state it cannot read is a failed check, not a crash.
+  const mark = (slug, here) => {
+    try {
+      return rawMark(slug, here);
+    } catch (error) {
+      return `(threw: ${error.message})`;
+    }
+  };
   const deployments = [
     { slug: "proxybase-markets", status: "running" },
     { slug: "honeygain", status: "exited" },
   ];
-  const running = mark("proxybase-markets", deployments);
+  const running = mark("proxybase-markets", { deployments });
   check("DI-31: a deployed service's tile says it is already deployed here, in words",
     running.includes("Already deployed here"), running);
-  const stopped = mark("honeygain", deployments);
+  const stopped = mark("honeygain", { deployments });
   check("DI-31: a deployed but stopped service is marked too (a second deploy would still be a duplicate)",
     stopped.includes("Already deployed here"), stopped);
-  check("DI-31: a service not deployed here has no mark", mark("repocket", deployments) === "", mark("repocket", deployments));
-  check("DI-31: no deployments list yet means no mark", mark("proxybase-markets", undefined) === "", mark("proxybase-markets", undefined));
+  check("DI-31: a service not deployed here has no mark", mark("repocket", { deployments }) === "", mark("repocket", { deployments }));
+  check("DI-31: no state yet means no mark", mark("proxybase-markets", undefined) === "", mark("proxybase-markets", undefined));
+
+  // Copies 2..N can outlive the primary, which then has no deployment row.
+  const copyOnly = mark("traffmonetizer", { deployments: [], copies: { traffmonetizer: [{ slug: "traffmonetizer", instance: 2, status: "running" }] } });
+  check("DI-31: a numbered copy that outlived its primary marks the service", copyOnly.includes("Already deployed here"), copyOnly);
+  const noCopies = mark("traffmonetizer", { deployments: [], copies: { traffmonetizer: [] } });
+  check("DI-31: an empty copies list marks nothing", noCopies === "", noCopies);
+
+  // A routed service runs as its proxied copy, with no deployment row by design.
+  const routed = mark("repocket", { deployments: [], route: { running: { repocket: 3 }, recorded: { repocket: 3 } } });
+  check("DI-31: a routed service running as its proxied copy is marked", routed.includes("Already deployed here"), routed);
+
+  // A proxied copy whose primary row was dropped still runs here.
+  const proxied = mark("earnapp", { deployments: [], route: { running: {}, recorded: {}, proxied: { earnapp: true } } });
+  check("DI-31: a proxied copy record marks the service", proxied.includes("Already deployed here"), proxied);
+
+  // A remembered route outlives removal on purpose (the own-IP confirmation),
+  // but with no copy nothing is deployed.
+  const remembered = mark("repocket", { deployments: [], copies: {}, route: { running: {}, recorded: { repocket: 3 }, proxied: {} } });
+  check("DI-31: a remembered route with no copy is not marked", remembered === "", remembered);
+
+  // Other machines' services are not deployed here.
+  const remote = {
+    deployments: [],
+    copies: {},
+    route: { running: {}, recorded: {}, proxied: {} },
+    fleet: { platforms: [{ slug: "packetstream", usd: 1, shared: true }], withoutReadings: ["packetstream"] },
+    workerTargets: [{ id: 1, name: "nas", online: true, reason: "", services: ["packetstream"] }],
+  };
+  const remoteMark = mark("packetstream", remote);
+  check("DI-31: a service that runs only on other machines is not marked", remoteMark === "", remoteMark);
 }
 
 if (failures > 0) {

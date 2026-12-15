@@ -53,14 +53,38 @@ export function wizardServiceMeta(service: Service): string {
   return `${mode} / ${ip}`;
 }
 
+/** What says a service runs on this computer: the app state's local parts. */
+export interface DeployedHereState {
+  deployments?: readonly Pick<Deployment, "slug">[] | null;
+  copies?: Record<string, readonly unknown[] | null> | null;
+  route?: Pick<RouteState, "running" | "proxied"> | null;
+}
+
+/**
+ * Whether this computer deploys slug, running or stopped: its primary
+ * deployment, a numbered copy (which can outlive the primary), a routed service
+ * running as its proxied copy (no deployment row by design), or any proxied
+ * copy record. A remembered route with no copy is not a deployment, and other
+ * machines' services are never read here.
+ */
+export function deployedHere(slug: string, here: DeployedHereState | null | undefined): boolean {
+  if (!here) return false;
+  return Boolean(
+    here.deployments?.some((deployment) => deployment.slug === slug) ||
+      (here.copies?.[slug]?.length ?? 0) > 0 ||
+      here.route?.running?.[slug] !== undefined ||
+      here.route?.proxied?.[slug],
+  );
+}
+
 /**
  * The mark on a "Select services" tile for a service this computer already
- * deploys, running or stopped. It is words, not colour only, so a second
- * deploy of the same service is a choice and not an accident. Empty for a
- * service that is not deployed here.
+ * deploys (deployedHere). It is words, not colour only, so a second deploy of
+ * the same service is a choice and not an accident. Empty for a service that
+ * is not deployed here.
  */
-export function wizardServiceDeployedMark(slug: string, deployments: readonly Pick<Deployment, "slug">[] | null | undefined): string {
-  if (!deployments?.some((deployment) => deployment.slug === slug)) return "";
+export function wizardServiceDeployedMark(slug: string, here: DeployedHereState | null | undefined): string {
+  if (!deployedHere(slug, here)) return "";
   return `<small class="wizard-service-deployed">${ht("main.wizard.services.deployedHere")}</small>`;
 }
 

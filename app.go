@@ -610,6 +610,9 @@ type RouteState struct {
 	Recorded map[string]int64 `json:"recorded"`
 	// Running is slug -> proxy id of the routed services that run as their copy now.
 	Running map[string]int64 `json:"running"`
+	// Proxied is every service with a proxied copy record on this machine, running
+	// or not. A copy can outlive the service's own deployment row.
+	Proxied map[string]bool `json:"proxied"`
 	// ProxiedOnly is CASHPILOT_PROXIED_ONLY: no service runs from this machine's own IP.
 	ProxiedOnly bool `json:"proxiedOnly"`
 }
@@ -867,7 +870,13 @@ func (a *App) routeState(visible []catalog.Service) RouteState {
 		UDP:         map[string]bool{},
 		Recorded:    map[string]int64{},
 		Running:     a.services.Routes(),
+		Proxied:     map[string]bool{},
 		ProxiedOnly: services.ProxiedOnly(),
+	}
+	if copies, err := a.store.ListProxiedCopies(0); err == nil {
+		for _, c := range copies {
+			out.Proxied[c.Slug] = true
+		}
 	}
 	if views, err := a.services.ListProxies(); err == nil {
 		for _, v := range views {

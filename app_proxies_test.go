@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
@@ -100,5 +101,41 @@ func TestProxyListBindingsCheckThenAdd(t *testing.T) {
 	}
 	if raw, _ := json.Marshal([]any{checked, added, state}); strings.Contains(string(raw), "SECRET") {
 		t.Fatalf("a secret reached the window: %s", raw)
+	}
+}
+
+// TestRouteStateNamesProxiedCopies pins what the wizard's "Already deployed
+// here" mark reads for proxied copies (DI-31): every service with a proxied
+// copy record, even with no deployment row of its own, and never a remembered
+// route that has no copy.
+func TestRouteStateNamesProxiedCopies(t *testing.T) {
+	app := newAppUnderTest(t)
+	view, err := app.SaveProxy(0, map[string]string{"name": "Gate", "kind": "socks5", "host": "gate.example.net", "port": "7000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.store.SaveProxiedCopy(slughold.MintForTest("honeygain"), view.ID, "honeygain", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := app.store.SetRoute("repocket", view.ID); err != nil {
+		t.Fatal(err)
+	}
+	route := app.routeState(app.catalog.ListVisible())
+	raw, err := json.Marshal(route)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire struct {
+		Proxied  map[string]bool  `json:"proxied"`
+		Recorded map[string]int64 `json:"recorded"`
+	}
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		t.Fatal(err)
+	}
+	if !wire.Proxied["honeygain"] {
+		t.Errorf("proxied = %v, want honeygain: its copy record has no deployment row", wire.Proxied)
+	}
+	if _, recorded := wire.Recorded["repocket"]; !recorded || wire.Proxied["repocket"] {
+		t.Errorf("repocket: recorded %v, proxied %v; want a remembered route with no copy", wire.Recorded, wire.Proxied)
 	}
 }

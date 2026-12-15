@@ -383,7 +383,7 @@ function renderWizardServices(services: Service[]) {
             <strong>${escapeHtml(service.name)}</strong>
             <span>${escapeHtml(service.shortDescription || service.category)}</span>
             <small>${wizardServiceMeta(service)}</small>
-            ${wizardServiceDeployedMark(service.slug, state?.deployments)}
+            ${wizardServiceDeployedMark(service.slug, state)}
           </div>
         </button>
       `).join("") || `<p class="muted">${ht("main.wizard.services.none")}</p>`}
