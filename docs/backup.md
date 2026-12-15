@@ -111,11 +111,16 @@ a checkout of the release that made the backup. The file does not record which
 release that was. If you do not know it, use the newest release: every release
 since v0.31.0 writes the same format (version 1), and `cpbackup` reads it.
 
+For example, with release v2.3.0 and a Mysterium backup in your Downloads folder:
+
 ```bash
-git clone --branch <version> https://github.com/GeiserX/CashPilot-Desktop
+git clone --branch v2.3.0 https://github.com/GeiserX/CashPilot-Desktop
 cd CashPilot-Desktop
-go run ./cmd/cpbackup decrypt <file>.cpbackup --out restored
+go run ./cmd/cpbackup decrypt ~/Downloads/cashpilot-mysterium-my-mac-20261215.cpbackup --out restored
 ```
+
+Use your release's tag and your file's path. The app names each export
+`cashpilot-<service>-<machine>-<date>.cpbackup`.
 
 It asks for the passphrase or private key at the prompt, never on the command
 line. It checks the file, refuses an altered one, and writes one tar per folder
