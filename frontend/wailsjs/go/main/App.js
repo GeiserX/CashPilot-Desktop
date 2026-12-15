@@ -278,8 +278,8 @@ export function RemoveProxiedCopy(arg1, arg2) {
   return window['go']['main']['App']['RemoveProxiedCopy'](arg1, arg2);
 }
 
-export function RemoveService(arg1, arg2, arg3) {
-  return window['go']['main']['App']['RemoveService'](arg1, arg2, arg3);
+export function RemoveService(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['RemoveService'](arg1, arg2, arg3, arg4);
 }
 
 export function ResetProxyUsage(arg1) {
@@ -460,4 +460,8 @@ export function UndoStateBackup(arg1) {
 
 export function UnfinishedRestores() {
   return window['go']['main']['App']['UnfinishedRestores']();
+}
+
+export function VolumesOnComputer(arg1, arg2) {
+  return window['go']['main']['App']['VolumesOnComputer'](arg1, arg2);
 }

@@ -1,15 +1,25 @@
 package runtime
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
+	"github.com/moby/moby/client"
 )
 
 // Removing a service must not be able to destroy something that cannot be got back.
@@ -73,6 +83,10 @@ type DataMount struct {
 	Critical bool `json:"critical"`
 	// Holds is what is lost, in plain words, for the confirmation the user reads.
 	Holds string `json:"holds"`
+	// Uncertain is a volume deleting the data may delete or may leave: Docker takes
+	// it with its container only if it made it for an image's VOLUME path, and
+	// nothing could say whether it did (volumeKindOf). It is never named as deleted.
+	Uncertain bool `json:"uncertain"`
 }
 
 // RemovalPlan is what removing a service would do, so the question put to the user can
@@ -81,10 +95,13 @@ type RemovalPlan struct {
 	Slug string `json:"slug"`
 	// Name is the container that will be removed.
 	Name string `json:"name"`
-	// Volumes are the named volumes that "delete the data too" would destroy.
+	// Volumes are the volumes that "delete the data too" would destroy, or may
+	// destroy (DataMount.Uncertain), on every container the removal takes: the ones
+	// that answer decides (Settle). Their Critical is what the separate yes is for.
 	Volumes []DataMount `json:"volumes"`
-	// Binds are host folders the service uses. They are never deleted; they are
-	// reported so the user can see their data survives.
+	// Binds are the host folders of every container the removal takes, each once.
+	// They are never deleted; they are reported so the user can see their data
+	// survives.
 	Binds []DataMount `json:"binds"`
 	// CatalogKnown is false when this service is no longer in the catalog, so nothing
 	// could be checked for criticality and every volume is treated as irreplaceable.
@@ -93,11 +110,25 @@ type RemovalPlan struct {
 	// this removal, when the data is kept and when it is deleted (VolumesLeft): the
 	// volumes of every container the removal takes that its removal does not delete.
 	// The message after a removal names this list and nothing else. The services
-	// Manager fills them, since it decides which volumes a copy takes.
+	// Manager fills them (Settle), since it decides which volumes a copy takes.
 	LeftWhenKept    []string `json:"leftWhenKept"`
 	LeftWhenDeleted []string `json:"leftWhenDeleted"`
+	// Uncertain are the volumes in those lists that the removal may delete after
+	// all (DataMount.Uncertain): the message names them as ones that may still be on
+	// this computer, until a check after the removal says which are.
+	Uncertain []string `json:"uncertain"`
+	// Fingerprint names every container the removal takes and what each mounts. A
+	// removal confirmed against it refuses when the service no longer matches it
+	// (services.Manager.RemoveConfirmed), so an answer covers only what it was
+	// asked about.
+	Fingerprint string `json:"fingerprint"`
 	// taken are the containers this removal takes, with what each mounts.
 	taken []takenContainer
+	// critical is what the catalog marks unrecoverable, by container path; nil when
+	// nothing could say (planFromMounts).
+	critical map[string]string
+	// kinds are what each volume the taken containers mount was made as (volumeKinds).
+	kinds map[string]volumeKind
 	// Routed is a service that runs only as its copy through a proxy: it has no
 	// container of its own, and removing it keeps its volumes whatever is answered
 	// (docs/proxies.md), so the owner is never asked to delete them.
@@ -118,15 +149,26 @@ const (
 	roleCopy
 	// roleCopySetAside is copy N's container set aside beside the live copy.
 	roleCopySetAside
-	// roleProxied is the earner or the tunnel of a copy through a proxy
-	// (removeAllProxied).
-	roleProxied
+	// roleProxiedEarner is the earner of a copy through a proxy (removeProxied,
+	// removeAllProxied).
+	roleProxiedEarner
+	// roleTunnel is the tunnel of a copy through a proxy.
+	roleTunnel
 )
+
+// proxiedRole is the role of a container of a copy through a proxy, by its labels.
+func proxiedRole(labels map[string]string) removalRole {
+	if labels[LabelRole] == RoleTunnel {
+		return roleTunnel
+	}
+	return roleProxiedEarner
+}
 
 // takenContainer is one container a removal takes, and what it mounts.
 type takenContainer struct {
 	role   removalRole
 	copy   int // N for roleCopy
+	id     string
 	mounts []container.MountPoint
 }
 
@@ -150,9 +192,12 @@ func containerTakes(role removalRole, deleteData bool, mounts []container.MountP
 		return deleteData, nil
 	case roleCopy:
 		return false, ownCopyVolumes(mounts, ownCopy)
-	case roleProxied:
-		// A proxied copy's own volumes stay whatever is answered (docs/proxies.md);
-		// its tunnel's secrets are in an anonymous volume, which goes with it.
+	case roleProxiedEarner:
+		// A proxied copy's data stays whatever is answered (docs/proxies.md): its
+		// named volumes, and the anonymous ones its image declares.
+		return false, nil
+	case roleTunnel:
+		// A tunnel keeps only its secrets, in an anonymous volume, which goes with it.
 		return true, nil
 	}
 	return false, nil
@@ -169,10 +214,28 @@ func volumeNames(mounts []container.MountPoint) []string {
 	return names
 }
 
-// anonymousVolume reports whether name is a volume Docker or Podman made for an
-// image's VOLUME path, which they name with 64 hex digits. ContainerRemove's
-// RemoveVolumes deletes only those; a named volume survives it.
-func anonymousVolume(name string) bool {
+// volumeKind is what Docker or Podman made a volume as.
+type volumeKind int
+
+const (
+	// volumeUnsure is a volume nothing could say about: removing its container
+	// with its anonymous volumes may delete it or may leave it.
+	volumeUnsure volumeKind = iota
+	// volumeNamed is a volume made with a name: a container's removal leaves it.
+	volumeNamed
+	// volumeAnonymous is one made for an image's VOLUME path: ContainerRemove's
+	// RemoveVolumes deletes it.
+	volumeAnonymous
+)
+
+// anonymousVolumeLabel is the label Docker 23 and later put on every volume they
+// make without a name (moby daemon/volume/service.AnonymousLabel). Those are the
+// volumes ContainerRemove's RemoveVolumes deletes.
+const anonymousVolumeLabel = "com.docker.volume.anonymous"
+
+// hexName reports a name of 64 hex digits, which is how Docker and Podman name every
+// anonymous volume. A volume with any other name was made with that name.
+func hexName(name string) bool {
 	if len(name) != 64 {
 		return false
 	}
@@ -184,14 +247,110 @@ func anonymousVolume(name string) bool {
 	return true
 }
 
-// VolumesLeft is every volume still on this computer after this removal, with the
-// data deleted or kept: each volume a container the removal takes mounts, unless
-// removing one of them deletes it (containerTakes). ownCopy(n, deleteData) is what
-// the removal deletes with copy n (services.Manager.copyVolumesToDelete). Sorted,
-// and empty rather than nil.
-func (p RemovalPlan) VolumesLeft(deleteData bool, ownCopy func(n int, deleteData bool) []string) []string {
-	mounted := map[string]bool{}
-	gone := map[string]bool{}
+// volumeKinds says what each volume the taken containers mount was made as. A name
+// that is not 64 hex digits is a named volume. For one that is, Docker's inspect
+// carries anonymousVolumeLabel, and Podman, whose Docker API leaves its own flag out,
+// answers Anonymous on its own API (podmanAnonymous). A volume neither can settle is
+// unsure: an older Docker's, a named volume given such a name, or a failed read.
+func volumeKinds(ctx context.Context, cli *client.Client, taken []takenContainer) map[string]volumeKind {
+	kinds := map[string]volumeKind{}
+	podman := -1 // unread
+	for _, c := range taken {
+		for _, name := range volumeNames(c.mounts) {
+			if _, done := kinds[name]; done {
+				continue
+			}
+			if !hexName(name) {
+				kinds[name] = volumeNamed
+				continue
+			}
+			kinds[name] = volumeUnsure
+			got, err := cli.VolumeInspect(ctx, name, client.VolumeInspectOptions{})
+			if err != nil {
+				continue
+			}
+			if _, ok := got.Volume.Labels[anonymousVolumeLabel]; ok {
+				kinds[name] = volumeAnonymous
+				continue
+			}
+			if podman < 0 {
+				podman = 0
+				if isPodman(ctx, cli) {
+					podman = 1
+				}
+			}
+			if podman == 1 {
+				if anonymous, ok := podmanAnonymous(ctx, cli, name); ok && anonymous {
+					kinds[name] = volumeAnonymous
+				} else if ok {
+					kinds[name] = volumeNamed
+				}
+			}
+		}
+	}
+	return kinds
+}
+
+// podmanAnonymous is Podman's own answer to whether it made the volume name for an
+// image's VOLUME path: the Anonymous field of its libpod volume inspect, which
+// Podman leaves out when false. ok is false when Podman did not answer. It is a
+// read (GET), on the connection the client dials.
+func podmanAnonymous(ctx context.Context, cli *client.Client, name string) (anonymous, ok bool) {
+	dial := cli.Dialer()
+	hc := &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) },
+	}}
+	defer hc.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://podman/v4.0.0/libpod/volumes/"+name+"/json", nil)
+	if err != nil {
+		return false, false
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return false, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false, false
+	}
+	var got struct {
+		Name      string `json:"Name"`
+		Anonymous bool   `json:"Anonymous"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&got); err != nil || got.Name != name {
+		return false, false
+	}
+	return got.Anonymous, true
+}
+
+// kind is what volume name was made as: what volumeKinds read, or, for a name it did
+// not read, named unless it has the shape of an anonymous one.
+func (p RemovalPlan) kind(name string) volumeKind {
+	if k, ok := p.kinds[name]; ok {
+		return k
+	}
+	if hexName(name) {
+		return volumeUnsure
+	}
+	return volumeNamed
+}
+
+// fate is what a removal does to one volume.
+type fate int
+
+const (
+	fateKept fate = iota
+	fateMaybe
+	fateGone
+)
+
+// fates is what this removal does to each volume a container it takes mounts, for
+// one answer: deleted by name, or with its container when it is anonymous
+// (containerTakes); maybe deleted when nothing could say whether it is; otherwise
+// kept. ownCopy(n, deleteData) is what the removal deletes with copy n
+// (services.Manager.copyVolumesToDelete).
+func (p RemovalPlan) fates(deleteData bool, ownCopy func(n int, deleteData bool) []string) map[string]fate {
+	out := map[string]fate{}
 	for _, c := range p.taken {
 		var own []string
 		if c.role == roleCopy && ownCopy != nil {
@@ -199,23 +358,149 @@ func (p RemovalPlan) VolumesLeft(deleteData bool, ownCopy func(n int, deleteData
 		}
 		anonymous, named := containerTakes(c.role, deleteData, c.mounts, own)
 		for _, name := range volumeNames(c.mounts) {
-			mounted[name] = true
-			if anonymous && anonymousVolume(name) {
-				gone[name] = true
+			f := fateKept
+			switch {
+			case slices.Contains(named, name):
+				f = fateGone
+			case anonymous && p.kind(name) == volumeAnonymous:
+				f = fateGone
+			case anonymous && p.kind(name) == volumeUnsure:
+				f = fateMaybe
+			}
+			if cur, ok := out[name]; !ok || f > cur {
+				out[name] = f
 			}
 		}
-		for _, name := range named {
-			gone[name] = true
-		}
 	}
-	left := make([]string, 0, len(mounted))
-	for name := range mounted {
-		if !gone[name] {
+	return out
+}
+
+// VolumesLeft is every volume that may still be on this computer after this
+// removal, with the data deleted or kept: each volume a container the removal takes
+// mounts, unless removing one of them surely deletes it (fates). Sorted, and empty
+// rather than nil.
+func (p RemovalPlan) VolumesLeft(deleteData bool, ownCopy func(n int, deleteData bool) []string) []string {
+	return leftOf(p.fates(deleteData, ownCopy))
+}
+
+func leftOf(fates map[string]fate) []string {
+	left := make([]string, 0, len(fates))
+	for name, f := range fates {
+		if f != fateGone {
 			left = append(left, name)
 		}
 	}
 	sort.Strings(left)
 	return left
+}
+
+// Settle fills in what the plan says from every container the removal takes, with
+// ownCopy(n, deleteData) what the removal deletes with copy n: the volumes left for
+// each answer and those that may be gone, the volumes the answer decides with what
+// the catalog says each holds, every host folder once, and the fingerprint. A plan
+// that read no container (the native runtime's) keeps its own lists.
+func (p RemovalPlan) Settle(ownCopy func(n int, deleteData bool) []string) RemovalPlan {
+	if len(p.taken) == 0 {
+		return p
+	}
+	kept, deleted := p.fates(false, ownCopy), p.fates(true, ownCopy)
+	p.LeftWhenKept, p.LeftWhenDeleted = leftOf(kept), leftOf(deleted)
+	p.Uncertain = []string{}
+	for name := range kept {
+		if kept[name] == fateMaybe || deleted[name] == fateMaybe {
+			p.Uncertain = append(p.Uncertain, name)
+		}
+	}
+	sort.Strings(p.Uncertain)
+
+	p.Volumes, p.Binds = nil, nil
+	volumes := map[string]int{}
+	binds := map[string]bool{}
+	for _, c := range p.taken {
+		for _, m := range c.mounts {
+			target := normaliseMountTarget(m.Destination)
+			if m.Type == mount.TypeBind && m.Source != "" {
+				if binds[m.Source] {
+					continue
+				}
+				binds[m.Source] = true
+				entry := DataMount{Target: target, Source: m.Source}
+				if holds, ok := p.critical[target]; ok {
+					entry.Critical, entry.Holds = true, holds
+				}
+				p.Binds = append(p.Binds, entry)
+				continue
+			}
+			if m.Type != mount.TypeVolume || m.Name == "" || kept[m.Name] == deleted[m.Name] {
+				continue
+			}
+			i, ok := volumes[m.Name]
+			if !ok {
+				i = len(p.Volumes)
+				volumes[m.Name] = i
+				p.Volumes = append(p.Volumes, DataMount{Target: target, Source: m.Name, Volume: true, Uncertain: deleted[m.Name] == fateMaybe})
+			}
+			if p.Volumes[i].Critical {
+				continue
+			}
+			if p.critical == nil {
+				p.Volumes[i].Critical, p.Volumes[i].Holds = true, unknownCriticalHolds()
+			} else if holds, ok := p.critical[target]; ok {
+				p.Volumes[i].Target, p.Volumes[i].Critical, p.Volumes[i].Holds = target, true, holds
+			}
+		}
+	}
+	sort.Slice(p.Volumes, func(i, j int) bool {
+		if p.Volumes[i].Target != p.Volumes[j].Target {
+			return p.Volumes[i].Target < p.Volumes[j].Target
+		}
+		return p.Volumes[i].Source < p.Volumes[j].Source
+	})
+	sort.Slice(p.Binds, func(i, j int) bool { return p.Binds[i].Target < p.Binds[j].Target })
+	p.Fingerprint = p.fingerprint()
+	return p
+}
+
+// fingerprint names each container the removal takes, by ID and by what it is to
+// the service, with every mount, in an order that does not depend on the reads.
+func (p RemovalPlan) fingerprint() string {
+	parts := make([]string, 0, len(p.taken))
+	for _, c := range p.taken {
+		mounts := make([]string, 0, len(c.mounts))
+		for _, m := range c.mounts {
+			mounts = append(mounts, fmt.Sprintf("%s|%s|%s|%s", m.Type, m.Name, m.Source, m.Destination))
+		}
+		sort.Strings(mounts)
+		parts = append(parts, fmt.Sprintf("%s/%d/%d=%s", c.id, c.role, c.copy, strings.Join(mounts, ",")))
+	}
+	sort.Strings(parts)
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))
+	return hex.EncodeToString(sum[:])
+}
+
+// VolumesOnComputer are the names in names that are volumes on this computer now, in
+// the order given and each once: what a removal really left, which the message after it names.
+func (p *DockerProvider) VolumesOnComputer(ctx context.Context, names []string) ([]string, error) {
+	cli, err := dockerClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cli.Close()
+	present := []string{}
+	seen := map[string]bool{}
+	for _, name := range names {
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		if _, err := cli.VolumeInspect(ctx, name, client.VolumeInspectOptions{}); cerrdefs.IsNotFound(err) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		present = append(present, name)
+	}
+	return present, nil
 }
 
 // HasCritical reports whether deleting the data would destroy something unrecoverable.
@@ -266,7 +551,7 @@ func normaliseMountTarget(path string) string {
 // the plan the user is shown. critical is nil when nothing could be consulted, which
 // marks every named volume critical.
 func planFromMounts(slug, name string, mounts []container.MountPoint, critical map[string]string) RemovalPlan {
-	plan := RemovalPlan{Slug: slug, Name: name, CatalogKnown: critical != nil}
+	plan := RemovalPlan{Slug: slug, Name: name, CatalogKnown: critical != nil, critical: critical}
 	for _, m := range mounts {
 		target := normaliseMountTarget(m.Destination)
 		entry := DataMount{Target: target}

@@ -109,7 +109,7 @@ func TestScalingTraffmonetizerDownRemovesOnlyThatCopysVolume(t *testing.T) {
 func TestRemovingTraffmonetizerDeletesCopyVolumesOnlyWithItsData(t *testing.T) {
 	app := newAppUnderTest(t)
 	deployTraffmonetizer(t, app, 2)
-	if err := app.RemoveService("traffmonetizer", false, false); err != nil {
+	if err := app.RemoveService("traffmonetizer", false, false, ""); err != nil {
 		t.Fatalf("RemoveService: %v", err)
 	}
 	if got := app.Docker.Volumes(); !slices.Equal(got, []string{tmVolume, tmVolume + "-2"}) {
@@ -117,7 +117,7 @@ func TestRemovingTraffmonetizerDeletesCopyVolumesOnlyWithItsData(t *testing.T) {
 	}
 
 	deployTraffmonetizer(t, app, 2)
-	if err := app.RemoveService("traffmonetizer", true, false); err != nil {
+	if err := app.RemoveService("traffmonetizer", true, false, ""); err != nil {
 		t.Fatalf("RemoveService(deleteData): %v", err)
 	}
 	if names := app.Docker.Names(); len(names) != 0 {
@@ -137,7 +137,7 @@ func TestARemovalReportsACopyVolumeLeftOnDisk(t *testing.T) {
 	app.Docker.FailVolumeRemove(tmVolume + "-2")
 	// Gone already, as after a docker volume rm by hand: it stays no failure.
 	app.Docker.DropVolume(tmVolume + "-3")
-	err := app.RemoveService("traffmonetizer", true, false)
+	err := app.RemoveService("traffmonetizer", true, false, "")
 	if err == nil || !strings.Contains(err.Error(), tmVolume+"-2") {
 		t.Fatalf("RemoveService(deleteData) = %v, want an error naming %s-2", err, tmVolume)
 	}
@@ -335,7 +335,7 @@ func TestThePlanNamesEveryVolumeARemovalLeaves(t *testing.T) {
 					t.Fatalf("PlanServiceRemoval: %v", err)
 				}
 				said := leftAfter(t, plan, deleteData)
-				if err := app.RemoveService("traffmonetizer", deleteData, deleteData); err != nil {
+				if err := app.RemoveService("traffmonetizer", deleteData, deleteData, ""); err != nil {
 					t.Fatalf("RemoveService(%v): %v", deleteData, err)
 				}
 				if names := app.Docker.Names(); len(names) != 0 {

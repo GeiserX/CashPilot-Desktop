@@ -69,7 +69,11 @@ declare module "../wailsjs/go/main/App" {
   export function StartService(slug: string): Promise<void>;
   export function StopService(slug: string): Promise<void>;
   export function RestartService(slug: string): Promise<void>;
-  export function RemoveService(slug: string, deleteData: boolean, allowCritical: boolean): Promise<void>;
+  // confirmed is the fingerprint of the plan the owner answered, "" when none was read;
+  // a service that changed since is refused.
+  export function RemoveService(slug: string, deleteData: boolean, allowCritical: boolean, confirmed: string): Promise<void>;
+  // The names given that are volumes on this computer now, for the message after a removal.
+  export function VolumesOnComputer(slug: string, names: string[]): Promise<string[]>;
   export function PlanServiceRemoval(slug: string): Promise<RemovalPlan>;
   export function GetLogs(slug: string, lines: number): Promise<string>;
   // Copy n (2 and up) of a service that runs more than once; copy 1 is the service.
@@ -1642,6 +1646,8 @@ export interface DataMount {
   volume: boolean;
   critical: boolean;
   holds: string;
+  // Deleting the data may delete it or may leave it: never named as deleted.
+  uncertain?: boolean;
 }
 
 // StateBackupRow is one deployed service with irreplaceable state. state is "none",
@@ -1720,6 +1726,10 @@ export interface RemovalPlan {
   // Runs only as its copy through a proxy: removing it keeps its volumes whatever
   // is answered, so there is nothing to ask about.
   routed?: boolean;
+  // Volumes in the two lists above that the removal may delete after all.
+  uncertain?: string[] | null;
+  // Names every container the removal takes; RemoveService is given it back.
+  fingerprint?: string;
 }
 
 export interface ActivityTop {

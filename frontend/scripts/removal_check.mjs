@@ -11,7 +11,7 @@
 //
 //   node scripts/removal_check.mjs      # against ./.harness-build
 
-import { deletableVolumes, deleteDataConfirmText, planHasCritical, removalChoice, removeConfirmText, removedText } from "../.harness-build/render/removal.js";
+import { deletableVolumes, deleteDataConfirmText, planHasCritical, removalChoice, removeConfirmText, removedText, volumesToCheck } from "../.harness-build/render/removal.js";
 
 let failures = 0;
 let checks = 0;
@@ -262,6 +262,49 @@ check(
   "a plan with no volumes at all does not unlock it either",
   removalChoice(plan(), true).allowCritical === false,
 );
+
+// --- A critical volume only what a deploy set aside mounts ---------------------------
+
+// The backend names every volume the delete takes on any container the removal takes,
+// so an identity only the set-aside container mounts is in the plan's volumes, marked
+// critical. The second question says it cannot be recovered, never "from scratch",
+// and the yes to it carries the extra permission.
+const asideIdentity = {target: "/var/lib/tm", source: "0".repeat(60) + "a014", volume: true, critical: true, holds: "This service is no longer in the catalog, so CashPilotClub cannot tell what this volume holds. It may be irreplaceable."};
+const asidePlan = plan({slug: "traffmonetizer", volumes: [asideIdentity], leftWhenKept: [asideIdentity.source], leftWhenDeleted: []});
+const asideQuestion = deleteDataConfirmText("Traffmonetizer", asidePlan) ?? "";
+check("a set-aside critical volume is called unrecoverable", /cannot be recovered/i.test(asideQuestion) && !/from scratch/i.test(asideQuestion), asideQuestion);
+check("a set-aside critical volume is named with what it holds", asideQuestion.includes(asideIdentity.source) && asideQuestion.includes("no longer in the catalog"), asideQuestion);
+check("deleting a set-aside critical volume carries the extra yes", removalChoice(asidePlan, true).allowCritical === true);
+
+// --- A volume the removal may or may not delete -------------------------------------
+
+// A named volume with an anonymous volume's 64-hex name: Docker keeps it, but nothing
+// could say so. The backend lists it as left for both answers and as uncertain. No
+// text calls it deleted: the second question names it as one that may stay, and the
+// banner says it may still be here, until the check after the removal says which.
+const unsure = "ab".repeat(32);
+const unsureVolume = {target: "/cache", source: unsure, volume: true, critical: false, holds: "", uncertain: true};
+const unsurePlan = plan({slug: "traffmonetizer", volumes: [tmData, unsureVolume], leftWhenKept: ["traffmonetizer-data", unsure], leftWhenDeleted: [unsure], uncertain: [unsure]});
+const unsureQuestion = deleteDataConfirmText("Traffmonetizer", unsurePlan) ?? "";
+const deletedPart = unsureQuestion.split(t("removal.data.maybe"))[0];
+check("the second question lists the certain volume as deleted", deletedPart.includes("traffmonetizer-data"), unsureQuestion);
+check("the second question never lists an uncertain volume as deleted", !deletedPart.includes(unsure), unsureQuestion);
+check("the second question names the uncertain volume as one that may stay", unsureQuestion.includes(t("removal.data.maybe")) && unsureQuestion.split(t("removal.data.maybe"))[1].includes(unsure), unsureQuestion);
+const unsureBanner = removedText("traffmonetizer", unsurePlan, true);
+check("without the check, the banner says the uncertain volume may still be here", unsureBanner.includes(`may still be on this computer: ${unsure}`) && !/saved data removed/i.test(unsureBanner), unsureBanner);
+check("the check after the removal asks about every volume the plan knows", JSON.stringify(volumesToCheck(unsurePlan)) === JSON.stringify(["traffmonetizer-data", unsure]), JSON.stringify(volumesToCheck(unsurePlan)));
+const goneBanner = removedText("traffmonetizer", unsurePlan, true, []);
+check("when the check finds nothing left, the banner says the data went", goneBanner === "traffmonetizer and its saved data removed.", goneBanner);
+const stayedBanner = removedText("traffmonetizer", unsurePlan, true, [unsure]);
+check("when the check finds the volume, the banner says it is still here", stayedBanner.includes(`still on this computer: ${unsure}`) && !/may still be/i.test(stayedBanner), stayedBanner);
+// The check finds what the plan did not expect: a volume the delete could not take.
+const refusedBanner = removedText("traffmonetizer", plan({slug: "traffmonetizer", volumes: [tmData], leftWhenKept: ["traffmonetizer-data"], leftWhenDeleted: []}), true, ["traffmonetizer-data"]);
+check("the banner follows the check, not the plan, when they differ", refusedBanner.includes("still on this computer: traffmonetizer-data"), refusedBanner);
+// Only an uncertain volume: the second question is still asked, and promised.
+const onlyUnsure = plan({slug: "traffmonetizer", volumes: [unsureVolume], leftWhenKept: [unsure], leftWhenDeleted: [unsure], uncertain: [unsure]});
+check("a volume the delete may take still gets the second question", (deleteDataConfirmText("Traffmonetizer", onlyUnsure) ?? "").includes(unsure));
+check("a volume the delete may take is not promised to start the service from scratch", !/from scratch/i.test(deleteDataConfirmText("Traffmonetizer", onlyUnsure) ?? ""));
+check("a volume the delete may take is promised in the first question", /asked next/i.test(removeConfirmText("Traffmonetizer", onlyUnsure)));
 
 if (failures > 0) {
   console.error(`\n${failures} of ${checks} removal checks FAILED`);

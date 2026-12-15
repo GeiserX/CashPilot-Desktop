@@ -693,7 +693,8 @@ type tunnelDocker interface {
 	start(ctx context.Context, id string) error
 	stop(ctx context.Context, id string, timeout int) error
 	restart(ctx context.Context, id string, timeout int) error
-	remove(ctx context.Context, id string) error
+	// remove removes the container id, with its anonymous volumes when volumes is set.
+	remove(ctx context.Context, id string, volumes bool) error
 	rename(ctx context.Context, id, name string) error
 	inspect(ctx context.Context, nameOrID string) (container.InspectResponse, bool, error)
 	list(ctx context.Context, labels ...string) ([]container.Summary, error)
@@ -777,9 +778,8 @@ func (d liveTunnelDocker) restart(ctx context.Context, id string, timeout int) e
 	_, err := d.cli.ContainerRestart(ctx, id, client.ContainerRestartOptions{Timeout: &timeout})
 	return err
 }
-func (d liveTunnelDocker) remove(ctx context.Context, id string) error {
-	anonymous, _ := containerTakes(roleProxied, false, nil, nil)
-	_, err := d.cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: anonymous})
+func (d liveTunnelDocker) remove(ctx context.Context, id string, volumes bool) error {
+	_, err := d.cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: volumes})
 	return err
 }
 func (d liveTunnelDocker) rename(ctx context.Context, id, name string) error {
@@ -979,7 +979,7 @@ func removeQuietlyWithin(ctx context.Context, d tunnelDocker, id string, timeout
 	ctx, cancel := cleanupWithin(ctx, timeout)
 	defer cancel()
 	_ = d.stop(ctx, id, timeout)
-	_ = d.remove(ctx, id)
+	_ = d.remove(ctx, id, true)
 }
 
 // detachedCleanup is the context of a cleanup that a cancelled change still
@@ -1575,14 +1575,17 @@ func removeProxied(ctx context.Context, d tunnelDocker, slug string, proxyID int
 	// The earner first, so no tunnel is removed under a running earner.
 	if p.earnerOK {
 		_ = d.stop(ctx, p.earnerName, stopTimeoutOr(p.earner, timeout))
-		if err := d.remove(ctx, p.earnerName); err != nil {
+		// By the rule the removal plan reads: the earner keeps its data.
+		anonymous, _ := containerTakes(roleProxiedEarner, false, nil, nil)
+		if err := d.remove(ctx, p.earnerName, anonymous); err != nil {
 			return removed, err
 		}
 		removed = append(removed, p.earnerName)
 	}
 	if p.tunnelOK {
 		_ = d.stop(ctx, p.tunnelNm, 10)
-		if err := d.remove(ctx, p.tunnelNm); err != nil {
+		anonymous, _ := containerTakes(roleTunnel, false, nil, nil)
+		if err := d.remove(ctx, p.tunnelNm, anonymous); err != nil {
 			return removed, err
 		}
 		removed = append(removed, p.tunnelNm)
@@ -1603,7 +1606,10 @@ func removeAllProxied(ctx context.Context, d tunnelDocker, slug string) ([]strin
 	var removed []string
 	for _, c := range mine {
 		_ = d.stop(ctx, c.ID, 10)
-		if err := d.remove(ctx, c.ID); err != nil {
+		// By the rule the removal plan reads: an earner keeps its data, a tunnel's
+		// secrets go with it.
+		anonymous, _ := containerTakes(proxiedRole(c.Labels), false, nil, nil)
+		if err := d.remove(ctx, c.ID, anonymous); err != nil {
 			return removed, err
 		}
 		removed = append(removed, summaryName(c))

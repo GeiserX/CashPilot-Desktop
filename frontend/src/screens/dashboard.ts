@@ -1,6 +1,6 @@
 // The Dashboard: the earnings, the services running here and their actions, usage,
 // reminders, backups and the wallet details.
-import { AllowServerCommandsThroughFirewall, CollectService, ConfirmStateBackup, DeployService, EnableIsolation, ExportIncomeCSV, ExportStateBackup, GetCopyLogs, GetLogs, GetUsage, IgnoreDrift, PlanServiceRemoval, ReminderAction, RemoveService, RevealWalletSeed, SetServerCommands, StartService, StartServiceCopy, StopService, StopServiceCopy, UndoStateBackup } from "../../wailsjs/go/main/App";
+import { AllowServerCommandsThroughFirewall, CollectService, ConfirmStateBackup, DeployService, EnableIsolation, ExportIncomeCSV, ExportStateBackup, GetCopyLogs, GetLogs, GetUsage, IgnoreDrift, PlanServiceRemoval, ReminderAction, RemoveService, RevealWalletSeed, SetServerCommands, StartService, StartServiceCopy, StopService, StopServiceCopy, UndoStateBackup, VolumesOnComputer } from "../../wailsjs/go/main/App";
 import { openWizard, render } from "../app/hooks";
 import { refreshState } from "../app/refresh";
 import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireChrome, wireShellNav, withChrome } from "../app/shell";
@@ -19,7 +19,7 @@ import { renderIncomeExport } from "../render/income_export";
 import { renderLogLines } from "../render/logs";
 import { renderJoinedBanner } from "../render/mode";
 import { renderReminders, withReminders } from "../render/reminders";
-import { deleteDataConfirmText, type RemovalChoice, removalChoice, removeConfirmText, removedText } from "../render/removal";
+import { deleteDataConfirmText, type RemovalChoice, removalChoice, removeConfirmText, removedText, volumesToCheck } from "../render/removal";
 import { renderServerCommands } from "../render/server_commands";
 import { wireServerCommandsFirewall } from "../render/server_commands_wire";
 import { renderServicesTable } from "../render/services";
@@ -604,12 +604,18 @@ async function runServiceAction(slug: string, action: string) {
       setOutput(t("main.service.started", {slug}));
     }
     if (action === "remove" && removal) {
-      await RemoveService(slug, removal.deleteData, removal.allowCritical);
+      // The fingerprint of the plan the questions named: a service that changed
+      // since is refused, so an answer never covers data it did not name.
+      await RemoveService(slug, removal.deleteData, removal.allowCritical, removal.plan?.fingerprint ?? "");
+      // Which of the volumes the plan knew are really still here: the message names
+      // that, and falls back to the plan's own list when it cannot be read.
+      let present: string[] | null = null;
+      if (removal.plan) present = await VolumesOnComputer(slug, volumesToCheck(removal.plan)).catch(() => null);
       // Refresh first, then write the message. The generic "complete" line below used
       // to land on top of this one, so the user never got to read which of the two
       // removals actually happened - the one fact they need after an irreversible act.
       await refreshState();
-      setOutput(removedText(slug, removal.plan, removal.deleteData));
+      setOutput(removedText(slug, removal.plan, removal.deleteData, present));
       return;
     }
     await refreshState();

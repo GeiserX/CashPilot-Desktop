@@ -93,51 +93,57 @@ func managedCopy(ctx context.Context, cli inspectClient, slug string, n int) (st
 // managedCopyMounts is managedCopy that also returns the copy's mounts from the same
 // inspect, so a removal reads which volumes are its own without asking again.
 func managedCopyMounts(ctx context.Context, cli inspectClient, slug string, n int) (string, []container.MountPoint, error) {
+	name, got, err := managedCopyInspect(ctx, cli, slug, n)
+	return name, got.Mounts, err
+}
+
+// managedCopyInspect is managedCopyMounts with the whole inspect.
+func managedCopyInspect(ctx context.Context, cli inspectClient, slug string, n int) (string, container.InspectResponse, error) {
 	if n <= 1 {
-		return "", nil, errors.New(i18n.T("go.runtime.copies.firstIsService", "slug", slug))
+		return "", container.InspectResponse{}, errors.New(i18n.T("go.runtime.copies.firstIsService", "slug", slug))
 	}
 	name := copyName(slug, n)
 	inspect, err := cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
 	if err != nil {
-		return "", nil, err
+		return "", container.InspectResponse{}, err
 	}
 	cfg := inspect.Container.Config
 	if cfg == nil || !IsDesktopContainer(cfg.Labels) || cfg.Labels[LabelService] != slug || instanceOf(cfg.Labels) != n || IsProxied(cfg.Labels) {
-		return "", nil, errors.New(i18n.T("go.runtime.copies.notCopy", "name", name, "n", n, "slug", slug))
+		return "", container.InspectResponse{}, errors.New(i18n.T("go.runtime.copies.notCopy", "name", name, "n", n, "slug", slug))
 	}
-	return name, inspect.Container.Mounts, nil
+	return name, inspect.Container, nil
 }
 
 // removalTaken adds to plan the other containers a removal of the service takes,
 // with what each mounts: copies 2..N (removeCopyWith), each as a roll-back may have
 // left it only set aside, and what a deploy set aside beside it, then the copies
 // through a proxy (removeAllProxied). A container that went in the meantime has
-// nothing left to name.
+// nothing left to name. Then it reads what each volume they mount was made as.
 func removalTaken(ctx context.Context, cli *client.Client, slug string, plan RemovalPlan) (RemovalPlan, error) {
 	copies, err := copiesWith(ctx, cli, slug)
 	if err != nil {
 		return RemovalPlan{}, err
 	}
 	for _, n := range copies {
-		name, mounts, err := managedCopyMounts(ctx, cli, slug, n)
+		name, got, err := managedCopyInspect(ctx, cli, slug, n)
 		if cerrdefs.IsNotFound(err) {
 			left, ok, aerr := onlySetAside(ctx, cli, copyName(slug, n), slug, n)
 			if aerr != nil {
 				return RemovalPlan{}, aerr
 			}
 			if ok {
-				plan.taken = append(plan.taken, takenContainer{role: roleCopy, copy: n, mounts: left.Mounts})
+				plan.taken = append(plan.taken, takenContainer{role: roleCopy, copy: n, id: left.ID, mounts: left.Mounts})
 			}
 			continue
 		}
 		if err != nil {
 			return RemovalPlan{}, err
 		}
-		plan.taken = append(plan.taken, takenContainer{role: roleCopy, copy: n, mounts: mounts})
+		plan.taken = append(plan.taken, takenContainer{role: roleCopy, copy: n, id: got.ID, mounts: got.Mounts})
 		if aside, ok, err := setAsideOf(ctx, cli, name); err != nil {
 			return RemovalPlan{}, err
 		} else if ok {
-			plan.taken = append(plan.taken, takenContainer{role: roleCopySetAside, copy: n, mounts: aside.Mounts})
+			plan.taken = append(plan.taken, takenContainer{role: roleCopySetAside, copy: n, id: aside.ID, mounts: aside.Mounts})
 		}
 	}
 	d := liveTunnelDocker{cli: cli}
@@ -151,9 +157,10 @@ func removalTaken(ctx context.Context, cli *client.Client, slug string, plan Rem
 			return RemovalPlan{}, err
 		}
 		if ok {
-			plan.taken = append(plan.taken, takenContainer{role: roleProxied, mounts: got.Mounts})
+			plan.taken = append(plan.taken, takenContainer{role: proxiedRole(c.Labels), id: got.ID, mounts: got.Mounts})
 		}
 	}
+	plan.kinds = volumeKinds(ctx, cli, plan.taken)
 	return plan, nil
 }
 

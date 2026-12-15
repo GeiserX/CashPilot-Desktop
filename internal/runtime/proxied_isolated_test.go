@@ -375,8 +375,8 @@ func TestARemovedIsolatedCopyTakesItsGateAlong(t *testing.T) {
 		t.Fatal(err)
 	}
 	inner := g.containers[tunnelName("prober", 3)]
-	_ = g.remove(ctx, proxiedName("prober", 3))
-	_ = g.remove(ctx, inner.id)
+	_ = g.remove(ctx, proxiedName("prober", 3), true)
+	_ = g.remove(ctx, inner.id, true)
 	sweepGates(ctx, g, time.Unix(g.created, 0).Add(staleTestTunnel-time.Second))
 	if theGate(g) == nil {
 		t.Fatal("a young orphan gate was swept: its deploy may still run")

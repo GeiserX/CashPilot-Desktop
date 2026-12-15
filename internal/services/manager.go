@@ -875,11 +875,9 @@ func (m *Manager) PlanRemoval(ctx context.Context, slug string) (runtime.Removal
 	if err != nil {
 		return plan, err
 	}
-	// What is left by the same rule remove deletes copies' volumes with.
-	ownCopy := func(n int, deleteData bool) []string { return m.copyVolumesToDelete(slug, n, deleteData) }
-	plan.LeftWhenKept = plan.VolumesLeft(false, ownCopy)
-	plan.LeftWhenDeleted = plan.VolumesLeft(true, ownCopy)
-	return plan, nil
+	// Settled by the same rule remove deletes copies' volumes with: what is left,
+	// what the answer decides, and the fingerprint the removal is confirmed with.
+	return plan.Settle(func(n int, deleteData bool) []string { return m.copyVolumesToDelete(slug, n, deleteData) }), nil
 }
 
 // Remove removes the service. deleteData decides whether the data it stored goes with
@@ -896,7 +894,44 @@ func (m *Manager) Remove(ctx context.Context, slug string, deleteData, allowCrit
 		return lockErr
 	}
 	defer releaseLock()
-	return m.remove(ctx, h, slug, deleteData, allowCritical, "", nil)
+	return m.remove(ctx, h, slug, deleteData, allowCritical, "", "", nil)
+}
+
+// RemoveConfirmed is Remove of the removal the owner confirmed: confirmed is the
+// Fingerprint of the plan the questions named. Under the service's lock it plans the
+// removal again, and refuses, touching nothing, when the service changed since: a
+// copy deployed in between would otherwise lose data nobody was asked about. ""
+// checks nothing, as Remove does, for a caller that could read no plan.
+func (m *Manager) RemoveConfirmed(ctx context.Context, slug string, deleteData, allowCritical bool, confirmed string) error {
+	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer releaseLock()
+	return m.remove(ctx, h, slug, deleteData, allowCritical, confirmed, "", nil)
+}
+
+// ErrRemovalChanged is a removal confirmed against a plan the service no longer
+// matches (RemoveConfirmed). Its text is the owner's, in their language.
+var ErrRemovalChanged error = removalChanged{}
+
+type removalChanged struct{}
+
+func (removalChanged) Error() string { return i18n.T("go.services.removalChanged") }
+
+// volumeChecker is a provider that can say which volumes exist.
+type volumeChecker interface {
+	VolumesOnComputer(ctx context.Context, names []string) ([]string, error)
+}
+
+// VolumesOnComputer are the names in names that are volumes on the engine slug runs
+// on, in the order given, so the message after a removal names what really stayed.
+// A runtime with no volumes has none.
+func (m *Manager) VolumesOnComputer(ctx context.Context, slug string, names []string) ([]string, error) {
+	if c, ok := m.providerForSlug(slug).(volumeChecker); ok {
+		return c.VolumesOnComputer(ctx, names)
+	}
+	return []string{}, nil
 }
 
 // ErrDeploymentSuperseded is a removal of a deployment row that is gone, or
@@ -942,9 +977,9 @@ func (m *Manager) RemoveOnEngine(ctx context.Context, slug string, ref allow.Eng
 	}
 	defer releaseLock()
 	if ref.Addr == "" {
-		return m.remove(hctx, h, slug, false, false, gen, nil)
+		return m.remove(hctx, h, slug, false, false, "", gen, nil)
 	}
-	return m.remove(hctx, h, slug, false, false, gen, &ref)
+	return m.remove(hctx, h, slug, false, false, "", gen, &ref)
 }
 
 // ErrNotOnEngine is a removal on one engine (RemoveOnEngine) of a service
@@ -961,10 +996,10 @@ type engineRemover interface {
 	RemoveAllProxied(ctx context.Context, h HeldSlug, slug string) ([]string, error)
 }
 
-// remove is Remove, and RemoveOnEngine when gen is set, under slug's lock.
-// With on, the removal goes on one session on the engine on names
-// (RemoveOnEngine).
-func (m *Manager) remove(ctx context.Context, h HeldSlug, slug string, deleteData, allowCritical bool, gen string, on *allow.EngineRef) error {
+// remove is Remove, RemoveConfirmed when confirmed is set, and RemoveOnEngine when
+// gen is set, under slug's lock. With on, the removal goes on one session on the
+// engine on names (RemoveOnEngine).
+func (m *Manager) remove(ctx context.Context, h HeldSlug, slug string, deleteData, allowCritical bool, confirmed, gen string, on *allow.EngineRef) error {
 	if err := m.held(h, slug); err != nil {
 		return err
 	}
@@ -1032,11 +1067,16 @@ func (m *Manager) remove(ctx context.Context, h HeldSlug, slug string, deleteDat
 		}
 	}
 	// A delete the critical-data check refuses must cost nothing, so it is asked
-	// before the proxied copies go. A plan that cannot be read stops the delete
-	// here too, approved or not: provider.Remove reads it again and would fail
-	// after the copies were already gone.
-	if deleteData {
-		plan, err := provider.PlanRemoval(ctx, slug, opts.Critical)
+	// before the proxied copies go, over every volume the removal deletes on any
+	// container (PlanRemoval). A plan that cannot be read stops the delete here
+	// too, approved or not: provider.Remove reads it again and would fail after the
+	// copies were already gone. A removal confirmed against a plan is refused when
+	// the service no longer matches it.
+	if deleteData || confirmed != "" {
+		plan, err := m.PlanRemoval(ctx, slug)
+		if confirmed != "" && (cerrdefs.IsNotFound(err) || err == nil && plan.Fingerprint != confirmed) {
+			err = ErrRemovalChanged
+		}
 		if err == nil {
 			err = runtime.RefuseCriticalLoss(slug, plan, opts)
 		}

@@ -986,7 +986,7 @@ func (p *DockerProvider) PlanRemoval(ctx context.Context, slug string, critical 
 	}
 	defer cli.Close()
 	name := containerName(slug)
-	mounts, err := managedContainerMounts(ctx, cli, name)
+	got, err := managedContainerInspect(ctx, cli, name)
 	var plan RemovalPlan
 	if cerrdefs.IsNotFound(err) {
 		// Only its set-aside container may be left (setaside.go).
@@ -994,20 +994,20 @@ func (p *DockerProvider) PlanRemoval(ctx context.Context, slug string, critical 
 			return RemovalPlan{}, aerr
 		} else if ok {
 			plan = planFromMounts(slug, name+setAsideSuffix, left.Mounts, critical)
-			plan.taken = []takenContainer{{role: roleService, copy: 1, mounts: left.Mounts}}
+			plan.taken = []takenContainer{{role: roleService, copy: 1, id: left.ID, mounts: left.Mounts}}
 			return removalTaken(ctx, cli, slug, plan)
 		}
 	}
 	if err != nil {
 		return RemovalPlan{}, err
 	}
-	plan = planFromMounts(slug, name, mounts, critical)
-	plan.taken = []takenContainer{{role: roleService, copy: 1, mounts: mounts}}
+	plan = planFromMounts(slug, name, got.Mounts, critical)
+	plan.taken = []takenContainer{{role: roleService, copy: 1, id: got.ID, mounts: got.Mounts}}
 	// What a deploy set aside beside it goes too (removeWith).
 	if aside, ok, err := setAsideOf(ctx, cli, name); err != nil {
 		return RemovalPlan{}, err
 	} else if ok {
-		plan.taken = append(plan.taken, takenContainer{role: roleSetAside, copy: 1, mounts: aside.Mounts})
+		plan.taken = append(plan.taken, takenContainer{role: roleSetAside, copy: 1, id: aside.ID, mounts: aside.Mounts})
 	}
 	return removalTaken(ctx, cli, slug, plan)
 }
@@ -1059,7 +1059,21 @@ func (p *DockerProvider) removeWith(ctx context.Context, cli *client.Client, slu
 	plan := planFromMounts(slug, name, mounts, opts.Critical)
 
 	// Refuse BEFORE anything is removed. Refusing afterwards would already have
-	// destroyed the container this data belongs to.
+	// destroyed the container this data belongs to. The check covers every volume
+	// this call deletes: the container's, and those of what a deploy set aside
+	// beside it, which removeSetAside takes below.
+	if opts.DeleteData && !opts.AllowCritical {
+		plan.taken = []takenContainer{{role: roleService, mounts: mounts}}
+		if opts.ContainerID == "" && !asideOnly {
+			if aside, ok, err := setAsideOf(ctx, cli, name); err != nil {
+				return err
+			} else if ok {
+				plan.taken = append(plan.taken, takenContainer{role: roleSetAside, mounts: aside.Mounts})
+			}
+		}
+		plan.kinds = volumeKinds(ctx, cli, plan.taken)
+		plan = plan.Settle(nil)
+	}
 	if err := RefuseCriticalLoss(slug, plan, opts); err != nil {
 		return err
 	}
@@ -2117,15 +2131,21 @@ func parseMemoryBytes(s string) (int64, error) {
 // the removal itself are both built from, so the question the user answers and the
 // action taken cannot describe different things.
 func managedContainerMounts(ctx context.Context, cli inspectClient, name string) ([]container.MountPoint, error) {
+	ctr, err := managedContainerInspect(ctx, cli, name)
+	return ctr.Mounts, err
+}
+
+// managedContainerInspect is managedContainerMounts with the whole inspect.
+func managedContainerInspect(ctx context.Context, cli inspectClient, name string) (container.InspectResponse, error) {
 	inspect, err := cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
 	if err != nil {
-		return nil, err
+		return container.InspectResponse{}, err
 	}
 	ctr := inspect.Container
 	if err := desktopOwned(name, ctr); err != nil {
-		return nil, err
+		return container.InspectResponse{}, err
 	}
-	return ctr.Mounts, nil
+	return ctr, nil
 }
 
 func isNamedVolume(source string) bool {

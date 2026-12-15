@@ -42,6 +42,20 @@ export function deletedWithData(plan: RemovalPlan): string[] {
   return volumesLeft(plan, false).filter((name) => !left.includes(name));
 }
 
+/**
+ * What deleting the data may take or may leave: Docker deletes such a volume with its
+ * container only if it made it for an image's VOLUME path, and nothing could say
+ * whether it did. Never named as deleted.
+ */
+export function maybeDeletedWithData(plan: RemovalPlan): DataMount[] {
+  return deletableVolumes(plan).filter((volume) => volume.uncertain);
+}
+
+/** Every volume the plan knows of, once: what the check after the removal looks for. */
+export function volumesToCheck(plan: RemovalPlan): string[] {
+  return [...new Set([...volumesLeft(plan, false), ...volumesLeft(plan, true)])];
+}
+
 /** Whether deleting the data would destroy something that cannot be recovered. */
 export function planHasCritical(plan: RemovalPlan): boolean {
   return deletableVolumes(plan).some((volume) => volume.critical);
@@ -71,7 +85,7 @@ export function removeConfirmText(serviceName: string, plan: RemovalPlan): strin
   }
   lines.push(t("removal.remove.dataStays"));
   // Promised only when the second question is really asked.
-  if (deletedWithData(plan).length > 0) lines.push("", t("removal.remove.askedNext"));
+  if (deleteDataConfirmText(serviceName, plan) !== null) lines.push("", t("removal.remove.askedNext"));
   if (binds.length > 0) {
     lines.push("", t("removal.remove.folders"));
     for (const bind of binds) lines.push(`  ${bind.source}`);
@@ -88,22 +102,33 @@ export function removeConfirmText(serviceName: string, plan: RemovalPlan): strin
  */
 export function deleteDataConfirmText(serviceName: string, plan: RemovalPlan): string | null {
   const deleted = deletedWithData(plan);
-  if (deleted.length === 0) return null;
+  const maybe = maybeDeletedWithData(plan).filter((volume) => !deleted.includes(volume.source));
+  if (deleted.length === 0 && maybe.length === 0) return null;
   const volumes = deletableVolumes(plan).filter((volume) => deleted.includes(volume.source));
 
   const lines = [t("removal.data.title", { service: serviceName }), ""];
   if (planHasCritical(plan)) {
     lines.push(t("removal.data.critical"));
-  } else {
+  } else if (deleted.length > 0) {
+    // Only when something surely goes: a volume that may stay may keep the service's state.
     lines.push(t("removal.data.fromScratch"));
   }
-  lines.push("", t("removal.data.list"));
-  for (const volume of volumes) {
-    lines.push(`  ${volume.source} (${volume.target})`);
-    if (volume.holds) lines.push(`    ${volume.holds}`);
+  if (deleted.length > 0) {
+    lines.push("", t("removal.data.list"));
+    for (const volume of volumes) {
+      lines.push(`  ${volume.source} (${volume.target})`);
+      if (volume.holds) lines.push(`    ${volume.holds}`);
+    }
+    // The rest it takes: copies' own volumes, and what a deploy set aside.
+    for (const name of deleted) if (!volumes.some((volume) => volume.source === name)) lines.push(`  ${name}`);
   }
-  // The rest it takes: copies' own volumes, and what a deploy set aside.
-  for (const name of deleted) if (!volumes.some((volume) => volume.source === name)) lines.push(`  ${name}`);
+  if (maybe.length > 0) {
+    lines.push("", t("removal.data.maybe"));
+    for (const volume of maybe) {
+      lines.push(`  ${volume.source} (${volume.target})`);
+      if (volume.holds) lines.push(`    ${volume.holds}`);
+    }
+  }
   lines.push("", t("removal.data.cancel"));
   return lines.join("\n");
 }
@@ -111,13 +136,19 @@ export function deleteDataConfirmText(serviceName: string, plan: RemovalPlan): s
 /**
  * The line shown once the service is removed. plan is null when it could not be read,
  * and then the volume names are unknown, which the line says instead of giving a
- * command with nothing to delete in it.
+ * command with nothing to delete in it. present is what a check after the removal
+ * found still on this computer of the plan's volumes (volumesToCheck), null when it
+ * could not be read: then the plan's list stands, and a volume the removal may have
+ * deleted is named as one that may still be here.
  */
-export function removedText(slug: string, plan: RemovalPlan | null, deleteData: boolean): string {
+export function removedText(slug: string, plan: RemovalPlan | null, deleteData: boolean, present: string[] | null = null): string {
   if (!plan) return t("main.service.removedDataUnknown", {slug});
   if (plan.routed) return t("main.service.removedRouted", {slug});
-  const left = volumesLeft(plan, deleteData);
-  if (left.length > 0) return t("main.service.removedKeptData", {slug, volumes: left.join(" ")});
+  const left = present ?? volumesLeft(plan, deleteData);
+  if (left.length > 0) {
+    const unsure = present === null && left.some((name) => (plan.uncertain ?? []).includes(name));
+    return t(unsure ? "main.service.removedMaybeKeptData" : "main.service.removedKeptData", {slug, volumes: left.join(" ")});
+  }
   const folders = mounts(plan.binds).length > 0;
   if (deleteData) return t(folders ? "main.service.removedWithDataFoldersKept" : "main.service.removedWithData", {slug});
   return t(folders ? "main.service.removedFoldersKept" : "main.service.removedNothingKept", {slug});

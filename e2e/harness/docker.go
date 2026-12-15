@@ -32,8 +32,12 @@ type Mount struct {
 	Source string
 	Target string
 	// Anonymous is a volume Docker made for an image's VOLUME path: a removal
-	// with v=1 deletes it, as Docker does.
+	// with v=1 deletes it, as Docker does, and its inspect carries the label
+	// com.docker.volume.anonymous that Docker 23 and later set on it.
 	Anonymous bool
+	// Bind is a host folder at Source, not a volume: inspect reports it as a bind
+	// mount, and nothing a removal does touches it.
+	Bind bool
 }
 
 // Container is one container the fake daemon is holding, as the tests want to
@@ -128,15 +132,17 @@ type Docker struct {
 	mu         sync.Mutex
 	containers map[string]*Container
 	volumes    map[string]bool
-	images     []string
-	calls      []string
-	callsFull  []string
-	logs       string
-	pullError  string
-	down       bool
-	downAfter  string
-	nextID     int
-	cpuTicks   uint64
+	// anonVolumes are the volumes made for an image's VOLUME path (Mount.Anonymous).
+	anonVolumes map[string]bool
+	images      []string
+	calls       []string
+	callsFull   []string
+	logs        string
+	pullError   string
+	down        bool
+	downAfter   string
+	nextID      int
+	cpuTicks    uint64
 	// networks are the user-defined networks, by name. The app creates one, its
 	// LAN fence network, and runs a one-shot helper container to write the fence.
 	networks map[string]map[string]any
@@ -336,10 +342,11 @@ func NewDockerTLS() *Docker {
 
 func newDocker() *Docker {
 	d := &Docker{
-		containers: map[string]*Container{},
-		volumes:    map[string]bool{},
-		networks:   map[string]map[string]any{},
-		logs:       "cashpilot fake container log line one\ncashpilot fake container log line two\n",
+		containers:  map[string]*Container{},
+		volumes:     map[string]bool{},
+		anonVolumes: map[string]bool{},
+		networks:    map[string]map[string]any{},
+		logs:        "cashpilot fake container log line one\ncashpilot fake container log line two\n",
 	}
 	d.srv = httptest.NewUnstartedServer(http.HandlerFunc(d.handle))
 	// A dead daemon is simulated by dropping the connection, which the HTTP server
@@ -401,7 +408,13 @@ func (d *Docker) Seed(c Container) string {
 	}
 	c.Labels = labels
 	for _, m := range c.Mounts {
+		if m.Bind {
+			continue
+		}
 		d.volumes[m.Source] = true
+		if m.Anonymous {
+			d.anonVolumes[m.Source] = true
+		}
 	}
 	if c.Name == "" {
 		c.Name = c.ID
@@ -746,6 +759,8 @@ func (d *Docker) handle(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{})
 	case strings.HasPrefix(path, "/volumes/") && r.Method == http.MethodDelete:
 		d.removeVolume(w, strings.TrimPrefix(path, "/volumes/"))
+	case strings.HasPrefix(path, "/volumes/") && r.Method == http.MethodGet:
+		d.inspectVolume(w, strings.TrimPrefix(path, "/volumes/"))
 	case strings.HasPrefix(path, "/containers/"):
 		d.container(w, r, strings.TrimPrefix(path, "/containers/"))
 	case strings.HasPrefix(path, "/exec/"):
@@ -951,6 +966,7 @@ func (d *Docker) create(w http.ResponseWriter, r *http.Request) {
 			anon := fmt.Sprintf("%064x", d.nextID*1000+len(c.Mounts))
 			c.Mounts = append(c.Mounts, Mount{Source: anon, Target: p, Anonymous: true})
 			d.volumes[anon] = true
+			d.anonVolumes[anon] = true
 		}
 	}
 	if c.Labels == nil {
@@ -1109,6 +1125,10 @@ func (d *Docker) inspect(w http.ResponseWriter, id string) {
 	}
 	mounts := make([]map[string]any, 0, len(c.Mounts))
 	for _, m := range c.Mounts {
+		if m.Bind {
+			mounts = append(mounts, map[string]any{"Type": "bind", "Source": m.Source, "Destination": m.Target, "RW": true})
+			continue
+		}
 		mounts = append(mounts, map[string]any{"Type": "volume", "Name": m.Source, "Destination": m.Target, "RW": true})
 	}
 	state := map[string]any{"Status": c.State, "Running": c.State == "running", "Restarting": c.State == "restarting", "Error": c.StateError, "ExitCode": c.ExitCode}
@@ -1466,13 +1486,29 @@ func (d *Docker) remove(w http.ResponseWriter, id string, force, volumes bool) {
 	// only an explicit volume delete removes it. v=1 takes the anonymous ones.
 	if volumes {
 		for _, m := range c.Mounts {
-			if m.Anonymous {
+			if m.Anonymous && !m.Bind {
 				delete(d.volumes, m.Source)
 			}
 		}
 	}
 	delete(d.containers, c.Name)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// inspectVolume answers a volume inspect as Docker 23 and later do: an anonymous
+// volume carries the label com.docker.volume.anonymous, a named one none.
+func (d *Docker) inspectVolume(w http.ResponseWriter, name string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.volumes[name] {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "get " + name + ": no such volume"})
+		return
+	}
+	labels := map[string]string{}
+	if d.anonVolumes[name] {
+		labels["com.docker.volume.anonymous"] = ""
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"Name": name, "Driver": "local", "Scope": "local", "Labels": labels})
 }
 
 func (d *Docker) removeVolume(w http.ResponseWriter, name string) {

@@ -153,7 +153,7 @@ export function RemovePayout(arg1:number):Promise<void>;
 
 export function RemoveProxiedCopy(arg1:string,arg2:number):Promise<void>;
 
-export function RemoveService(arg1:string,arg2:boolean,arg3:boolean):Promise<void>;
+export function RemoveService(arg1:string,arg2:boolean,arg3:boolean,arg4:string):Promise<void>;
 
 export function ResetProxyUsage(arg1:number):Promise<Array<string>>;
 
@@ -244,3 +244,5 @@ export function TestServiceCredentials(arg1:string,arg2:Record<string, string>):
 export function UndoStateBackup(arg1:string):Promise<void>;
 
 export function UnfinishedRestores():Promise<Array<main.UnfinishedRestore>>;
+
+export function VolumesOnComputer(arg1:string,arg2:Array<string>):Promise<Array<string>>;
