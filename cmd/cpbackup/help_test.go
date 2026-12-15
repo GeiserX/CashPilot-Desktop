@@ -154,8 +154,12 @@ func TestKeygenArguments(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"keygen", "--oops"}, "error: flag provided but not defined: -oops"},
-		{[]string{"keygen", "extra"}, `error: unexpected argument "extra"`},
+		{[]string{"keygen", "--oops"}, `error: keygen takes no arguments, got "--oops"`},
+		{[]string{"keygen", "extra"}, `error: keygen takes no arguments, got "extra"`},
+		{[]string{"keygen", "--"}, `error: keygen takes no arguments, got "--"`},
+		{[]string{"keygen", "--help=bogus"}, `error: keygen takes no arguments, got "--help=bogus"`},
+		{[]string{"keygen", "--help", "extra"}, `error: keygen takes no arguments, got "--help"`},
+		{[]string{"keygen", "-h", "-h"}, `error: keygen takes no arguments, got "-h"`},
 	}
 	for _, c := range cases {
 		var stdout, stderr bytes.Buffer

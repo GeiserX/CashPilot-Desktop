@@ -107,18 +107,15 @@ func run(args []string, stdout, stderr io.Writer, secret func(string) (string, e
 		fmt.Fprint(stdout, helpText)
 		return 0
 	case "keygen":
-		fs := flag.NewFlagSet("keygen", flag.ContinueOnError)
-		fs.SetOutput(io.Discard)
-		// Settle the command line before making a key, so a typo never prints one.
-		if err := fs.Parse(args[1:]); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				fmt.Fprint(stdout, helpText)
-				return 0
-			}
-			return usageError(stderr, "%v", err)
-		}
-		if fs.NArg() > 0 {
-			return usageError(stderr, "unexpected argument %q", fs.Arg(0))
+		// Settle the command line before making a key, so a typo never prints one:
+		// no arguments makes a key, exactly one -h or --help prints the help, and
+		// anything else (including "--" and "--help=x") is a usage error.
+		switch rest := args[1:]; {
+		case len(rest) == 1 && (rest[0] == "-h" || rest[0] == "--help"):
+			fmt.Fprint(stdout, helpText)
+			return 0
+		case len(rest) > 0:
+			return usageError(stderr, "keygen takes no arguments, got %q", rest[0])
 		}
 		priv, pub, err := statebackup.GenerateKeypair()
 		if err != nil {
