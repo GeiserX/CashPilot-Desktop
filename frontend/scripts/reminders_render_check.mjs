@@ -207,7 +207,7 @@ const fragments = (message) => message.replaceAll("{name}", "Grass").split(/\{[^
 // Grass, {host} and {date} as their spans, and {rules} as the label given. A
 // placeholder these keys never use makes no pattern, so the key fails.
 const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const SPAN = { host: '<span class="mw-host">[^<]*</span>', date: '<span class="mw-date">[^<]*</span>' };
+const SPAN = { host: '<span class="mw-host">[^<]+</span>', date: '<span class="mw-date">[^<]+</span>' };
 function labelPattern(message, rules = null) {
   let ok = true;
   const source = message.split(/(\{[^}]+\})/).map((part) => {
