@@ -1,0 +1,56 @@
+// What the owner typed or picked in a page's forms, kept across a redraw that draws
+// those forms again. A full Fleet redraw follows every Fleet action (a proxy test
+// that ends, pass or fail, among them), and it used to wipe an unsaved Add Worker
+// entry and the Run a copy choices, and drop the focus.
+
+type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+
+// A field is known by its id, or else its name; one with neither is not kept.
+function draftKey(field: Element): string {
+  if (field.id) return `id:${field.id}`;
+  const name = field.getAttribute("name");
+  return name ? `name:${name}` : "";
+}
+
+const FIELD = "input, select, textarea";
+
+// The fields in, or matching, every element the selector (or selector list) finds.
+function fieldsIn(scope: ParentNode, form: string): Field[] {
+  return [...scope.querySelectorAll(form)]
+    .flatMap((holder) => holder.matches(FIELD) ? [holder as Field] : [...holder.querySelectorAll<Field>(FIELD)])
+    .filter((field) => draftKey(field) && !(field instanceof HTMLInputElement && field.type === "password"));
+}
+
+/**
+ * Records every field in the forms matching `form` (a selector list; a field may
+ * match it itself) inside scope (its value, or
+ * whether it is checked) and which one has the focus. The function it returns puts
+ * them back on the same fields after the redraw, in `into` (scope by default). A
+ * field that is no longer drawn is skipped, and so is a choice the new list no
+ * longer offers. Password fields are never kept.
+ */
+export function keepFormDrafts(scope: ParentNode, form: string): (into?: ParentNode) => void {
+  const kept = new Map<string, { value: string; checked: boolean }>();
+  for (const field of fieldsIn(scope, form)) {
+    kept.set(draftKey(field), { value: field.value, checked: field instanceof HTMLInputElement && field.checked });
+  }
+  const active = document.activeElement;
+  const focused = active && fieldsIn(scope, form).includes(active as Field) ? draftKey(active) : "";
+  return (into: ParentNode = scope) => {
+    let focus: Field | null = null;
+    for (const field of fieldsIn(into, form)) {
+      const key = draftKey(field);
+      const draft = kept.get(key);
+      if (!draft) continue;
+      if (field instanceof HTMLSelectElement) {
+        if ([...field.options].some((option) => option.value === draft.value && !option.disabled)) field.value = draft.value;
+      } else if (field instanceof HTMLInputElement && (field.type === "checkbox" || field.type === "radio")) {
+        field.checked = draft.checked;
+      } else {
+        field.value = draft.value;
+      }
+      if (key === focused) focus = field;
+    }
+    focus?.focus({ preventScroll: true });
+  };
+}

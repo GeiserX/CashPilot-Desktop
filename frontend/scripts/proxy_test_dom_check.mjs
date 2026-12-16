@@ -9,7 +9,9 @@
 // as it was until a reload.
 //
 // The Fleet draw drops a redraw that a newer one overtook, so an older snapshot
-// never hides a newer result. A late result once the owner left Fleet draws nothing.
+// never hides a newer result. Every Fleet redraw keeps what the owner typed or picked
+// in Fleet's forms and where the focus was: a test that ends, pass or fail, wipes no
+// unsaved Add Worker entry and no Run a copy choice. A late result once the owner left Fleet draws nothing.
 // A failed Run a copy shows its error next to the form with the button usable, and
 // keeps the worker name being typed, the focus and both choices.
 import assert from "node:assert/strict";
@@ -56,12 +58,14 @@ function proxyScenario(scenario) {
       // What the backend holds when the read is answered: a held read answers with
       // the state of the moment it was asked, as a slow read does.
       const read = { proxies: [structuredClone(proxy), structuredClone(other)], tunnelImage: "", tunnelImageError: "",
-        candidates: [{ slug: "honeygain", name: "Honeygain", refusal: "" }, { slug: "earnapp", name: "EarnApp", refusal: "" }] };
+        candidates: [{ slug: "honeygain", name: "Honeygain", refusal: "" }, { slug: "earnapp", name: "EarnApp", refusal: "", needs: ["account_risk"] }] };
       if (!window.holdNextRead) return read;
       window.holdNextRead = false;
       return new Promise((resolve) => { window.releaseRead = () => resolve(read); });
     },
+    AddFleetDevice() { return null; },
     DeployProxiedCopy() {
+      if (scenario === "deployed") return { exitIp: "203.0.113.30", warning: "" };
       return new Promise((_, reject) => { window.failDeploy = () => reject(deployFailure); });
     },
     TestProxy() {
@@ -212,7 +216,73 @@ function proxyScenario(scenario) {
     ];
   }
 
+  // The owner fills the Add Worker form and the Run a copy choices while a test runs,
+  // and is still typing when it ends. [the card shows the result, every value and
+  // choice (the consent tick among them) is kept, the focus is still in the field]
+  async function keepsForms(ok) {
+    await openFleet();
+    testButton().click();
+    const set = (selector, value) => {
+      const field = q(selector);
+      field.value = value;
+      field.dispatchEvent(new Event(field.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
+    };
+    set("#fleet-name", "box-3");
+    set("#fleet-kind", "mobile");
+    set("#fleet-endpoint", "http://192.168.1.30:8081");
+    set("#fleet-services", "honeygain, earnapp");
+    set("[data-proxy-run-service]", "earnapp");
+    set("[data-proxy-run-proxy]", "8");
+    q('[data-proxy-ack-for="earnapp"]').checked = true;
+    q("#fleet-services").focus();
+    window.finish[1](ok);
+    await until(() => usable() && cardText().includes(ok ? "Last test passed" : "Last test failed"), "the test's result", 300).catch(() => {});
+    await settle();
+    return [
+      cardText().includes(ok ? "Last test passed 2026-12-15T19:01:00Z." : `Last test failed 2026-12-15T19:01:00Z: ${failure}`),
+      q("#fleet-name")?.value === "box-3" && q("#fleet-kind")?.value === "mobile",
+      q("#fleet-endpoint")?.value === "http://192.168.1.30:8081" && q("#fleet-services")?.value === "honeygain, earnapp",
+      q("[data-proxy-run-service]")?.value === "earnapp" && q("[data-proxy-run-proxy]")?.value === "8"
+        && q('[data-proxy-ack-for="earnapp"]')?.checked === true,
+      document.activeElement === q("#fleet-services"),
+    ];
+  }
+
+  // A worker that was added leaves an empty form: kept drafts never refill it.
+  // [the form is empty, the kind is back to Worker]
+  async function addedWorker() {
+    await openFleet();
+    q("#fleet-name").value = "box-3";
+    q("#fleet-kind").value = "mobile";
+    q("#fleet-endpoint").value = "http://192.168.1.30:8081";
+    q(".stats-grid").dataset.before = "1";
+    q("#add-fleet-device").click();
+    await until(() => q(".stats-grid") && !q(".stats-grid").dataset.before, "the redraw after the add", 300).catch(() => {});
+    await settle();
+    return [q("#fleet-name")?.value === "" && q("#fleet-endpoint")?.value === "", q("#fleet-kind")?.value === "worker"];
+  }
+
+  // A copy that runs used its consent ticks: the redraw after it never ticks them
+  // again for the next copy. [the copy runs, the tick is cleared, the choices stay]
+  async function deployed() {
+    await openFleet();
+    q("[data-proxy-run-service]").value = "earnapp";
+    q("[data-proxy-run-proxy]").value = "8";
+    q('[data-proxy-ack-for="earnapp"]').checked = true;
+    q(".stats-grid").dataset.before = "1";
+    q("[data-proxy-run-deploy]").click();
+    await until(() => q(".stats-grid") && !q(".stats-grid").dataset.before, "the redraw after the copy", 300).catch(() => {});
+    await settle();
+    return [
+      (q("[data-proxy-deploy-status]")?.textContent || "").includes("203.0.113.30"),
+      q('[data-proxy-ack-for="earnapp"]')?.checked === false,
+      q("[data-proxy-run-service]")?.value === "earnapp" && q("[data-proxy-run-proxy]")?.value === "8",
+    ];
+  }
+
   const exercises = {
+    "added-worker": addedWorker,
+    "keeps-forms-fail": () => keepsForms(false), "keeps-forms-pass": () => keepsForms(true), deployed,
     passed: once, failed: once, "late-away": lateAway, "pass-after-fail": passAfterFail, overlapping,
     "reverse-snapshot": reverseSnapshot, "deploy-failed": () => deployFailed(false), "deploy-failed-after-redraw": () => deployFailed(true),
   };
@@ -235,6 +305,10 @@ const expected = {
   "reverse-snapshot": [true, true],
   "deploy-failed": [true, true, true, true, true],
   "deploy-failed-after-redraw": [true, true],
+  "keeps-forms-fail": [true, true, true, true, true],
+  "keeps-forms-pass": [true, true, true, true, true],
+  deployed: [true, true, true],
+  "added-worker": [true, true],
 };
 let failed = false;
 for (const [scenario, wanted] of Object.entries(expected)) {

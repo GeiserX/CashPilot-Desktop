@@ -7,6 +7,7 @@ import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireChrome, wireShe
 import { activeView, drewDocker, state } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { flashCopied } from "../render/copy";
+import { keepFormDrafts } from "../app/form_drafts";
 import { deployNotice, type DeployStatus, runDeployWithStatus } from "../render/deploy_consent";
 import { renderFleetConnect } from "../render/fleet_reach";
 import { type FleetSnippet, renderFleetSnippets } from "../render/fleet_snippets";
@@ -46,6 +47,11 @@ function metricCard(label: string, value: string, caption: string) {
   `;
 }
 
+// Fleet's forms whose fields a redraw keeps (app/form_drafts.ts): Add Worker and the
+// Run a copy choices with their consent ticks. The proxy editor and the paste box
+// keep their own live forms.
+const FLEET_FORMS = ".fleet-form, [data-proxy-ack-for]";
+
 // Counts Fleet redraws, so one that finishes after a newer one never writes the page.
 let fleetRequest = 0;
 
@@ -75,6 +81,9 @@ export async function renderFleet() {
   const livePaste = document.querySelector<HTMLFormElement>("[data-proxy-list-form]");
   proxyPasting = proxyPastingForRedraw(proxyPasting, livePaste !== null);
   const shownMiners = minersToDraw(fleetMinersLast, fleet);
+  // What the owner typed or picked in Fleet's forms (Add Worker, Run a copy) and the
+  // focus survive the redraw. Leaving Fleet drew no form, so nothing is kept then.
+  const restoreForms = keepFormDrafts(root, FLEET_FORMS);
   root.innerHTML = withChrome(`
     <div class="app-layout">
       <div class="main-content">
@@ -136,6 +145,7 @@ export async function renderFleet() {
     freshEditor.replaceWith(liveEditor);
   }
   keepLivePaste(livePaste, document);
+  restoreForms();
   if (watchesMiners(fleet)) keepFleetMinersFresh(fleet);
   // The page shows the snippets with the key masked; the real ones stay in memory.
   const snippets: Record<FleetSnippet, string> = {worker: fleet.workerSnippet, mobile: fleet.mobileSnippet};
@@ -233,15 +243,11 @@ export function redrawFleetProxies(current: AppState) {
   const liveEditor = panel.querySelector<HTMLFormElement>("[data-proxy-editor]");
   const livePaste = panel.querySelector<HTMLFormElement>("[data-proxy-list-form]");
   proxyPasting = proxyPastingForRedraw(proxyPasting, livePaste !== null);
-  const chosen = [...panel.querySelectorAll<HTMLSelectElement>("[data-proxy-run] select")].map((select) => select.value);
+  const restoreForms = keepFormDrafts(panel, FLEET_FORMS);
   const holder = document.createElement("div");
   holder.innerHTML = renderProxiesSection(proxiesState, proxyEditing, proxyDeployStatus, current.runtime, proxyPasting);
   const fresh = holder.querySelector<HTMLElement>(".proxies-panel");
   if (!fresh) return;
-  fresh.querySelectorAll<HTMLSelectElement>("[data-proxy-run] select").forEach((select, index) => {
-    const value = chosen[index];
-    if (value !== undefined && [...select.options].some((option) => option.value === value && !option.disabled)) select.value = value;
-  });
   panel.replaceWith(fresh);
   wireShellNav(fresh);
   wireProxies();
@@ -250,6 +256,7 @@ export function redrawFleetProxies(current: AppState) {
     freshEditor.replaceWith(liveEditor);
   }
   keepLivePaste(livePaste, fresh);
+  restoreForms(fresh);
 }
 
 // The paste box's typed list and settings live only in its form, so a redraw while it
@@ -416,7 +423,11 @@ function wireProxies() {
         text: `${result.exitIp ? t("main.proxy.running", {service, proxy, ip: result.exitIp}) : t("main.proxy.runningNoIp", {service, proxy})}${result.warning ? ` ${result.warning}` : ""}`,
       };
     });
-    if (answer.kind === "ok") return;
+    if (answer.kind === "ok") {
+      // The ticks were consent for this copy: the redraw must not keep them for the next.
+      document.querySelectorAll<HTMLInputElement>("[data-proxy-ack-for]").forEach((tick) => { tick.checked = false; });
+      return;
+    }
     // A failed deploy changed nothing. Only the Proxies section is drawn again, the
     // way a Docker change draws it: its Run a copy button is usable (a redraw while
     // the deploy ran drew it busy), the error stays beside it and the choices stay.
@@ -451,6 +462,13 @@ async function addFleetDevice() {
   };
   try {
     await AddFleetDevice(values);
+    // Added: the redraw keeps Fleet's form drafts, so empty the form first.
+    for (const id of ["#fleet-name", "#fleet-endpoint", "#fleet-services"]) {
+      const field = document.querySelector<HTMLInputElement>(id);
+      if (field) field.value = "";
+    }
+    const kind = document.querySelector<HTMLSelectElement>("#fleet-kind");
+    if (kind) kind.selectedIndex = 0;
     render();
   } catch (error) {
     showErrorToast({scope: "fleet", error: String(error)});
