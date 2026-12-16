@@ -130,3 +130,12 @@ export function localStamp(iso: string, now: Date = new Date()): string {
   if (!at || Number.isNaN(at.getTime())) return iso;
   return localDay(at) === localDay(now) ? localClock(at) : `${localDay(at)} ${localClock(at)}`;
 }
+
+/**
+ * Free text, such as a tunnel's log line quoted in an error, with every RFC 3339
+ * time in it shown as localStamp shows it. A line that prints the test's local
+ * time beside a quoted "…T04:14:38Z" read as an hour apart when they were not.
+ */
+export function localStampsIn(text: string, now: Date = new Date()): string {
+  return text.replace(/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})/g, (iso) => localStamp(iso, now));
+}

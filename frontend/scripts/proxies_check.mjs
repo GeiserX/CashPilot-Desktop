@@ -205,6 +205,14 @@ for (const status of [{ kind: "busy", text: "Deploying through Gate..." }, { kin
   check("DI-11: a passed test's time is local too",
     passedCard.includes("Last test passed 2025-12-15 19:07:23.") && !passedCard.includes("T18:07:23Z"),
     passedCard.match(/Last test[^<]*/)?.[0]);
+  // The tunnel's log line quoted in the error carries its own UTC stamp. It is
+  // shown on the same local clock, so the two times on the line agree.
+  const tunnelCard = renderProxyCard({ ...proxy, lastTest: { ok: false, at: "2025-12-15T18:07:23Z",
+    error: "Tunnel log: [2025-12-15T18:06:50Z ERROR tun2proxy] #0 TCP 10.255.255.1:59120 -> 1.1.1.1:53 error \"Connection refused (os error 111)\"" } });
+  const tunnelLine = tunnelCard.match(/Last test[^<]*/)?.[0] ?? "";
+  check("a failed test's quoted tunnel log shows its time on the same local clock",
+    tunnelLine.includes("Last test failed 2025-12-15 19:07:23:") && tunnelLine.includes("[2025-12-15 19:06:50 ERROR tun2proxy]") && !/\d{2}:\d{2}:\d{2}Z/.test(tunnelLine),
+    tunnelLine);
 }
 
 if (failures) {
