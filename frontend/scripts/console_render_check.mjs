@@ -84,6 +84,13 @@ check("RULE 1: a stopped copy is listed even when its first copy is missing", or
 check("RULE 1: an unreadable balance can be retried as well as fixed", noReading && /data-row-action="collect" data-slug="repocket"/.test(noReading.actions), noReading?.actions);
 const quiet = renderAttention([], 3, 3);
 check("RULE 1: an empty list says what it checked", quiet.includes("Nothing needs you. 3 of 3 containers up.") && !quiet.includes("attn-row"), quiet);
+const emptyDashboard = renderAttention([], 0, 0, [], { notifications: [{}] });
+check("empty dashboard acknowledges the alert", emptyDashboard.includes("Alerts 1") && emptyDashboard.includes("No services deployed yet") && !emptyDashboard.includes("Nothing needs you"));
+const unprotected = renderAttention([], 1, 1, [], { stateBackups: [{ state: "none" }, { state: "confirmed" }] });
+check("a missing wallet backup prevents an all-clear", unprotected.includes("Back these up 1") && !unprotected.includes("Nothing needs you"));
+const both = renderAttention([], 1, 1, [], { notifications: [{}, {}], stateBackups: [{ state: "changed" }] });
+check("alerts and changed backups both count", both.includes("Alerts 2") && both.includes("Back these up 1"));
+check("a confirmed backup stays quiet", renderAttention([], 1, 1, [], { stateBackups: [{ state: "confirmed" }] }).includes("Nothing needs you"));
 const loud = renderAttention(items, 1, 3);
 check("RULE 1: the list shows its count", loud.includes(`<span class="count">${items.length}</span>`), loud);
 check("CONTROL: rendered rows match the items", (loud.match(/class="attn-row /g) || []).length === items.length, loud);
