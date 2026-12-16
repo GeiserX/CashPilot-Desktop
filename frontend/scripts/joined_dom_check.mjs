@@ -13,6 +13,10 @@
 // is joined (it joined from another window). The open SupportXMR card swaps Check
 // pool balance for Save.
 //
+// leave-session-install: a joined Desktop leaves its server while Teneo's card is
+// open, consent given. The server read Teneo; this Desktop cannot, so the install
+// line no longer promises tracking.
+//
 // join-then-dashboard: the owner joins in Settings and goes straight to the
 // Dashboard without pressing Continue. The app state is read again as soon as the
 // join succeeds, so no Collect and no Retry are offered from the old local state.
@@ -40,9 +44,14 @@ function joinedScenario(scenario) {
   const earnapp = { slug: "earnapp", name: "EarnApp", category: "bandwidth", status: "active", website: "https://example.test",
     supportUrl: "https://support.example.test/", referral: { code: "ref1", signupUrl: "https://earnapp.example.test/r/ref1", program: true },
     docker: { image: "earnapp/earnapp:1", env: [] } };
-  let joined = scenario === "pool-save";
+  // A native app run in the user's own session: consent first (needsSessionConsent).
+  const teneo = { slug: "teneo", name: "Teneo", category: "bandwidth", status: "active", website: "https://example.test",
+    manualOnly: true, platforms: ["windows", "macos", "linux"], docker: { image: "", env: [] } };
+  const leaving = scenario === "leave-session-install";
+  let joined = scenario === "pool-save" || leaving;
   const local = {
-    config: { firstRunComplete: true, displayCurrency: "USD" }, notifications: [],
+    config: { firstRunComplete: true, displayCurrency: "USD",
+      sessionConsent: leaving ? { teneo: { textVersion: "2026-12-10", acceptedAt: "2026-12-12T10:00:00Z" } } : undefined }, notifications: [],
     runtime: { available: true, nativeAvailable: false, message: "" },
     collectorFields: { supportxmr: [{ key: "SUPPORTXMR_ADDRESS", label: "Monero payout address", required: true }] },
   };
@@ -50,6 +59,10 @@ function joinedScenario(scenario) {
     // An old reading error gives Needs attention a "Fix credentials" button, which
     // opens the card without the Catalog (headless Chrome's timers stop there).
     ? { ...local, services: [supportxmr], deployments: [], earnings: [{ platform: "supportxmr", balance: 0, currency: "XMR", error: "SupportXMR did not answer" }], pairing, balanceReaders: [] }
+    : leaving
+    // Teneo's old reading error gives Needs attention a way into its card.
+    ? { ...local, services: [teneo], deployments: [], earnings: [{ platform: "teneo", balance: 0, currency: "USD", error: "Teneo did not answer" }],
+      pairing: joined ? pairing : null, balanceReaders: joined ? [] : ["honeygain"] }
     : {
       ...local, services: [honeygain, supportxmr, earnapp],
       producerStates: { earnapp: { slug: "earnapp", state: "account_disabled", reasons: [] } },
@@ -244,6 +257,19 @@ function joinedScenario(scenario) {
     return [!!card.querySelector('[data-wizard-action="save"]'), !card.querySelector('[data-wizard-action="collect"]')];
   }
 
+  // [the joined card promises tracking, after the leave it does not]
+  async function leaveSessionInstall() {
+    await until(() => q('[data-open-service="teneo"]'), "Needs attention's Fix credentials");
+    q('[data-open-service="teneo"]').click();
+    await until(() => q('[data-session-install="teneo"]'), "Teneo's install line");
+    const before = q('[data-session-install="teneo"]').textContent.includes("track");
+    joined = false;
+    events["earnings:changed"]?.();
+    await settle();
+    await settle();
+    return [before, !q('[data-session-install="teneo"]')?.textContent.includes("track")];
+  }
+
   // SupportXMR's card from Needs attention's Fix credentials (no Catalog: headless
   // Chrome's timers stop there), as drawn before the join: it offers Check pool balance.
   async function openPoolCard() {
@@ -269,7 +295,8 @@ function joinedScenario(scenario) {
   document.addEventListener("DOMContentLoaded", async () => {
     try {
       const run = scenario === "pool-save" ? poolSave : scenario === "pool-collect-during-join" ? poolCollectDuringJoin
-        : scenario === "startup-reader-change" ? startupReaderChange : joinThenDashboard;
+        : scenario === "startup-reader-change" ? startupReaderChange
+        : scenario === "leave-session-install" ? leaveSessionInstall : joinThenDashboard;
       q("#result").textContent = JSON.stringify(await run());
     } catch (error) {
       q("#result").textContent = JSON.stringify({ error: String(error) });
@@ -290,6 +317,7 @@ const expected = {
   "join-navigate-pool": [true, true, true, true, true, true],
   "pool-collect-during-join": [true, true, true],
   "startup-reader-change": [true, true],
+  "leave-session-install": [true, true],
 };
 let failed = false;
 for (const [scenario, wanted] of Object.entries(expected)) {

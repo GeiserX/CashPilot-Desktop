@@ -101,15 +101,15 @@ function wizardCard(service: Service): string {
 /**
  * Every open card's provider links, after the in-use read changed (main.ts). With
  * readers, also what follows which balances this Desktop reads (a join, a leave):
- * the tips, and the action row's Save and Collect, so a pool's Check pool balance
- * turns into Save.
+ * the tips, a consented app's install line, and the action row's Save and Collect,
+ * so a pool's Check pool balance turns into Save.
  */
 export function redrawWizardLinksAll(readers = false) {
   for (const card of document.querySelectorAll<HTMLElement>("[data-form-slug]")) {
     const slug = card.dataset.formSlug || "";
     redrawWizardLinks(slug);
     if (readers) {
-      redrawWizardParts(slug, [`[data-reader-tips]`]);
+      redrawWizardParts(slug, [`[data-reader-tips]`, `[data-session-install]`]);
       syncWizardActions(slug);
     }
   }
