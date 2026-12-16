@@ -2,21 +2,16 @@
 // CHROME_BIN=/path/to/chrome node scripts/proxy_test_dom_check.mjs [dist]
 //
 // Run the real app in Chromium with stubbed Wails bindings, open Fleet and press
-// Test on a proxy. The backend records the test's result on the proxy whether it
-// passed or failed, so the card must show that result once the button is done,
-// without a reload. A failed test used to leave the card as it was: the result
-// appeared only after the page was reloaded.
+// Test on a proxy. The backend records each test's result on the proxy, pass or
+// fail, and keeps the result of the test that started last (services.TestProxy).
+// Fleet draws a proxy's card from that record only, as a reload does, and redraws
+// through its one Fleet draw after every test. A failed test used to leave the card
+// as it was until a reload.
 //
-// A test can take a minute to fail. Its result redraws that proxy's card and nothing
-// else: what the owner typed meanwhile (the Add Worker form, the Run a copy choice)
-// and where the focus is stay as they are, and once the owner has left Fleet the
-// late failure draws nothing at all.
-//
-// The card's read after a failure can arrive late too. A newer test, or a Fleet
-// redraw, makes it stale: it then draws nothing, so an old failure never replaces a
-// newer result. When it does draw, the focus stays on the same control of the card.
-// A failed Run a copy draws nothing but its error next to the form: the typed worker
-// name, the focus and both choices stay.
+// The Fleet draw drops a redraw that a newer one overtook, so an older snapshot
+// never hides a newer result. A late result once the owner left Fleet draws nothing.
+// A failed Run a copy shows its error next to the form with the button usable, and
+// keeps the worker name being typed, the focus and both choices.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -38,16 +33,28 @@ function proxyScenario(scenario) {
     lastExitIp: "", lastCountry: "", lastCheckedAt: "", lastTest: null, copies: [],
   };
   const failure = "The tunnel did not reach the internet through the proxy within 45 s, so nothing was started behind it.";
-  const other = { ...structuredClone(proxy), id: 8, name: "198.51.100.4:1080", host: "198.51.100.4" };
   const deployFailure = "The proxy 198.51.100.4:1080 refused the tunnel's login.";
-  let tests = 0;
+  const other = { ...structuredClone(proxy), id: 8, name: "198.51.100.4:1080", host: "198.51.100.4" };
+  // The backend's rule: a test's result is recorded unless a test that started
+  // later already recorded its own.
+  let started = 0;
+  let recordedStart = 0;
+  const record = (start, result) => {
+    if (start < recordedStart) return;
+    recordedStart = start;
+    proxy.lastTest = result;
+  };
+  // Each test waits until the exercise finishes it: window.finish[n](ok).
+  window.finish = {};
+  const failed = (at) => ({ ok: false, at, error: failure });
   window.runtime = { EventsOnMultiple() { return () => {}; } };
   window.go = { main: { App: new Proxy({
     GetAppState: () => structuredClone(state),
     GetFleetState: () => ({ workers: 0, mobiles: 0, online: 0, services: 0, devices: [], uiUrl: "", localApiUrl: "",
       reach: {}, apiKey: "", apiListening: false, workerSnippet: "", mobileSnippet: "" }),
     GetProxiesState() {
-      // A copy of what the backend holds now, whenever the read is answered.
+      // What the backend holds when the read is answered: a held read answers with
+      // the state of the moment it was asked, as a slow read does.
       const read = { proxies: [structuredClone(proxy), structuredClone(other)], tunnelImage: "", tunnelImageError: "",
         candidates: [{ slug: "honeygain", name: "Honeygain", refusal: "" }, { slug: "earnapp", name: "EarnApp", refusal: "" }] };
       if (!window.holdNextRead) return read;
@@ -55,35 +62,30 @@ function proxyScenario(scenario) {
       return new Promise((resolve) => { window.releaseRead = () => resolve(read); });
     },
     DeployProxiedCopy() {
-      return Promise.reject(deployFailure);
+      return new Promise((_, reject) => { window.failDeploy = () => reject(deployFailure); });
     },
     TestProxy() {
-      tests += 1;
-      if (scenario === "stale-read") {
-        // The first test fails, the second passes.
-        if (tests === 1) {
-          proxy.lastTest = { ok: false, at: "2026-12-15T19:05:13Z", error: failure };
-          return Promise.reject(failure);
-        }
-        proxy.lastTest = { ok: true, at: "2026-12-15T19:06:00Z", error: "" };
-        return { exitIp: "203.0.113.20", country: "", ms: 90 };
+      const start = ++started;
+      const at = `2026-12-15T19:0${start}:00Z`;
+      if (scenario === "passed") {
+        record(start, { ok: true, at, error: "" });
+        return { exitIp: "203.0.113.20", country: "", ms: 120 };
       }
       if (scenario === "failed") {
-        proxy.lastTest = { ok: false, at: "2026-12-15T19:05:13Z", error: failure };
+        record(start, failed(at));
         return Promise.reject(failure);
       }
-      if (scenario === "late-typing" || scenario === "late-away" || scenario === "focus") {
-        // Fails when the exercise says so, after the owner did something else.
-        return new Promise((_, reject) => {
-          window.failTest = () => {
-            proxy.lastTest = { ok: false, at: "2026-12-15T19:05:13Z", error: failure };
+      return new Promise((resolve, reject) => {
+        window.finish[start] = (ok) => {
+          if (ok) {
+            record(start, { ok: true, at, error: "" });
+            resolve({ exitIp: "203.0.113.20", country: "", ms: 90 });
+          } else {
+            record(start, failed(at));
             reject(failure);
-          };
-        });
-      }
-      proxy.lastTest = { ok: true, at: "2026-12-15T19:05:13Z", error: "" };
-      proxy.lastExitIp = "203.0.113.20";
-      return { exitIp: "203.0.113.20", country: "", ms: 120 };
+          }
+        };
+      });
     },
   }, { get: (app, name) => async (...args) => app[name]?.(...args) ?? null }) } };
 
@@ -95,104 +97,90 @@ function proxyScenario(scenario) {
     }
     throw Error("Waiting for " + label);
   }
-
   const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
+  const cardText = () => q('[data-proxy="7"]')?.textContent || "";
+  const testButton = () => q('[data-proxy-test="7"]');
+  const usable = () => !!testButton() && !testButton().disabled;
 
-  async function exercise() {
+  async function openFleet() {
     await until(() => q('[data-view="fleet"]'), "Fleet navigation");
-    if (scenario === "late-typing") return lateTyping();
-    if (scenario === "late-away") return lateAway();
-    if (scenario === "stale-read") return staleRead();
-    if (scenario === "focus") return keepsFocus();
-    if (scenario === "deploy-failed") return deployFailed();
     q('[data-view="fleet"]').click();
-    await until(() => q("[data-proxy-test]"), "the proxy's Test button");
-    const before = q('[data-proxy="7"]').textContent.includes("Last test");
-    q("[data-proxy-test]").click();
-    await until(() => q("[data-proxy-test]") && !q("[data-proxy-test]").disabled && q('[data-proxy="7"]').textContent.includes("Last test"),
-      "the card to show the test's result", 300).catch(() => {});
-    const card = q('[data-proxy="7"]')?.textContent || "";
-    return [before, card.includes(scenario === "failed" ? `Last test failed 2026-12-15T19:05:13Z: ${failure}` : "Last test passed 2026-12-15T19:05:13Z."),
-      !!q("[data-proxy-test]") && !q("[data-proxy-test]").disabled];
+    await until(() => testButton() && q("#fleet-name") && q("[data-proxy-run-proxy]"), "the Fleet page");
   }
 
-  // [the card shows the failure, the typed name is kept, the focus is still in it,
-  //  the Run a copy choices are kept, the rest of the page was not redrawn]
-  async function lateTyping() {
-    q('[data-view="fleet"]').click();
-    await until(() => q("[data-proxy-test]") && q("#fleet-name") && q("[data-proxy-run-proxy]"), "the Fleet page");
-    q('[data-proxy-test="7"]').click();
-    const name = q("#fleet-name");
-    name.focus();
-    name.value = "box-3";
-    name.dispatchEvent(new Event("input", { bubbles: true }));
-    q("[data-proxy-run-service]").value = "earnapp";
-    q("[data-proxy-run-proxy]").value = "8";
-    q(".stats-grid").dataset.untouched = "1";
-    window.failTest();
-    await until(() => (q('[data-proxy="7"]')?.textContent || "").includes("Last test failed"), "the card to show the failure", 300).catch(() => {});
-    await settle();
-    return [
-      (q('[data-proxy="7"]')?.textContent || "").includes(`Last test failed 2026-12-15T19:05:13Z: ${failure}`),
-      q("#fleet-name")?.value === "box-3",
-      document.activeElement === q("#fleet-name"),
-      q("[data-proxy-run-service]")?.value === "earnapp" && q("[data-proxy-run-proxy]")?.value === "8",
-      q(".stats-grid")?.dataset.untouched === "1" && !!q('[data-proxy-test="7"]') && !q('[data-proxy-test="7"]').disabled,
-    ];
+  // [the card showed no result before Test, the card shows this test's result, Test is usable again]
+  async function once() {
+    await openFleet();
+    const before = cardText().includes("Last test");
+    testButton().click();
+    await until(() => usable() && cardText().includes("Last test"), "the card to show the test's result", 300).catch(() => {});
+    return [before, cardText().includes(scenario === "failed" ? `Last test failed 2026-12-15T19:01:00Z: ${failure}` : "Last test passed 2026-12-15T19:01:00Z."), usable()];
   }
 
   // [the owner is on another page, it was not redrawn, no proxy card appeared on it]
   async function lateAway() {
-    q('[data-view="fleet"]').click();
-    await until(() => q("[data-proxy-test]"), "the proxy's Test button");
-    q('[data-proxy-test="7"]').click();
+    await openFleet();
+    testButton().click();
     q('[data-view="dashboard"]').click();
     await until(() => !q("[data-proxy-test]") && q("main"), "the dashboard");
     await settle();
     q("main").dataset.untouched = "1";
-    window.failTest();
+    window.finish[1](false);
     await settle();
     return [!q("#fleet-name"), q("main")?.dataset.untouched === "1", !q('[data-proxy="7"]')];
   }
 
-  const cardText = () => q('[data-proxy="7"]')?.textContent || "";
-
-  // [the card shows the newer test's result, the older failure is not on it, Test is usable]
-  async function staleRead() {
-    q('[data-view="fleet"]').click();
-    await until(() => q('[data-proxy-test="7"]'), "the proxy's Test button");
-    window.holdNextRead = true;
-    q('[data-proxy-test="7"]').click();
-    await until(() => window.releaseRead, "the card's read after the failure");
-    await until(() => q('[data-proxy-test="7"]') && !q('[data-proxy-test="7"]').disabled, "Test to be usable again");
-    q('[data-proxy-test="7"]').click();
-    await until(() => cardText().includes("Last test passed"), "the second test's result", 300).catch(() => {});
-    window.releaseRead();
+  // A pass after a fail shows the pass. [the pass is shown, the failure is not, Test is usable]
+  async function passAfterFail() {
+    await openFleet();
+    testButton().click();
+    window.finish[1](false);
+    await until(() => usable() && cardText().includes("Last test failed"), "the failure", 300);
+    testButton().click();
+    await until(() => window.finish[2], "the second test");
+    window.finish[2](true);
+    await until(() => usable() && cardText().includes("Last test passed"), "the second test's result", 300).catch(() => {});
     await settle();
-    return [
-      cardText().includes("Last test passed 2026-12-15T19:06:00Z."),
-      !cardText().includes("Last test failed"),
-      !!q('[data-proxy-test="7"]') && !q('[data-proxy-test="7"]').disabled,
-    ];
+    return [cardText().includes("Last test passed 2026-12-15T19:02:00Z."), !cardText().includes("Last test failed"), usable()];
   }
 
-  // [the card shows the failure, the focus is still on the card's Edit]
-  async function keepsFocus() {
-    q('[data-view="fleet"]').click();
-    await until(() => q('[data-proxy-test="7"]'), "the proxy's Test button");
-    q('[data-proxy-test="7"]').click();
-    q('[data-proxy-edit="7"]').focus();
-    window.failTest();
-    await until(() => cardText().includes("Last test failed"), "the card to show the failure", 300).catch(() => {});
+  // Two tests of one proxy overlap: a redraw while the first ran drew Test anew. The
+  // newer fails first, the older passes later. [the newer result is shown, the older
+  // pass is not, Test is usable]
+  async function overlapping() {
+    await openFleet();
+    testButton().click();
+    q("[data-proxy-new]").click(); // another action's redraw draws a fresh Test button
+    await until(() => q("[data-proxy-editor]") && usable(), "the redraw while the test runs");
+    testButton().click();
+    await until(() => window.finish[2], "the second test");
+    window.finish[2](false);
+    await until(() => cardText().includes("Last test failed"), "the newer result", 300).catch(() => {});
+    window.finish[1](true);
     await settle();
-    return [cardText().includes(`Last test failed 2026-12-15T19:05:13Z: ${failure}`), document.activeElement?.matches('[data-proxy-edit="7"]') === true];
+    await settle();
+    return [cardText().includes(`Last test failed 2026-12-15T19:02:00Z: ${failure}`), !cardText().includes("Last test passed"), usable()];
+  }
+
+  // A Fleet redraw that read the proxies before the test ended answers after the
+  // redraw that shows the result. [the failure stays on the card, Test is usable]
+  async function reverseSnapshot() {
+    await openFleet();
+    testButton().click();
+    window.holdNextRead = true;
+    q("[data-proxy-new]").click(); // a redraw whose read is slow, asked before the result
+    await until(() => window.releaseRead, "the slow redraw's read");
+    window.finish[1](false);
+    await until(() => cardText().includes("Last test failed"), "the failure", 300).catch(() => {});
+    window.releaseRead();
+    await settle();
+    return [cardText().includes(`Last test failed 2026-12-15T19:01:00Z: ${failure}`), usable()];
   }
 
   // [the error is next to the form, the typed name is kept, the focus is still in it,
-  //  both choices are kept, the page was not redrawn and Run a copy is usable again]
-  async function deployFailed() {
-    q('[data-view="fleet"]').click();
-    await until(() => q("[data-proxy-run-deploy]") && q("#fleet-name"), "the Fleet page");
+  //  both choices are kept, the page was not redrawn, Run a copy is usable again]
+  async function deployFailed(redrawMeanwhile) {
+    await openFleet();
     const name = q("#fleet-name");
     name.focus();
     name.value = "box-3";
@@ -201,6 +189,18 @@ function proxyScenario(scenario) {
     q("[data-proxy-run-proxy]").value = "8";
     q(".stats-grid").dataset.untouched = "1";
     q("[data-proxy-run-deploy]").click();
+    await until(() => window.failDeploy, "the deploy");
+    if (redrawMeanwhile) {
+      // Another action's Fleet redraw while the deploy runs draws Run a copy disabled.
+      q("[data-proxy-new]").click();
+      await until(() => q("[data-proxy-editor]"), "the redraw while the deploy runs");
+      await until(() => q("[data-proxy-run-deploy]")?.disabled, "Run a copy drawn busy");
+      window.failDeploy();
+      await until(() => (q("[data-proxy-deploy-status]")?.textContent || "").includes(deployFailure), "the deploy's error", 300).catch(() => {});
+      await settle();
+      return [(q("[data-proxy-deploy-status]")?.textContent || "").includes(deployFailure), !!q("[data-proxy-run-deploy]") && !q("[data-proxy-run-deploy]").disabled];
+    }
+    window.failDeploy();
     await until(() => (q("[data-proxy-deploy-status]")?.textContent || "").includes(deployFailure), "the deploy's error", 300).catch(() => {});
     await settle();
     return [
@@ -212,7 +212,11 @@ function proxyScenario(scenario) {
     ];
   }
 
-  exercise().then(
+  const exercises = {
+    passed: once, failed: once, "late-away": lateAway, "pass-after-fail": passAfterFail, overlapping,
+    "reverse-snapshot": reverseSnapshot, "deploy-failed": () => deployFailed(false), "deploy-failed-after-redraw": () => deployFailed(true),
+  };
+  exercises[scenario]().then(
     (result) => { q("#result").textContent = JSON.stringify(result); },
     (error) => { q("#result").textContent = JSON.stringify({ error: String(error) }); },
   );
@@ -222,15 +226,15 @@ assert.ok(process.env.CHROME_BIN, "Set CHROME_BIN to your Chromium executable.")
 const index = readFileSync(join(dist, "index.html"), "utf8");
 const [, asset] = index.match(/src="\/(assets\/[^"]+\.js)"/);
 const bundle = readFileSync(join(dist, asset), "utf8");
-// [the card showed a result before Test, the card shows this test's result, Test is usable again]
 const expected = {
   passed: [false, true, true],
   failed: [false, true, true],
-  "late-typing": [true, true, true, true, true],
   "late-away": [true, true, true],
-  "stale-read": [true, true, true],
-  focus: [true, true],
+  "pass-after-fail": [true, true, true],
+  overlapping: [true, true, true],
+  "reverse-snapshot": [true, true],
   "deploy-failed": [true, true, true, true, true],
+  "deploy-failed-after-redraw": [true, true],
 };
 let failed = false;
 for (const [scenario, wanted] of Object.entries(expected)) {

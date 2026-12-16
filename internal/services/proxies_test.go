@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -43,6 +44,8 @@ type fakeProxyProvider struct {
 	appStarts bool
 	// unlessTripped is what each StartProxied call asked, in order.
 	unlessTripped []bool
+	// testFn answers TestProxy while set.
+	testFn func(context.Context) (runtime.Exit, error)
 }
 
 func newFakeProxyProvider() *fakeProxyProvider {
@@ -121,7 +124,10 @@ func (f *fakeProxyProvider) ProxiedStatus(context.Context) ([]runtime.ProxiedCop
 func (f *fakeProxyProvider) ReadProxied(ctx context.Context) ([]runtime.ProxiedCopy, error) {
 	return f.ProxiedStatus(ctx)
 }
-func (f *fakeProxyProvider) TestProxy(context.Context, runtime.ProxySpec, string) (runtime.Exit, error) {
+func (f *fakeProxyProvider) TestProxy(ctx context.Context, _ runtime.ProxySpec, _ string) (runtime.Exit, error) {
+	if f.testFn != nil {
+		return f.testFn(ctx)
+	}
 	return runtime.Exit{IP: "203.0.113.9", Country: "DE", MS: 5}, nil
 }
 
@@ -712,5 +718,88 @@ func TestRemoveKeepsProxiedRecordsWhenRuntimeRemoveAllFails(t *testing.T) {
 	copies, listErr := st.ListProxiedCopies(view.ID)
 	if listErr != nil || len(copies) != 1 || copies[0].Slug != "example" {
 		t.Fatalf("proxied_copies after failed RemoveAllProxied = %+v, %v; want record kept", copies, listErr)
+	}
+}
+
+// Two tests of one proxy can overlap: the owner presses Test again after a redraw
+// drew the button anew. Whichever finishes last used to be recorded, so an older
+// test that took longer replaced the newer result, and a reload showed the old one.
+// The result of the test that started last is kept, in either finishing order.
+func TestTheLastStartedProxyTestKeepsItsResult(t *testing.T) {
+	for _, olderFinishesLast := range []bool{true, false} {
+		m, p, _ := newProxyManager(t)
+		ctx := context.Background()
+		view, _ := m.SaveProxy(ctx, 0, map[string]string{"name": "Gate", "kind": "socks5", "host": "203.0.113.50", "port": "7000"})
+		var clock sync.Mutex
+		tick := time.Date(2026, 12, 15, 19, 0, 0, 0, time.UTC)
+		old := proxyNow
+		t.Cleanup(func() { proxyNow = old })
+		proxyNow = func() time.Time {
+			clock.Lock()
+			defer clock.Unlock()
+			tick = tick.Add(time.Second)
+			return tick
+		}
+		// The older test passes, the newer one fails; each waits to be released.
+		entered := make(chan string, 2)
+		release := map[string]chan struct{}{"older": make(chan struct{}), "newer": make(chan struct{})}
+		var calls sync.Mutex
+		n := 0
+		p.testFn = func(context.Context) (runtime.Exit, error) {
+			calls.Lock()
+			n++
+			which := map[int]string{1: "older", 2: "newer"}[n]
+			calls.Unlock()
+			entered <- which
+			<-release[which]
+			if which == "newer" {
+				return runtime.Exit{}, errors.New("the tunnel did not come up")
+			}
+			return runtime.Exit{IP: "203.0.113.9", Country: "DE", MS: 5}, nil
+		}
+		var wg sync.WaitGroup
+		run := func() {
+			defer wg.Done()
+			_, _ = m.TestProxy(ctx, view.ID)
+		}
+		wg.Add(1)
+		go run()
+		<-entered // the older test started
+		wg.Add(1)
+		go run()
+		<-entered // the newer test started
+		first, second := "newer", "older"
+		if !olderFinishesLast {
+			first, second = "older", "newer"
+		}
+		close(release[first])
+		time.Sleep(50 * time.Millisecond)
+		close(release[second])
+		wg.Wait()
+		got, _ := m.view(view.ID)
+		if got.LastTest == nil || got.LastTest.OK || !strings.Contains(got.LastTest.Error, "did not come up") {
+			t.Errorf("older finishes last=%v: want the newer test's failure kept, got %+v", olderFinishesLast, got.LastTest)
+		}
+		if olderFinishesLast && got.LastExitIP != "" {
+			t.Errorf("the older test's exit was recorded over the newer result: %q", got.LastExitIP)
+		}
+	}
+}
+
+// A result saved before tests were ordered has no start time; the next test replaces it.
+func TestATestReplacesAResultSavedWithoutAStartTime(t *testing.T) {
+	m, _, _ := newProxyManager(t)
+	ctx := context.Background()
+	view, _ := m.SaveProxy(ctx, 0, map[string]string{"name": "Gate", "kind": "socks5", "host": "203.0.113.50", "port": "7000"})
+	if err := m.patchState(view.ID, func(s *proxies.State) {
+		s.LastTest = &proxies.TestResult{OK: false, At: "2030-01-01T00:00:00Z", Error: "old"}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.TestProxy(ctx, view.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := m.view(view.ID); got.LastTest == nil || !got.LastTest.OK {
+		t.Fatalf("the old result stayed: %+v", got.LastTest)
 	}
 }
