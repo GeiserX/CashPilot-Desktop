@@ -213,6 +213,13 @@ for (const status of [{ kind: "busy", text: "Deploying through Gate..." }, { kin
   check("a failed test's quoted tunnel log shows its time on the same local clock",
     tunnelLine.includes("Last test failed 2025-12-15 19:07:23:") && tunnelLine.includes("[2025-12-15 19:06:50 ERROR tun2proxy]") && !/\d{2}:\d{2}:\d{2}Z/.test(tunnelLine),
     tunnelLine);
+  // Only whole, real stamps change: a stamp run into a word, or a date that does
+  // not exist (JavaScript rolls February 30 over to March 2), stays as written.
+  for (const [label, raw] of [["a stamp run into a word", "2025-12-15T18:06:50Zebra"], ["a date that does not exist", "2025-02-30T18:06:50Z"]]) {
+    const card = renderProxyCard({ ...proxy, lastTest: { ok: false, at: "2025-12-15T18:07:23Z", error: `Tunnel log: [${raw}] refused` } });
+    const line = card.match(/Last test[^<]*/)?.[0] ?? "";
+    check(`a failed test's quoted text keeps ${label} as written`, line.includes(`[${raw}] refused`), line);
+  }
 }
 
 if (failures) {
