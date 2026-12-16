@@ -81,16 +81,20 @@ export function planHasCritical(plan: RemovalPlan): boolean {
  */
 export function removeConfirmText(serviceName: string, plan: RemovalPlan, cli: string): string {
   const lines = [t("removal.remove.title", { service: serviceName }), ""];
+  // The removal keeps a saved login whatever is answered (services.Manager.remove).
+  const login = plan.savedLogin ? ["", t("removal.loginStays")] : [];
   if (plan.routed) {
     // No container of its own, and its volumes stay whatever is answered: nothing to
     // ask about, and a redeploy is no way to delete them.
-    lines.push(withCommands("removal.remove.routed", {}, cli));
+    lines.push(withCommands("removal.remove.routed", {}, cli), ...login);
     return lines.join("\n");
   }
   const kept = volumesLeft(plan, false);
   const binds = mounts(plan.binds);
   if (kept.length === 0 && binds.length === 0) {
-    lines.push(t("removal.remove.nothingElse"));
+    // Only what the plan read: no volume stays. Never "nothing else is stored": a
+    // saved login stays, and the earnings read for it stay in the history.
+    lines.push(t("removal.remove.nothingElse"), ...login);
     return lines.join("\n");
   }
   lines.push(t("removal.remove.dataStays"));
@@ -100,6 +104,7 @@ export function removeConfirmText(serviceName: string, plan: RemovalPlan, cli: s
     lines.push("", t("removal.remove.folders"));
     for (const bind of binds) lines.push(`  ${bind.source}`);
   }
+  lines.push(...login);
   return lines.join("\n");
 }
 
@@ -156,6 +161,13 @@ export function deleteDataConfirmText(serviceName: string, plan: RemovalPlan): s
  */
 export function removedText(slug: string, plan: RemovalPlan | null, deleteData: boolean, present: string[] | null, cli: string): string {
   if (!plan) return withCommands("main.service.removedDataUnknown", {slug}, cli);
+  const text = removedVolumesText(slug, plan, deleteData, present, cli);
+  // The removal keeps a saved login whatever was answered (services.Manager.remove).
+  return plan.savedLogin ? `${text} ${t("removal.loginStays")}` : text;
+}
+
+/** removedText's sentence about the volumes, for a plan that was read. */
+function removedVolumesText(slug: string, plan: RemovalPlan, deleteData: boolean, present: string[] | null, cli: string): string {
   if (plan.routed) return withCommands("main.service.removedRouted", {slug}, cli);
   if (present === null) return withCommands("main.service.removedUnchecked", {slug}, cli);
   if (present.length > 0) return withCommands("main.service.removedKeptData", {slug, volumes: present.join(" ")}, cli);

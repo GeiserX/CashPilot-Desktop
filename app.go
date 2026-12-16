@@ -2059,9 +2059,18 @@ func (a *App) PlanServiceRemoval(slug string) (runtime.RemovalPlan, error) {
 	// A routed service has no container of its own to read, and its removal keeps
 	// its volumes whatever is answered (Manager.remove), so its plan says only that.
 	if _, routed := a.services.Route(slug); routed {
-		return runtime.RemovalPlan{Slug: slug, Name: slug, Routed: true}, nil
+		return runtime.RemovalPlan{Slug: slug, Name: slug, Routed: true, SavedLogin: a.loginSaved(slug)}, nil
 	}
-	return a.services.PlanRemoval(a.ctx, slug)
+	plan, err := a.services.PlanRemoval(a.ctx, slug)
+	plan.SavedLogin = a.loginSaved(slug)
+	return plan, err
+}
+
+// loginSaved reports whether slug has a login saved in CashPilotClub, which its
+// removal keeps. A saved login that cannot be read is still saved, so it counts.
+func (a *App) loginSaved(slug string) bool {
+	creds, err := a.store.GetCredentials(slug)
+	return err != nil || hasCredentialValue(creds)
 }
 
 // RemoveService removes the service's container. deleteData decides whether the data

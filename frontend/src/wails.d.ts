@@ -1730,6 +1730,8 @@ export interface RemovalPlan {
   // Runs only as its copy through a proxy: removing it keeps its volumes whatever
   // is answered, so there is nothing to ask about.
   routed?: boolean;
+  // A login is saved for it in CashPilotClub, which the removal keeps.
+  savedLogin?: boolean;
   // Names every container the removal takes; RemoveService is given it back.
   fingerprint?: string;
 }

@@ -163,10 +163,43 @@ const bindBanner = removedText("storj", plan({slug: "storj", binds: [bigDisk]}),
 check("the banner of a bind-only service says its folders were not touched", /folders it used/i.test(bindBanner), bindBanner);
 check("the banner of a bind-only service gives no command", !/docker volume/i.test(bindBanner), bindBanner);
 
-// Nothing stored: the banner says so and gives no command.
+// No volume stored: the banner says so and gives no command. It never says nothing
+// else was stored: the removal keeps a saved login, and the earnings read for it.
 const emptyBanner = removedText("earnfm", plan({slug: "earnfm"}), false, [], "docker");
-check("the banner of a service with nothing stored says so", /nothing else was stored/i.test(emptyBanner), emptyBanner);
-check("the banner of a service with nothing stored gives no command", !/docker volume/i.test(emptyBanner), emptyBanner);
+check("the banner of a service with no volume says none is left", /no data volumes on this computer/i.test(emptyBanner), emptyBanner);
+check("the banner of a service with no volume gives no command", !/docker volume/i.test(emptyBanner), emptyBanner);
+check("the banner of a service with no volume never says nothing else was stored", !/nothing else/i.test(emptyBanner), emptyBanner);
+check("the banner of a service with no saved login says nothing about a login", !emptyBanner.includes(t("removal.loginStays")), emptyBanner);
+
+// A saved login stays whatever is answered (services.Manager.remove), so every text
+// of a service with one says so, in every language, and none says nothing else stays.
+const withLogin = plan({slug: "honeygain", savedLogin: true});
+const loginTexts = () => ({
+  "the remove question with no volume": removeConfirmText("Honeygain", withLogin, "docker"),
+  "the remove question with a volume": removeConfirmText("Mysterium", plan({volumes: [keystore], savedLogin: true}), "docker"),
+  "the remove question of a routed service": removeConfirmText("URnetwork", {...routed, savedLogin: true}, "docker"),
+  "the banner with no volume": removedText("honeygain", withLogin, false, [], "docker"),
+  "the banner after deleting the data": removedText("mysterium", plan({volumes: [keystore], savedLogin: true}), true, [], "docker"),
+  "the banner of kept data": removedText("mysterium", plan({volumes: [keystore], savedLogin: true}), false, ["mysterium-data"], "docker"),
+  "the banner when the check failed": removedText("mysterium", plan({volumes: [keystore], savedLogin: true}), false, null, "docker"),
+  "the banner of a routed service": removedText("urnetwork", {...routed, savedLogin: true}, false, null, "docker"),
+});
+const englishStays = t("removal.loginStays");
+const loginLocales = new URL("../src/locales/", import.meta.url);
+for (const file of readdirSync(loginLocales).filter((name) => name.endsWith(".json"))) {
+  const code = file.replace(/\.json$/, "");
+  setLocale(code, JSON.parse(readFileSync(new URL(file, loginLocales), "utf8")));
+  const stays = t("removal.loginStays");
+  check(`in ${code} the saved-login sentence is translated`, code === "en" || stays !== englishStays, stays);
+  for (const [label, text] of Object.entries(loginTexts())) {
+    check(`in ${code}, ${label} says the saved login stays`, text.includes(stays), text);
+  }
+}
+setLocale("en");
+check("the saved-login sentence names the login and CashPilotClub", /saved login/i.test(t("removal.loginStays")) && t("removal.loginStays").includes("CashPilotClub"), t("removal.loginStays"));
+for (const [label, text] of Object.entries(loginTexts())) {
+  check(`${label} of a service with a saved login never says nothing else is stored`, !/nothing else/i.test(text), text);
+}
 
 // No plan could be read: the names are unknown, and the banner says so plainly
 // instead of printing a command with no volume in it.
@@ -207,6 +240,7 @@ setLocale("en");
 // data it does not have.
 const bare = removeConfirmText("EarnFM", plan(), "docker");
 check("a service with no stored data is not told its data survives", !/stays on this computer/i.test(bare), bare);
+check("a service with no volume is told none stays, never that nothing else is stored", /no data volumes on this computer/i.test(bare) && !/nothing else/i.test(bare), bare);
 
 // A host folder is named, so a user who pointed Storj at a 12 TB disk can see it is
 // not in scope.
