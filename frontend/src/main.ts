@@ -262,8 +262,43 @@ async function onBackendEvent() {
   }
 }
 
+// While a visible window shows the dashboard, the state is read again in full every
+// 30 s, as a backend event does. That full read is what draws a crash loop, or a
+// service that recovered, without a Refresh: GetAppState works both out from what the
+// runtime says now. The runtime-only read a view change or a host reading does keeps
+// the old deployments and verdicts, so it never carries them. A hidden or minimised
+// window does no periodic work, and reads again as soon as it is shown or focused.
+const LIVE_REFRESH_MS = 30_000;
+let liveRefreshTimer: number | undefined;
+
+function liveRefreshWanted(): boolean {
+  return !document.hidden && activeView === "dashboard" && Boolean(state?.config.firstRunComplete);
+}
+
+function syncLiveRefresh() {
+  if (liveRefreshWanted()) {
+    if (liveRefreshTimer === undefined) {
+      liveRefreshTimer = window.setInterval(() => {
+        if (liveRefreshWanted()) void onBackendEvent();
+      }, LIVE_REFRESH_MS);
+    }
+  } else if (liveRefreshTimer !== undefined) {
+    window.clearInterval(liveRefreshTimer);
+    liveRefreshTimer = undefined;
+  }
+}
+
+function refreshOnReturn() {
+  syncLiveRefresh();
+  if (liveRefreshWanted()) void onBackendEvent();
+}
+document.addEventListener("visibilitychange", refreshOnReturn);
+window.addEventListener("focus", refreshOnReturn);
+
 function render() {
   if (!state) return;
+  // Every view change draws through here: start or stop the dashboard's timer.
+  syncLiveRefresh();
   drawnUseKey = useKey(state);
   // Whatever was on screen is replaced: a checklist there stops drawing.
   dockerGuide?.dispose();
@@ -610,8 +645,10 @@ function showView(view: View) {
   setActiveView(view);
   render();
   // These views draw Docker controls from the shared reading. Docker may have
-  // started or stopped outside CashPilot since it was read, so read it again.
-  if (view === "dashboard" || view === "import" || view === "fleet" || view === "activity") void refreshRuntimeSnapshot();
+  // started or stopped outside CashPilot since it was read, so read it again. The
+  // dashboard reads everything: its rows and their verdicts may be older still.
+  if (view === "dashboard") void onBackendEvent();
+  else if (view === "import" || view === "fleet" || view === "activity") void refreshRuntimeSnapshot();
 }
 
 // Every [data-url] and [data-copy-text] button on any page, whoever drew it and

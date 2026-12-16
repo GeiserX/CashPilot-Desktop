@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	goruntime "runtime"
 	"strings"
 	"testing"
 	"time"
@@ -32,8 +33,7 @@ func printRun(app *appUnderTest, name string, lines []string) {
 
 // deployLooping deploys URnetwork with a login the provider refuses and lets the
 // restart policy start it again twice, the app printing the refusal in every run.
-// The watch passes between steps, as its timer would.
-func deployLooping(t *testing.T, app *appUnderTest, watchers ...*App) string {
+func deployLooping(t *testing.T, app *appUnderTest) string {
 	t.Helper()
 	deployed, err := app.DeployService("urnetwork", map[string]string{
 		"UR_USER_AUTH": "someone@example.test", "UR_PASSWORD": "wrong-" + t.Name(),
@@ -45,20 +45,11 @@ func deployLooping(t *testing.T, app *appUnderTest, watchers ...*App) string {
 	if name == "" {
 		name = "cashpilot-urnetwork"
 	}
-	ctx := context.Background()
-	watch := func() {
-		for _, w := range watchers {
-			w.watchRestarts(ctx)
-		}
-	}
 	printRun(app, name, refusedLogin)
-	watch()
 	for range 2 {
 		app.Docker.ExitOnItsOwn(name, 2)
-		watch()
 		app.Docker.RunAgain(name)
 		printRun(app, name, refusedLogin)
-		watch()
 	}
 	return name
 }
@@ -67,15 +58,19 @@ func deployLooping(t *testing.T, app *appUnderTest, watchers ...*App) string {
 // refuses, then look at the dashboard without pressing Refresh. The deploy card says
 // "Deployed." and the dashboard reads the stored state, so it showed "running", health
 // 100 and nothing under Needs attention while the container was started again and
-// again. The watch tells the window; the window's next read must then say the
-// service is failing and why, in words written for it, in both of the states a loop
-// is seen in: up for its second, and restarting between runs.
+// again. The window reads the state again on its own timer (frontend/src/main.ts);
+// that read must then say the service is failing and why, in words written for it,
+// in both of the states a loop is seen in: up for its second, and restarting between
+// runs.
 func TestACrashLoopAfterADeployReachesTheDashboardWithoutARefresh(t *testing.T) {
 	app := newAppUnderTest(t)
-	ctx := context.Background()
 	dashboard := func() health.Report {
-		// What GetAppState hands the dashboard: the stored rows, never refreshed here.
-		return app.producerStates(app.store.ListDeployments())["urnetwork"]
+		// What the window's read is handed: the stored rows, never refreshed here.
+		state, err := app.GetAppState()
+		if err != nil {
+			t.Fatalf("GetAppState: %v", err)
+		}
+		return state.ProducerStates["urnetwork"]
 	}
 
 	deployed, err := app.DeployService("urnetwork", map[string]string{
@@ -90,30 +85,14 @@ func TestACrashLoopAfterADeployReachesTheDashboardWithoutARefresh(t *testing.T) 
 	}
 	// The control: up and never restarted, it is not called a loop.
 	printRun(app, name, refusedLogin)
-	if app.watchRestarts(ctx) {
-		t.Error("nothing loops yet: the window must not be told")
-	}
 	if got := dashboard(); got.State.NotEarning() || loopShown(got) {
 		t.Fatalf("a container that has not restarted is not looping; got %s", verdictText(got))
 	}
 
-	told := false
 	for range 2 {
 		app.Docker.ExitOnItsOwn(name, 2)
-		told = app.watchRestarts(ctx) || told
 		app.Docker.RunAgain(name)
 		printRun(app, name, refusedLogin)
-		told = app.watchRestarts(ctx) || told
-	}
-	if !told {
-		t.Error("the window must be told, or it keeps drawing the old state")
-	}
-	// The window redraws when told, and then shows the loop.
-	if _, err := app.GetAppState(); err != nil {
-		t.Fatalf("GetAppState: %v", err)
-	}
-	if app.watchRestarts(ctx) {
-		t.Error("still looping, as the window shows: the window must not be told again")
 	}
 
 	check := func(when, explanation string) {
@@ -153,15 +132,15 @@ func otherProcess(app *appUnderTest) *App {
 // The window and the helper both used to keep a restart checkpoint of their own and
 // write an event per restart they saw, so one exit was counted once per process.
 // Now neither writes anything: each works the status out from what the runtime says,
-// so two of them, or ten passes of one, give the same answer and count nothing twice.
+// so two of them, or ten reads of one, give the same answer and count nothing twice.
 func TestTwoProcessesWatchingOneStoreNeverCountARestartTwice(t *testing.T) {
 	app := newAppUnderTest(t)
 	helper := otherProcess(app)
 	before := app.store.HealthScores(7)["urnetwork"]
-	name := deployLooping(t, app, app.App, helper)
+	name := deployLooping(t, app)
 	for range 10 {
-		app.watchRestarts(context.Background())
-		helper.watchRestarts(context.Background())
+		app.producerStates(app.store.ListDeployments())
+		helper.producerStates(app.store.ListDeployments())
 	}
 
 	if c, _ := app.Docker.Container(name); c.RestartCount != 2 {
@@ -169,7 +148,7 @@ func TestTwoProcessesWatchingOneStoreNeverCountARestartTwice(t *testing.T) {
 	}
 	after := app.store.HealthScores(7)["urnetwork"]
 	if after.Restarts != before.Restarts || after.Crashes != before.Crashes {
-		t.Errorf("the watch must write no restart or crash: before %d/%d, after %d/%d (the runtime made 2 restarts)",
+		t.Errorf("a read must write no restart or crash: before %d/%d, after %d/%d (the runtime made 2 restarts)",
 			before.Restarts, before.Crashes, after.Restarts, after.Crashes)
 	}
 	rows := app.store.ListDeployments()
@@ -178,23 +157,6 @@ func TestTwoProcessesWatchingOneStoreNeverCountARestartTwice(t *testing.T) {
 			t.Errorf("%s: both processes must see the same loop; got %s", who, verdictText(got))
 		}
 	}
-}
-
-// Only a window has anything to redraw, so the headless helper runs no watch.
-func TestOnlyAProcessWithAWindowRunsTheRestartWatch(t *testing.T) {
-	app := newAppUnderTest(t)
-	app.window = false
-	app.startRestartWatch(context.Background())
-	if app.restartWatchStop != nil {
-		app.stopRestartWatch()
-		t.Fatal("the headless helper started a restart watch")
-	}
-	app.window = true
-	app.startRestartWatch(context.Background())
-	if app.restartWatchStop == nil {
-		t.Fatal("the window must run the restart watch")
-	}
-	app.stopRestartWatch()
 }
 
 // seedFirstCopy puts a first copy the app made into the runtime and its row into the
@@ -223,9 +185,6 @@ func TestAPodmanCrashLoopIsALoopWithoutEverSayingRestarting(t *testing.T) {
 		Image: "bringyour/community-provider:g4-latest", State: "running", RestartCount: 5,
 		StartedAt: time.Now().Add(-3 * time.Second), FinishedAt: time.Now().Add(-4 * time.Second),
 	})
-	if !app.watchRestarts(context.Background()) {
-		t.Error("a loop on the first look must tell the window")
-	}
 	got := app.producerStates(app.store.ListDeployments())["urnetwork"]
 	if !loopShown(got) {
 		t.Errorf("restarted 5 times and up for 3 s is a loop on Podman too; got %s", verdictText(got))
@@ -241,7 +200,6 @@ func TestAReopenedAppSeesAnOngoingLoopAtOnce(t *testing.T) {
 		Image: "bringyour/community-provider:g4-latest", State: "running", RestartCount: 4,
 		StartedAt: time.Now().Add(-20 * time.Second), FinishedAt: time.Now().Add(-21 * time.Second),
 	})
-	app.watchRestarts(context.Background())
 	if got := app.producerStates(app.store.ListDeployments())["urnetwork"]; !loopShown(got) {
 		t.Errorf("a loop that began while the app was closed must show at once; got %s", verdictText(got))
 	}
@@ -251,7 +209,6 @@ func TestAReopenedAppSeesAnOngoingLoopAtOnce(t *testing.T) {
 		Image: "bringyour/community-provider:g4-latest", State: "running", RestartCount: 4,
 		StartedAt: time.Now().Add(-time.Hour), FinishedAt: time.Now().Add(-time.Hour - time.Second),
 	})
-	other.watchRestarts(context.Background())
 	if got := other.producerStates(other.store.ListDeployments())["urnetwork"]; loopShown(got) {
 		t.Errorf("up for an hour is recovered; got %s", verdictText(got))
 	}
@@ -265,7 +222,6 @@ func TestAReopenedAppSeesAnOngoingLoopAtOnce(t *testing.T) {
 // only the current run is read, and it explains nothing yet.
 func TestALoopsExplanationNeverComesFromAnOlderRun(t *testing.T) {
 	app := newAppUnderTest(t)
-	ctx := context.Background()
 	deployed, err := app.DeployService("urnetwork", map[string]string{
 		"UR_USER_AUTH": "someone@example.test", "UR_PASSWORD": "fixed-" + t.Name(),
 	}, nil, nil)
@@ -276,18 +232,20 @@ func TestALoopsExplanationNeverComesFromAnOlderRun(t *testing.T) {
 	if name == "" {
 		name = "cashpilot-urnetwork"
 	}
-	printRun(app, name, refusedLogin)
-	app.watchRestarts(ctx)
-	app.Docker.ExitOnItsOwn(name, 2)
-	app.watchRestarts(ctx)
-	app.Docker.RunAgain(name)
-	app.Docker.Print(name, "connected; sharing bandwidth")
-	app.watchRestarts(ctx)
-	app.Docker.ExitOnItsOwn(name, 0)
-	app.watchRestarts(ctx)
-	app.Docker.RunAgain(name)
-	app.Docker.Print(name, "connecting")
-	app.watchRestarts(ctx)
+	// Each step a moment after the one before, as a real run's lines and its
+	// restarts are, so no line shares its time with the start of the next run.
+	for _, step := range []func(){
+		func() { printRun(app, name, refusedLogin) },
+		func() { app.Docker.ExitOnItsOwn(name, 2) },
+		func() { app.Docker.RunAgain(name) },
+		func() { app.Docker.Print(name, "connected; sharing bandwidth") },
+		func() { app.Docker.ExitOnItsOwn(name, 0) },
+		func() { app.Docker.RunAgain(name) },
+		func() { app.Docker.Print(name, "connecting") },
+	} {
+		time.Sleep(2 * time.Millisecond)
+		step()
+	}
 
 	got := app.producerStates(app.store.ListDeployments())["urnetwork"]
 	if got.State != health.StateFailing {
@@ -310,8 +268,8 @@ func TestALoopsExplanationNeverComesFromAnOlderRun(t *testing.T) {
 }
 
 // A hundred copies of one service are one service: only its first copy is
-// inspected, once per pass, never every copy before the rest are dropped.
-func TestTheWatchInspectsOnlyFirstCopies(t *testing.T) {
+// inspected, once per read, never every copy before the rest are dropped.
+func TestAReadInspectsOnlyFirstCopies(t *testing.T) {
 	app := newAppUnderTest(t)
 	first := seedFirstCopy(t, app, "honeygain", harness.Container{Image: "honeygain/client:1.0.0", State: "running", StartedAt: time.Now().Add(-time.Hour)})
 	for n := 2; n <= 100; n++ {
@@ -324,7 +282,7 @@ func TestTheWatchInspectsOnlyFirstCopies(t *testing.T) {
 		})
 	}
 	app.Docker.ResetCalls()
-	app.watchRestarts(context.Background())
+	app.deployedNow(context.Background(), app.store.ListDeployments())
 	var inspects []string
 	for _, call := range app.Docker.Calls() {
 		if strings.HasPrefix(call, "GET /containers/") && strings.HasSuffix(call, "/json") && call != "GET /containers/json" {
@@ -332,7 +290,7 @@ func TestTheWatchInspectsOnlyFirstCopies(t *testing.T) {
 		}
 	}
 	if len(inspects) != 1 || inspects[0] != "GET /containers/"+first+"/json" {
-		t.Errorf("one pass over 100 copies must inspect the first copy once; inspected %d: %v", len(inspects), inspects)
+		t.Errorf("one read over 100 copies must inspect the first copy once; inspected %d: %v", len(inspects), inspects)
 	}
 }
 
@@ -375,6 +333,8 @@ func TestTheDashboardIsHandedTheRuntimesStatusNotAStaleRow(t *testing.T) {
 		})
 		if !rowNamesIt {
 			// The control: facts about another container say nothing about the row's.
+			// No answer for the row's own container, so its stale "restarting" is drawn
+			// as unknown (TestAStaleRestartingRowIsUnknownWhileTheRuntimeGivesNoAnswer).
 			id = "0123456789ab0123456789ab"
 		}
 		if err := app.store.UpsertDeployment(store.Deployment{Slug: "urnetwork", ContainerID: id, Name: "cashpilot-urnetwork",
@@ -393,7 +353,7 @@ func TestTheDashboardIsHandedTheRuntimesStatusNotAStaleRow(t *testing.T) {
 		}
 		want := "running"
 		if !rowNamesIt {
-			want = "restarting"
+			want = ""
 		}
 		if shown != want {
 			t.Errorf("row names the container: %v; the dashboard is handed %q, want %q", rowNamesIt, shown, want)
@@ -407,74 +367,84 @@ func TestTheDashboardIsHandedTheRuntimesStatusNotAStaleRow(t *testing.T) {
 	}
 }
 
-// The watch saw a loop and told the window, but the window's read landed in Podman's
-// "exited" instant between runs and drew "Nothing needs you". The watch then compared
-// its next pass with its own last one, saw the same loop, and never told the window
-// again. It compares with what the window last drew, so it tells it until the window
-// shows the loop, and then stops.
-func TestTheWatchTellsTheWindowUntilItShowsTheLoop(t *testing.T) {
+// A row says "restarting" because a refresh caught the container between two runs.
+// When the runtime gives no answer for it (its list failed here), that word is no
+// evidence of a loop now, and a recovered service must not keep being drawn as
+// restarting: the row is drawn as unknown until a read answers. Any other word in
+// the row is kept, as before. Nothing is written to the database.
+func TestAStaleRestartingRowIsUnknownWhileTheRuntimeGivesNoAnswer(t *testing.T) {
 	app := newAppUnderTest(t)
-	ctx := context.Background()
-	seedFirstCopy(t, app, "urnetwork", harness.Container{
-		Image: "bringyour/community-provider:g4-latest", State: "running", RestartCount: 3,
-		StartedAt: time.Now().Add(-2 * time.Second), FinishedAt: time.Now().Add(-3 * time.Second),
-	})
-	if !app.watchRestarts(ctx) {
-		t.Fatal("a loop on the first look must tell the window")
+	seedFirstCopy(t, app, "urnetwork", harness.Container{Image: "bringyour/community-provider:g4-latest", State: "running", StartedAt: time.Now().Add(-10 * time.Minute)})
+	seedFirstCopy(t, app, "honeygain", harness.Container{Image: "honeygain/client:1.0.0", State: "running", StartedAt: time.Now().Add(-time.Hour)})
+	row, _, _ := app.store.GetDeployment("urnetwork")
+	row.Status = "restarting"
+	if err := app.store.UpsertDeployment(row); err != nil {
+		t.Fatal(err)
 	}
-	app.Docker.SetExited("cashpilot-urnetwork", 1)
-	state, err := app.GetAppState()
-	if err != nil {
-		t.Fatalf("GetAppState: %v", err)
+	drawn := func() map[string]string {
+		state, err := app.GetAppState()
+		if err != nil {
+			t.Fatalf("GetAppState: %v", err)
+		}
+		out := map[string]string{}
+		for _, dep := range state.Deployments {
+			out[dep.Slug] = dep.Status
+		}
+		if got := state.ProducerStates["urnetwork"]; got.State.NotEarning() || got.Looping {
+			t.Errorf("no answer from the runtime is no loop; got %s", verdictText(got))
+		}
+		return out
 	}
-	if state.ProducerStates["urnetwork"].Looping {
-		t.Fatalf("the window's read in the exited instant draws no loop; got %s", verdictText(state.ProducerStates["urnetwork"]))
+
+	app.Docker.FailList(true)
+	got := drawn()
+	if got["urnetwork"] != "" {
+		t.Errorf("a stale restarting row with no answer must be drawn as unknown; got %q", got["urnetwork"])
 	}
-	app.Docker.RunAgain("cashpilot-urnetwork")
-	if !app.watchRestarts(ctx) {
-		t.Error("the window drew no loop and the watch sees one: it must tell the window again")
+	if got["honeygain"] != "running" {
+		t.Errorf("the control: any other word in the row is kept; got %q", got["honeygain"])
 	}
-	if !app.watchRestarts(ctx) {
-		t.Error("the window has not drawn it yet: the watch must keep telling it")
+	if row, _, _ := app.store.GetDeployment("urnetwork"); row.Status != "restarting" {
+		t.Errorf("nothing is written to the database; the row now says %q", row.Status)
 	}
-	if state, err = app.GetAppState(); err != nil || !state.ProducerStates["urnetwork"].Looping {
-		t.Fatalf("the redraw shows the loop; got %v %s", err, verdictText(state.ProducerStates["urnetwork"]))
-	}
-	if app.watchRestarts(ctx) {
-		t.Error("the window shows the loop: nothing to tell")
+
+	app.Docker.FailList(false)
+	if got := drawn(); got["urnetwork"] != "running" {
+		t.Errorf("the next read that answers draws the runtime's word; got %q", got["urnetwork"])
 	}
 }
 
-// The window drew a loop before its run printed anything, so with no explanation. The
-// refusal the run printed next is a change to what the window should say, and the
-// watch tells it; once drawn, it is not told again.
-func TestTheWatchTellsTheWindowWhenALoopsExplanationAppears(t *testing.T) {
+// The window reads the state again on a timer instead of a watch running here, so
+// drawing the dashboard, for a loop included, and shutting down leave no goroutine of
+// this process behind.
+func TestDrawingALoopLeavesNoGoroutineRunning(t *testing.T) {
 	app := newAppUnderTest(t)
-	ctx := context.Background()
-	seedFirstCopy(t, app, "urnetwork", harness.Container{
-		Image: "bringyour/community-provider:g4-latest", State: "running", RestartCount: 3,
-		StartedAt: time.Now().Add(-2 * time.Second), FinishedAt: time.Now().Add(-3 * time.Second),
-	})
-	app.Docker.Print("cashpilot-urnetwork", "connecting")
-	app.watchRestarts(ctx)
-	state, err := app.GetAppState()
-	if err != nil {
+	app.window = true
+	seedFirstCopy(t, app, "urnetwork", harness.Container{Image: "bringyour/community-provider:g4-latest", State: "running", RestartCount: 3,
+		StartedAt: time.Now().Add(-2 * time.Second), FinishedAt: time.Now().Add(-3 * time.Second)})
+	printRun(app, "cashpilot-urnetwork", refusedLogin)
+	// Warm up, so anything a first read starts once and keeps (an HTTP client's
+	// pool) is in the baseline.
+	if _, err := app.GetAppState(); err != nil {
 		t.Fatalf("GetAppState: %v", err)
 	}
-	if got := state.ProducerStates["urnetwork"]; !loopShown(got) || strings.Contains(verdictText(got), i18n.T("go.health.running.login")) {
-		t.Fatalf("drawn: a loop with no explanation yet; got %s", verdictText(got))
+	before := goruntime.NumGoroutine()
+	for range 5 {
+		state, err := app.GetAppState()
+		if err != nil {
+			t.Fatalf("GetAppState: %v", err)
+		}
+		if !loopShown(state.ProducerStates["urnetwork"]) {
+			t.Fatalf("the read must show the loop; got %s", verdictText(state.ProducerStates["urnetwork"]))
+		}
 	}
-	if app.watchRestarts(ctx) {
-		t.Error("the control: nothing new, nothing to tell")
+	app.Shutdown(context.Background())
+	deadline := time.Now().Add(5 * time.Second)
+	for goruntime.NumGoroutine() > before && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
 	}
-	printRun(app, "cashpilot-urnetwork", refusedLogin)
-	if !app.watchRestarts(ctx) {
-		t.Error("the run printed a refusal the window does not show: the watch must tell it")
-	}
-	if state, err = app.GetAppState(); err != nil || !strings.Contains(verdictText(state.ProducerStates["urnetwork"]), i18n.T("go.health.running.login")) {
-		t.Fatalf("the redraw explains the loop; got %v %s", err, verdictText(state.ProducerStates["urnetwork"]))
-	}
-	if app.watchRestarts(ctx) {
-		t.Error("the window shows the explanation: nothing to tell")
+	if after := goruntime.NumGoroutine(); after > before {
+		buf := make([]byte, 1<<20)
+		t.Errorf("%d goroutines before five reads and a shutdown, %d after:\n%s", before, after, buf[:goruntime.Stack(buf, true)])
 	}
 }

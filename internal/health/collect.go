@@ -179,32 +179,6 @@ const logTimeout = 3 * time.Second
 // collection costs one timeout at most rather than one per service: ten deployed
 // services on a wedged runtime used to hold a dashboard refresh for thirty seconds.
 func Collect(ctx context.Context, logs LogReader, services ServiceLookup, deployed []Deployed) map[string]Report {
-	return collectReports(ctx, logs, services, deployed, false)
-}
-
-// Loops is, for each service whose first copy is looping now, what its loop's reasons
-// would say explains it (Report.Why, "" for nothing yet), worked out as Collect works
-// it out but only for the looping services, and with only the reads that explain a
-// loop: the last run's refusal and the one run's error. It reads no other service's
-// logs and runs no windowed check, so the restart watch can ask it every pass and
-// compare it with what the window last drew (LoopsOf).
-func Loops(ctx context.Context, logs LogReader, services ServiceLookup, deployed []Deployed) map[string]string {
-	return LoopsOf(collectReports(ctx, logs, services, deployed, true))
-}
-
-// LoopsOf is the loops a set of verdicts shows, in the form Loops returns.
-func LoopsOf(reports map[string]Report) map[string]string {
-	out := map[string]string{}
-	for slug, r := range reports {
-		if r.Looping {
-			out[slug] = r.Why
-		}
-	}
-	return out
-}
-
-// collectReports is Collect, or with loopsOnly the part of it Loops needs.
-func collectReports(ctx context.Context, logs LogReader, services ServiceLookup, deployed []Deployed, loopsOnly bool) map[string]Report {
 	if len(deployed) == 0 {
 		return nil
 	}
@@ -229,9 +203,6 @@ func collectReports(ctx context.Context, logs LogReader, services ServiceLookup,
 			in.ContainerState, in.RunKnown = run.Status, true
 			in.Looping = Looping(dep, listedAt)
 		}
-		if loopsOnly && !in.Looping {
-			continue
-		}
 		if services != nil && !in.Native {
 			if svc, ok := services.Get(dep.Slug); ok {
 				in.Signals = svc.Docker.HealthSignals
@@ -248,7 +219,7 @@ func collectReports(ctx context.Context, logs LogReader, services ServiceLookup,
 	for i := range inputs {
 		in := &inputs[i]
 		windowed, _ := windowedOnly(in.Signals)
-		if len(windowed) > 0 && !loopsOnly {
+		if len(windowed) > 0 {
 			if !isUp(in.ContainerState) {
 				windows.forget(in.Slug)
 			} else if canWindow {
@@ -279,7 +250,7 @@ func collectReports(ctx context.Context, logs LogReader, services ServiceLookup,
 				}()
 			}
 		}
-		if loopsOnly || len(in.Signals) == 0 || logs == nil || !isUp(in.ContainerState) {
+		if len(in.Signals) == 0 || logs == nil || !isUp(in.ContainerState) {
 			continue
 		}
 		wg.Add(1)

@@ -108,6 +108,11 @@ async function openApp(key, initialRuntime, firstRunComplete, hostCheck, binding
   globalThis.setTimeout = (fn, ms) => { if (ms <= 1000) { now += ms; queueMicrotask(fn); } };
   globalThis.window = {
     runtime: { EventsOnMultiple: (event, fn) => events.set(event, fn) },
+    // The dashboard reads the state again on a timer while the window is shown and
+    // when it is focused (main.ts); this check drives neither.
+    addEventListener: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
     go: { main: { App: {
       GetAppState: async () => ({ config: { mode: "lead", firstRunComplete }, runtime: initialRuntime, guides: [] }),
       GetRuntimeGuides: async () => [],

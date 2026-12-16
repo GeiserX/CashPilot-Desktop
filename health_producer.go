@@ -74,31 +74,32 @@ func (a *App) healthLogs() health.LogReader {
 	return a.services
 }
 
-// withRuntimeStatus is a copy of rows with each status replaced by the runtime's word
-// now for the container the row names (deployed[i].Run, which deployedNow sets only
-// for that container). A refresh during a loop writes "restarting" into the row, and
-// the dashboard would keep drawing a recovered service as degraded with a Start
-// button. Nothing is written to the database: the next refresh does that.
+// withRuntimeStatus is a copy of rows with each status the one deployedNow worked out
+// to draw. A refresh during a loop writes "restarting" into the row, and the
+// dashboard would keep drawing a recovered service as degraded with a Start button.
+// Nothing is written to the database: the next refresh does that.
 func withRuntimeStatus(rows []store.Deployment, deployed []health.Deployed) []store.Deployment {
 	out := slices.Clone(rows)
 	for i := range out {
-		if i >= len(deployed) || deployed[i].Slug != out[i].Slug {
-			continue
-		}
-		if run := deployed[i].Run; run != nil && run.Status != "" {
-			out[i].Status = run.Status
+		if i < len(deployed) && deployed[i].Slug == out[i].Slug {
+			out[i].Status = deployed[i].ContainerState
 		}
 	}
 	return out
 }
 
 // runFactsTimeout bounds the runtime read behind the loop status, so a wedged runtime
-// costs a missing loop verdict (the rows' own word is used), never a frozen window.
+// costs a missing loop verdict (the rows' own word is used, see deployedNow), never
+// a frozen window.
 const runFactsTimeout = 3 * time.Second
 
 // deployedNow is the deployment rows with what the runtime says about each service's
-// first copy right now. The dashboard (producerStates) and the restart watch both
-// judge a loop from it, so they always agree.
+// first copy right now, each ContainerState the status the window draws for it: the
+// runtime's word when it answered for the container the row names, else the row's.
+// The one exception is a row that says "restarting" when no answer came (the read
+// failed or timed out, or that container is gone): a refresh caught that state in
+// passing, so it is no evidence of a loop now, and the row is drawn as unknown ("")
+// until the next read answers. Any other word in the row is kept, as before.
 func (a *App) deployedNow(ctx context.Context, deployments []store.Deployment) []health.Deployed {
 	var facts map[string][]health.RunFacts
 	if a.services != nil && len(deployments) > 0 {
@@ -122,6 +123,12 @@ func (a *App) deployedNow(ctx context.Context, deployments []store.Deployment) [
 				d.Run = &f
 				break
 			}
+		}
+		switch {
+		case d.Run != nil && d.Run.Status != "":
+			d.ContainerState = d.Run.Status
+		case d.Run == nil && a.services != nil && dep.Runtime != health.NativeRuntime && dep.Status == "restarting":
+			d.ContainerState = ""
 		}
 		deployed = append(deployed, d)
 	}

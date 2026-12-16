@@ -95,11 +95,6 @@ type Report struct {
 	// Looping says the runtime keeps starting its first copy again (see Looping),
 	// so Needs attention can list the loop once, from this same answer.
 	Looping bool `json:"looping,omitempty"`
-	// Why names what the reasons say explains the loop: the key of its written
-	// explanation, the provider's refusal, or "" for nothing yet. It is not sent to
-	// the window, which reads the sentence in Reasons; the restart watch compares it
-	// with what the window last drew (see Loops).
-	Why string `json:"-"`
 }
 
 // Input is everything Assess is allowed to reason from, gathered by the caller.
@@ -259,11 +254,7 @@ func Assess(in Input) Report {
 	// The provider refused the client. Whether the container is now restarting,
 	// stopped or briefly up, that is the one cause, and it is not ours to fix.
 	if in.Refusal != "" {
-		r := report(in.Slug, StateAccountDisabled, in.Refusal)
-		if in.Looping {
-			r.Looping, r.Why = true, in.Refusal
-		}
-		return r
+		return report(in.Slug, StateAccountDisabled, in.Refusal)
 	}
 	switch {
 	case in.ContainerState == "":
@@ -285,13 +276,11 @@ func Assess(in Input) Report {
 	// A container the runtime keeps starting again is starting up far more than it is
 	// working, whatever its logs say. When the runtime could not be asked, the row's
 	// "restarting" is the only word there is, and it still counts.
-	var why string
 	if in.Looping || (!in.RunKnown && in.ContainerState == containerRestarting) {
 		add(StateFailing, i18n.T("go.health.restarting"))
 		if in.Looping {
 			if key := explanationKey(in.LastExit, in.LastRunEnded); key != "" {
 				add(StateFailing, i18n.T(key))
-				why = key
 			}
 		}
 	}
@@ -318,7 +307,7 @@ func Assess(in Input) Report {
 		}
 	}
 
-	return Report{Slug: in.Slug, State: state, Reasons: reasons, Looping: in.Looping, Why: why}
+	return Report{Slug: in.Slug, State: state, Reasons: reasons, Looping: in.Looping}
 }
 
 func report(slug string, state State, reason string) Report {
