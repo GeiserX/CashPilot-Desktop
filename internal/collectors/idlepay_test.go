@@ -141,8 +141,9 @@ func TestIdlePayNeedsBothCredentials(t *testing.T) {
 }
 
 // Every HTTP status the three steps can answer outside the happy path. A 401 or 403
-// on the overview is a signed-out session, so it is an auth error; any other non-2xx
-// is an HTTP error with no kind. None of them may read as a zero balance.
+// on the overview (after login succeeded) or a 403 on login is a shape error, not bad
+// credentials; any other non-2xx is an HTTP error with no kind. None of them may read
+// as a zero balance.
 func TestIdlePayHTTPStatusesAreErrorsOfTheRightKind(t *testing.T) {
 	fastRetries(t)
 	tests := []struct {
@@ -150,12 +151,13 @@ func TestIdlePayHTTPStatusesAreErrorsOfTheRightKind(t *testing.T) {
 		route  string
 		status int
 		kind   string
+		want   string
 	}{
-		{name: "overview 401", route: "GET /api/overview", status: http.StatusUnauthorized, kind: "auth"},
-		{name: "overview 403", route: "GET /api/overview", status: http.StatusForbidden, kind: "auth"},
+		{name: "overview 401", route: "GET /api/overview", status: http.StatusUnauthorized, kind: "shape", want: "IdlePay refused the balance request (HTTP 401)"},
+		{name: "overview 403", route: "GET /api/overview", status: http.StatusForbidden, kind: "shape", want: "IdlePay refused the balance request (HTTP 403)"},
 		{name: "overview 502", route: "GET /api/overview", status: http.StatusBadGateway, kind: ""},
 		{name: "sign-in page 503", route: "GET /auth/login", status: http.StatusServiceUnavailable, kind: ""},
-		{name: "login 403", route: "POST /api/auth/login", status: http.StatusForbidden, kind: "auth"},
+		{name: "login 403", route: "POST /api/auth/login", status: http.StatusForbidden, kind: "shape", want: "IdlePay refused the sign-in (HTTP 403)"},
 		{name: "login 429", route: "POST /api/auth/login", status: http.StatusTooManyRequests, kind: ""},
 	}
 	for _, tt := range tests {
@@ -174,9 +176,108 @@ func TestIdlePayHTTPStatusesAreErrorsOfTheRightKind(t *testing.T) {
 			if record.Error == "" || record.ErrorKind != tt.kind || record.Balance != 0 {
 				t.Fatalf("collect = %+v; want an error of kind %q", record, tt.kind)
 			}
+			if tt.want != "" && record.Error != tt.want {
+				t.Fatalf("error = %q; want %q", record.Error, tt.want)
+			}
 			if last := requests[len(requests)-1]; last.Method+" "+last.URL.Path != tt.route {
 				t.Fatalf("last request %s %s; want the failure to stop the reading at %s", last.Method, last.URL.Path, tt.route)
 			}
+			if tt.kind == "shape" {
+				if got := registry.CheckCredentials(context.Background(), "idlepay", idlePayCredentials()); got.Outcome != CheckUnexpected {
+					t.Fatalf("CheckCredentials = %+v; want %q (never rejected for shape errors)", got, CheckUnexpected)
+				}
+			}
 		})
+	}
+}
+
+func TestIdlePaySendsOriginAndRefererHeaders(t *testing.T) {
+	var requests []*http.Request
+	registry := newTestRegistry(t, &stubTransport{})
+	registry.http = &http.Client{Transport: idlePayDashboard(t, idlePaySample, http.StatusOK, true, &requests)}
+
+	record, err := registry.Collect(context.Background(), "idlepay", idlePayCredentials())
+	if err != nil || record.Error != "" {
+		t.Fatalf("collect = %+v, %v; want success", record, err)
+	}
+	if len(requests) != 3 {
+		t.Fatalf("got %d requests, want 3", len(requests))
+	}
+	login, overview := requests[1], requests[2]
+	if got := login.Header.Get("Origin"); got != "https://app.idlepay.io" {
+		t.Errorf("login Origin = %q, want https://app.idlepay.io", got)
+	}
+	if got := login.Header.Get("Referer"); got != "https://app.idlepay.io/auth/login" {
+		t.Errorf("login Referer = %q, want https://app.idlepay.io/auth/login", got)
+	}
+	if got := overview.Header.Get("Origin"); got != "https://app.idlepay.io" {
+		t.Errorf("overview Origin = %q, want https://app.idlepay.io", got)
+	}
+	if got := overview.Header.Get("Referer"); got != "https://app.idlepay.io/" {
+		t.Errorf("overview Referer = %q, want https://app.idlepay.io/", got)
+	}
+}
+
+func TestIdlePayVerificationCheckOnLoginIsShapeNotBadCredentials(t *testing.T) {
+	fastRetries(t)
+	var requests []*http.Request
+	dashboard := idlePayDashboard(t, idlePaySample, http.StatusOK, true, &requests)
+	registry := newTestRegistry(t, &stubTransport{})
+	registry.http = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method == "POST" && req.URL.Path == "/api/auth/login" {
+			requests = append(requests, req)
+			return &http.Response{
+				StatusCode: http.StatusBadRequest,
+				Header:     http.Header{},
+				Body:       io.NopCloser(strings.NewReader(`{"message":"Please complete the verification check and try again."}`)),
+				Request:    req,
+			}, nil
+		}
+		return dashboard.RoundTrip(req)
+	})}
+
+	record, _ := registry.Collect(context.Background(), "idlepay", idlePayCredentials())
+	wantErr := "IdlePay blocked the automatic sign-in with a verification check, so CashPilotClub can't read the balance. Your email and password are not the problem."
+	if record.Balance != 0 || record.ErrorKind != "shape" || record.Error != wantErr {
+		t.Fatalf("collect = %+v; want shape error %q", record, wantErr)
+	}
+	lower := strings.ToLower(record.Error)
+	for _, forbidden := range []string{"credentials", "invalid", "wrong"} {
+		if strings.Contains(lower, forbidden) {
+			t.Errorf("verification error %q must not contain %q", record.Error, forbidden)
+		}
+	}
+	if len(requests) != 2 || requests[1].URL.Path != "/api/auth/login" {
+		t.Fatalf("requests = %d, last = %v; want stop at /api/auth/login", len(requests), requests[len(requests)-1].URL.Path)
+	}
+	if got := registry.CheckCredentials(context.Background(), "idlepay", idlePayCredentials()); got.Outcome != CheckUnexpected {
+		t.Fatalf("CheckCredentials = %+v; want %q", got, CheckUnexpected)
+	}
+}
+
+func TestIdlePayOther400OnLoginKeepsHTTPError(t *testing.T) {
+	fastRetries(t)
+	var requests []*http.Request
+	dashboard := idlePayDashboard(t, idlePaySample, http.StatusOK, true, &requests)
+	registry := newTestRegistry(t, &stubTransport{})
+	registry.http = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method == "POST" && req.URL.Path == "/api/auth/login" {
+			requests = append(requests, req)
+			return &http.Response{
+				StatusCode: http.StatusBadRequest,
+				Header:     http.Header{},
+				Body:       io.NopCloser(strings.NewReader(`{"message":"missing csrf token in request header"}`)),
+				Request:    req,
+			}, nil
+		}
+		return dashboard.RoundTrip(req)
+	})}
+
+	record, _ := registry.Collect(context.Background(), "idlepay", idlePayCredentials())
+	if record.Balance != 0 || record.ErrorKind != "" || !strings.Contains(record.Error, "400") {
+		t.Fatalf("collect = %+v; want plain HTTP 400 error with empty ErrorKind", record)
+	}
+	if len(requests) != 2 || requests[1].URL.Path != "/api/auth/login" {
+		t.Fatalf("requests = %d, want stop at /api/auth/login", len(requests))
 	}
 }

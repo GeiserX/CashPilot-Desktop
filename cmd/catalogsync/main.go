@@ -149,7 +149,7 @@ func run(src, ref, out, overlayDir string, check bool) error {
 	)
 	if src != "" {
 		origin = filepath.Join(src, "services")
-		upstream, err = readDir(origin)
+		upstream, err = readDir(origin, true)
 		for _, f := range singles() {
 			if err != nil || f.local == "" {
 				continue
@@ -193,7 +193,9 @@ func run(src, ref, out, overlayDir string, check bool) error {
 		return err
 	}
 
-	have, err := readDir(out)
+	// Desktop's own copy is read whole: a _desktop/ file left there by an older
+	// sync is not web metadata, so -check reports it and a sync deletes it.
+	have, err := readDir(out, false)
 	if err != nil {
 		return err
 	}
@@ -286,29 +288,46 @@ func applyHolds(upstream, extra map[string][]byte, vendor []single, holds map[st
 	return nil
 }
 
+// isIgnoredCatalogPath reports whether a slash-separated path relative to
+// services/ sits under services/_desktop/, which holds Desktop's own sync
+// metadata in the web repository and is never vendored into Desktop's services/.
+func isIgnoredCatalogPath(rel string) bool {
+	return rel == "_desktop" || strings.HasPrefix(rel, "_desktop/")
+}
+
 // readDir reads every .yml file under root into a map keyed by slash-separated path
 // relative to root. A missing root is an empty catalog, not an error: -check must be
 // able to say "everything is missing" rather than fail to run. Line endings are
 // normalised to LF, so a Windows checkout (core.autocrlf=true rewrites every file on
 // the way out of git) is not reported as a catalog where every single file drifted.
-func readDir(root string) (map[string][]byte, error) {
+//
+// skipDesktop leaves out services/_desktop/: set for the web repository, where that
+// folder is Desktop's sync metadata, and unset for Desktop's own copy.
+func readDir(root string, skipDesktop bool) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	err := filepath.WalkDir(root, func(p string, d os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		if d.IsDir() || !strings.HasSuffix(d.Name(), ".yml") {
-			return nil
-		}
 		rel, err := filepath.Rel(root, p)
 		if err != nil {
 			return err
+		}
+		relSlash := filepath.ToSlash(rel)
+		if d.IsDir() {
+			if skipDesktop && isIgnoredCatalogPath(relSlash) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(d.Name(), ".yml") || (skipDesktop && isIgnoredCatalogPath(relSlash)) {
+			return nil
 		}
 		raw, err := os.ReadFile(p)
 		if err != nil {
 			return err
 		}
-		files[filepath.ToSlash(rel)] = catalogsync.NormaliseEOL(raw)
+		files[relSlash] = catalogsync.NormaliseEOL(raw)
 		return nil
 	})
 	if errors.Is(err, os.ErrNotExist) {
@@ -453,8 +472,13 @@ func fetchOnce(client *http.Client, url string) (map[string][]byte, map[string][
 		for _, s := range singles() {
 			isSingle = isSingle || rel == s.web
 		}
-		if !isSingle && (!strings.HasPrefix(rel, "services/") || !strings.HasSuffix(rel, ".yml")) {
-			continue
+		if !isSingle {
+			if !strings.HasPrefix(rel, "services/") || !strings.HasSuffix(rel, ".yml") {
+				continue
+			}
+			if isIgnoredCatalogPath(strings.TrimPrefix(rel, "services/")) {
+				continue
+			}
 		}
 		body, err := io.ReadAll(tr)
 		if err != nil {

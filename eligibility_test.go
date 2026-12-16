@@ -151,6 +151,80 @@ func TestAnAccountGroupIsInUseTogether(t *testing.T) {
 	}
 }
 
+// Distinct account_groups must stay isolated from each other and from ungrouped
+// services: using a member of group A suppresses signup for group A's siblings
+// only, never for group B or an ungrouped provider.
+func TestAccountGroupsDoNotLeakAcrossGroups(t *testing.T) {
+	withTwoGroups := func(t *testing.T, app *App) {
+		t.Helper()
+		mfs := fstest.MapFS{}
+		err := fs.WalkDir(serviceFiles, ".", func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			data, err := fs.ReadFile(serviceFiles, path)
+			if err != nil {
+				return err
+			}
+			text := string(data)
+			switch path {
+			case "services/mining/kryptex-xmr.yml", "services/mining/kryptex-etc.yml":
+				text = strings.Replace(text, "\nreferral:\n", "\nreferral:\n  account_group: kryptex\n", 1)
+			case "services/bandwidth/earnapp.yml", "services/bandwidth/repocket.yml":
+				text = strings.Replace(text, "\nreferral:\n", "\nreferral:\n  account_group: group-b\n", 1)
+			}
+			mfs[path] = &fstest.MapFile{Data: []byte(text)}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cat, err := catalog.LoadEmbedded(mfs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		app.catalog = cat
+	}
+
+	t.Run("group A active does not leak to group B or ungrouped", func(t *testing.T) {
+		app := newPayloadTestApp(t, []store.Deployment{{Slug: "kryptex-xmr", ContainerID: "c1", Name: "cashpilot-kryptex-xmr", Image: "img", Status: "running", Runtime: "existing-docker"}})
+		withTwoGroups(t, app)
+		snap := app.eligibility()
+		for _, slug := range []string{"kryptex-xmr", "kryptex-etc"} {
+			if got := stateOf(t, snap, slug); got != "in use" {
+				t.Fatalf("%s: want in use, got %s", slug, got)
+			}
+		}
+		for _, slug := range []string{"earnapp", "repocket", "honeygain"} {
+			if got := stateOf(t, snap, slug); got != "not in use" {
+				t.Fatalf("%s: want not in use (must not leak from kryptex group), got %s", slug, got)
+			}
+		}
+	})
+
+	t.Run("group B active via credentials does not leak to group A or ungrouped", func(t *testing.T) {
+		app := newPayloadTestApp(t, nil)
+		withTwoGroups(t, app)
+		if err := app.store.SaveCredentials("earnapp", map[string]string{
+			"EARNAPP_OAUTH_TOKEN": "tok-1",
+			"EARNAPP_UUID":        "sdk-node-0123456789abcdef0123456789abcdef",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		snap := app.eligibility()
+		for _, slug := range []string{"earnapp", "repocket"} {
+			if got := stateOf(t, snap, slug); got != "in use" {
+				t.Fatalf("%s: want in use via group-b credentials, got %s", slug, got)
+			}
+		}
+		for _, slug := range []string{"kryptex-xmr", "kryptex-etc", "honeygain"} {
+			if got := stateOf(t, snap, slug); got != "not in use" {
+				t.Fatalf("%s: want not in use (must not leak from group-b), got %s", slug, got)
+			}
+		}
+	})
+}
+
 // A node that runs before it is on an account (MystNodes) is in use only once
 // every account field is saved: an email alone is not enough.
 func TestANodeNeedsEveryAccountField(t *testing.T) {

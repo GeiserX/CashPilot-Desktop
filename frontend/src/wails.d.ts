@@ -1621,7 +1621,9 @@ export interface EarningsRecord {
   balance: number;
   currency: string;
   error?: string;
+  // "auth": the credentials or address were rejected.
   // "unread": the login worked but no node could be read, so the credentials are fine.
+  // "shape": the provider refused or changed in a way new credentials cannot fix.
   errorKind?: string;
   createdAt: string;
 }

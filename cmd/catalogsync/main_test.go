@@ -494,3 +494,125 @@ func TestHoldOnADisabledSingleIsLeftOut(t *testing.T) {
 		t.Fatalf("an enabled single with no web file: got %v; want the missing-file refusal", err)
 	}
 }
+
+// THE RULE: services/_desktop/ in the web repository holds Desktop's own sync
+// metadata (holds.yml, image-pins.yml, append/**, hold/**) and is never vendored
+// into Desktop's services/ tree or reported as drift — in either -src or tarball
+// mode — while _i18n/, _schema.yml, _ratings.yml and category YAMLs still sync.
+func TestDesktopMetadataDirIsIgnored(t *testing.T) {
+	catalogFiles := map[string]string{
+		"services/bandwidth/example.yml":                     upstreamEntry,
+		"services/_schema.yml":                               "# schema\n",
+		"services/_ratings.yml":                              "criteria: {}\n",
+		"services/_i18n/en.yml":                              "example.desc: hi\n",
+		"services/_desktop/holds.yml":                        "holds: {}\n",
+		"services/_desktop/image-pins.yml":                   "pins: {}\n",
+		"services/_desktop/append/bandwidth/extra.yml":       "native:\n  command: run\n",
+		"services/_desktop/hold/services/bandwidth/held.yml": "name: Held\nslug: held\n",
+		// Look-alikes of _desktop are not Desktop metadata and must still sync.
+		"services/_desktop-foo/x.yml": "x: 1\n",
+		"services/_desktop.yml":       "y: 1\n",
+	}
+	desktopFiles := map[string]string{
+		"bandwidth/example.yml": upstreamEntry,
+		"_schema.yml":           "# schema\n",
+		"_ratings.yml":          "criteria: {}\n",
+		"_i18n/en.yml":          "example.desc: hi\n",
+		"_desktop-foo/x.yml":    "x: 1\n",
+		"_desktop.yml":          "y: 1\n",
+	}
+
+	assertSyncedCleanly := func(t *testing.T, out string) {
+		t.Helper()
+		if _, err := os.Stat(filepath.Join(out, "_desktop")); !os.IsNotExist(err) {
+			t.Fatalf("_desktop/ was copied into %s (err=%v)", out, err)
+		}
+		for rel := range desktopFiles {
+			if _, err := os.Stat(filepath.Join(out, filepath.FromSlash(rel))); err != nil {
+				t.Fatalf("expected %s to be synced: %v", rel, err)
+			}
+		}
+	}
+
+	t.Run("local -src", func(t *testing.T) {
+		src := writeCatalog(t, t.TempDir(), catalogFiles)
+		overlay := t.TempDir()
+		oldP, oldS, oldL := procnetPath, sourcesPath, lintPath
+		procnetPath, sourcesPath, lintPath = "", "", ""
+		defer func() { procnetPath, sourcesPath, lintPath = oldP, oldS, oldL }()
+
+		checkedOut := writeCatalog(t, t.TempDir(), desktopFiles)
+		if err := run(src, "main", checkedOut, overlay, true); err != nil {
+			t.Fatalf("-check against existing Desktop catalog reported drift: %v", err)
+		}
+
+		out := t.TempDir()
+		if err := run(src, "main", out, overlay, false); err != nil {
+			t.Fatalf("sync: %v", err)
+		}
+		assertSyncedCleanly(t, out)
+		if err := run(src, "main", out, overlay, true); err != nil {
+			t.Fatalf("-check after sync reported drift: %v", err)
+		}
+	})
+
+	t.Run("tarball", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(tarball(t, "CashPilot-main", catalogFiles))
+		}))
+		defer server.Close()
+		defer pointFetchAt(t, server.URL)()
+
+		overlay := t.TempDir()
+		oldP, oldS, oldL := procnetPath, sourcesPath, lintPath
+		procnetPath, sourcesPath, lintPath = "", "", ""
+		defer func() { procnetPath, sourcesPath, lintPath = oldP, oldS, oldL }()
+
+		checkedOut := writeCatalog(t, t.TempDir(), desktopFiles)
+		if err := run("", "main", checkedOut, overlay, true); err != nil {
+			t.Fatalf("-check against existing Desktop catalog reported drift: %v", err)
+		}
+
+		out := t.TempDir()
+		if err := run("", "main", out, overlay, false); err != nil {
+			t.Fatalf("sync: %v", err)
+		}
+		assertSyncedCleanly(t, out)
+		if err := run("", "main", out, overlay, true); err != nil {
+			t.Fatalf("-check after sync reported drift: %v", err)
+		}
+	})
+}
+
+// THE RULE: a _desktop/ file inside Desktop's own services/ (left by an older sync)
+// is not web metadata. -check reports it as drift, and a sync deletes it, so a
+// successful sync leaves only the vendored files.
+func TestStaleDesktopDirInDestinationIsDriftAndIsRemoved(t *testing.T) {
+	src := writeCatalog(t, t.TempDir(), map[string]string{
+		"services/bandwidth/example.yml":   upstreamEntry,
+		"services/_desktop/image-pins.yml": "pins: {}\n",
+	})
+	overlay := t.TempDir()
+	oldP, oldS, oldL := procnetPath, sourcesPath, lintPath
+	procnetPath, sourcesPath, lintPath = "", "", ""
+	defer func() { procnetPath, sourcesPath, lintPath = oldP, oldS, oldL }()
+
+	out := writeCatalog(t, t.TempDir(), map[string]string{
+		"bandwidth/example.yml": upstreamEntry,
+		"_desktop/holds.yml":    "holds: {}\n",
+	})
+	err := run(src, "main", out, overlay, true)
+	if err == nil || !strings.Contains(err.Error(), "_desktop/holds.yml") {
+		t.Fatalf("-check must report the stale _desktop/holds.yml in the destination, got %v", err)
+	}
+
+	if err := run(src, "main", out, overlay, false); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(out, "_desktop", "holds.yml")); !os.IsNotExist(err) {
+		t.Fatalf("sync left the stale _desktop/holds.yml behind (err=%v)", err)
+	}
+	if err := run(src, "main", out, overlay, true); err != nil {
+		t.Fatalf("-check after sync reported drift: %v", err)
+	}
+}

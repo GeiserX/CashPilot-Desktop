@@ -233,6 +233,9 @@ check("an unread node says so and offers Retry, not Fix credentials",
   unread.length === 1 && unread[0].tag === "No node read" && /data-row-action="collect"/.test(unread[0].actions) && !/data-open-service/.test(unread[0].actions), JSON.stringify(unread));
 const plainError = attentionItems({ runtime: runtimeOk, services, deployments: [], earnings: [{ platform: "mysterium", error: "401 Unauthorized" }] });
 check("control: an error of unknown kind still offers Fix credentials", plainError.length === 1 && /data-open-service="mysterium"/.test(plainError[0].actions), JSON.stringify(plainError));
+const shapeError = attentionItems({ runtime: runtimeOk, services, deployments: [], earnings: [{ platform: "mysterium", error: "IdlePay blocked the automatic sign-in with a verification check.", errorKind: "shape" }] });
+check("a shape error offers Retry and does not offer Fix credentials",
+  shapeError.length === 1 && /data-row-action="collect"/.test(shapeError[0].actions) && !/data-open-service/.test(shapeError[0].actions), JSON.stringify(shapeError));
 
 console.log(`${checks - failures}/${checks} console checks passed`);
 if (failures > 0) process.exit(1);
