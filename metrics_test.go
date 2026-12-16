@@ -26,10 +26,11 @@ func TestHandleMetrics(t *testing.T) {
 		d := now.AddDate(0, 0, -daysAgo)
 		return time.Date(d.Year(), d.Month(), d.Day(), hour, 0, 0, 0, time.UTC).Format(time.RFC3339)
 	}
-	// honeygain is a normal USD balance; brokencollector's latest run failed.
+	// honeygain is a normal USD balance; repocket's latest run failed (a service with a
+	// balance reader: the errors of one without a reader are not shown, latestEarnings).
 	seedEarnings(t, st,
 		store.EarningsRecord{Platform: "honeygain", Balance: 2.0, Currency: "USD", CreatedAt: atUTCStr(0, 10)},
-		store.EarningsRecord{Platform: "brokencollector", Balance: 0, Currency: "USD", Error: "login failed", CreatedAt: atUTCStr(0, 11)},
+		store.EarningsRecord{Platform: "repocket", Balance: 0, Currency: "USD", Error: "login failed", CreatedAt: atUTCStr(0, 11)},
 	)
 
 	// Health samples for honeygain so both a score and an uptime% are emitted.
@@ -77,8 +78,8 @@ func TestHandleMetrics(t *testing.T) {
 	mustContain(t, body, `cashpilot_service_balance{platform="honeygain",currency="USD"} 2`)
 
 	// The error-row platform is represented as an error metric, NOT a bogus balance.
-	mustContain(t, body, `cashpilot_service_error{platform="brokencollector"} 1`)
-	if strings.Contains(body, `cashpilot_service_balance{platform="brokencollector"`) {
+	mustContain(t, body, `cashpilot_service_error{platform="repocket"} 1`)
+	if strings.Contains(body, `cashpilot_service_balance{platform="repocket"`) {
 		t.Fatalf("an error-row platform must not emit a balance sample:\n%s", body)
 	}
 

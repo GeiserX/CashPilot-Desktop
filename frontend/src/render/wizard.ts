@@ -20,6 +20,7 @@
 import { credentialCheckControl } from "./credential_check.js";
 import type { CollectorField, Deployment, RouteState, ScalingLimit, Service, ServiceEarning, SessionConsent, WorkerTarget } from "../wails";
 import { accountLink, type InUse, signupLink } from "./domain.js";
+import { hasBalanceReader, tracksBalance } from "./actions.js";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht } from "./i18n.js";
 import { fieldGuidance, fieldMark, serviceFormFields } from "./fields.js";
@@ -155,6 +156,8 @@ export function renderWizardServiceSetup(
   deployFeedback?: DeployFeedback,
   credentialChecks?: string[] | null,
   inUse?: InUse,
+  balanceReaders?: string[] | null,
+  joined?: boolean,
 ): string {
   // A custom service runs its saved definition: no credentials, no Image box.
   if (service.custom) return renderCustomServiceCard(service, scaling, instances, deployFeedback);
@@ -175,6 +178,13 @@ export function renderWizardServiceSetup(
   const externalMiner = isExternalMiner(service);
   const gated = needsSessionConsent(service);
   const consent = sessionConsent?.[service.slug];
+  // A service whose balance cannot be read gets no promise to track it: its install
+  // tip says only to install the app, and noBalanceReaderNote says what is true.
+  const tracked = tracksBalance(service.slug, balanceReaders, joined);
+  // Collect (a pool's Check pool balance) is offered only where this Desktop can
+  // read the balance. Where it cannot (joined, or no reader), Save takes its place,
+  // so a pool's address is still saved: Check pool balance used to save it first.
+  const canCollect = hasBalanceReader(service.slug, balanceReaders);
   // A gated app's setup guide is its install steps, so it leaves the signup strip and
   // shows inside the session slot once the user accepts (render/session.ts).
   return `
@@ -197,10 +207,11 @@ export function renderWizardServiceSetup(
       </div>
       ${ratingBlock(service)}
       ${gated
-        ? `<div data-session-slot="${escapeHtml(service.slug)}">${renderSessionSlot(service, consent)}</div>`
-        : pool ? `<p class="tip">${ht("wizard.poolTip")}</p>`
-        : service.manualOnly && !externalMiner ? `<p class="tip">${ht("wizard.manualTip")}</p>` : ""}
+        ? `<div data-session-slot="${escapeHtml(service.slug)}">${renderSessionSlot(service, consent, false, tracked)}</div>`
+        : pool ? `<p class="tip">${ht(canCollect ? "wizard.poolTip" : joined ? "wizard.poolTipJoined" : "wizard.poolTipSaveOnly")}</p>`
+        : service.manualOnly && !externalMiner ? `<p class="tip">${ht(tracked ? "wizard.manualTip" : "wizard.manualTipNoReader")}</p>` : ""}
       ${credentialHint(service)}
+      ${tracked ? "" : noBalanceReaderNote(service)}
       <div class="credential-grid">
         ${fields.map((item) => {
           // Guidance stays on screen under the input; only a short hint is a placeholder.
@@ -225,9 +236,9 @@ export function renderWizardServiceSetup(
       <div data-preflight-slug="${escapeHtml(service.slug)}"></div>
       ${thirdPartyAckSection(service)}
       ${externalMiner ? "" : `<div class="actions left">
-        ${pool ? "" : `<button class="secondary" data-wizard-action="save" data-slug="${escapeHtml(service.slug)}">${ht("wizard.save")}</button>`}
+        ${pool && canCollect ? "" : `<button class="secondary" data-wizard-action="save" data-slug="${escapeHtml(service.slug)}">${ht("wizard.save")}</button>`}
         <button class="primary" data-wizard-action="deploy" data-slug="${escapeHtml(service.slug)}" ${service.manualOnly ? "disabled" : ""}>${ht("wizard.deploy")}</button>
-        <button class="secondary" data-wizard-action="collect" data-slug="${escapeHtml(service.slug)}">${pool ? ht("wizard.checkPool") : ht("wizard.collect")}</button>
+        ${canCollect ? `<button class="secondary" data-wizard-action="collect" data-slug="${escapeHtml(service.slug)}">${pool ? ht("wizard.checkPool") : ht("wizard.collect")}</button>` : ""}
       </div>`}
       ${renderDeployPanel(service.slug, deployFeedback)}
       ${composeExportControl(service)}
@@ -236,4 +247,26 @@ export function renderWizardServiceSetup(
       <div data-wallet-panel="${escapeHtml(service.slug)}"></div>
     </article>
   `;
+}
+
+// The balance of a service the backend has no reader for is never read, so the
+// dashboard will not show what it earns: said before the deploy, not after a Collect
+// that cannot work. No list (an older backend), or a joined Desktop, whose server
+// reads the balances, is unknown and says nothing (tracksBalance). The reader list
+// alone hides the card's Collect, which the backend would refuse.
+function noBalanceReaderNote(service: Service): string {
+  return `<p class="tip" data-no-balance-reader>${ht("wizard.noBalanceReader", { name: service.name })}</p>`;
+}
+
+/**
+ * The setup summary's word for a service. A manual app (a pool too) is read by the
+ * server a joined Desktop reports to, and here only when this app has its reader;
+ * a Docker service waits for Docker or is ready.
+ */
+export function wizardSummaryStatus(service: Service, dockerGap: boolean, readers?: string[] | null, joined = false): string {
+  if (service.manualOnly) {
+    if (joined) return ht("main.wizard.summary.byServer");
+    return ht(hasBalanceReader(service.slug, readers) ? "main.wizard.summary.tracking" : "main.wizard.summary.notTracked");
+  }
+  return ht(dockerGap ? "main.wizard.summary.checkDocker" : "main.wizard.summary.ready");
 }

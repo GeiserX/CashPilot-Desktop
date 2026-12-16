@@ -334,7 +334,7 @@ func TestCollectStorjSumsSeveralNodes(t *testing.T) {
 // TestRegistrySupports pins the collectorDispatch map / Supports contract the
 // scheduler relies on: every wired collector reports true, and unported or
 // unknown slugs report false (so the scheduler skips them instead of writing a
-// spurious "not ported yet" error row every cycle).
+// spurious "no balance reader" error row every cycle).
 func TestRegistrySupports(t *testing.T) {
 	r := &Registry{}
 	supported := []string{
@@ -356,7 +356,7 @@ func TestRegistrySupports(t *testing.T) {
 }
 
 // TestCollectDispatch covers Registry.Collect: an unsupported slug persists a
-// "not ported yet" error record, and a supported slug dispatches through the
+// "no balance reader" error record, and a supported slug dispatches through the
 // collectorDispatch map to its collector.
 func TestCollectDispatch(t *testing.T) {
 	keyring.MockInit()

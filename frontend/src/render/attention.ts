@@ -8,6 +8,7 @@
 //
 // Pure: takes plain state, returns HTML.
 
+import { hasBalanceReader } from "./actions.js";
 import { deployNotice, type DeployStatus } from "./deploy_consent.js";
 import { pendingBackups } from "./backups.js";
 import type { AppState, FenceStatus, HealthScore, ProducerReport, Service, ServiceCopy } from "../wails";
@@ -33,6 +34,11 @@ export interface AttentionInput {
   inUse?: UseSnapshot | string[] | null;
   /** The LAN fence: which earners can reach the LAN, and whether the fence holds. */
   isolation?: FenceStatus | null;
+  /**
+   * AppState.balanceReaders: Retry is a Collect, so a platform not on the list (any,
+   * on a joined Desktop, whose list is empty) offers none. No list keeps Retry.
+   */
+  balanceReaders?: string[] | null;
 }
 
 export interface AttentionItem {
@@ -182,6 +188,9 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
 
   for (const record of input.earnings) {
     if (!record.error || disabled.has(record.platform)) continue;
+    const retry = hasBalanceReader(record.platform, input.balanceReaders)
+      ? `<button class="btn btn-ghost btn-sm" data-row-action="collect" data-slug="${escapeHtml(record.platform)}">${ht("attention.retry")}</button>`
+      : "";
     if (record.errorKind === "unread") {
       // The login worked; nothing here could read the figure (no node of this
       // service runs on this machine). New credentials would not help.
@@ -190,7 +199,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
         tag: t("attention.tag.noNodeRead"),
         what: nameOf(record.platform),
         why: escapeHtml(record.error),
-        actions: `<button class="btn btn-ghost btn-sm" data-row-action="collect" data-slug="${escapeHtml(record.platform)}">${ht("attention.retry")}</button>`,
+        actions: retry,
       });
       continue;
     }
@@ -201,7 +210,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
       why: ht("attention.couldNotRead", { error: record.error }),
       // A timeout or a provider outage clears on a retry; a rejected login needs
       // the credentials. The message cannot always tell which, so offer both.
-      actions: `<button class="btn btn-ghost btn-sm" data-row-action="collect" data-slug="${escapeHtml(record.platform)}">${ht("attention.retry")}</button>${
+      actions: `${retry}${
         known(record.platform)
           ? `\n        <button class="btn btn-ghost btn-sm" data-open-service="${escapeHtml(record.platform)}">${ht("attention.fixCredentials")}</button>`
           : ""

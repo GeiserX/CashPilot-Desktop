@@ -788,6 +788,25 @@ func (s *Store) ListLatestEarnings() []EarningsRecord {
 	return out
 }
 
+// LatestSuccessfulEarning returns platform's latest reading that has no error, and
+// false when it has none (or the read failed).
+func (s *Store) LatestSuccessfulEarning(platform string) (EarningsRecord, bool) {
+	var record EarningsRecord
+	var rate sql.NullFloat64
+	err := s.db.QueryRow(`
+		SELECT platform, balance, currency, error, error_kind, created_at, pool_address_hash, fx_rate_usd, account_id
+		FROM earnings WHERE platform = ? AND error = '' ORDER BY id DESC LIMIT 1
+	`, platform).Scan(&record.Platform, &record.Balance, &record.Currency, &record.Error, &record.ErrorKind, &record.CreatedAt, &record.PoolAddressHash, &rate, &record.AccountID)
+	if err != nil {
+		return EarningsRecord{}, false
+	}
+	if rate.Valid && !math.IsNaN(rate.Float64) && !math.IsInf(rate.Float64, 0) && rate.Float64 > 0 {
+		v := rate.Float64
+		record.FxRateUSD = &v
+	}
+	return record, true
+}
+
 // LatestBalanceCurrency returns the currency of platform's latest successful
 // balance for the current account. Pools match the saved address hash. Other
 // services only use readings after the last credential change.

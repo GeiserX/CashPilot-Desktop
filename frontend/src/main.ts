@@ -247,6 +247,14 @@ async function loadAppState(scope: "all" | "runtime" = "all", quiet = false) {
   if (previous && (previous.config.firstRunComplete || !current.config.firstRunComplete)) updateRuntimeSurfaces(current, quiet);
 }
 
+// See AppHooks.publishState. A full read started before now has a request number
+// at most runtimeCheckStarted, so it is dropped as older than this state; the
+// runtime checks keep their own order.
+function publishState(next: AppState) {
+  lastFullRead = runtimeCheckStarted + 1;
+  setState(next);
+}
+
 function onBackendEvent() {
   return queueRead(false);
 }
@@ -706,6 +714,7 @@ wireCopyText(document, (text) => navigator.clipboard.writeText(text), (error) =>
 setAppHooks({
   render,
   loadAppState,
+  publishState,
   refreshRuntimeSnapshot,
   showView,
   openWizard,

@@ -1,0 +1,184 @@
+// Run after Vite builds the frontend with CHROME_BIN set:
+// CHROME_BIN=/path/to/chrome node scripts/joined_dom_check.mjs [dist]
+//
+// Run the real app in Chromium with stubbed Wails bindings, as a Desktop that joins
+// a CashPilot server. A joined Desktop collects nothing itself: the backend refuses
+// every manual Collect and sends an empty list of balances it reads.
+//
+// pool-save: a joined Desktop opens SupportXMR. Check pool balance (which saved the
+// address, then collected) is hidden, so Save takes its place: it saves the address
+// and never asks for a collect.
+//
+// join-then-dashboard: the owner joins in Settings and goes straight to the
+// Dashboard without pressing Continue. The app state is read again as soon as the
+// join succeeds, so no Collect and no Retry are offered from the old local state.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const [dist = "dist"] = process.argv.slice(2);
+assert.ok(process.env.CHROME_BIN, "Set CHROME_BIN to your Chromium executable.");
+
+function joinedScenario(scenario) {
+  const server = "http://192.168.1.10:8080";
+  // The server's reading of the link: its last heartbeat came in just now.
+  const beat = new Date().toISOString();
+  const pairing = { serverUrl: server, lastHeartbeat: beat, lastAttempt: beat, lastError: "", errorCode: "" };
+  const honeygain = { slug: "honeygain", name: "Honeygain", category: "bandwidth", status: "active", website: "https://example.test",
+    docker: { image: "honeygain/honeygain:1", env: [] } };
+  const supportxmr = { slug: "supportxmr", name: "SupportXMR", category: "mining", status: "active", website: "https://example.test",
+    manualOnly: true, collector: { accrual: "pool" }, docker: { image: "", env: [] } };
+  let joined = scenario === "pool-save";
+  const local = {
+    config: { firstRunComplete: true, displayCurrency: "USD" }, notifications: [],
+    runtime: { available: true, nativeAvailable: false, message: "" },
+    collectorFields: { supportxmr: [{ key: "SUPPORTXMR_ADDRESS", label: "Monero payout address", required: true }] },
+  };
+  const appState = () => scenario === "pool-save"
+    // An old reading error gives Needs attention a "Fix credentials" button, which
+    // opens the card without the Catalog (headless Chrome's timers stop there).
+    ? { ...local, services: [supportxmr], deployments: [], earnings: [{ platform: "supportxmr", balance: 0, currency: "XMR", error: "SupportXMR did not answer" }], pairing, balanceReaders: [] }
+    : {
+      ...local, services: [honeygain],
+      deployments: [{ slug: "honeygain", name: "Honeygain", image: "honeygain/honeygain:1", status: "running", cpuPercent: 0, memoryMb: 0, runtime: "docker" }],
+      earnings: [{ platform: "honeygain", balance: 0, currency: "USD", error: "Honeygain login failed" }],
+      pairing: joined ? pairing : null,
+      balanceReaders: joined ? [] : ["honeygain", "supportxmr"],
+    };
+  const calls = { saves: 0, collects: 0 };
+  // The backend's events, so a check can fire one (a background collection's).
+  const events = {};
+  window.runtime = { EventsOnMultiple(name, callback) { events[name] = callback; return () => {}; } };
+  let releaseOld = null;
+  window.go = { main: { App: new Proxy({
+    GetAppState() {
+      // The full read after the join is slow (held) or fails (refused): the joined
+      // Desktop must not offer Collect in the meantime, nor after the failure.
+      if (joined && (scenario === "join-held-read" || scenario === "join-older-read")) return new Promise(() => {});
+      // A read that went out before the join answers with the state of that
+      // moment, after the join went through.
+      if (scenario === "join-older-read" && !joined && !releaseOld && window.holdOld) {
+        const old = structuredClone(appState());
+        return new Promise((resolve) => { releaseOld = () => resolve(old); });
+      }
+      if (joined && scenario === "join-refused-read") return Promise.reject("the read failed");
+      return structuredClone(appState());
+    },
+    GetSettingsState() {
+      const env = (key) => ({ key, label: key, description: "", value: "", defaultValue: "" });
+      return { environment: [env("CASHPILOT_RUNTIME_PROVIDER"), env("CASHPILOT_ISOLATION")], collectors: [] };
+    },
+    GetModeState: () => ({ mode: joined ? "follower" : "lead", name: "desk", pairing: joined ? pairing : null, hubOn: false, hubDevices: [] }),
+    GetCredentials: () => ({ values: {}, savedSecrets: {} }),
+    SaveCredentials() { calls.saves += 1; return null; },
+    CollectService() { calls.collects += 1; return Promise.reject("CashPilotClub is joined: the server reads the balances"); },
+    JoinCashPilot() {
+      joined = true;
+      return { ok: true, code: "", message: "", serverUrl: server, hubWasOn: false, hubDevices: [] };
+    },
+  }, { get: (app, name) => async (...args) => app[name]?.(...args) ?? null }) } };
+
+  const q = (selector) => document.querySelector(selector);
+  async function until(predicate, label, tries = 300) {
+    for (let i = 0; i < tries; i++) {
+      if (predicate()) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw Error("Waiting for " + label);
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
+
+  // [Save is offered, no Check pool balance, one save, no collect, the save was said]
+  async function poolSave() {
+    await until(() => q('[data-open-service="supportxmr"]'), "Needs attention's Fix credentials");
+    q('[data-open-service="supportxmr"]').click();
+    await until(() => q('[data-wizard-env="SUPPORTXMR_ADDRESS"]'), "the SupportXMR card");
+    const card = q('[data-form-slug="supportxmr"]');
+    const save = card.querySelector('[data-wizard-action="save"]');
+    const check = card.querySelector('[data-wizard-action="collect"]');
+    q('[data-wizard-env="SUPPORTXMR_ADDRESS"]').value = "44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A";
+    save?.click();
+    await until(() => calls.saves > 0, "the save", 100).catch(() => {});
+    await settle();
+    const output = q('[data-output-slug="supportxmr"]')?.textContent || "";
+    return [!!save, !check, calls.saves, calls.collects, output.length > 0 && !output.includes("joined")];
+  }
+
+  // [the join went through, the Dashboard shows the service, no Collect or Retry
+  //  anywhere, the reading's problem is still listed]
+  async function joinThenDashboard() {
+    await until(() => q('[data-view="settings"]'), "the dashboard");
+    q('[data-view="settings"]').click();
+    await until(() => q('[data-mode-action="confirm-join"]'), "the mode card");
+    q('[data-mode-action="confirm-join"]').click();
+    await until(() => q('[data-mode-action="join"]'), "the join confirmation");
+    q('[data-mode-action="join"]').click();
+    await until(() => q("#join-form"), "the join form");
+    q('#join-form [name="url"]').value = server;
+    q('#join-form [name="key"]').value = "cp_test_key";
+    if (scenario === "join-older-read") {
+      window.holdOld = true;
+      events["earnings:changed"]?.();
+      await until(() => releaseOld, "the read that went out before the join");
+    }
+    q("#join-form").requestSubmit();
+    await until(() => q("#join-continue"), "the join outcome");
+    await settle();
+    if (releaseOld) releaseOld();
+    await settle();
+    q('[data-view="dashboard"]').click();
+    await until(() => q(".services-table"), "the Dashboard's services");
+    await settle();
+    // Rows and Needs attention's Retry are both data-row-action="collect".
+    const page = q("#app")?.textContent || "";
+    // The joined card says the link works: the join's heartbeat was accepted.
+    return [joined, !!q(".services-table"), !q('[data-row-action="collect"]'), page.includes("Honeygain login failed"),
+      !!q(".joined-banner") && !page.includes("No heartbeat has reached it")];
+  }
+
+  document.addEventListener("DOMContentLoaded", async () => {
+    try {
+      q("#result").textContent = JSON.stringify(await (scenario === "pool-save" ? poolSave() : joinThenDashboard()));
+    } catch (error) {
+      q("#result").textContent = JSON.stringify({ error: String(error) });
+    }
+  });
+}
+
+const index = readFileSync(join(dist, "index.html"), "utf8");
+const [, asset] = index.match(/src="\/(assets\/[^"]+\.js)"/);
+const bundle = readFileSync(join(dist, asset), "utf8");
+const expected = {
+  "pool-save": [true, true, 1, 0, true],
+  "join-then-dashboard": [true, true, true, true, true],
+  "join-held-read": [true, true, true, true, true],
+  "join-refused-read": [true, true, true, true, true],
+  "join-older-read": [true, true, true, true, true],
+};
+let failed = false;
+for (const [scenario, wanted] of Object.entries(expected)) {
+  const dir = mkdtempSync(join(tmpdir(), "cashpilot-joined-"));
+  try {
+    const page = join(dir, "test.html");
+    writeFileSync(page, `<!doctype html><div id="app"></div><pre id="result"></pre>
+      <script>(${joinedScenario})(${JSON.stringify(scenario)})</script>
+      <script type="module">${bundle.replaceAll("</script", "<\\/script")}</script>`);
+    const html = execFileSync(process.env.CHROME_BIN, [
+      "--headless", "--disable-background-networking", "--no-first-run",
+      "--user-data-dir=" + join(dir, "profile"), "--virtual-time-budget=20000",
+      "--dump-dom", pathToFileURL(page).href,
+    ], { encoding: "utf8", timeout: 120_000, maxBuffer: 8_000_000, stdio: ["ignore", "pipe", "ignore"] });
+    const got = JSON.parse(html.match(/<pre id="result">(.*?)<\/pre>/s)?.[1] || "{}");
+    assert.deepEqual(got, wanted);
+    console.log(`joined DOM: ${scenario} passed`);
+  } catch (error) {
+    failed = true;
+    console.error(`joined DOM: ${scenario} failed\n${error.message}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+if (failed) process.exit(1);

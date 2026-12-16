@@ -72,7 +72,7 @@ func (a *App) renderMetrics() string {
 	// an empty (all-zero) summary when its dependencies are not wired.
 	var summary EarningsSummary
 	if a.store != nil {
-		summary = a.computeEarningsSummary(a.store.ListLatestEarnings())
+		summary = a.computeEarningsSummary(a.latestEarnings())
 	} else {
 		summary = a.computeEarningsSummary(nil)
 	}
@@ -98,7 +98,7 @@ func (a *App) renderStoreMetrics(mw *metricsWriter) {
 	// -- Per-platform latest balance / error --
 	// ListLatestEarnings includes error rows. A platform whose latest run failed is
 	// surfaced as an explicit error flag rather than a bogus zero balance.
-	latest := a.store.ListLatestEarnings()
+	latest := a.latestEarnings()
 	mw.family("cashpilot_service_balance", "Latest known balance per platform, in the platform's native currency.")
 	for _, rec := range latest {
 		if rec.Error != "" {

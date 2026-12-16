@@ -24,9 +24,10 @@ import { routeChoice, routedDeployText, runRouteDeploy, wizardAfterNav } from ".
 import { thirdPartyAckGiven } from "../render/third_party";
 import { type PhrasePanelView, phraseWords, pickPositions, renderPhrasePanel, seedFileVar, walletChoiceRefusal, walletDeployAnswer, wordsMatch } from "../render/wallet";
 import { runWorkerDeploy, whereChoice, workerDeployText } from "../render/where";
-import { categoryTile, renderWizardServiceSetup, serviceTile, wizardServiceDeployedMark } from "../render/wizard";
+import { categoryTile, renderWizardServiceSetup, serviceTile, wizardServiceDeployedMark, wizardSummaryStatus } from "../render/wizard";
 import type { AdminStep, AppState, CredentialCheckResult, Deployment, PreflightReport, RouteState, Service, WalletChoice, WorkerTarget } from "../wails";
 import { useStateOf } from "../render/domain";
+import { hasBalanceReader } from "../render/actions";
 
 export let wizardStep = 1;
 
@@ -88,7 +89,7 @@ function wizardFeedback(slug: string): DeployFeedback | undefined {
 }
 
 function wizardCard(service: Service): string {
-  return renderWizardServiceSetup(service, state?.collectorFields, state?.hostname, state?.summary?.breakdown, deploymentOf(service.slug)?.customImage, state?.scaling?.[service.slug], deploymentOf(service.slug)?.instances, state?.route, wizardRouteDrafts[service.slug], state?.config?.sessionConsent, Boolean(deploymentOf(service.slug)), state?.workerTargets, wizardWhereDrafts[service.slug], wizardFeedback(service.slug), state?.credentialChecks, useStateOf(state, service.slug));
+  return renderWizardServiceSetup(service, state?.collectorFields, state?.hostname, state?.summary?.breakdown, deploymentOf(service.slug)?.customImage, state?.scaling?.[service.slug], deploymentOf(service.slug)?.instances, state?.route, wizardRouteDrafts[service.slug], state?.config?.sessionConsent, Boolean(deploymentOf(service.slug)), state?.workerTargets, wizardWhereDrafts[service.slug], wizardFeedback(service.slug), state?.credentialChecks, useStateOf(state, service.slug), state?.balanceReaders, Boolean(state?.pairing));
 }
 
 /**
@@ -403,7 +404,7 @@ function renderWizardSummary(services: Service[]) {
 export function wizardSummaryServices(services: Service[]) {
   return services.map((service) => {
     const gap = state && wizardWhereDrafts[service.slug] == null && localDockerGap(service, state.runtime);
-    const status = service.manualOnly ? ht("main.wizard.summary.tracking") : gap ? ht("main.wizard.summary.checkDocker") : ht("main.wizard.summary.ready");
+    const status = wizardSummaryStatus(service, Boolean(gap), state?.balanceReaders, Boolean(state?.pairing));
     return `<div class="earning-chip"><span>${escapeHtml(service.name)}</span><strong>${status}</strong><small>${escapeHtml(service.category)}</small></div>`;
   }).join("");
 }
@@ -664,8 +665,11 @@ async function runWizardAction(slug: string, action: string) {
     return;
   }
   if (action !== "save" && action !== "collect") return;
+  // The backend refuses a Collect for a service it has no balance reader for, and the
+  // card hides the button then. A card drawn before the list arrived still only saves.
+  const collect = action === "collect" && hasBalanceReader(slug, state?.balanceReaders);
   const { values, secretKeys, typedSecrets } = readWizardForm(slug);
-  const pool = action === "collect" ? state?.services?.find((service) => service.slug === slug && service.collector?.accrual === "pool") : undefined;
+  const pool = collect ? state?.services?.find((service) => service.slug === slug && service.collector?.accrual === "pool") : undefined;
   const card = pool ? output?.closest(".wizard-setup-card") : null;
   const facts = card?.querySelector<HTMLElement>("[data-payout-facts]");
   const controls = card?.querySelectorAll<HTMLInputElement | HTMLButtonElement>('[data-wizard-env], [data-wizard-action="collect"]');
@@ -681,7 +685,7 @@ async function runWizardAction(slug: string, action: string) {
       delete feedback.retrySecret;
       setWizardDeployFeedback(slug, feedback);
     }
-    if (action === "save") {
+    if (!collect) {
       if (output) output.textContent = t("main.wizard.credentialsSaved");
       // A save can put a service in use (an account saved for a node), so the
       // card's links follow the backend's new answer.
