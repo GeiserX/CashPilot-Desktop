@@ -1,0 +1,1 @@
+- **CashPilotClub Desktop for Intel Macs.** The release now has `CashPilot-Desktop-darwin-amd64.zip` for a Mac with an Intel processor and macOS 12 or newer, signed and notarized like the Apple silicon build. The Secure VM needs Apple silicon, so the Intel build does not offer it.

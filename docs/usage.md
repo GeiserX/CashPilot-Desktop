@@ -113,3 +113,7 @@ proxy, so this computer earns on more than one IP. See
 [Proxied copies](proxies.md).
 
 ![Fleet](images/screenshots/05-fleet.png)
+
+## Security
+
+**Security** in the top bar holds the Secure VM: a separate virtual machine for earners that run only as desktop apps, fenced off your files and your home network. The page installs, verifies and removes it, and shows when its fence was last proven. The Mac Secure VM shipped in v2.1.0, and in v2.3.0, the current release, the Mac is the only platform that has it. It needs a Mac with Apple silicon, macOS 26 or newer and 16 GB of memory installed. Install needs about 65 GB of free disk (60 GiB), which includes the 20 GB macOS download; after that the VM's disk grows as it fills, up to 80 GB. Windows 11 Pro (Hyper-V) and Linux (an x86_64 computer with KVM and systemd) are on main for the next release, which has no date yet. [Secure VM on Windows](secure-vm.md) gives what it needs and every step.

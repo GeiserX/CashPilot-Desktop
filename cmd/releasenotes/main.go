@@ -357,8 +357,28 @@ func writeDownloads(b *strings.Builder, r Release) {
 		} else {
 			b.WriteString("\nWhy the warnings: the Windows files are not code-signed yet. Windows warns about any unsigned file that few people have downloaded. ")
 		}
-		b.WriteString("To check that your file is the one this release built, compare it with `SHA256SUMS`, or run ")
-		fmt.Fprintf(b, "`gh attestation verify <file> -R %s`.\n", r.Repo)
+		// The real file name, so the command runs as pasted: a literal <file>
+		// is a shell redirection. With both files, one command each, so nobody
+		// checks the file they did not download.
+		verify := func(file string) string { return fmt.Sprintf("`gh attestation verify %s -R %s`", file, r.Repo) }
+		var run string
+		switch {
+		case installer != "" && portable != "":
+			run = fmt.Sprintf("run %s for the installer or %s for the portable app", verify(installer), verify(portable))
+		case installer != "":
+			run = "run " + verify(installer)
+		default:
+			run = "run " + verify(portable)
+		}
+		fmt.Fprintf(b, "To check that your file is the one this release built, compare it with `SHA256SUMS` "+
+			"([how](https://github.com/%s/blob/main/docs/secure-vm.md#the-windows-download-is-not-code-signed)), "+
+			"or %s (sign the GitHub CLI in first with `gh auth login`).\n", r.Repo, run)
+		if !r.WindowsSigned {
+			// Smart App Control has no per-app exception, so a reader it blocks
+			// needs the choices the guide lists, not only the warning.
+			fmt.Fprintf(b, "\nSmart App Control (Windows 11) may block an unsigned app outright, with no exception for one app. "+
+				"[What you can do then](https://github.com/%s/blob/main/docs/secure-vm.md#the-windows-download-is-not-code-signed).\n", r.Repo)
+		}
 	}
 	if mac != "" || macIntel != "" {
 		b.WriteString("\n### Install on macOS\n\n")

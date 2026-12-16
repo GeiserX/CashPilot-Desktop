@@ -1,0 +1,1 @@
+- **A Secure VM on Linux.** The Security page on Linux shows the Secure VM: a QEMU/KVM virtual machine that CashPilot's own script runs. It needs an x86_64 computer with KVM and systemd, and the page says which one is missing. The VM uses 2 GB of memory, two cores and a 20 GB disk.
