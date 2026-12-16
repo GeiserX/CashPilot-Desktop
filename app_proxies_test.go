@@ -1,10 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
+	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
@@ -106,20 +110,36 @@ func TestProxyListBindingsCheckThenAdd(t *testing.T) {
 
 // TestRouteStateNamesProxiedCopies pins what the wizard's "Already deployed
 // here" mark reads for proxied copies (DI-31): every service with a proxied
-// copy record, even with no deployment row of its own, and never a remembered
-// route that has no copy.
+// copy whose container exists, even with no deployment row of its own. Never a
+// copy record whose pair is gone (a failed routed replacement removes the pair
+// and keeps the record), and never a remembered route that has no copy.
 func TestRouteStateNamesProxiedCopies(t *testing.T) {
 	app := newAppUnderTest(t)
 	view, err := app.SaveProxy(0, map[string]string{"name": "Gate", "kind": "socks5", "host": "gate.example.net", "port": "7000"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := app.store.SaveProxiedCopy(slughold.MintForTest("honeygain"), view.ID, "honeygain", nil); err != nil {
-		t.Fatal(err)
+	id := strconv.FormatInt(view.ID, 10)
+	for _, slug := range []string{"honeygain", "earnapp"} {
+		if err := app.store.SaveProxiedCopy(slughold.MintForTest(slug), view.ID, slug, nil); err != nil {
+			t.Fatal(err)
+		}
 	}
+	// Honeygain's copy runs: its earner and its tunnel exist. EarnApp's
+	// replacement failed: its record stayed and its pair went.
+	labels := func(role string) map[string]string {
+		l := map[string]string{runtime.LabelManaged: "true", runtime.LabelRuntime: "existing-docker", runtime.LabelService: "honeygain", runtime.LabelProxy: id}
+		if role != "" {
+			l[runtime.LabelRole] = role
+		}
+		return l
+	}
+	app.Docker.Seed(harness.Container{Name: "cashpilot-honeygain-p" + id, Image: "example/honeygain:1.0.0", State: "running", Labels: labels("")})
+	app.Docker.Seed(harness.Container{Name: "cashpilot-tunnel-honeygain-p" + id, Image: "example/tunnel:1.0.0", State: "running", Labels: labels(runtime.RoleTunnel)})
 	if _, _, err := app.store.SetRoute("repocket", view.ID); err != nil {
 		t.Fatal(err)
 	}
+	app.proxyTickOnce(context.Background())
 	route := app.routeState(app.catalog.ListVisible())
 	raw, err := json.Marshal(route)
 	if err != nil {
@@ -133,7 +153,10 @@ func TestRouteStateNamesProxiedCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !wire.Proxied["honeygain"] {
-		t.Errorf("proxied = %v, want honeygain: its copy record has no deployment row", wire.Proxied)
+		t.Errorf("proxied = %v, want honeygain: its copy runs with no deployment row", wire.Proxied)
+	}
+	if wire.Proxied["earnapp"] {
+		t.Errorf("proxied = %v: earnapp has only the record a failed replacement left, and no container", wire.Proxied)
 	}
 	if _, recorded := wire.Recorded["repocket"]; !recorded || wire.Proxied["repocket"] {
 		t.Errorf("repocket: recorded %v, proxied %v; want a remembered route with no copy", wire.Recorded, wire.Proxied)
