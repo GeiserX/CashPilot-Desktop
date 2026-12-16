@@ -180,6 +180,16 @@ function checkWizard(scenario) {
       await until(() => status() === "ok", "custom deploy success");
       return { opened, noGuideToast, locked, attached: q("[data-deploy-notice]").textContent.includes("cashpilot-custom-box-data") };
     }
+    click('[data-view="wizard"]');
+    const category = () => q('[data-category="storage"]');
+    if (category().ariaPressed !== "true") throw Error("Default category has no pressed state");
+    category().click();
+    if (category().ariaPressed !== "false") throw Error("Cannot deselect the last category");
+    category().click();
+    click("#wizard-next");
+    q("[data-wizard-service]").click();
+    if (q("[data-wizard-service]").ariaPressed !== "true") throw Error("Service selection did not persist");
+    q("[data-wizard-service]").click();
     click('[data-view="catalog"]');
     click("[data-service]");
     const field = `[data-wizard-env="${fieldKey}"]`;

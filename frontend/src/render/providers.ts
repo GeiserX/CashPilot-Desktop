@@ -20,7 +20,7 @@ import { signupLink, type UseSnapshot, useStateOf } from "./domain.js";
 import { kindLabel } from "./catalog.js";
 import { escapeHtml } from "./format.js";
 import { gradeBadge } from "./rating.js";
-import { ht } from "./i18n.js";
+import { ht, t } from "./i18n.js";
 
 export interface SignupProvider {
   service: Service;
@@ -67,7 +67,17 @@ export function signupProviders(services: Service[] | null | undefined, inUse?: 
 
 function providerRow(p: SignupProvider): string {
   const s = p.service;
-  const grade = p.grade ? gradeBadge(s.ratingResult) : "";
+  const rating = s.ratingResult;
+  const grade = p.grade ? gradeBadge(rating) : "";
+  const con = rating?.topCons?.[0];
+  // Go includes the evidence warning in the English summary. Use the score
+  // directly when adding the translated warning so it only appears once.
+  const explanation = grade && rating ? [
+    rating.thinEvidence && rating.max ? `${rating.score}/${rating.max}` : rating.summary,
+    rating.thinEvidence ? t("rating.thinEvidence", { n: rating.unknownCount }) : "",
+    con?.text,
+    con?.text && con.checkedOn ? t("rating.checked", { day: con.checkedOn }) : "",
+  ].filter(Boolean).join(" · ") : "";
   const kind = kindLabel(s.category) || s.category;
   const bonus = p.refereeBonus ? `<p class="onboarding-provider-bonus">${ht("details.bonus", { bonus: p.refereeBonus })}</p>` : "";
   const entry = (s.referral?.codeEntry || "").trim();
@@ -82,6 +92,7 @@ function providerRow(p: SignupProvider): string {
           ${grade}
           ${kind ? `<span class="badge">${escapeHtml(kind)}</span>` : ""}
         </div>
+        ${explanation ? `<p class="muted compact-copy">${escapeHtml(explanation)}</p>` : ""}
         ${bonus}
         ${code}
       </div>
