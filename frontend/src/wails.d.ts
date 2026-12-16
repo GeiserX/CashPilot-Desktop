@@ -847,6 +847,8 @@ export interface ProducerReport {
   slug: string;
   state: string;
   reasons: string[] | null;
+  /** The runtime keeps starting its first copy again (internal/health Looping). */
+  looping?: boolean;
 }
 
 export interface HealthScore {

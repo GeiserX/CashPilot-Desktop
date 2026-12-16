@@ -82,6 +82,34 @@ check("RULE 1: a native-only install with Docker absent is not an outage", !nati
 const orphanCopy = attentionItems({ runtime: runtimeOk, services, deployments: [], copies: { iproyal: [{ slug: "iproyal", containerId: "c", name: "cashpilot-iproyal-2", image: "i", status: "exited", cpuPercent: 0, memoryMb: 0, instance: 2 }] }, earnings: [] });
 check("RULE 1: a stopped copy is listed even when its first copy is missing", orphanCopy.some((i) => i.tag === "Down" && i.where === "copy 2"), JSON.stringify(orphanCopy));
 check("RULE 1: an unreadable balance can be retried as well as fixed", noReading && /data-row-action="collect" data-slug="repocket"/.test(noReading.actions), noReading?.actions);
+// A service the runtime keeps starting again is ONE row, from the loop the health
+// check computed, whatever the crash count: a loop found from the runtime's restart
+// count has no crash recorded at all. Its why is the check's own sentences, escaped.
+const loopReport = { slug: "honeygain", state: "failing", looping: true, reasons: ["It keeps restarting, so it never runs long enough to earn.", "<b>refused</b>"] };
+const loopInput = (crashes, status) => ({
+  runtime: runtimeOk,
+  services,
+  deployments: [dep("honeygain", status)],
+  earnings: [],
+  health: { honeygain: { score: 90, uptimePercent: 99, samples: 9, restarts: 0, crashes, stops: 0 } },
+  producerStates: { honeygain: loopReport },
+});
+for (const crashes of [0, 1, 2, 3, 7]) {
+  for (const status of ["running", "restarting"]) {
+    const html = renderAttention(attentionItems(loopInput(crashes, status)), 0, 1);
+    const rows = (html.match(/class="attn-row /g) || []).length;
+    check(`LOOP: ${crashes} crashes, row ${status}: one row, for the loop`, rows === 1 && html.includes("Restarting repeatedly") && html.includes("Honeygain"), html);
+    check(`LOOP: ${crashes} crashes, row ${status}: no second Unstable or Degraded row`, !html.includes("Unstable") && !html.includes("Degraded"), html);
+    check(`LOOP: ${crashes} crashes, row ${status}: the why is the check's sentence, escaped`, html.includes("It keeps restarting") && html.includes("&lt;b&gt;refused") && !html.includes("<b>refused"), html);
+    check(`LOOP: ${crashes} crashes, row ${status}: the row offers the logs`, /data-row-action="logs" data-slug="honeygain"/.test(html), html);
+  }
+}
+// The controls: no loop, no loop row; and the unstable row still stands on its own.
+const noLoop = renderAttention(attentionItems({ ...loopInput(3, "running"), producerStates: { honeygain: { ...loopReport, looping: false } } }), 1, 1);
+check("LOOP CONTROL: no loop, no loop row", !noLoop.includes("Restarting repeatedly") && noLoop.includes("Unstable"), noLoop);
+const disabledLoop = renderAttention(attentionItems({ ...loopInput(0, "running"), producerStates: { honeygain: { ...loopReport, state: "account_disabled" } } }), 0, 1);
+check("LOOP CONTROL: a disabled account is its one card, not a loop as well", !disabledLoop.includes("Restarting repeatedly"), disabledLoop);
+
 const quiet = renderAttention([], 3, 3);
 check("RULE 1: an empty list says what it checked", quiet.includes("Nothing needs you. 3 of 3 containers up.") && !quiet.includes("attn-row"), quiet);
 const emptyDashboard = renderAttention([], 0, 0, [], { notifications: [{}] });
@@ -233,6 +261,20 @@ check("the services row offers no Start for a disabled account",
 const stoppedTable = renderServicesTable({ services, deployments: [dep("iproyal", "exited")], copies: exitedCopy, earnings: [], displayCurrency: "USD" });
 check("control: without the verdict the row and its copy still offer Start",
   /data-row-action="start" data-slug="iproyal" title/.test(stoppedTable) && /data-row-action="start" data-slug="iproyal" data-copy="2"/.test(stoppedTable), stoppedTable);
+
+// A confirmed loop: the health column of the service row says it keeps restarting,
+// never a green "100 · 100% up" beside the warning. The health score counts no
+// restart the runtime made on its own, so it stays perfect through the loop.
+const perfect = { honeygain: { score: 100, uptimePercent: 100, samples: 9, restarts: 0, crashes: 0, stops: 0 } };
+const loopVerdict = (looping) => ({ honeygain: { slug: "honeygain", state: "failing", looping, reasons: ["It keeps restarting, so it never runs long enough to earn.", "<b>refused</b>"] } });
+const loopTable = renderServicesTable({ services, deployments: [dep("honeygain", "running")], earnings: [], health: perfect, producerStates: loopVerdict(true), displayCurrency: "USD" });
+const loopRow = loopTable.split("</tr>").find((r) => r.includes(">Honeygain<")) || "";
+check("LOOP ROW: the health column says it keeps restarting", loopRow.includes("Restarting repeatedly") && /badge-health tone-fail/.test(loopRow), loopRow);
+check("LOOP ROW: no green health pill beside a confirmed loop", !loopRow.includes("100 · 100% up") && !/badge-health tone-ok/.test(loopRow) && !loopRow.includes("Health 100/100"), loopRow);
+check("LOOP ROW: the pill's title is the check's sentences, escaped", loopRow.includes("It keeps restarting") && loopRow.includes("&lt;b&gt;refused") && !loopRow.includes("<b>refused"), loopRow);
+const steadyTable = renderServicesTable({ services, deployments: [dep("honeygain", "running")], earnings: [], health: perfect, producerStates: loopVerdict(false), displayCurrency: "USD" });
+const steadyRow = steadyTable.split("</tr>").find((r) => r.includes(">Honeygain<")) || "";
+check("LOOP ROW CONTROL: no loop, the health pill stands", steadyRow.includes("100 · 100% up") && /badge-health tone-ok/.test(steadyRow) && !steadyRow.includes("Restarting repeatedly"), steadyRow);
 
 // No node could be read: the login worked, so no credentials button.
 const unread = attentionItems({ runtime: runtimeOk, services, deployments: [], earnings: [{ platform: "mysterium", error: "No Mysterium node on this computer could be read.", errorKind: "unread" }] });

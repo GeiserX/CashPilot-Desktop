@@ -15,11 +15,14 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	goruntime "runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Mount is one named volume attached to a container: the volume's name on the
@@ -92,6 +95,23 @@ type Container struct {
 	// restarted it, and its image health check's status ("" for none).
 	RestartCount int
 	Health       string
+	// Created is when it was made, as the list reports it: zero (the epoch) unless
+	// a test sets it, which every sweep that ages containers relies on. StartedAt and
+	// FinishedAt are when its current run began and its last one ended, as inspect
+	// reports them; zero for never (Docker's "0001-01-01T00:00:00Z").
+	Created    time.Time
+	StartedAt  time.Time
+	FinishedAt time.Time
+	// printed is what Print wrote, each line with when it was printed; when there
+	// is any, the log route answers it, honouring since, until and tail as Docker
+	// does, instead of the shared SetLogs text.
+	printed []printedLine
+}
+
+// printedLine is one log line and when it was printed.
+type printedLine struct {
+	at   time.Time
+	text string
 }
 
 // DeviceRequest is one HostConfig device request (an NVIDIA GPU).
@@ -1008,6 +1028,7 @@ func (d *Docker) list(w http.ResponseWriter, r *http.Request) {
 			"ImageID":         c.ImageID,
 			"State":           c.State,
 			"Status":          c.State,
+			"Created":         unixOrZero(c.Created),
 			"Labels":          c.Labels,
 			"HostConfig":      map[string]any{"NetworkMode": c.NetworkMode},
 			"NetworkSettings": map[string]any{"Networks": c.networks()},
@@ -1056,6 +1077,9 @@ func (d *Docker) container(w http.ResponseWriter, r *http.Request, rest string) 
 		text := d.logs
 		c := d.find(id)
 		found := c != nil
+		if found && len(c.printed) > 0 {
+			text = printedWindow(c.printed, r.URL.Query())
+		}
 		if found && d.failLogs && c.Labels["cashpilot.probe"] == "" && c.Labels["cashpilot.wallet-helper"] == "" {
 			d.mu.Unlock()
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "cannot read the log"})
@@ -1111,7 +1135,8 @@ func (d *Docker) inspect(w http.ResponseWriter, id string) {
 	for _, m := range c.Mounts {
 		mounts = append(mounts, map[string]any{"Type": "volume", "Name": m.Source, "Destination": m.Target, "RW": true})
 	}
-	state := map[string]any{"Status": c.State, "Running": c.State == "running", "Restarting": c.State == "restarting", "Error": c.StateError, "ExitCode": c.ExitCode}
+	state := map[string]any{"Status": c.State, "Running": c.State == "running", "Restarting": c.State == "restarting", "Error": c.StateError, "ExitCode": c.ExitCode,
+		"StartedAt": dockerTime(c.StartedAt), "FinishedAt": dockerTime(c.FinishedAt)}
 	if c.Health != "" {
 		state["Health"] = map[string]any{"Status": c.Health}
 	}
@@ -1180,6 +1205,96 @@ func (d *Docker) SetExited(name string, code int) {
 	if c := d.find(name); c != nil {
 		c.State, c.ExitCode = "exited", code
 	}
+}
+
+// ExitOnItsOwn ends a running container's run with code, and starts it again as
+// Docker's restart policy does: its restart count goes up and, until RunAgain, it is
+// "restarting" with that exit code.
+func (d *Docker) ExitOnItsOwn(name string, code int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c := d.find(name); c != nil {
+		c.State, c.ExitCode, c.FinishedAt = "restarting", code, time.Now()
+		c.RestartCount++
+	}
+}
+
+// RunAgain begins a restarting container's next run. Docker sets the exit code back
+// to 0 when a run begins.
+func (d *Docker) RunAgain(name string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c := d.find(name); c != nil {
+		c.State, c.ExitCode, c.StartedAt = "running", 0, time.Now()
+	}
+}
+
+// Print adds one line to a container's own log, printed now, as its app would
+// print it during the current run.
+func (d *Docker) Print(name, line string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c := d.find(name); c != nil {
+		c.printed = append(c.printed, printedLine{at: time.Now(), text: line})
+	}
+}
+
+// printedWindow is the printed lines inside the query's since and until (both
+// inclusive, as Docker filters them), the last tail of them.
+func printedWindow(lines []printedLine, q url.Values) string {
+	since, hasSince := apiTime(q.Get("since"))
+	until, hasUntil := apiTime(q.Get("until"))
+	var kept []string
+	for _, l := range lines {
+		if (hasSince && l.at.Before(since)) || (hasUntil && l.at.After(until)) {
+			continue
+		}
+		kept = append(kept, l.text)
+	}
+	if n, err := strconv.Atoi(q.Get("tail")); err == nil && n >= 0 && n < len(kept) {
+		kept = kept[len(kept)-n:]
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	return strings.Join(kept, "\n") + "\n"
+}
+
+// apiTime reads the Engine API's since/until, "seconds[.nanoseconds]" since the
+// epoch; false for none ("" or "0").
+func apiTime(v string) (time.Time, bool) {
+	if v == "" || v == "0" {
+		return time.Time{}, false
+	}
+	secs, frac, _ := strings.Cut(v, ".")
+	sec, err := strconv.ParseInt(secs, 10, 64)
+	if err != nil {
+		return time.Time{}, false
+	}
+	var nsec int64
+	if frac != "" {
+		frac = (frac + "000000000")[:9]
+		if nsec, err = strconv.ParseInt(frac, 10, 64); err != nil {
+			return time.Time{}, false
+		}
+	}
+	return time.Unix(sec, nsec), true
+}
+
+// unixOrZero is t as the list's Created, 0 for the zero time.
+func unixOrZero(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
+}
+
+// dockerTime is t as Docker's API writes it, its zero time for never.
+func dockerTime(t time.Time) string {
+	if t.IsZero() {
+		return "0001-01-01T00:00:00Z"
+	}
+	return t.UTC().Format(time.RFC3339Nano)
 }
 
 // SetLabel sets (or, with value "", removes) one label of a container, the way a

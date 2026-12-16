@@ -86,7 +86,10 @@ const boot = createBoot({
 let backendEventsWired = false;
 
 let eventRefreshInFlight = false;
+// A read asked for while one is in flight runs after it. It remembers who asked: a
+// backend event always runs, a dashboard-only one (live) only if it is still wanted.
 let eventRefreshPending = false;
+let liveRefreshPending = false;
 let lastFullRead = 0;
 let hostReadingPending = false;
 let runtimeCheckStarted = 0;
@@ -195,7 +198,10 @@ function guideDeps(skip: DockerGuideDeps["skip"]): DockerGuideDeps {
 
 // App-state reads check Docker too. Apply the result here, so a caller resuming
 // after the await cannot replace a runtime reading published in the meantime.
-async function loadAppState(scope: "all" | "runtime" = "all") {
+// quiet: the read is the dashboard's own (timer, focus, shown again). It redraws the
+// dashboard only when the state differs from the one the dashboard last drew, so an
+// open log and a half-typed passphrase survive a read that found nothing new.
+async function loadAppState(scope: "all" | "runtime" = "all", quiet = false) {
   const request = ++runtimeCheckStarted;
   let next: AppState;
   try {
@@ -212,7 +218,7 @@ async function loadAppState(scope: "all" | "runtime" = "all") {
       const reminders = state.reminders && !state.reminders.joined ? { ...state.reminders, unknown: true, items: [] } : state.reminders;
       const current = { ...state, inUse: [], inUseUnknown: [], inUseAllUnknown: true, reminders };
       setState(current);
-      if (current.config.firstRunComplete) updateRuntimeSurfaces(current);
+      if (current.config.firstRunComplete) updateRuntimeSurfaces(current, quiet);
     }
     if (scope === "all") throw error;
     return;
@@ -238,32 +244,103 @@ async function loadAppState(scope: "all" | "runtime" = "all") {
   setState(current);
   syncWizardDeviceLinks(current);
   // The caller draws the first screen and the transition out of onboarding.
-  if (previous && (previous.config.firstRunComplete || !current.config.firstRunComplete)) updateRuntimeSurfaces(current);
+  if (previous && (previous.config.firstRunComplete || !current.config.firstRunComplete)) updateRuntimeSurfaces(current, quiet);
 }
 
-async function onBackendEvent() {
+function onBackendEvent() {
+  return queueRead(false);
+}
+
+// liveRefresh is the dashboard's own read: on its timer, and when the window is
+// shown or focused again. It runs only while it is wanted, and redraws only on a
+// change (loadAppState's quiet).
+function liveRefresh() {
+  return queueRead(true);
+}
+
+async function queueRead(live: boolean) {
   if (!state || !state.config.firstRunComplete) return;
+  if (live && !liveRefreshWanted()) return;
   if (eventRefreshInFlight) {
-    eventRefreshPending = true;
+    if (live) liveRefreshPending = true;
+    else eventRefreshPending = true;
     return;
   }
   eventRefreshInFlight = true;
   try {
-    do {
+    let next: "event" | "live" | null = live ? "live" : "event";
+    while (next) {
       eventRefreshPending = false;
+      liveRefreshPending = false;
       try {
-        await loadAppState();
+        await loadAppState("all", next === "live");
       } catch {
         // A queued event still needs its own read after a failed refresh.
       }
-    } while (eventRefreshPending);
+      // Checked again now: a live read queued while the window was shown is not
+      // run once it is hidden, or the dashboard is closed.
+      next = eventRefreshPending ? "event" : liveRefreshPending && liveRefreshWanted() ? "live" : null;
+    }
   } finally {
     eventRefreshInFlight = false;
   }
 }
 
+// While a visible window shows the dashboard, the state is read again in full every
+// 30 s, and redrawn only when it changed (see loadAppState's quiet). That full read is what draws a crash loop, or a
+// service that recovered, without a Refresh: GetAppState works both out from what the
+// runtime says now. The runtime-only read a view change or a host reading does keeps
+// the old deployments and verdicts, so it never carries them. A hidden or minimised
+// window does no periodic work, and reads again as soon as it is shown or focused.
+const LIVE_REFRESH_MS = 30_000;
+let liveRefreshTimer: number | undefined;
+
+function liveRefreshWanted(): boolean {
+  return !document.hidden && activeView === "dashboard" && Boolean(state?.config.firstRunComplete);
+}
+
+function syncLiveRefresh() {
+  if (liveRefreshWanted()) {
+    if (liveRefreshTimer === undefined) {
+      liveRefreshTimer = window.setInterval(() => {
+        void liveRefresh();
+      }, LIVE_REFRESH_MS);
+    }
+  } else if (liveRefreshTimer !== undefined) {
+    window.clearInterval(liveRefreshTimer);
+    liveRefreshTimer = undefined;
+  }
+}
+
+function refreshOnReturn() {
+  syncLiveRefresh();
+  void liveRefresh();
+}
+
+// drawnDashboardKey is the state the dashboard was last drawn from, as stateKey
+// writes it. The dashboard and its chrome draw from nearly every part of the state
+// (Needs attention reads the whole of it for the links in use), so the key is the
+// whole read: a part it does not draw that changed costs one redraw, never a stale
+// screen.
+let drawnDashboardKey = "";
+
+// stateKey writes a value with every object's keys in order, so two reads of the same
+// state give the same text whatever order their fields arrived in.
+// Numbers are compared exactly: the backend sums in a fixed order, so the same
+// balances always come back as the same number.
+function stateKey(value: unknown): string {
+  return JSON.stringify(value, (_key, item) =>
+    item && typeof item === "object" && !Array.isArray(item)
+      ? Object.fromEntries(Object.keys(item).sort().map((key) => [key, (item as Record<string, unknown>)[key]]))
+      : item);
+}
+document.addEventListener("visibilitychange", refreshOnReturn);
+window.addEventListener("focus", refreshOnReturn);
+
 function render() {
   if (!state) return;
+  // Every view change draws through here: start or stop the dashboard's timer.
+  syncLiveRefresh();
   drawnUseKey = useKey(state);
   // Whatever was on screen is replaced: a checklist there stops drawing.
   dockerGuide?.dispose();
@@ -309,6 +386,7 @@ function render() {
     renderSecurityView(state);
     return;
   }
+  drawnDashboardKey = stateKey(state);
   renderDashboard(state);
 }
 
@@ -553,7 +631,7 @@ function useKey(current: AppState): string {
   return JSON.stringify([current.inUse ?? null, current.inUseUnknown || [], Boolean(current.inUseAllUnknown)]);
 }
 
-function updateRuntimeSurfaces(current: AppState) {
+function updateRuntimeSurfaces(current: AppState, quiet = false) {
   const linksChanged = drawnUseKey !== useKey(current);
   drawnUseKey = useKey(current);
   const slot = document.querySelector("#runtime-card-slot");
@@ -565,6 +643,9 @@ function updateRuntimeSurfaces(current: AppState) {
   }
   if (!current.config.firstRunComplete) return;
   if (activeView === "dashboard") {
+    // The dashboard's own read found what is already drawn: keep the page, with
+    // whatever the user opened or typed on it.
+    if (quiet && stateKey(current) === drawnDashboardKey) return;
     render();
     return;
   }
@@ -610,8 +691,10 @@ function showView(view: View) {
   setActiveView(view);
   render();
   // These views draw Docker controls from the shared reading. Docker may have
-  // started or stopped outside CashPilot since it was read, so read it again.
-  if (view === "dashboard" || view === "import" || view === "fleet" || view === "activity") void refreshRuntimeSnapshot();
+  // started or stopped outside CashPilot since it was read, so read it again. The
+  // dashboard reads everything: its rows and their verdicts may be older still.
+  if (view === "dashboard") void onBackendEvent();
+  else if (view === "import" || view === "fleet" || view === "activity") void refreshRuntimeSnapshot();
 }
 
 // Every [data-url] and [data-copy-text] button on any page, whoever drew it and
