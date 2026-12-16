@@ -177,19 +177,28 @@ check("the banner without a plan gives no redeploy advice", !redeployAdvice.test
 // app did: it deleted none of them.
 check("the banner without a plan says the app deleted none of them", /deleted none of them/i.test(unknownBanner), unknownBanner);
 check("the banner without a plan never claims the data is still here", !/is still on this computer|stays on this computer/i.test(unknownBanner), unknownBanner);
-// The app does not know which volumes were this service's, so the banner never tells
-// the user to delete any: what volume ls lists can belong to anything else on the
-// computer. Every language, every runtime answer.
+// The app does not know which volumes were this service's when it read no plan, nor
+// for a copy that ran through a proxy (a routed plan names none). So none of those
+// texts tells the user to delete any: what volume ls lists can belong to anything
+// else on the computer. Every language, every runtime answer.
 const localeDir = new URL("../src/locales/", import.meta.url);
-const englishNoPlan = removedText("traffmonetizer", null, false, null, "docker");
+const unnamedTexts = (cli) => ({
+  "the banner without a plan": removedText("traffmonetizer", null, false, null, cli),
+  "the banner of a routed service": removedText("urnetwork", routed, false, null, cli),
+  "the remove question of a routed service": removeConfirmText("URnetwork", routed, cli),
+});
+const englishUnnamed = unnamedTexts("docker");
 for (const file of readdirSync(localeDir).filter((name) => name.endsWith(".json"))) {
   const code = file.replace(/\.json$/, "");
   setLocale(code, JSON.parse(readFileSync(new URL(file, localeDir), "utf8")));
   // A language that silently fell back to English would pass the check below untested.
-  if (code !== "en") check(`the banner without a plan is drawn in ${code}`, removedText("traffmonetizer", null, false, null, "docker") !== englishNoPlan);
+  if (code !== "en") {
+    for (const [label, text] of Object.entries(unnamedTexts("docker"))) check(`${label} is drawn in ${code}`, text !== englishUnnamed[label], text);
+  }
   for (const cli of ["docker", "podman", ""]) {
-    const text = removedText("traffmonetizer", null, false, null, cli);
-    check(`in ${code} with the runtime "${cli}", the banner without a plan lists the volumes and never says volume rm`, text.includes(" volume ls") && !text.includes("volume rm"), text);
+    for (const [label, text] of Object.entries(unnamedTexts(cli))) {
+      check(`in ${code} with the runtime "${cli}", ${label} lists the volumes and never says volume rm`, text.includes(" volume ls") && !text.includes("volume rm"), text);
+    }
   }
 }
 setLocale("en");
