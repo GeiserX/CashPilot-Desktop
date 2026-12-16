@@ -505,7 +505,7 @@
   "removal.remove.askedNext": "Als Nächstes wirst du gefragt, ob du sie auch löschen willst.",
   "removal.remove.routed": "Das stoppt und löscht seine Kopie, die über einen Proxy läuft. Beim Entfernen werden seine Volumes nie gelöscht, also bleiben alle gespeicherten Daten auf diesem Computer. Um die Volumes auf diesem Computer aufzulisten: {cli} volume ls",
   "removal.remove.folders": "Diese Ordner werden nie angerührt:",
-  "removal.loginStays": "Gespeicherte Anmeldedaten oder Einstellungen dafür bleiben in CashPilotClub.",
+  "removal.loginStays": "Gespeicherte Anmeldedaten dafür bleiben in CashPilotClub.",
   "removal.data.title": "Auch die gespeicherten Daten von {service} löschen?",
   "removal.data.critical": "Ein Teil davon kann nicht wiederhergestellt werden. Es gibt keine Sicherung und keine Möglichkeit, ihn neu zu erstellen.",
   "removal.data.fromScratch": "Der Dienst würde bei der nächsten Bereitstellung bei null anfangen.",

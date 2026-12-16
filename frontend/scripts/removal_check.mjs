@@ -169,7 +169,7 @@ check("the banner of a service with no volume says none is left", /no data volum
 check("the banner of a service with no volume gives no command", !/docker volume/i.test(emptyBanner), emptyBanner);
 check("the banner of a service with no volume never says nothing else was stored", !/nothing else/i.test(emptyBanner), emptyBanner);
 
-// Any saved login or settings stay whatever is answered (services.Manager.remove), so
+// Any saved login stays whatever is answered (services.Manager.remove), so
 // every removal text says so, in every language, and none says nothing else stays.
 // The sentence says "any": it is true whether or not something was saved, so no
 // guess about what is saved can make it false.
@@ -204,6 +204,9 @@ for (const file of readdirSync(loginLocales).filter((name) => name.endsWith(".js
 }
 setLocale("en");
 check("the saved-login sentence names any login and CashPilotClub", /any login/i.test(t("removal.loginStays")) && t("removal.loginStays").includes("CashPilotClub"), t("removal.loginStays"));
+// Only the login stays: the removal deletes the deployment's other settings (an image
+// override, the number of copies), so the sentence never promises settings stay.
+check("the saved-login sentence promises no other settings", !/setting/i.test(t("removal.loginStays")), t("removal.loginStays"));
 for (const [label, text] of Object.entries(loginTexts())) {
   check(`${label} of a service with a saved login never says nothing else is stored`, !/nothing else/i.test(text), text);
 }
@@ -413,6 +416,10 @@ const unknownCli = {
 };
 for (const [label, text] of Object.entries(unknownCli)) {
   check(`with the runtime unknown, ${label} gives docker commands and the Podman hint`, text.includes("docker volume") && text.includes(t("main.service.cliMaybePodman")) && !text.includes("{cli}"), text);
+  // The hint never follows a command on its line: a copy of the line would run it.
+  for (const line of text.split("\n")) {
+    if (/volume (rm|ls)/.test(line)) check(`with the runtime unknown, ${label}: the command line carries no other sentence`, /volume (rm|ls)( [^ ]+)*$/.test(line.trim()) && !line.includes(t("main.service.cliMaybePodman")), line);
+  }
 }
 check("with the runtime known, no text gives the Podman hint", ![...Object.values(onPodman), removedText("traffmonetizer", cases["single copy"], false, ["traffmonetizer-data"], "docker")].some((text) => text.includes(t("main.service.cliMaybePodman"))));
 check("the Podman hint names podman and docker", /podman/.test(t("main.service.cliMaybePodman")) && /docker/.test(t("main.service.cliMaybePodman")), t("main.service.cliMaybePodman"));

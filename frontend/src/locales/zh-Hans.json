@@ -505,7 +505,7 @@
   "removal.remove.askedNext": "接下来会询问你是否也删除这些数据。",
   "removal.remove.routed": "这会停止并删除它通过代理运行的副本。移除它绝不会删除它的数据卷，所以它保存的数据会留在这台电脑上。要列出这台电脑上的数据卷：{cli} volume ls",
   "removal.remove.folders": "以下文件夹永远不会被改动：",
-  "removal.loginStays": "为它保存的任何登录信息或设置仍保留在 CashPilotClub 中。",
+  "removal.loginStays": "为它保存的任何登录信息仍保留在 CashPilotClub 中。",
   "removal.data.title": "同时删除 {service} 保存的数据？",
   "removal.data.critical": "其中一部分无法恢复。没有备份，也无法重新创建。",
   "removal.data.fromScratch": "下次部署时，该服务将从头开始。",

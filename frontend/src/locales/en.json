@@ -505,7 +505,7 @@
   "removal.remove.askedNext": "You will be asked next whether to delete it too.",
   "removal.remove.routed": "This stops and deletes its copy that runs through a proxy. Removing it never deletes its volumes, so any data it saved stays on this computer. To list the volumes on this computer: {cli} volume ls",
   "removal.remove.folders": "These folders are never touched:",
-  "removal.loginStays": "Any login or settings you saved for it stay in CashPilotClub.",
+  "removal.loginStays": "Any login you saved for it stays in CashPilotClub.",
   "removal.data.title": "Also delete {service}'s saved data?",
   "removal.data.critical": "Some of it cannot be recovered. There is no backup and no way to recreate it.",
   "removal.data.fromScratch": "The service would start from scratch the next time you deploy it.",
