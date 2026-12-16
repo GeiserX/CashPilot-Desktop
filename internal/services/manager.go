@@ -935,12 +935,12 @@ func (m *Manager) VolumesOnComputer(ctx context.Context, slug string, names []st
 }
 
 // ContainerCLI is the command line of the runtime slug runs on, docker or podman,
-// for the commands the removal texts give. A provider that cannot tell says docker.
+// for the commands the removal texts give. "" when nothing can tell which.
 func (m *Manager) ContainerCLI(ctx context.Context, slug string) string {
 	if c, ok := m.providerForSlug(slug).(interface{ ContainerCLI(context.Context) string }); ok {
 		return c.ContainerCLI(ctx)
 	}
-	return "docker"
+	return ""
 }
 
 // ErrDeploymentSuperseded is a removal of a deployment row that is gone, or

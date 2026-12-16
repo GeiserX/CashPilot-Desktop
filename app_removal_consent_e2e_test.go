@@ -313,3 +313,36 @@ func TestTheRemovalCommandsNameTheRuntimeInUse(t *testing.T) {
 		t.Errorf("on Podman the command is %q, want podman", cli)
 	}
 }
+
+// A daemon that does not answer /version cannot say whether it is Podman, so the
+// app says it cannot tell ("") instead of guessing docker, and asks again later.
+func TestTheRemovalCommandsAreUnknownWhenTheDaemonDoesNotSay(t *testing.T) {
+	app := newAppUnderTest(t)
+	app.Docker.SetPodman(true)
+	app.Docker.FailVersion(true)
+	if cli := app.ContainerCLI("traffmonetizer"); cli != "" {
+		t.Errorf("with no /version answer the command is %q, want \"\" (cannot tell)", cli)
+	}
+	app.Docker.FailVersion(false)
+	if cli := app.ContainerCLI("traffmonetizer"); cli != "podman" {
+		t.Errorf("control: once Podman answers again the command is %q, want podman", cli)
+	}
+}
+
+// Docker answers 404 to an inspect of a volume whose driver plugin is missing, and
+// the volume and its data are still there. The check after a removal must not
+// count it as gone: it fails, and the banner says the app could not check.
+func TestAVolumeWhoseDriverIsMissingIsNeverCountedAsGone(t *testing.T) {
+	app := newAppUnderTest(t)
+	deployTraffmonetizer(t, app, 1)
+	if err := app.RemoveService("traffmonetizer", false, false, ""); err != nil {
+		t.Fatalf("RemoveService: %v", err)
+	}
+	if present, err := app.VolumesOnComputer("traffmonetizer", []string{tmVolume, "never-made"}); err != nil || !slices.Equal(present, []string{tmVolume}) {
+		t.Fatalf("control: the check found %v, %v; want only %s", present, err, tmVolume)
+	}
+	app.Docker.SetVolumeDriverMissing(tmVolume)
+	if present, err := app.VolumesOnComputer("traffmonetizer", []string{tmVolume}); err == nil {
+		t.Errorf("a volume whose driver is missing read as %v with no error; the banner would say its data was deleted", present)
+	}
+}

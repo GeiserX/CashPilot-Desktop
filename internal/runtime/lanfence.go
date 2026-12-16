@@ -172,9 +172,11 @@ type fenceAPI interface {
 // is taken for Docker: the fence's own checks still refuse a network it cannot hold.
 func isPodman(ctx context.Context, cli fenceAPI) bool {
 	v, err := cli.ServerVersion(ctx, client.ServerVersionOptions{})
-	if err != nil {
-		return false
-	}
+	return err == nil && podmanVersion(v)
+}
+
+// podmanVersion reports a /version answer that names Podman.
+func podmanVersion(v client.ServerVersionResult) bool {
 	if strings.Contains(strings.ToLower(v.Platform.Name), "podman") {
 		return true
 	}

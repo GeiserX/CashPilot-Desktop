@@ -56,6 +56,16 @@ export function volumesToCheck(plan: RemovalPlan): string[] {
   return [...new Set([...volumesLeft(plan, false), ...volumesLeft(plan, true)])];
 }
 
+/**
+ * A text that gives commands, in the runtime's own command line. cli is docker or
+ * podman, or "" when nothing could tell which: then the commands say docker, and
+ * one more sentence says that Podman takes podman.
+ */
+function withCommands(key: string, values: Record<string, string>, cli: string): string {
+  const text = t(key, {...values, cli: cli || "docker"});
+  return cli ? text : `${text} ${t("main.service.cliMaybePodman")}`;
+}
+
 /** Whether deleting the data would destroy something that cannot be recovered. */
 export function planHasCritical(plan: RemovalPlan): boolean {
   return deletableVolumes(plan).some((volume) => volume.critical);
@@ -74,7 +84,7 @@ export function removeConfirmText(serviceName: string, plan: RemovalPlan, cli: s
   if (plan.routed) {
     // No container of its own, and its volumes stay whatever is answered: nothing to
     // ask about, and a redeploy is no way to delete them.
-    lines.push(t("removal.remove.routed", {cli}));
+    lines.push(withCommands("removal.remove.routed", {}, cli));
     return lines.join("\n");
   }
   const kept = volumesLeft(plan, false);
@@ -139,14 +149,16 @@ export function deleteDataConfirmText(serviceName: string, plan: RemovalPlan): s
  * command with nothing to delete in it. present is what a check after the removal
  * found still on this computer of the plan's volumes (volumesToCheck), null when it
  * could not be read. The line says only what that check found: without it, it says
- * the app could not check and how to look, never that anything was deleted. cli is
- * the command line of the runtime in use, docker or podman.
+ * the app could not check and how to look, never that anything was deleted. With
+ * nothing left, it says only that the data the question listed was deleted: the
+ * check looked for no other volume. cli is the command line of the runtime in use,
+ * docker or podman, or "" when nothing could tell (withCommands).
  */
 export function removedText(slug: string, plan: RemovalPlan | null, deleteData: boolean, present: string[] | null, cli: string): string {
-  if (!plan) return t("main.service.removedDataUnknown", {slug, cli});
-  if (plan.routed) return t("main.service.removedRouted", {slug, cli});
-  if (present === null) return t("main.service.removedUnchecked", {slug, cli});
-  if (present.length > 0) return t("main.service.removedKeptData", {slug, cli, volumes: present.join(" ")});
+  if (!plan) return withCommands("main.service.removedDataUnknown", {slug}, cli);
+  if (plan.routed) return withCommands("main.service.removedRouted", {slug}, cli);
+  if (present === null) return withCommands("main.service.removedUnchecked", {slug}, cli);
+  if (present.length > 0) return withCommands("main.service.removedKeptData", {slug, volumes: present.join(" ")}, cli);
   const folders = mounts(plan.binds).length > 0;
   if (deleteData) return t(folders ? "main.service.removedWithDataFoldersKept" : "main.service.removedWithData", {slug});
   return t(folders ? "main.service.removedFoldersKept" : "main.service.removedNothingKept", {slug});

@@ -12,7 +12,6 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
-	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/client"
@@ -371,7 +370,9 @@ func (p *DockerProvider) VolumesOnComputer(ctx context.Context, names []string) 
 			continue
 		}
 		seen[name] = true
-		if _, err := cli.VolumeInspect(ctx, name, client.VolumeInspectOptions{}); cerrdefs.IsNotFound(err) {
+		// Only the volume store's own "no such volume" says it is gone: a 404 for a
+		// missing volume driver leaves the data on disk (volumeGone).
+		if _, err := cli.VolumeInspect(ctx, name, client.VolumeInspectOptions{}); volumeGone(err) {
 			continue
 		} else if err != nil {
 			return nil, err
@@ -382,15 +383,20 @@ func (p *DockerProvider) VolumesOnComputer(ctx context.Context, names []string) 
 }
 
 // ContainerCLI is the command line of the runtime this computer uses, for the
-// commands the removal texts give: podman on a Podman daemon, docker otherwise, as
-// isPodman tells them apart everywhere else.
+// commands the removal texts give: podman on a Podman daemon, docker on any other,
+// as podmanVersion tells them apart everywhere else. "" when the daemon does not
+// answer, so nothing can tell which it is.
 func (p *DockerProvider) ContainerCLI(ctx context.Context) string {
 	cli, err := dockerClient()
 	if err != nil {
-		return "docker"
+		return ""
 	}
 	defer cli.Close()
-	if isPodman(ctx, cli) {
+	v, err := cli.ServerVersion(ctx, client.ServerVersionOptions{})
+	if err != nil {
+		return ""
+	}
+	if podmanVersion(v) {
 		return "podman"
 	}
 	return "docker"

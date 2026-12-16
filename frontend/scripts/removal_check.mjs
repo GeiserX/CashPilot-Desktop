@@ -88,9 +88,9 @@ for (const [label, p] of Object.entries(cases)) {
     const answer = deleteData ? "deleting" : "keeping";
     if (left.length > 0) {
       check(`${label}, ${answer}: the banner names what is left and how to delete it`, banner.includes(`still on this computer: ${left.join(" ")}`) && banner.includes(`docker volume rm ${left.join(" ")}`), banner);
-      check(`${label}, ${answer}: the banner never says all the data went`, !/saved data removed/i.test(banner), banner);
+      check(`${label}, ${answer}: the banner never says all the data went`, !/saved data removed|was deleted/i.test(banner), banner);
     } else {
-      check(`${label}, ${answer}: the banner says the data went`, deleteData ? banner === `${p.slug} and its saved data removed.` : !/docker volume/i.test(banner), banner);
+      check(`${label}, ${answer}: the banner says the data went`, deleteData ? banner === `${p.slug} removed, and the saved data the question listed was deleted.` : !/docker volume/i.test(banner), banner);
     }
     for (const name of ["traffmonetizer-data", "traffmonetizer-data-2", "urnetwork-data", "urnetwork-data-p3", "tm-old-data"]) {
       if (!left.includes(name)) check(`${label}, ${answer}: the banner does not name ${name}, which is gone`, !banner.split(/[\s:]+/).includes(name), banner);
@@ -116,7 +116,7 @@ check("nothing a delete takes means the first question promises no second", !/as
 
 // Host folders stay whatever is answered: after deleting the volumes, the banner says so.
 const deletedWithFolder = removedText("storj", plan({slug: "storj", volumes: [keystore], binds: [bigDisk]}), true, [], "docker");
-check("deleting the data of a service with a folder says the folder was not touched", /saved data removed/i.test(deletedWithFolder) && /folders it used/i.test(deletedWithFolder), deletedWithFolder);
+check("deleting the data of a service with a folder says the folder was not touched", /saved data the question listed was deleted/i.test(deletedWithFolder) && /folders it used/i.test(deletedWithFolder), deletedWithFolder);
 
 // A routed service has no container of its own, and its removal keeps its volumes
 // whatever is answered (docs/proxies.md): no redeploy advice, since that cannot delete
@@ -171,6 +171,10 @@ check("the banner of a service with nothing stored gives no command", !/docker v
 const unknownBanner = removedText("mysterium", null, false, null, "docker");
 check("the banner without a plan says the volumes could not be read", /could not read which volumes/i.test(unknownBanner) && unknownBanner.includes("docker volume ls"), unknownBanner);
 check("the banner without a plan gives no redeploy advice", !redeployAdvice.test(unknownBanner), unknownBanner);
+// Something outside the app may have deleted them since, so it says only what the
+// app did: it deleted none of them.
+check("the banner without a plan says the app deleted none of them", /deleted none of them/i.test(unknownBanner), unknownBanner);
+check("the banner without a plan never claims the data is still here", !/is still on this computer|stays on this computer/i.test(unknownBanner), unknownBanner);
 
 // A service with nothing stored gets the short version rather than a promise about
 // data it does not have.
@@ -302,7 +306,7 @@ check("a volume the delete may take is promised in the first question", /asked n
 // --- The banner says only what the check after the removal found ---------------------
 
 const goneBanner = removedText("traffmonetizer", unsurePlan, true, [], "docker");
-check("when the check finds nothing left, the banner says the data went", goneBanner === "traffmonetizer and its saved data removed.", goneBanner);
+check("when the check finds nothing left, the banner says the data went", goneBanner === "traffmonetizer removed, and the saved data the question listed was deleted.", goneBanner);
 const stayedBanner = removedText("traffmonetizer", unsurePlan, true, [unsure], "docker");
 check("when the check finds a volume, the banner names it as still here", stayedBanner.includes(`still on this computer: ${unsure}`), stayedBanner);
 // A volume the plan expected the delete to take, found still here.
@@ -314,7 +318,7 @@ for (const [label, p] of [["named only", cases["single copy"]], ["with an unname
   for (const deleteData of [false, true]) {
     const unchecked = removedText(p.slug, p, deleteData, null, "docker");
     check(`check failed, ${label}, deleteData=${deleteData}: the banner says it could not check`, /could not check/i.test(unchecked) && unchecked.includes("docker volume ls"), unchecked);
-    check(`check failed, ${label}, deleteData=${deleteData}: the banner never says the data went`, !/saved data removed|nothing else was stored/i.test(unchecked), unchecked);
+    check(`check failed, ${label}, deleteData=${deleteData}: the banner never says the data went`, !/saved data removed|was deleted|nothing else was stored/i.test(unchecked), unchecked);
   }
 }
 
@@ -330,6 +334,20 @@ const onPodman = {
 for (const [label, text] of Object.entries(onPodman)) {
   check(`on Podman, ${label} gives podman commands`, text.includes("podman volume") && !/docker/i.test(text), text);
 }
+// The runtime did not say which it is (ContainerCLI ""): the commands say docker,
+// and one more sentence says Podman takes podman.
+const unknownCli = {
+  "the banner of kept data": removedText("traffmonetizer", cases["single copy"], false, ["traffmonetizer-data"], ""),
+  "the banner when the check failed": removedText("traffmonetizer", cases["single copy"], true, null, ""),
+  "the banner without a plan": removedText("traffmonetizer", null, false, null, ""),
+  "the banner of a routed service": removedText("urnetwork", routed, false, null, ""),
+  "the remove question of a routed service": removeConfirmText("URnetwork", routed, ""),
+};
+for (const [label, text] of Object.entries(unknownCli)) {
+  check(`with the runtime unknown, ${label} gives docker commands and the Podman hint`, text.includes("docker volume") && text.includes(t("main.service.cliMaybePodman")) && !text.includes("{cli}"), text);
+}
+check("with the runtime known, no text gives the Podman hint", ![...Object.values(onPodman), removedText("traffmonetizer", cases["single copy"], false, ["traffmonetizer-data"], "docker")].some((text) => text.includes(t("main.service.cliMaybePodman"))));
+check("the Podman hint names podman and docker", /podman/.test(t("main.service.cliMaybePodman")) && /docker/.test(t("main.service.cliMaybePodman")), t("main.service.cliMaybePodman"));
 check("on Podman the kept-data banner gives podman volume rm with the names", onPodman["the banner of kept data"].includes("podman volume rm traffmonetizer-data"), onPodman["the banner of kept data"]);
 
 if (failures > 0) {

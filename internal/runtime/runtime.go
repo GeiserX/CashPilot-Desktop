@@ -1119,8 +1119,8 @@ func (p *DockerProvider) removeWith(ctx context.Context, cli *client.Client, slu
 	return nil
 }
 
-// volumeGone reports whether a VolumeRemove error means the volume no longer
-// exists, so there is nothing left to delete. The Engine answers 404 for a
+// volumeGone reports whether a VolumeRemove or VolumeInspect error means the
+// volume no longer exists, so there is nothing left to delete. The Engine answers 404 for a
 // missing volume driver too, and then the data is still on disk, so a 404 alone
 // is not enough: only the volume store's own "no such volume" counts.
 func volumeGone(err error) bool {

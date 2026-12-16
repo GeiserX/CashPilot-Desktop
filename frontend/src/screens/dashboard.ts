@@ -563,12 +563,12 @@ function drawReveal(slot: HTMLElement) {
 // the data is, so nothing is deleted.
 //
 // The plan comes back with the answers, so the line after the removal names what was
-// really kept; null says it could not be read. cli is docker or podman, for the
-// commands the texts give.
+// really kept; null says it could not be read. cli is docker, podman, or "" when the
+// runtime did not say, for the commands the texts give.
 type RemovalAnswers = RemovalChoice & {plan: RemovalPlan | null; cli: string};
 
 async function askAboutRemoval(slug: string, serviceName: string): Promise<RemovalAnswers | null> {
-  const cli = await ContainerCLI(slug).catch(() => "docker");
+  const cli = await ContainerCLI(slug).catch(() => "");
   let plan: RemovalPlan;
   try {
     plan = await PlanServiceRemoval(slug);
@@ -622,7 +622,9 @@ async function runServiceAction(slug: string, action: string) {
       // to land on top of this one, so the user never got to read which of the two
       // removals actually happened - the one fact they need after an irreversible act.
       await refreshState();
-      setOutput(removedText(slug, removal.plan, removal.deleteData, present, removal.cli));
+      // Asked again: the runtime may not have answered before the removal.
+      const cli = removal.cli || await ContainerCLI(slug).catch(() => "");
+      setOutput(removedText(slug, removal.plan, removal.deleteData, present, cli));
       return;
     }
     await refreshState();

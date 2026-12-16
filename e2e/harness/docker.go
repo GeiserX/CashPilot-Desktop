@@ -204,8 +204,13 @@ type Docker struct {
 	engineID        string
 	engineIDPerRead bool
 	// podman makes /version name Podman Engine, as Podman's compat API does.
-	podman    bool
-	infoReads int
+	podman bool
+	// failVersion makes /version answer a server error (FailVersion).
+	failVersion bool
+	// driverMissing are volumes whose inspect answers the 404 of a missing
+	// volume driver (SetVolumeDriverMissing).
+	driverMissing map[string]bool
+	infoReads     int
 	// infoStatus, when set, is the status /info answers with instead of the
 	// daemon's info (FailInfo, FailInfoWith).
 	infoStatus int
@@ -471,6 +476,26 @@ func (d *Docker) SetPodman(on bool) {
 	d.podman = on
 }
 
+// FailVersion makes /version answer a server error, as a daemon that is not
+// answering does, so nothing can tell Docker from Podman.
+func (d *Docker) FailVersion(on bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.failVersion = on
+}
+
+// SetVolumeDriverMissing makes an inspect of the volume name answer the 404
+// Docker gives when the volume's driver plugin is missing: the volume and its
+// data are still there.
+func (d *Docker) SetVolumeDriverMissing(name string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.driverMissing == nil {
+		d.driverMissing = map[string]bool{}
+	}
+	d.driverMissing[name] = true
+}
+
 // SetEngineID makes /info give id as the daemon's ID, as Docker gives the
 // one it keeps across restarts. With perRead each read gives a new one made
 // from id, as Podman's compat API does. "" gives none.
@@ -733,8 +758,12 @@ func (d *Docker) handle(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	case path == "/version":
 		d.mu.Lock()
-		podman := d.podman
+		podman, failVersion := d.podman, d.failVersion
 		d.mu.Unlock()
+		if failVersion {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "the daemon is not answering"})
+			return
+		}
 		version := map[string]any{"Version": "28.0.0-fake", "ApiVersion": "1.51", "Os": "linux", "Arch": "amd64"}
 		if podman {
 			version["Platform"] = map[string]any{"Name": "linux/amd64/fedora-40"}
@@ -1517,6 +1546,10 @@ func (d *Docker) remove(w http.ResponseWriter, id string, force, volumes bool) {
 func (d *Docker) inspectVolume(w http.ResponseWriter, name string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.driverMissing[name] {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": `error looking up volume plugin gone-driver: plugin "gone-driver" not found`})
+		return
+	}
 	if !d.volumes[name] {
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "get " + name + ": no such volume"})
 		return

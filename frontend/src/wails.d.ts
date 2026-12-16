@@ -75,7 +75,7 @@ declare module "../wailsjs/go/main/App" {
   // The names given that are volumes on this computer now, for the message after a removal.
   export function VolumesOnComputer(slug: string, names: string[]): Promise<string[]>;
   // docker or podman: the command line of the runtime slug runs on, for the commands
-  // the removal texts give.
+  // the removal texts give. "" when the daemon does not say which.
   export function ContainerCLI(slug: string): Promise<string>;
   export function PlanServiceRemoval(slug: string): Promise<RemovalPlan>;
   export function GetLogs(slug: string, lines: number): Promise<string>;

@@ -391,10 +391,11 @@ function wireProxies() {
     // on the dashboard, which say its volumes stay.
     const plan = proxiedCopyPlan(slug, state?.deployments);
     const name = proxyById(id)?.copies.find((c) => c.slug === slug)?.name || slug;
-    const cli = plan ? await ContainerCLI(slug).catch(() => "docker") : "docker";
+    const cli = plan ? await ContainerCLI(slug).catch(() => "") : "";
     if (!confirm(plan ? removeConfirmText(name, plan, cli) : t("main.proxy.removeCopyConfirm"))) return;
     await RemoveProxiedCopy(slug, id);
-    if (plan) showInfoToast({scope: "proxy", message: removedText(slug, plan, false, null, cli)});
+    // Asked again: the runtime may not have answered before the removal.
+    if (plan) showInfoToast({scope: "proxy", message: removedText(slug, plan, false, null, cli || await ContainerCLI(slug).catch(() => ""))});
   });
   on("[data-proxy-run-deploy]", async () => {
     if (proxyDeployStatus?.kind === "busy") return;

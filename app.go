@@ -2102,7 +2102,8 @@ func (a *App) VolumesOnComputer(slug string, names []string) ([]string, error) {
 }
 
 // ContainerCLI is the command line of the runtime slug runs on, docker or podman,
-// so the commands the removal texts give work on this computer.
+// so the commands the removal texts give work on this computer. "" when the daemon
+// does not answer: the texts then say docker and that Podman takes podman.
 func (a *App) ContainerCLI(slug string) string {
 	return a.services.ContainerCLI(a.ctx, slug)
 }
