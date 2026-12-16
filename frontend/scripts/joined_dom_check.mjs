@@ -9,6 +9,10 @@
 // address, then collected) is hidden, so Save takes its place: it saves the address
 // and never asks for a collect.
 //
+// startup-reader-change: the first background read after start says the Desktop
+// is joined (it joined from another window). The open SupportXMR card swaps Check
+// pool balance for Save.
+//
 // join-then-dashboard: the owner joins in Settings and goes straight to the
 // Dashboard without pressing Continue. The app state is read again as soon as the
 // join succeeds, so no Collect and no Retry are offered from the old local state.
@@ -224,6 +228,22 @@ function joinedScenario(scenario) {
     return [joined, calls.saves === 1, calls.collects === 0];
   }
 
+  // The first background read after start says joined; the card drawn before it follows.
+  // [Save offered, no Check pool balance]
+  // The card opens straight from the first Dashboard: a click on the Dashboard tab
+  // would read the runtime first and draw the start state on its own.
+  async function startupReaderChange() {
+    await until(() => q('[data-open-service="supportxmr"]'), "Needs attention's Fix credentials");
+    q('[data-open-service="supportxmr"]').click();
+    await until(() => q('[data-form-slug="supportxmr"] [data-wizard-action="collect"]'), "the SupportXMR card before the join");
+    const card = q('[data-form-slug="supportxmr"]');
+    joined = true;
+    events["earnings:changed"]?.();
+    await settle();
+    await settle();
+    return [!!card.querySelector('[data-wizard-action="save"]'), !card.querySelector('[data-wizard-action="collect"]')];
+  }
+
   // SupportXMR's card from Needs attention's Fix credentials (no Catalog: headless
   // Chrome's timers stop there), as drawn before the join: it offers Check pool balance.
   async function openPoolCard() {
@@ -248,7 +268,8 @@ function joinedScenario(scenario) {
 
   document.addEventListener("DOMContentLoaded", async () => {
     try {
-      const run = scenario === "pool-save" ? poolSave : scenario === "pool-collect-during-join" ? poolCollectDuringJoin : joinThenDashboard;
+      const run = scenario === "pool-save" ? poolSave : scenario === "pool-collect-during-join" ? poolCollectDuringJoin
+        : scenario === "startup-reader-change" ? startupReaderChange : joinThenDashboard;
       q("#result").textContent = JSON.stringify(await run());
     } catch (error) {
       q("#result").textContent = JSON.stringify({ error: String(error) });
@@ -268,6 +289,7 @@ const expected = {
   "join-navigate": [true, true, true, true],
   "join-navigate-pool": [true, true, true, true, true, true],
   "pool-collect-during-join": [true, true, true],
+  "startup-reader-change": [true, true],
 };
 let failed = false;
 for (const [scenario, wanted] of Object.entries(expected)) {
