@@ -15,6 +15,15 @@ export function hasBalanceReader(slug: string, readers?: string[] | null): boole
   return !readers || readers.includes(slug);
 }
 
+/**
+ * Whether CashPilotClub may promise to track slug's balance. Joined, the server
+ * reads the balances (this Desktop's empty list says only that it collects nothing
+ * itself), so that is unknown and nothing says otherwise; so is no list.
+ */
+export function tracksBalance(slug: string, readers?: string[] | null, joined = false): boolean {
+  return joined || hasBalanceReader(slug, readers);
+}
+
 const ICON = {
   collect: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/></svg>',
   logs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>',

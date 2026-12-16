@@ -97,6 +97,7 @@ export function renderDashboard(current: AppState) {
     drift: current.drift,
     driftDeploys,
     producerStates: current.producerStates,
+    balanceReaders: current.balanceReaders,
     inUse: current,
     isolation: current.isolation,
   }).concat(stallItems(current.stalls)), current.reminders);

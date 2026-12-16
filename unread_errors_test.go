@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -169,6 +170,68 @@ func TestARealProviderErrorIsNotTranslated(t *testing.T) {
 		got := app.latestEarnings()
 		if len(got) != 1 || got[0].Error != saved {
 			t.Errorf("an Earn.fm row saved as %q changed: %+v", saved, got)
+		}
+	}
+}
+
+// While joined, this Desktop collects nothing by hand (CollectService refuses), so
+// it can read no balance itself: it says so with an empty list. Nil stays the answer
+// of an older backend that does not say, and the frontend keeps every Collect then.
+func TestAJoinedDesktopSendsAnEmptyReaderList(t *testing.T) {
+	app := unreadApp(t)
+	state, err := app.GetAppState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.BalanceReaders) == 0 {
+		t.Fatalf("not joined: want the readers listed, got %v", state.BalanceReaders)
+	}
+	if err := app.cfg.Update(func(c *config.AppConfig) { c.Mode = config.ModeFollower; c.UpstreamURL = "http://192.168.1.10:8080" }); err != nil {
+		t.Fatal(err)
+	}
+	state, err = app.GetAppState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.BalanceReaders == nil || len(state.BalanceReaders) != 0 {
+		t.Errorf("joined: want an empty, non-nil list, got %#v", state.BalanceReaders)
+	}
+	raw, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"balanceReaders":[]`) {
+		t.Errorf("joined: the frontend must receive [], not null")
+	}
+}
+
+// Only the exact old texts are rewritten: the English one older builds hardcoded,
+// and its translation in every language the app ran in. Another error that happens
+// to name the same setting stays as saved.
+func TestOnlyTheExactOldMissingKeyTextsAreRewritten(t *testing.T) {
+	old := map[string]string{
+		"earnfm":   "CASHPILOT_EARNFM_SUPABASE_ANON_KEY must be configured to collect Earn.fm earnings",
+		"repocket": "Чтобы собирать заработок Repocket, нужно настроить CASHPILOT_REPOCKET_FIREBASE_KEY",
+	}
+	for platform, saved := range old {
+		app := unreadApp(t)
+		if _, err := app.store.SaveEarnings(store.EarningsRecord{Platform: platform, Currency: "USD", Error: saved}); err != nil {
+			t.Fatal(err)
+		}
+		if got := app.latestEarnings(); len(got) != 1 || strings.Contains(got[0].Error, "CASHPILOT_") {
+			t.Errorf("%s: the old text %q was not rewritten: %+v", platform, saved, got)
+		}
+	}
+	for _, saved := range []string{
+		"CASHPILOT_EARNFM_SUPABASE_ANON_KEY was rejected by Supabase (401)",
+		"Earn.fm said: CASHPILOT_EARNFM_SUPABASE_ANON_KEY must be configured to collect Earn.fm earnings (retry later)",
+	} {
+		app := unreadApp(t)
+		if _, err := app.store.SaveEarnings(store.EarningsRecord{Platform: "earnfm", Currency: "USD", Error: saved}); err != nil {
+			t.Fatal(err)
+		}
+		if got := app.latestEarnings(); len(got) != 1 || got[0].Error != saved {
+			t.Errorf("another error naming the setting changed: %q -> %+v", saved, got)
 		}
 	}
 }

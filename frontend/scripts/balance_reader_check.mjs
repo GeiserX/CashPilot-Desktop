@@ -10,6 +10,10 @@
 
 import { renderWizardServiceSetup } from "../.harness-build/render/wizard.js";
 import { renderServicesTable } from "../.harness-build/render/services.js";
+import { attentionItems, renderAttention } from "../.harness-build/render/attention.js";
+import { t } from "../.harness-build/render/i18n.js";
+import { SESSION_DISCLOSURE_VERSION } from "../.harness-build/render/session.js";
+import * as wizard from "../.harness-build/render/wizard.js";
 
 let failures = 0;
 let checks = 0;
@@ -62,6 +66,59 @@ const noList = table(null);
 check("no list in the table: every Collect stays", ["proxybase-xyz", "honeygain", "golem"].every((slug) => collectRow(noList, slug)), noList);
 const unset = table(undefined);
 check("an older caller of the table: every Collect stays", ["proxybase-xyz", "honeygain", "golem"].every((slug) => collectRow(unset, slug)));
+
+// A joined Desktop collects nothing by hand: the backend refuses every Collect then,
+// and sends an empty list. Nothing offers Collect or Retry. Its server reads the
+// balances, so the card does not say they cannot be read either.
+const joinedCard = (svc) => renderWizardServiceSetup(svc, {}, "host", null, null, null, null, null, null, null, false, null, null, undefined, null, null, [], true);
+const joinedUnread = joinedCard(service("proxybase-xyz", "ProxyBase Markets"));
+check("joined: the setup card has no Collect", !joinedUnread.includes(collectButton), joinedUnread);
+check("joined: a service with a reader here has no Collect either", !joinedCard(service("honeygain", "Honeygain")).includes(collectButton));
+check("joined: no 'cannot read the balance' note, the server reads it", !joinedUnread.includes("data-no-balance-reader"));
+const joinedTable = table([]);
+check("joined: no Collect in any row", !["proxybase-xyz", "honeygain", "golem"].some((slug) => collectRow(joinedTable, slug)), joinedTable);
+
+const runtimeOk = { available: true, nativeAvailable: true, message: "" };
+const attention = (list) => renderAttention(attentionItems({
+  runtime: runtimeOk,
+  services: [service("honeygain", "Honeygain"), service("proxybase-xyz", "ProxyBase Markets")],
+  deployments: [],
+  earnings: [{platform: "honeygain", error: "Honeygain login failed"}, {platform: "earnfm", error: "x", errorKind: "unread"}],
+  balanceReaders: list,
+}), 0, 0);
+const retry = (html, slug) => html.includes(`data-row-action="collect" data-slug="${slug}"`);
+const attnJoined = attention([]);
+check("joined: Needs attention offers no Retry", !retry(attnJoined, "honeygain") && !retry(attnJoined, "earnfm"), attnJoined);
+check("joined: the reading's problem is still listed", attnJoined.includes("Honeygain login failed"));
+check("a reader here: Retry stays", retry(attention(readers), "honeygain") && retry(attention(readers), "earnfm"));
+check("no list (an older backend): Retry stays", retry(attention(null), "honeygain") && retry(attention(undefined), "earnfm"));
+
+// The card never promises tracking for a service whose balance cannot be read: the
+// install tip says to install the app, and the one sentence about the balance is true.
+const promise = t("wizard.manualTip");
+const manual = {...service("nodle", "Nodle"), manualOnly: true, platforms: ["android", "ios"]};
+const manualCard = card(manual, readers);
+check("a manual service with no reader: no promise to track earnings", !manualCard.includes(promise), manualCard);
+check("a manual service with no reader: the note says it is not tracked", manualCard.includes("data-no-balance-reader"));
+check("a manual service with a reader keeps its tip", card({...manual, slug: "honeygain"}, readers).includes(promise));
+check("a manual service, no list: its tip stays", card(manual, null).includes(promise));
+check("joined, a manual service: its tip stays, the server may read it", renderWizardServiceSetup(manual, {}, "host", null, null, null, null, null, null, null, false, null, null, undefined, null, null, [], true).includes(promise));
+const gated = {...service("traffmonetizer-app", "Desktop App"), manualOnly: true, platforms: ["windows"]};
+const consented = { [gated.slug]: { textVersion: SESSION_DISCLOSURE_VERSION, acceptedAt: "2026-11-24T18:30:00Z" } };
+const gatedCard = (list) => renderWizardServiceSetup(gated, {}, "host", null, null, null, null, null, null, consented, false, null, null, undefined, null, null, list);
+check("a consented desktop app with no reader: no promise to track earnings", !gatedCard(readers).includes(t("session.slot.install")), gatedCard(readers));
+check("a consented desktop app with no reader: its install step stays", gatedCard(readers).includes("data-session-install"));
+check("a consented desktop app with a reader keeps its install tip", gatedCard([...readers, gated.slug]).includes(t("session.slot.install")));
+// The setup summary labels such a service by what it is, not "Tracking".
+const summary = wizard.wizardSummaryStatus;
+check("the summary status is a render function", typeof summary === "function");
+if (typeof summary === "function") {
+  check("summary: a manual service with no reader is not 'Tracking'", summary(manual, false, readers, false) !== t("main.wizard.summary.tracking"));
+  check("summary: a manual service with a reader is 'Tracking'", summary({...manual, slug: "honeygain"}, false, readers, false) === t("main.wizard.summary.tracking"));
+  check("summary: joined, a manual service stays 'Tracking'", summary(manual, false, [], true) === t("main.wizard.summary.tracking"));
+  check("summary: no list, a manual service stays 'Tracking'", summary(manual, false, null, false) === t("main.wizard.summary.tracking"));
+  check("summary: a Docker service is Ready", summary(service("honeygain", "Honeygain"), false, readers, false) === t("main.wizard.summary.ready"));
+}
 
 if (failures) {
   console.error(`balance_reader_check: ${failures} of ${checks} checks failed`);

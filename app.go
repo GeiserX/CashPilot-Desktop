@@ -548,8 +548,9 @@ type AppState struct {
 	// button (internal/collectors/check.go).
 	CredentialChecks []string `json:"credentialChecks"`
 	// BalanceReaders lists the services whose balance this app can read, so the
-	// deploy card can say before a deploy that one's will not be tracked. Nil while
-	// joined: the server reads the balances then, and its readers may differ.
+	// deploy card can say before a deploy that one's will not be tracked, and only
+	// they offer Collect. Empty while joined: the server reads the balances then,
+	// and a manual collect here is refused.
 	BalanceReaders []string `json:"balanceReaders"`
 	// Scaling is, per slug, how many copies of the service this machine may run and
 	// why not more: the deploy form's Instances box.
@@ -2221,10 +2222,12 @@ func (a *App) noReaderMessage(slug string) string {
 	return i18n.T("go.collectors.noReaderAccount", "name", name)
 }
 
-// balanceReaders is AppState.BalanceReaders.
+// balanceReaders is AppState.BalanceReaders. While joined it is empty, not nil:
+// this Desktop collects nothing by hand then (CollectService refuses), so nothing
+// may offer Collect or Retry. Nil is what an older backend sends.
 func (a *App) balanceReaders() []string {
 	if a.joined() {
-		return nil
+		return []string{}
 	}
 	return collectors.ReaderSlugs()
 }

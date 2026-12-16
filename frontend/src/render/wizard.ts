@@ -20,7 +20,7 @@
 import { credentialCheckControl } from "./credential_check.js";
 import type { CollectorField, RouteState, ScalingLimit, Service, ServiceEarning, SessionConsent, WorkerTarget } from "../wails";
 import { accountLink, type InUse, signupLink } from "./domain.js";
-import { hasBalanceReader } from "./actions.js";
+import { hasBalanceReader, tracksBalance } from "./actions.js";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht } from "./i18n.js";
 import { fieldGuidance, fieldMark, serviceFormFields } from "./fields.js";
@@ -99,6 +99,7 @@ export function renderWizardServiceSetup(
   credentialChecks?: string[] | null,
   inUse?: InUse,
   balanceReaders?: string[] | null,
+  joined?: boolean,
 ): string {
   // A custom service runs its saved definition: no credentials, no Image box.
   if (service.custom) return renderCustomServiceCard(service, scaling, instances, deployFeedback);
@@ -119,6 +120,9 @@ export function renderWizardServiceSetup(
   const externalMiner = isExternalMiner(service);
   const gated = needsSessionConsent(service);
   const consent = sessionConsent?.[service.slug];
+  // A service whose balance cannot be read gets no promise to track it: its install
+  // tip says only to install the app, and noBalanceReaderNote says what is true.
+  const tracked = tracksBalance(service.slug, balanceReaders, joined);
   // A gated app's setup guide is its install steps, so it leaves the signup strip and
   // shows inside the session slot once the user accepts (render/session.ts).
   return `
@@ -141,11 +145,11 @@ export function renderWizardServiceSetup(
       </div>
       ${ratingBlock(service)}
       ${gated
-        ? `<div data-session-slot="${escapeHtml(service.slug)}">${renderSessionSlot(service, consent)}</div>`
+        ? `<div data-session-slot="${escapeHtml(service.slug)}">${renderSessionSlot(service, consent, false, tracked)}</div>`
         : pool ? `<p class="tip">${ht("wizard.poolTip")}</p>`
-        : service.manualOnly && !externalMiner ? `<p class="tip">${ht("wizard.manualTip")}</p>` : ""}
+        : service.manualOnly && !externalMiner ? `<p class="tip">${ht(tracked ? "wizard.manualTip" : "wizard.manualTipNoReader")}</p>` : ""}
       ${credentialHint(service)}
-      ${noBalanceReaderNote(service, balanceReaders)}
+      ${tracked ? "" : noBalanceReaderNote(service)}
       <div class="credential-grid">
         ${fields.map((item) => {
           // Guidance stays on screen under the input; only a short hint is a placeholder.
@@ -185,10 +189,18 @@ export function renderWizardServiceSetup(
 
 // The balance of a service the backend has no reader for is never read, so the
 // dashboard will not show what it earns: said before the deploy, not after a Collect
-// that cannot work. No list (an older backend, or a joined Desktop, whose server
-// reads the balances) is unknown and says nothing.
-// The same list hides the card's Collect, which the backend would refuse.
-function noBalanceReaderNote(service: Service, readers?: string[] | null): string {
-  if (hasBalanceReader(service.slug, readers)) return "";
+// that cannot work. No list (an older backend), or a joined Desktop, whose server
+// reads the balances, is unknown and says nothing (tracksBalance). The reader list
+// alone hides the card's Collect, which the backend would refuse.
+function noBalanceReaderNote(service: Service): string {
   return `<p class="tip" data-no-balance-reader>${ht("wizard.noBalanceReader", { name: service.name })}</p>`;
+}
+
+/**
+ * The setup summary's word for a service: a manual app is "Tracking" only when its
+ * balance can be read (tracksBalance), a Docker service waits for Docker or is ready.
+ */
+export function wizardSummaryStatus(service: Service, dockerGap: boolean, readers?: string[] | null, joined = false): string {
+  if (service.manualOnly) return ht(tracksBalance(service.slug, readers, joined) ? "main.wizard.summary.tracking" : "main.wizard.summary.notTracked");
+  return ht(dockerGap ? "main.wizard.summary.checkDocker" : "main.wizard.summary.ready");
 }

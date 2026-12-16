@@ -23,7 +23,7 @@ import { routeChoice, routedDeployText, runRouteDeploy, wizardAfterNav } from ".
 import { thirdPartyAckGiven } from "../render/third_party";
 import { type PhrasePanelView, phraseWords, pickPositions, renderPhrasePanel, seedFileVar, walletChoiceRefusal, walletDeployAnswer, wordsMatch } from "../render/wallet";
 import { runWorkerDeploy, whereChoice, workerDeployText } from "../render/where";
-import { renderWizardServiceSetup, wizardServiceMeta } from "../render/wizard";
+import { renderWizardServiceSetup, wizardServiceMeta, wizardSummaryStatus } from "../render/wizard";
 import type { AdminStep, AppState, CredentialCheckResult, Deployment, PreflightReport, RouteState, Service, WalletChoice, WorkerTarget } from "../wails";
 import { useStateOf } from "../render/domain";
 import { hasBalanceReader } from "../render/actions";
@@ -88,7 +88,7 @@ function wizardFeedback(slug: string): DeployFeedback | undefined {
 }
 
 function wizardCard(service: Service): string {
-  return renderWizardServiceSetup(service, state?.collectorFields, state?.hostname, state?.summary?.breakdown, deploymentOf(service.slug)?.customImage, state?.scaling?.[service.slug], deploymentOf(service.slug)?.instances, state?.route, wizardRouteDrafts[service.slug], state?.config?.sessionConsent, Boolean(deploymentOf(service.slug)), state?.workerTargets, wizardWhereDrafts[service.slug], wizardFeedback(service.slug), state?.credentialChecks, useStateOf(state, service.slug), state?.balanceReaders);
+  return renderWizardServiceSetup(service, state?.collectorFields, state?.hostname, state?.summary?.breakdown, deploymentOf(service.slug)?.customImage, state?.scaling?.[service.slug], deploymentOf(service.slug)?.instances, state?.route, wizardRouteDrafts[service.slug], state?.config?.sessionConsent, Boolean(deploymentOf(service.slug)), state?.workerTargets, wizardWhereDrafts[service.slug], wizardFeedback(service.slug), state?.credentialChecks, useStateOf(state, service.slug), state?.balanceReaders, Boolean(state?.pairing));
 }
 
 /**
@@ -418,7 +418,7 @@ function renderWizardSummary(services: Service[]) {
 export function wizardSummaryServices(services: Service[]) {
   return services.map((service) => {
     const gap = state && wizardWhereDrafts[service.slug] == null && localDockerGap(service, state.runtime);
-    const status = service.manualOnly ? ht("main.wizard.summary.tracking") : gap ? ht("main.wizard.summary.checkDocker") : ht("main.wizard.summary.ready");
+    const status = wizardSummaryStatus(service, Boolean(gap), state?.balanceReaders, Boolean(state?.pairing));
     return `<div class="earning-chip"><span>${escapeHtml(service.name)}</span><strong>${status}</strong><small>${escapeHtml(service.category)}</small></div>`;
   }).join("");
 }
