@@ -97,18 +97,31 @@ function wizardCard(service: Service): string {
  * daily reward and the note next to Deploy. The inputs are not touched, so what the
  * user typed stays.
  */
-/** Every open card's provider links, after the in-use read changed (main.ts). */
-export function redrawWizardLinksAll() {
-  for (const card of document.querySelectorAll<HTMLElement>("[data-form-slug]")) redrawWizardLinks(card.dataset.formSlug || "");
+/**
+ * Every open card's provider links, after the in-use read changed (main.ts). With
+ * readers, also the parts that follow which balances this Desktop reads (a join, a
+ * leave): the tips and the action row, so a pool's Check pool balance turns into
+ * Save. Only then: an action in progress owns its buttons.
+ */
+export function redrawWizardLinksAll(readers = false) {
+  for (const card of document.querySelectorAll<HTMLElement>("[data-form-slug]")) {
+    const slug = card.dataset.formSlug || "";
+    redrawWizardLinks(slug);
+    if (readers) redrawWizardParts(slug, [`[data-reader-tips]`, `[data-wizard-actions]`]);
+  }
 }
 
 function redrawWizardLinks(slug: string) {
+  redrawWizardParts(slug, [`[data-link-parts]`, `[data-daily-reward]`, `[data-deploy-panel]`]);
+}
+
+function redrawWizardParts(slug: string, parts: string[]) {
   const card = document.querySelector<HTMLElement>(`[data-form-slug="${CSS.escape(slug)}"]`);
   const service = state?.services?.find((item) => item.slug === slug);
   if (!card || !service) return;
   const fresh = document.createElement("div");
   fresh.innerHTML = wizardCard(service);
-  for (const selector of [`[data-link-parts]`, `[data-daily-reward]`, `[data-deploy-panel]`]) {
+  for (const selector of parts) {
     const now = card.querySelector(selector);
     const next = fresh.querySelector(selector);
     if (now && next && !(selector === "[data-deploy-panel]" && isConsentPanelActive(now))) now.replaceWith(next);

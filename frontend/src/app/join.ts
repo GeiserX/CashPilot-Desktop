@@ -45,10 +45,13 @@ export function wireJoinForm(scope: ParentNode, onBack: () => void, onContinue: 
     // opened from the old state offered Collect. A read that was already out when
     // the join went through carries the old state, so publishState drops it.
     // The join's own heartbeat was accepted just now, so the pairing says so.
-    // Nothing is redrawn here, so the outcome and its Continue stay on screen.
+    // The screen shown follows; the join form's own view is not redrawn, so the
+    // outcome and its Continue stay on screen.
     if (state) {
       const now = new Date().toISOString();
-      publishState({ ...state, balanceReaders: [], pairing: { serverUrl: result.serverUrl, lastHeartbeat: now, lastAttempt: now, lastError: "", errorCode: "" } });
+      // The server owns the reminders now, as the backend's joined view says.
+      const reminders = { joined: true, serverUrl: result.serverUrl, unknown: false, items: [], muted: [] };
+      publishState({ ...state, balanceReaders: [], reminders, pairing: { serverUrl: result.serverUrl, lastHeartbeat: now, lastAttempt: now, lastError: "", errorCode: "" } });
     }
     loadAppState().catch((error) => showErrorToast({scope: "mode", error: String(error)}));
     connect.closest(".gate-actions")?.remove();

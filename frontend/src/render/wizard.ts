@@ -148,12 +148,14 @@ export function renderWizardServiceSetup(
       ${referralNote(service, used)}
       </div>
       ${ratingBlock(service)}
-      ${gated
-        ? `<div data-session-slot="${escapeHtml(service.slug)}">${renderSessionSlot(service, consent, false, tracked)}</div>`
+      ${gated ? `<div data-session-slot="${escapeHtml(service.slug)}">${renderSessionSlot(service, consent, false, tracked)}</div>` : ""}
+      <div data-reader-tips="${escapeHtml(service.slug)}">
+      ${gated ? ""
         : pool ? `<p class="tip">${ht(canCollect ? "wizard.poolTip" : joined ? "wizard.poolTipJoined" : "wizard.poolTipSaveOnly")}</p>`
         : service.manualOnly && !externalMiner ? `<p class="tip">${ht(tracked ? "wizard.manualTip" : "wizard.manualTipNoReader")}</p>` : ""}
       ${credentialHint(service)}
       ${tracked ? "" : noBalanceReaderNote(service)}
+      </div>
       <div class="credential-grid">
         ${fields.map((item) => {
           // Guidance stays on screen under the input; only a short hint is a placeholder.
@@ -177,7 +179,7 @@ export function renderWizardServiceSetup(
       ${minerFee(service)}
       <div data-preflight-slug="${escapeHtml(service.slug)}"></div>
       ${thirdPartyAckSection(service)}
-      ${externalMiner ? "" : `<div class="actions left">
+      ${externalMiner ? "" : `<div class="actions left" data-wizard-actions="${escapeHtml(service.slug)}">
         ${pool && canCollect ? "" : `<button class="secondary" data-wizard-action="save" data-slug="${escapeHtml(service.slug)}">${ht("wizard.save")}</button>`}
         <button class="primary" data-wizard-action="deploy" data-slug="${escapeHtml(service.slug)}" ${service.manualOnly ? "disabled" : ""}>${ht("wizard.deploy")}</button>
         ${canCollect ? `<button class="secondary" data-wizard-action="collect" data-slug="${escapeHtml(service.slug)}">${pool ? ht("wizard.checkPool") : ht("wizard.collect")}</button>` : ""}
