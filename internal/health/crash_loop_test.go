@@ -68,7 +68,7 @@ func TestCollectCallsARunningCrashLoopFailingWithItsLastErrorsKind(t *testing.T)
 		t.Fatalf("a container restarted 9 times and up for 2 s must be failing and looping, got %q (%s)", got.State, reasonText(got))
 	}
 	text := reasonText(got)
-	for _, key := range []string{"go.health.restarting", "go.health.exit.login"} {
+	for _, key := range []string{"go.health.restarting", "go.health.running.login"} {
 		if !strings.Contains(text, i18n.T(key)) {
 			t.Errorf("the reason must carry %s, got %q", key, text)
 		}
@@ -182,7 +182,7 @@ func TestARunningLoopsExplanationReadsOnlyTheCurrentRun(t *testing.T) {
 	dep := Deployed{Slug: "u", ContainerState: "running", Runtime: "docker", ContainerID: "c1",
 		Run: &RunFacts{ContainerID: "c1", Status: "running", RestartCount: 2, StartedAt: started, FinishedAt: now.Add(-4 * time.Second), ReadAt: now}}
 	got := Collect(context.Background(), logs, fakeCatalog{}, []Deployed{dep})["u"]
-	if got.State != StateFailing || strings.Contains(reasonText(got), i18n.T("go.health.exit.login")) {
+	if got.State != StateFailing || strings.Contains(reasonText(got), i18n.T("go.health.exit.login")) || strings.Contains(reasonText(got), i18n.T("go.health.running.login")) {
 		t.Errorf("an older run's refusal must not explain the current loop; got %+v", got)
 	}
 	if len(logs.windows) != 1 || !logs.windows[0][0].Equal(started) || !logs.windows[0][1].Equal(now) {
@@ -190,8 +190,42 @@ func TestARunningLoopsExplanationReadsOnlyTheCurrentRun(t *testing.T) {
 	}
 	logs.lines = append(logs.lines, timedLine{now.Add(-time.Second), "panic: Invalid user or password."})
 	got = Collect(context.Background(), logs, fakeCatalog{}, []Deployed{dep})["u"]
-	if !strings.Contains(reasonText(got), i18n.T("go.health.exit.login")) {
+	if !strings.Contains(reasonText(got), i18n.T("go.health.running.login")) {
 		t.Errorf("the current run's own refusal explains it; got %+v", got)
+	}
+}
+
+// A running run has not ended, so nothing it printed can be the cause of its exit.
+// Here the current run was refused a connection for a moment and then connected:
+// saying "its last run stopped because it could not reach the provider's servers"
+// would blame an exit that never happened. A running run's error is reported only as
+// something it printed while running. The same lines in a run that ended keep the
+// exit wording.
+func TestARunningLoopsErrorIsNeverCalledTheCauseOfAnExit(t *testing.T) {
+	now := time.Now()
+	started := now.Add(-3 * time.Second)
+	lines := []timedLine{
+		{started.Add(100 * time.Millisecond), "error: dial tcp 10.0.0.1:443: connect: connection refused"},
+		{started.Add(200 * time.Millisecond), "connected; sharing bandwidth"},
+	}
+	running := Deployed{Slug: "u", ContainerState: "running", Runtime: "docker", ContainerID: "c1",
+		Run: &RunFacts{ContainerID: "c1", Status: "running", RestartCount: 2, StartedAt: started, FinishedAt: now.Add(-4 * time.Second), ReadAt: now}}
+	got := Collect(context.Background(), &fakeWindowLogs{lines: lines}, fakeCatalog{}, []Deployed{running})["u"]
+	text := reasonText(got)
+	if strings.Contains(text, i18n.T("go.health.exit.network")) {
+		t.Errorf("a run still running did not stop for any reason; got %q", text)
+	}
+	if !strings.Contains(text, i18n.T("go.health.running.network")) {
+		t.Errorf("the running run's error must be reported as printed while running; got %q", text)
+	}
+
+	// The control: the same lines in the run that just ended explain its exit.
+	ended := Deployed{Slug: "u", ContainerState: "running", Runtime: "docker", ContainerID: "c1",
+		Run: &RunFacts{ContainerID: "c1", Status: "restarting", RestartCount: 2, StartedAt: started, FinishedAt: started.Add(time.Second), ReadAt: now}}
+	got = Collect(context.Background(), &fakeWindowLogs{lines: lines}, fakeCatalog{}, []Deployed{ended})["u"]
+	text = reasonText(got)
+	if !strings.Contains(text, i18n.T("go.health.exit.network")) || strings.Contains(text, i18n.T("go.health.running.network")) {
+		t.Errorf("the run that ended keeps the exit wording; got %q", text)
 	}
 }
 
@@ -212,20 +246,24 @@ func TestClassifyExitReadsTheLastErrorNotAFrame(t *testing.T) {
 	}
 }
 
-// Every cause has its written explanation, and no cause has none.
+// Every cause has its written explanation for a run that ended and for the current
+// run, no two alike, and no cause has none.
 func TestEveryExitCauseHasItsOwnExplanation(t *testing.T) {
-	seen := map[string]ExitCause{}
-	for _, cause := range []ExitCause{ExitLogin, ExitRateLimited, ExitNetwork, ExitOther} {
-		text := exitText(cause)
-		if text == "" {
-			t.Errorf("%s has no explanation", cause)
+	seen := map[string]string{}
+	for _, ended := range []bool{true, false} {
+		for _, cause := range []ExitCause{ExitLogin, ExitRateLimited, ExitNetwork, ExitOther} {
+			key := explanationKey(cause, ended)
+			text := i18n.T(key)
+			if key == "" || text == key {
+				t.Errorf("%s (ended %v) has no written explanation: %q", cause, ended, key)
+			}
+			if other, dup := seen[text]; dup {
+				t.Errorf("%s and %s share an explanation", key, other)
+			}
+			seen[text] = key
 		}
-		if other, dup := seen[text]; dup {
-			t.Errorf("%s and %s share an explanation", cause, other)
+		if explanationKey("", ended) != "" {
+			t.Error("no cause, no explanation")
 		}
-		seen[text] = cause
-	}
-	if exitText("") != "" {
-		t.Error("no cause, no explanation")
 	}
 }

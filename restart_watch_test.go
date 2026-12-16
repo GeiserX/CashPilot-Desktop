@@ -108,26 +108,32 @@ func TestACrashLoopAfterADeployReachesTheDashboardWithoutARefresh(t *testing.T) 
 	if !told {
 		t.Error("the window must be told, or it keeps drawing the old state")
 	}
+	// The window redraws when told, and then shows the loop.
+	if _, err := app.GetAppState(); err != nil {
+		t.Fatalf("GetAppState: %v", err)
+	}
 	if app.watchRestarts(ctx) {
-		t.Error("still looping, nothing changed: the window must not be told again")
+		t.Error("still looping, as the window shows: the window must not be told again")
 	}
 
-	check := func(when string) {
+	check := func(when, explanation string) {
 		got := dashboard()
 		if !loopShown(got) {
 			t.Fatalf("%s: a crash loop after a deploy must read as failing without a refresh; got %s", when, verdictText(got))
 		}
 		text := strings.Join(got.Reasons, " | ")
-		if !strings.Contains(text, i18n.T("go.health.restarting")) || !strings.Contains(text, i18n.T("go.health.exit.login")) {
-			t.Errorf("%s: the reason must say it keeps restarting and that the login was refused; got %q", when, text)
+		if !strings.Contains(text, i18n.T("go.health.restarting")) || !strings.Contains(text, i18n.T(explanation)) {
+			t.Errorf("%s: the reason must say it keeps restarting and that the login was refused (%s); got %q", when, explanation, text)
 		}
 		if strings.Contains(text, "Invalid user or password") {
 			t.Errorf("%s: the container's own log line must not reach the dashboard; got %q", when, text)
 		}
 	}
-	check("up for its second")
+	// Up for its second, the run has not ended: the refusal is what it printed while
+	// running. Restarting, the run that ended was stopped by it.
+	check("up for its second", "go.health.running.login")
 	app.Docker.ExitOnItsOwn(name, 2)
-	check("restarting between runs")
+	check("restarting between runs", "go.health.exit.login")
 
 	if row, ok, _ := app.store.GetDeployment("urnetwork"); !ok || row.Status != "running" {
 		t.Errorf("the row is the one the deploy wrote, never refreshed here; got %+v", row)
@@ -287,7 +293,8 @@ func TestALoopsExplanationNeverComesFromAnOlderRun(t *testing.T) {
 	if got.State != health.StateFailing {
 		t.Fatalf("restarted twice and up for a second is a loop; got %s", verdictText(got))
 	}
-	for _, key := range []string{"go.health.exit.login", "go.health.exit.rateLimited", "go.health.exit.network", "go.health.exit.other"} {
+	for _, key := range []string{"go.health.exit.login", "go.health.exit.rateLimited", "go.health.exit.network", "go.health.exit.other",
+		"go.health.running.login", "go.health.running.rateLimited", "go.health.running.network", "go.health.running.other"} {
 		if strings.Contains(strings.Join(got.Reasons, " | "), i18n.T(key)) {
 			t.Errorf("the explanation %s comes from a run before the current one; got %s", key, verdictText(got))
 		}
@@ -297,7 +304,7 @@ func TestALoopsExplanationNeverComesFromAnOlderRun(t *testing.T) {
 	// explained by it.
 	printRun(app, name, refusedLogin)
 	got = app.producerStates(app.store.ListDeployments())["urnetwork"]
-	if !strings.Contains(strings.Join(got.Reasons, " | "), i18n.T("go.health.exit.login")) {
+	if !strings.Contains(strings.Join(got.Reasons, " | "), i18n.T("go.health.running.login")) {
 		t.Errorf("the current run's own refusal must explain the loop; got %s", verdictText(got))
 	}
 }
@@ -351,5 +358,123 @@ func TestTheLoopIsJudgedFromTheContainerTheRowNames(t *testing.T) {
 		if got := app.producerStates(app.store.ListDeployments())["urnetwork"]; loopShown(got) != rowNamesLooper {
 			t.Errorf("row names the looping container: %v; got %s", rowNamesLooper, verdictText(got))
 		}
+	}
+}
+
+// A refresh during a loop wrote "restarting" into the deployment row, and the
+// container has run for ten minutes since. The dashboard draws the status it is
+// handed, so it showed a recovered service as Degraded, "restarting", with a Start
+// button. GetAppState hands it the runtime's word now for the container the row
+// names, and writes nothing to the database.
+func TestTheDashboardIsHandedTheRuntimesStatusNotAStaleRow(t *testing.T) {
+	for _, rowNamesIt := range []bool{true, false} {
+		app := newAppUnderTest(t)
+		id := seedFirstCopy(t, app, "urnetwork", harness.Container{
+			Image: "bringyour/community-provider:g4-latest", State: "running", RestartCount: 4,
+			StartedAt: time.Now().Add(-10 * time.Minute), FinishedAt: time.Now().Add(-10*time.Minute - time.Second),
+		})
+		if !rowNamesIt {
+			// The control: facts about another container say nothing about the row's.
+			id = "0123456789ab0123456789ab"
+		}
+		if err := app.store.UpsertDeployment(store.Deployment{Slug: "urnetwork", ContainerID: id, Name: "cashpilot-urnetwork",
+			Image: "bringyour/community-provider:g4-latest", Status: "restarting", Runtime: "existing-docker"}); err != nil {
+			t.Fatal(err)
+		}
+		state, err := app.GetAppState()
+		if err != nil {
+			t.Fatalf("GetAppState: %v", err)
+		}
+		var shown string
+		for _, dep := range state.Deployments {
+			if dep.Slug == "urnetwork" {
+				shown = dep.Status
+			}
+		}
+		want := "running"
+		if !rowNamesIt {
+			want = "restarting"
+		}
+		if shown != want {
+			t.Errorf("row names the container: %v; the dashboard is handed %q, want %q", rowNamesIt, shown, want)
+		}
+		if rowNamesIt && state.ProducerStates["urnetwork"].Looping {
+			t.Errorf("up for ten minutes is recovered; got %s", verdictText(state.ProducerStates["urnetwork"]))
+		}
+		if row, ok, _ := app.store.GetDeployment("urnetwork"); !ok || row.Status != "restarting" {
+			t.Errorf("the stored row must stay as it was; got %+v", row)
+		}
+	}
+}
+
+// The watch saw a loop and told the window, but the window's read landed in Podman's
+// "exited" instant between runs and drew "Nothing needs you". The watch then compared
+// its next pass with its own last one, saw the same loop, and never told the window
+// again. It compares with what the window last drew, so it tells it until the window
+// shows the loop, and then stops.
+func TestTheWatchTellsTheWindowUntilItShowsTheLoop(t *testing.T) {
+	app := newAppUnderTest(t)
+	ctx := context.Background()
+	seedFirstCopy(t, app, "urnetwork", harness.Container{
+		Image: "bringyour/community-provider:g4-latest", State: "running", RestartCount: 3,
+		StartedAt: time.Now().Add(-2 * time.Second), FinishedAt: time.Now().Add(-3 * time.Second),
+	})
+	if !app.watchRestarts(ctx) {
+		t.Fatal("a loop on the first look must tell the window")
+	}
+	app.Docker.SetExited("cashpilot-urnetwork", 1)
+	state, err := app.GetAppState()
+	if err != nil {
+		t.Fatalf("GetAppState: %v", err)
+	}
+	if state.ProducerStates["urnetwork"].Looping {
+		t.Fatalf("the window's read in the exited instant draws no loop; got %s", verdictText(state.ProducerStates["urnetwork"]))
+	}
+	app.Docker.RunAgain("cashpilot-urnetwork")
+	if !app.watchRestarts(ctx) {
+		t.Error("the window drew no loop and the watch sees one: it must tell the window again")
+	}
+	if !app.watchRestarts(ctx) {
+		t.Error("the window has not drawn it yet: the watch must keep telling it")
+	}
+	if state, err = app.GetAppState(); err != nil || !state.ProducerStates["urnetwork"].Looping {
+		t.Fatalf("the redraw shows the loop; got %v %s", err, verdictText(state.ProducerStates["urnetwork"]))
+	}
+	if app.watchRestarts(ctx) {
+		t.Error("the window shows the loop: nothing to tell")
+	}
+}
+
+// The window drew a loop before its run printed anything, so with no explanation. The
+// refusal the run printed next is a change to what the window should say, and the
+// watch tells it; once drawn, it is not told again.
+func TestTheWatchTellsTheWindowWhenALoopsExplanationAppears(t *testing.T) {
+	app := newAppUnderTest(t)
+	ctx := context.Background()
+	seedFirstCopy(t, app, "urnetwork", harness.Container{
+		Image: "bringyour/community-provider:g4-latest", State: "running", RestartCount: 3,
+		StartedAt: time.Now().Add(-2 * time.Second), FinishedAt: time.Now().Add(-3 * time.Second),
+	})
+	app.Docker.Print("cashpilot-urnetwork", "connecting")
+	app.watchRestarts(ctx)
+	state, err := app.GetAppState()
+	if err != nil {
+		t.Fatalf("GetAppState: %v", err)
+	}
+	if got := state.ProducerStates["urnetwork"]; !loopShown(got) || strings.Contains(verdictText(got), i18n.T("go.health.running.login")) {
+		t.Fatalf("drawn: a loop with no explanation yet; got %s", verdictText(got))
+	}
+	if app.watchRestarts(ctx) {
+		t.Error("the control: nothing new, nothing to tell")
+	}
+	printRun(app, "cashpilot-urnetwork", refusedLogin)
+	if !app.watchRestarts(ctx) {
+		t.Error("the run printed a refusal the window does not show: the watch must tell it")
+	}
+	if state, err = app.GetAppState(); err != nil || !strings.Contains(verdictText(state.ProducerStates["urnetwork"]), i18n.T("go.health.running.login")) {
+		t.Fatalf("the redraw explains the loop; got %v %s", err, verdictText(state.ProducerStates["urnetwork"]))
+	}
+	if app.watchRestarts(ctx) {
+		t.Error("the window shows the explanation: nothing to tell")
 	}
 }

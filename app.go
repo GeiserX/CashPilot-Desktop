@@ -165,11 +165,12 @@ type App struct {
 	// usageStop stops the usage sampler (usage_sampler.go) and waits for it.
 	usageStop func()
 	// restartWatchStop stops the restart watch (restart_watch.go) and waits for it;
-	// looping is the services its last pass found looping, guarded by loopMu, kept
-	// only to tell when to redraw.
+	// drawnLoops is the loops the last GetAppState handed the window, each with what
+	// explained it (health.LoopsOf), guarded by loopMu, kept only to tell when to
+	// redraw.
 	restartWatchStop func()
 	loopMu           sync.Mutex
-	looping          map[string]bool
+	drawnLoops       map[string]string
 	// stalls is the stall alerts by container name (stall_alerts.go), guarded by stallMu.
 	stallMu sync.Mutex
 	stalls  map[string]StallAlert
@@ -817,7 +818,11 @@ func (a *App) GetAppState() (AppState, error) {
 	// Fetch these once and thread them into the helpers below instead of letting
 	// each helper re-run its own full-table scan (they were each queried up to 3x
 	// per GetAppState call before this).
-	deployments := a.store.ListDeployments()
+	// Each row's status is the runtime's word now, and its verdict is worked out from
+	// that same read, so a recovered service is never drawn as the row's older
+	// "restarting". The restart watch remembers which loops this drew.
+	deployments, producerStates := a.liveHealth(a.store.ListDeployments())
+	a.drewLoops(producerStates)
 	earnings := a.store.ListLatestEarnings()
 	visible := a.catalog.ListVisible()
 	// Docker's status with the native runtime's part added (host_check.go), so the
@@ -841,7 +846,7 @@ func (a *App) GetAppState() (AppState, error) {
 		Currencies:       supportedCurrencies(),
 		Summary:          a.computeEarningsSummary(earnings),
 		Health:           a.store.HealthScores(7),
-		ProducerStates:   a.producerStates(deployments),
+		ProducerStates:   producerStates,
 		InUse:            snap.sorted(snap.inUse),
 		InUseUnknown:     snap.sorted(snap.unknown),
 		InUseAllUnknown:  snap.allUnknown,

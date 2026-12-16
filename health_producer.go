@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/health"
@@ -33,26 +34,62 @@ var _ health.CopyRestarter = (*services.Manager)(nil)
 // (deployedNow): its restart count and the start of its current run, which say a
 // container it keeps starting again is looping even in the second it is "running".
 func (a *App) producerStates(deployments []store.Deployment) map[string]health.Report {
-	// a.services is nil in the scheduler tests, and a.catalog before startup finishes;
-	// health.Collect treats either as "could not look" rather than dereferencing it.
-	var lookup health.ServiceLookup
-	if a.catalog != nil {
-		lookup = a.catalog
-	}
+	_, reports := a.liveHealth(deployments)
+	return reports
+}
+
+// liveHealth is the deployment rows with each status the runtime's word now, and the
+// verdicts worked out from that same read, so the status a row draws and its loop
+// verdict never disagree. GetAppState hands both to the window.
+func (a *App) liveHealth(deployments []store.Deployment) ([]store.Deployment, map[string]health.Report) {
+	lookup := a.healthLookup()
 	// Before the early return: a routed service has no deployment row, and its copy
 	// through the proxy is checked all the same.
 	if a.services != nil && lookup != nil {
 		health.CheckCopies(a.services, lookup, otherCopies(a.services.Copies(), a.services.ProxiedCopies()))
 	}
 	if len(deployments) == 0 {
-		return nil
+		return deployments, nil
 	}
 	deployed := a.deployedNow(a.ctx, deployments)
-	var logs health.LogReader
-	if a.services != nil {
-		logs = a.services
+	return withRuntimeStatus(deployments, deployed), health.Collect(a.ctx, a.healthLogs(), lookup, deployed)
+}
+
+// healthLookup is the catalog for internal/health, or nil: a.catalog is nil before
+// startup finishes, and health treats a nil lookup as "could not look" rather than
+// dereferencing it.
+func (a *App) healthLookup() health.ServiceLookup {
+	if a.catalog == nil {
+		return nil
 	}
-	return health.Collect(a.ctx, logs, lookup, deployed)
+	return a.catalog
+}
+
+// healthLogs is the log reader for internal/health, or nil: a.services is nil in the
+// scheduler tests.
+func (a *App) healthLogs() health.LogReader {
+	if a.services == nil {
+		return nil
+	}
+	return a.services
+}
+
+// withRuntimeStatus is a copy of rows with each status replaced by the runtime's word
+// now for the container the row names (deployed[i].Run, which deployedNow sets only
+// for that container). A refresh during a loop writes "restarting" into the row, and
+// the dashboard would keep drawing a recovered service as degraded with a Start
+// button. Nothing is written to the database: the next refresh does that.
+func withRuntimeStatus(rows []store.Deployment, deployed []health.Deployed) []store.Deployment {
+	out := slices.Clone(rows)
+	for i := range out {
+		if i >= len(deployed) || deployed[i].Slug != out[i].Slug {
+			continue
+		}
+		if run := deployed[i].Run; run != nil && run.Status != "" {
+			out[i].Status = run.Status
+		}
+	}
+	return out
 }
 
 // runFactsTimeout bounds the runtime read behind the loop status, so a wedged runtime

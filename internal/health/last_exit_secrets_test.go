@@ -78,37 +78,44 @@ func TestALoopsLastErrorNeverCarriesLogTextIntoTheReport(t *testing.T) {
 	}
 }
 
-// What a loop's last run printed still picks the explanation: a refused login, a
-// provider that limits sign-ins, a network it cannot reach, and anything else.
+// What a loop's run printed still picks the explanation: a refused login, a provider
+// that limits sign-ins, a network it cannot reach, and anything else. A run that
+// ended is explained as the cause of its exit; the current run, still running, only
+// as something it printed while running.
 func TestALoopsLastErrorPicksAWrittenExplanation(t *testing.T) {
 	cases := map[string]string{
-		urnetworkRun: "go.health.exit.login",
-		"panic: 429 Too Many Requests: Too many recent sign-in attempts for this account from your network address\n": "go.health.exit.rateLimited",
-		"level=error msg=\"dial tcp: lookup api.example.net: no such host\"\n":                                        "go.health.exit.network",
-		"FATAL: could not open /data/state.db\n":                                                                      "go.health.exit.other",
+		urnetworkRun: "login",
+		"panic: 429 Too Many Requests: Too many recent sign-in attempts for this account from your network address\n": "rateLimited",
+		"level=error msg=\"dial tcp: lookup api.example.net: no such host\"\n":                                        "network",
+		"FATAL: could not open /data/state.db\n":                                                                      "other",
 	}
-	for logs, key := range cases {
-		got := Collect(context.Background(), &fakeWindowLogs{run: logs}, fakeCatalog{}, []Deployed{loopingDeployed("urnetwork")})["urnetwork"]
-		if !strings.Contains(reasonText(got), i18n.T(key)) {
-			t.Errorf("last run %q: want the %s explanation, got %q", logs, key, reasonText(got))
+	for logs, cause := range cases {
+		for prefix, dep := range map[string]Deployed{"go.health.running.": loopingDeployed("urnetwork"), "go.health.exit.": endedLoopDeployed("urnetwork")} {
+			got := Collect(context.Background(), &fakeWindowLogs{run: logs}, fakeCatalog{}, []Deployed{dep})["urnetwork"]
+			if !strings.Contains(reasonText(got), i18n.T(prefix+cause)) {
+				t.Errorf("run %q (%s): want the %s explanation, got %q", logs, dep.Run.Status, prefix+cause, reasonText(got))
+			}
 		}
 	}
 	// A run that printed no error line adds nothing beyond "it keeps restarting".
 	got := Collect(context.Background(), &fakeWindowLogs{run: "all good\nshutting down\n"}, fakeCatalog{}, []Deployed{loopingDeployed("urnetwork")})["urnetwork"]
-	for _, key := range []string{"go.health.exit.login", "go.health.exit.rateLimited", "go.health.exit.network", "go.health.exit.other"} {
+	for _, key := range explanationKeys {
 		if strings.Contains(reasonText(got), i18n.T(key)) {
 			t.Errorf("a run with no error line must add no cause, got %q", reasonText(got))
 		}
 	}
 }
 
+// explanationKeys is every written explanation of a loop's error.
+var explanationKeys = []string{
+	"go.health.exit.login", "go.health.exit.rateLimited", "go.health.exit.network", "go.health.exit.other",
+	"go.health.running.login", "go.health.running.rateLimited", "go.health.running.network", "go.health.running.other",
+}
+
 // predefinedReason says reason is one of the explanations this package writes, never
 // text taken from elsewhere.
 func predefinedReason(reason string) bool {
-	for _, key := range []string{
-		"go.health.restarting", "go.health.noSignals", "go.health.noHits", "go.health.logsUnread",
-		"go.health.exit.login", "go.health.exit.rateLimited", "go.health.exit.network", "go.health.exit.other",
-	} {
+	for _, key := range append([]string{"go.health.restarting", "go.health.noSignals", "go.health.noHits", "go.health.logsUnread"}, explanationKeys...) {
 		if reason == i18n.T(key) {
 			return true
 		}
@@ -122,5 +129,14 @@ func loopingDeployed(slug string) Deployed {
 	now := time.Now()
 	return Deployed{Slug: slug, ContainerState: "running", Runtime: "docker", ContainerID: "c1", Run: &RunFacts{
 		ContainerID: "c1", Status: "running", RestartCount: 9, StartedAt: now.Add(-2 * time.Second), ReadAt: now,
+	}}
+}
+
+// endedLoopDeployed is a first copy the runtime started again nine times, restarting
+// now after a run of one second that ended a second ago.
+func endedLoopDeployed(slug string) Deployed {
+	now := time.Now()
+	return Deployed{Slug: slug, ContainerState: "running", Runtime: "docker", ContainerID: "c1", Run: &RunFacts{
+		ContainerID: "c1", Status: "restarting", RestartCount: 9, StartedAt: now.Add(-2 * time.Second), FinishedAt: now.Add(-time.Second), ReadAt: now,
 	}}
 }

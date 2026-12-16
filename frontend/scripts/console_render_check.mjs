@@ -255,6 +255,20 @@ const stoppedTable = renderServicesTable({ services, deployments: [dep("iproyal"
 check("control: without the verdict the row and its copy still offer Start",
   /data-row-action="start" data-slug="iproyal" title/.test(stoppedTable) && /data-row-action="start" data-slug="iproyal" data-copy="2"/.test(stoppedTable), stoppedTable);
 
+// A confirmed loop: the health column of the service row says it keeps restarting,
+// never a green "100 · 100% up" beside the warning. The health score counts no
+// restart the runtime made on its own, so it stays perfect through the loop.
+const perfect = { honeygain: { score: 100, uptimePercent: 100, samples: 9, restarts: 0, crashes: 0, stops: 0 } };
+const loopVerdict = (looping) => ({ honeygain: { slug: "honeygain", state: "failing", looping, reasons: ["It keeps restarting, so it never runs long enough to earn.", "<b>refused</b>"] } });
+const loopTable = renderServicesTable({ services, deployments: [dep("honeygain", "running")], earnings: [], health: perfect, producerStates: loopVerdict(true), displayCurrency: "USD" });
+const loopRow = loopTable.split("</tr>").find((r) => r.includes(">Honeygain<")) || "";
+check("LOOP ROW: the health column says it keeps restarting", loopRow.includes("Restarting repeatedly") && /badge-health tone-fail/.test(loopRow), loopRow);
+check("LOOP ROW: no green health pill beside a confirmed loop", !loopRow.includes("100 · 100% up") && !/badge-health tone-ok/.test(loopRow) && !loopRow.includes("Health 100/100"), loopRow);
+check("LOOP ROW: the pill's title is the check's sentences, escaped", loopRow.includes("It keeps restarting") && loopRow.includes("&lt;b&gt;refused") && !loopRow.includes("<b>refused"), loopRow);
+const steadyTable = renderServicesTable({ services, deployments: [dep("honeygain", "running")], earnings: [], health: perfect, producerStates: loopVerdict(false), displayCurrency: "USD" });
+const steadyRow = steadyTable.split("</tr>").find((r) => r.includes(">Honeygain<")) || "";
+check("LOOP ROW CONTROL: no loop, the health pill stands", steadyRow.includes("100 · 100% up") && /badge-health tone-ok/.test(steadyRow) && !steadyRow.includes("Restarting repeatedly"), steadyRow);
+
 // No node could be read: the login worked, so no credentials button.
 const unread = attentionItems({ runtime: runtimeOk, services, deployments: [], earnings: [{ platform: "mysterium", error: "No Mysterium node on this computer could be read.", errorKind: "unread" }] });
 check("an unread node says so and offers Retry, not Fix credentials",

@@ -95,6 +95,11 @@ type Report struct {
 	// Looping says the runtime keeps starting its first copy again (see Looping),
 	// so Needs attention can list the loop once, from this same answer.
 	Looping bool `json:"looping,omitempty"`
+	// Why names what the reasons say explains the loop: the key of its written
+	// explanation, the provider's refusal, or "" for nothing yet. It is not sent to
+	// the window, which reads the sentence in Reasons; the restart watch compares it
+	// with what the window last drew (see Loops).
+	Why string `json:"-"`
 }
 
 // Input is everything Assess is allowed to reason from, gathered by the caller.
@@ -129,13 +134,16 @@ type Input struct {
 	// RunKnown says ContainerState is the runtime's answer now, read for the
 	// container the deployment row names, rather than the row's own older word.
 	// Looping says the runtime keeps starting the container again (see Looping).
-	// LastExit is what kind of error the one run read for it printed as it gave up,
-	// or "" when it printed none, or no single run could be read. Only the kind is
-	// kept: the line itself is the third-party program's and can hold a token, a
-	// password or a wallet's recovery phrase, so it never leaves classifyExit.
-	RunKnown bool
-	Looping  bool
-	LastExit ExitCause
+	// LastExit is what kind of error the one run read for it printed last, or ""
+	// when it printed none, or no single run could be read. Only the kind is kept:
+	// the line itself is the third-party program's and can hold a token, a password
+	// or a wallet's recovery phrase, so it never leaves classifyExit. LastRunEnded
+	// says that run has ended, so its error is why it stopped; else it is the
+	// current run, still running, and its error is only something it printed.
+	RunKnown     bool
+	Looping      bool
+	LastExit     ExitCause
+	LastRunEnded bool
 }
 
 // Hit is one declared signal that was found in the logs.
@@ -251,7 +259,11 @@ func Assess(in Input) Report {
 	// The provider refused the client. Whether the container is now restarting,
 	// stopped or briefly up, that is the one cause, and it is not ours to fix.
 	if in.Refusal != "" {
-		return report(in.Slug, StateAccountDisabled, in.Refusal)
+		r := report(in.Slug, StateAccountDisabled, in.Refusal)
+		if in.Looping {
+			r.Looping, r.Why = true, in.Refusal
+		}
+		return r
 	}
 	switch {
 	case in.ContainerState == "":
@@ -273,11 +285,13 @@ func Assess(in Input) Report {
 	// A container the runtime keeps starting again is starting up far more than it is
 	// working, whatever its logs say. When the runtime could not be asked, the row's
 	// "restarting" is the only word there is, and it still counts.
+	var why string
 	if in.Looping || (!in.RunKnown && in.ContainerState == containerRestarting) {
 		add(StateFailing, i18n.T("go.health.restarting"))
 		if in.Looping {
-			if text := exitText(in.LastExit); text != "" {
-				add(StateFailing, text)
+			if key := explanationKey(in.LastExit, in.LastRunEnded); key != "" {
+				add(StateFailing, i18n.T(key))
+				why = key
 			}
 		}
 	}
@@ -304,15 +318,16 @@ func Assess(in Input) Report {
 		}
 	}
 
-	return Report{Slug: in.Slug, State: state, Reasons: reasons, Looping: in.Looping}
+	return Report{Slug: in.Slug, State: state, Reasons: reasons, Looping: in.Looping, Why: why}
 }
 
 func report(slug string, state State, reason string) Report {
 	return Report{Slug: slug, State: state, Reasons: []string{reason}}
 }
 
-// ExitCause is the kind of error a run printed as it gave up. Each one has a written
-// explanation, go.health.exit.<cause>; the run's own words are never shown.
+// ExitCause is the kind of error a run printed last. Each one has two written
+// explanations: go.health.exit.<cause> for a run that ended, and
+// go.health.running.<cause> for the current run; the run's own words are never shown.
 type ExitCause string
 
 const (
@@ -342,18 +357,34 @@ var exitCauses = []struct {
 	{ExitNetwork, regexp.MustCompile(`(?i)no such host|connection refused|network is unreachable|i/o timeout|dial tcp|tls handshake|timed out`)},
 }
 
-// exitText is the written explanation of cause, or "" for none. Each key is spelled
-// out so the key check finds it.
-func exitText(cause ExitCause) string {
+// explanationKey is the key of the written explanation of cause, or "" for none. A
+// run that ended is explained as the cause of its exit. The current run is still
+// running, so its error caused no exit: it is only reported as printed while running,
+// since a brief refusal followed by a good connection is no reason to blame one. Each
+// key is spelled out so the key check finds it.
+func explanationKey(cause ExitCause, ended bool) string {
+	if ended {
+		switch cause {
+		case ExitLogin:
+			return "go.health.exit.login"
+		case ExitRateLimited:
+			return "go.health.exit.rateLimited"
+		case ExitNetwork:
+			return "go.health.exit.network"
+		case ExitOther:
+			return "go.health.exit.other"
+		}
+		return ""
+	}
 	switch cause {
 	case ExitLogin:
-		return i18n.T("go.health.exit.login")
+		return "go.health.running.login"
 	case ExitRateLimited:
-		return i18n.T("go.health.exit.rateLimited")
+		return "go.health.running.rateLimited"
 	case ExitNetwork:
-		return i18n.T("go.health.exit.network")
+		return "go.health.running.network"
 	case ExitOther:
-		return i18n.T("go.health.exit.other")
+		return "go.health.running.other"
 	}
 	return ""
 }
