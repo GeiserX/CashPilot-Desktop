@@ -202,22 +202,25 @@ func TestStorjSetupTemplateTranslation(t *testing.T) {
 	otherYAML := "name: Other\nslug: other\ncategory: storage\nstatus: active\ndescription: Other service.\ndocker:\n  image: example/other:1.0\n  setup: |\n    Run this once: docker run --rm example/other:1.0\n"
 
 	h := sourceHash
-	makeCatalog := func(es string) *Catalog {
+	templateEN := "storj.docker.setup: \"Before first run, initialize the storage node config: ${STORJ_SETUP_COMMAND}\\n\"\n" +
+		"other.docker.setup: \"Run this once: docker run --rm example/other:1.0\\n\"\n"
+	makeCatalogWithEN := func(en, es string) *Catalog {
 		t.Helper()
 		fsys := fstest.MapFS{
 			"services/storage/storj.yml": {Data: []byte(storjYAML)},
 			"services/storage/other.yml": {Data: []byte(otherYAML)},
-			"services/_i18n/en.yml": {Data: []byte(
-				"storj.docker.setup: \"Before first run, initialize the storage node config: ${STORJ_SETUP_COMMAND}\\n\"\n" +
-					"other.docker.setup: \"Run this once: docker run --rm example/other:1.0\\n\"\n",
-			)},
-			"services/_i18n/es.yml": {Data: []byte(es)},
+			"services/_i18n/en.yml":      {Data: []byte(en)},
+			"services/_i18n/es.yml":      {Data: []byte(es)},
 		}
 		cat, err := LoadEmbedded(fsys)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return cat
+	}
+	makeCatalog := func(es string) *Catalog {
+		t.Helper()
+		return makeCatalogWithEN(templateEN, es)
 	}
 
 	t.Run("fresh translation substitutes the real command", func(t *testing.T) {
@@ -258,6 +261,17 @@ func TestStorjSetupTemplateTranslation(t *testing.T) {
 		storj, _ := cat.Get("storj")
 		if got := cat.LocalizedOne(storj, "es").Docker.Setup; got != enSetup {
 			t.Errorf("2 placeholders = %q, want English %q", got, enSetup)
+		}
+	})
+
+	t.Run("an English source holding the full command still matches the template hash", func(t *testing.T) {
+		cat := makeCatalogWithEN(
+			"storj.docker.setup: \"Before first run, initialize the storage node config: "+strings.ReplaceAll(cmd, "\"", "\\\"")+"\\n\"\n",
+			"storj.docker.setup: {text: \"Antes del primer arranque: ${STORJ_SETUP_COMMAND}\\n\", source: \""+h(template)+"\"}\n",
+		)
+		storj, _ := cat.Get("storj")
+		if got, want := cat.LocalizedOne(storj, "es").Docker.Setup, "Antes del primer arranque: "+cmd+"\n"; got != want {
+			t.Errorf("full-command English source = %q, want %q", got, want)
 		}
 	})
 
