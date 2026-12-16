@@ -583,9 +583,15 @@ check(
   const noCopies = mark("traffmonetizer", { deployments: [], copies: { traffmonetizer: [] } });
   check("DI-31: an empty copies list marks nothing", noCopies === "", noCopies);
 
-  // A routed service runs as its proxied copy, with no deployment row by design.
-  const routed = mark("repocket", { deployments: [], route: { running: { repocket: 3 }, recorded: { repocket: 3 } } });
+  // A routed service runs as its proxied copy, with no deployment row by design:
+  // the runtime's read of the proxied copies marks it.
+  const routed = mark("repocket", { deployments: [], route: { running: { repocket: 3 }, recorded: { repocket: 3 }, proxied: { repocket: true } } });
   check("DI-31: a routed service running as its proxied copy is marked", routed.includes("Already deployed here"), routed);
+
+  // A failed routed replacement keeps the route and its copy record, so
+  // route.running still names it, but no container is left: not deployed.
+  const failedReplacement = mark("earnapp", { deployments: [], copies: {}, route: { running: { earnapp: 1 }, recorded: { earnapp: 1 }, proxied: {} } });
+  check("DI-31: a copy record with no container (failed replacement) is not marked", failedReplacement === "", failedReplacement);
 
   // A proxied copy whose primary row was dropped still runs here.
   const proxied = mark("earnapp", { deployments: [], route: { running: {}, recorded: {}, proxied: { earnapp: true } } });

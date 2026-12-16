@@ -57,22 +57,23 @@ export function wizardServiceMeta(service: Service): string {
 export interface DeployedHereState {
   deployments?: readonly Pick<Deployment, "slug">[] | null;
   copies?: Record<string, readonly unknown[] | null> | null;
-  route?: Pick<RouteState, "running" | "proxied"> | null;
+  route?: Pick<RouteState, "proxied"> | null;
 }
 
 /**
  * Whether this computer deploys slug, running or stopped: its primary
- * deployment, a numbered copy (which can outlive the primary), a routed service
- * running as its proxied copy (no deployment row by design), or any proxied
- * copy record. A remembered route with no copy is not a deployment, and other
- * machines' services are never read here.
+ * deployment, a numbered copy (which can outlive the primary), or a proxied copy
+ * whose container the runtime last saw (route.proxied). That last one covers a
+ * routed service too, which has no deployment row by design. route.running is not
+ * read: it comes from the stored copy records, which a failed replacement keeps.
+ * A remembered route with no copy is not a deployment, and other machines'
+ * services are never read here.
  */
 export function deployedHere(slug: string, here: DeployedHereState | null | undefined): boolean {
   if (!here) return false;
   return Boolean(
     here.deployments?.some((deployment) => deployment.slug === slug) ||
       (here.copies?.[slug]?.length ?? 0) > 0 ||
-      here.route?.running?.[slug] !== undefined ||
       here.route?.proxied?.[slug],
   );
 }
