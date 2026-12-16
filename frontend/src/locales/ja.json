@@ -505,7 +505,7 @@
   "removal.remove.askedNext": "次に、そのデータも削除するかどうかを確認します。",
   "removal.remove.routed": "プロキシ経由で動いているコピーを停止して削除します。削除してもボリュームは削除されないため、保存されたデータはこのコンピューターに残ります。このコンピューターのボリュームの一覧を表示するには: {cli} volume ls",
   "removal.remove.folders": "次のフォルダーには一切触れません:",
-  "removal.loginStays": "保存済みのログイン情報は CashPilotClub に残ります。",
+  "removal.loginStays": "このサービス用に保存したログイン情報や設定は CashPilotClub に残ります。",
   "removal.data.title": "{service} の保存済みデータも削除しますか?",
   "removal.data.critical": "一部は復元できません。バックアップはなく、作り直す方法もありません。",
   "removal.data.fromScratch": "次回デプロイすると、サービスは最初からやり直しになります。",

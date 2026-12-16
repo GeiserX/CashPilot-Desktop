@@ -505,7 +505,7 @@
   "removal.remove.askedNext": "Tiếp theo bạn sẽ được hỏi có xóa cả dữ liệu đó không.",
   "removal.remove.routed": "Thao tác này dừng và xóa bản sao của nó chạy qua proxy. Việc gỡ nó không bao giờ xóa các volume của nó, nên mọi dữ liệu nó đã lưu vẫn ở trên máy tính này. Để liệt kê các volume trên máy tính này: {cli} volume ls",
   "removal.remove.folders": "Các thư mục này không bao giờ bị động đến:",
-  "removal.loginStays": "Thông tin đăng nhập đã lưu của nó vẫn ở trong CashPilotClub.",
+  "removal.loginStays": "Mọi thông tin đăng nhập hoặc cài đặt bạn đã lưu cho nó vẫn ở trong CashPilotClub.",
   "removal.data.title": "Xóa cả dữ liệu đã lưu của {service}?",
   "removal.data.critical": "Một phần dữ liệu không thể khôi phục. Không có bản sao lưu và không có cách nào tạo lại.",
   "removal.data.fromScratch": "Dịch vụ sẽ bắt đầu lại từ đầu vào lần tới bạn triển khai nó.",

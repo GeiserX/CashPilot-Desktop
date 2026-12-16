@@ -12,7 +12,7 @@
 //   node scripts/removal_check.mjs      # against ./.harness-build
 
 import { deletableVolumes, deleteDataConfirmText, planHasCritical, removalChoice, removeConfirmText, removedText, volumesToCheck } from "../.harness-build/render/removal.js";
-import { setLocale } from "../.harness-build/render/i18n.js";
+import { setLocale, t } from "../.harness-build/render/i18n.js";
 import { readdirSync, readFileSync } from "node:fs";
 
 let failures = 0;
@@ -92,7 +92,7 @@ for (const [label, p] of Object.entries(cases)) {
       check(`${label}, ${answer}: the banner names what is left and how to delete it`, banner.includes(`still on this computer: ${left.join(" ")}`) && banner.includes(`docker volume rm ${left.join(" ")}`), banner);
       check(`${label}, ${answer}: the banner never says all the data went`, !/saved data removed|was deleted/i.test(banner), banner);
     } else {
-      check(`${label}, ${answer}: the banner says the data went`, deleteData ? banner === `${p.slug} removed, and the saved data the question listed was deleted.` : !/docker volume/i.test(banner), banner);
+      check(`${label}, ${answer}: the banner says the data went`, deleteData ? banner === `${p.slug} removed, and the saved data the question listed was deleted.\n${t("removal.loginStays")}` : !/docker volume/i.test(banner), banner);
     }
     for (const name of ["traffmonetizer-data", "traffmonetizer-data-2", "urnetwork-data", "urnetwork-data-p3", "tm-old-data"]) {
       if (!left.includes(name)) check(`${label}, ${answer}: the banner does not name ${name}, which is gone`, !banner.split(/[\s:]+/).includes(name), banner);
@@ -155,7 +155,6 @@ if (copyPlan) {
 
 // A proxied copy of a service with its own row is removed in Fleet with Fleet's own
 // question. Its volumes stay whatever is answered, and the question says so.
-const {t} = await import("../.harness-build/render/i18n.js");
 check("removing a proxied copy in Fleet says its saved data stays", /saved data stays on this computer/i.test(t("main.proxy.removeCopyConfirm")), t("main.proxy.removeCopyConfirm"));
 
 // Host folders only: nothing to delete, and nothing to run.
@@ -169,21 +168,29 @@ const emptyBanner = removedText("earnfm", plan({slug: "earnfm"}), false, [], "do
 check("the banner of a service with no volume says none is left", /no data volumes on this computer/i.test(emptyBanner), emptyBanner);
 check("the banner of a service with no volume gives no command", !/docker volume/i.test(emptyBanner), emptyBanner);
 check("the banner of a service with no volume never says nothing else was stored", !/nothing else/i.test(emptyBanner), emptyBanner);
-check("the banner of a service with no saved login says nothing about a login", !emptyBanner.includes(t("removal.loginStays")), emptyBanner);
 
-// A saved login stays whatever is answered (services.Manager.remove), so every text
-// of a service with one says so, in every language, and none says nothing else stays.
-const withLogin = plan({slug: "honeygain", savedLogin: true});
+// Any saved login or settings stay whatever is answered (services.Manager.remove), so
+// every removal text says so, in every language, and none says nothing else stays.
+// The sentence says "any": it is true whether or not something was saved, so no
+// guess about what is saved can make it false.
 const loginTexts = () => ({
-  "the remove question with no volume": removeConfirmText("Honeygain", withLogin, "docker"),
-  "the remove question with a volume": removeConfirmText("Mysterium", plan({volumes: [keystore], savedLogin: true}), "docker"),
-  "the remove question of a routed service": removeConfirmText("URnetwork", {...routed, savedLogin: true}, "docker"),
-  "the banner with no volume": removedText("honeygain", withLogin, false, [], "docker"),
-  "the banner after deleting the data": removedText("mysterium", plan({volumes: [keystore], savedLogin: true}), true, [], "docker"),
-  "the banner of kept data": removedText("mysterium", plan({volumes: [keystore], savedLogin: true}), false, ["mysterium-data"], "docker"),
-  "the banner when the check failed": removedText("mysterium", plan({volumes: [keystore], savedLogin: true}), false, null, "docker"),
-  "the banner of a routed service": removedText("urnetwork", {...routed, savedLogin: true}, false, null, "docker"),
+  "the remove question with no volume": removeConfirmText("Honeygain", plan({slug: "honeygain"}), "docker"),
+  "the remove question with a volume": removeConfirmText("Mysterium", plan({volumes: [keystore]}), "docker"),
+  "the remove question of a routed service": removeConfirmText("URnetwork", routed, "docker"),
+  "the banner with no volume": removedText("honeygain", plan({slug: "honeygain"}), false, [], "docker"),
+  "the banner after deleting the data": removedText("mysterium", plan({volumes: [keystore]}), true, [], "docker"),
+  "the banner of kept data": removedText("mysterium", plan({volumes: [keystore]}), false, ["mysterium-data"], "docker"),
+  "the banner when the check failed": removedText("mysterium", plan({volumes: [keystore]}), false, null, "docker"),
+  "the banner of a routed service": removedText("urnetwork", routed, false, null, "docker"),
+  "the banner when no plan was read": removedText("urnetwork", null, false, null, "docker"),
 });
+// A banner that ends in a command keeps the command alone on its line: the login
+// sentence is never glued to it, where a copy would paste it into the shell.
+for (const [label, text] of Object.entries(loginTexts())) {
+  for (const line of text.split("\n")) {
+    if (/volume (rm|ls)/.test(line)) check(`${label}: the command line carries no other sentence`, !line.includes(t("removal.loginStays")) && /volume (rm|ls)( [^ ]+)*$/.test(line.trim()), line);
+  }
+}
 const englishStays = t("removal.loginStays");
 const loginLocales = new URL("../src/locales/", import.meta.url);
 for (const file of readdirSync(loginLocales).filter((name) => name.endsWith(".json"))) {
@@ -196,7 +203,7 @@ for (const file of readdirSync(loginLocales).filter((name) => name.endsWith(".js
   }
 }
 setLocale("en");
-check("the saved-login sentence names the login and CashPilotClub", /saved login/i.test(t("removal.loginStays")) && t("removal.loginStays").includes("CashPilotClub"), t("removal.loginStays"));
+check("the saved-login sentence names any login and CashPilotClub", /any login/i.test(t("removal.loginStays")) && t("removal.loginStays").includes("CashPilotClub"), t("removal.loginStays"));
 for (const [label, text] of Object.entries(loginTexts())) {
   check(`${label} of a service with a saved login never says nothing else is stored`, !/nothing else/i.test(text), text);
 }
@@ -367,7 +374,7 @@ check("a volume the delete may take is promised in the first question", /asked n
 // --- The banner says only what the check after the removal found ---------------------
 
 const goneBanner = removedText("traffmonetizer", unsurePlan, true, [], "docker");
-check("when the check finds nothing left, the banner says the data went", goneBanner === "traffmonetizer removed, and the saved data the question listed was deleted.", goneBanner);
+check("when the check finds nothing left, the banner says the data went", goneBanner === `traffmonetizer removed, and the saved data the question listed was deleted.\n${t("removal.loginStays")}`, goneBanner);
 const stayedBanner = removedText("traffmonetizer", unsurePlan, true, [unsure], "docker");
 check("when the check finds a volume, the banner names it as still here", stayedBanner.includes(`still on this computer: ${unsure}`), stayedBanner);
 // A volume the plan expected the delete to take, found still here.

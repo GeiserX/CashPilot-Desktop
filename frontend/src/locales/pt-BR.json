@@ -505,7 +505,7 @@
   "removal.remove.askedNext": "Em seguida, você será perguntado se quer excluí-los também.",
   "removal.remove.routed": "Isto para e exclui a cópia dele que roda por um proxy. Removê-lo nunca exclui os volumes dele, então os dados que ele salvou continuam neste computador. Para listar os volumes deste computador: {cli} volume ls",
   "removal.remove.folders": "Estas pastas nunca são tocadas:",
-  "removal.loginStays": "O login salvo dele continua no CashPilotClub.",
+  "removal.loginStays": "Qualquer login ou configuração que você salvou para ele continua no CashPilotClub.",
   "removal.data.title": "Excluir também os dados salvos de {service}?",
   "removal.data.critical": "Parte deles não pode ser recuperada. Não há backup nem forma de recriá-la.",
   "removal.data.fromScratch": "O serviço começaria do zero na próxima vez que você o implantar.",

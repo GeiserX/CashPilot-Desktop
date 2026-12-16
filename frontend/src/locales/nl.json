@@ -505,7 +505,7 @@
   "removal.remove.askedNext": "Daarna wordt je gevraagd of je die ook wilt verwijderen.",
   "removal.remove.routed": "Dit stopt en verwijdert de kopie die via een proxy loopt. Bij het verwijderen worden de volumes nooit verwijderd, dus de gegevens die hij heeft opgeslagen blijven op deze computer. Om de volumes op deze computer te tonen: {cli} volume ls",
   "removal.remove.folders": "Deze mappen worden nooit aangeraakt:",
-  "removal.loginStays": "De opgeslagen login blijft in CashPilotClub.",
+  "removal.loginStays": "Een opgeslagen login of instellingen ervoor blijven in CashPilotClub.",
   "removal.data.title": "Ook de opgeslagen gegevens van {service} verwijderen?",
   "removal.data.critical": "Een deel ervan kan niet worden hersteld. Er is geen back-up en geen manier om het opnieuw te maken.",
   "removal.data.fromScratch": "De dienst zou bij de volgende uitrol vanaf nul beginnen.",
