@@ -24,7 +24,9 @@ assert.ok(process.env.CHROME_BIN, "Set CHROME_BIN to your Chromium executable.")
 
 function joinedScenario(scenario) {
   const server = "http://192.168.1.10:8080";
-  const pairing = { serverUrl: server, lastHeartbeat: "", lastError: "", errorCode: "" };
+  // The server's reading of the link: its last heartbeat came in just now.
+  const beat = new Date().toISOString();
+  const pairing = { serverUrl: server, lastHeartbeat: beat, lastAttempt: beat, lastError: "", errorCode: "" };
   const honeygain = { slug: "honeygain", name: "Honeygain", category: "bandwidth", status: "active", website: "https://example.test",
     docker: { image: "honeygain/honeygain:1", env: [] } };
   const supportxmr = { slug: "supportxmr", name: "SupportXMR", category: "mining", status: "active", website: "https://example.test",
@@ -47,12 +49,21 @@ function joinedScenario(scenario) {
       balanceReaders: joined ? [] : ["honeygain", "supportxmr"],
     };
   const calls = { saves: 0, collects: 0 };
-  window.runtime = { EventsOnMultiple() { return () => {}; } };
+  // The backend's events, so a check can fire one (a background collection's).
+  const events = {};
+  window.runtime = { EventsOnMultiple(name, callback) { events[name] = callback; return () => {}; } };
+  let releaseOld = null;
   window.go = { main: { App: new Proxy({
     GetAppState() {
       // The full read after the join is slow (held) or fails (refused): the joined
       // Desktop must not offer Collect in the meantime, nor after the failure.
-      if (joined && scenario === "join-held-read") return new Promise(() => {});
+      if (joined && (scenario === "join-held-read" || scenario === "join-older-read")) return new Promise(() => {});
+      // A read that went out before the join answers with the state of that
+      // moment, after the join went through.
+      if (scenario === "join-older-read" && !joined && !releaseOld && window.holdOld) {
+        const old = structuredClone(appState());
+        return new Promise((resolve) => { releaseOld = () => resolve(old); });
+      }
       if (joined && scenario === "join-refused-read") return Promise.reject("the read failed");
       return structuredClone(appState());
     },
@@ -108,14 +119,24 @@ function joinedScenario(scenario) {
     await until(() => q("#join-form"), "the join form");
     q('#join-form [name="url"]').value = server;
     q('#join-form [name="key"]').value = "cp_test_key";
+    if (scenario === "join-older-read") {
+      window.holdOld = true;
+      events["earnings:changed"]?.();
+      await until(() => releaseOld, "the read that went out before the join");
+    }
     q("#join-form").requestSubmit();
     await until(() => q("#join-continue"), "the join outcome");
+    await settle();
+    if (releaseOld) releaseOld();
     await settle();
     q('[data-view="dashboard"]').click();
     await until(() => q(".services-table"), "the Dashboard's services");
     await settle();
     // Rows and Needs attention's Retry are both data-row-action="collect".
-    return [joined, !!q(".services-table"), !q('[data-row-action="collect"]'), (q("#app")?.textContent || "").includes("Honeygain login failed")];
+    const page = q("#app")?.textContent || "";
+    // The joined card says the link works: the join's heartbeat was accepted.
+    return [joined, !!q(".services-table"), !q('[data-row-action="collect"]'), page.includes("Honeygain login failed"),
+      !!q(".joined-banner") && !page.includes("No heartbeat has reached it")];
   }
 
   document.addEventListener("DOMContentLoaded", async () => {
@@ -132,9 +153,10 @@ const [, asset] = index.match(/src="\/(assets\/[^"]+\.js)"/);
 const bundle = readFileSync(join(dist, asset), "utf8");
 const expected = {
   "pool-save": [true, true, 1, 0, true],
-  "join-then-dashboard": [true, true, true, true],
-  "join-held-read": [true, true, true, true],
-  "join-refused-read": [true, true, true, true],
+  "join-then-dashboard": [true, true, true, true, true],
+  "join-held-read": [true, true, true, true, true],
+  "join-refused-read": [true, true, true, true, true],
+  "join-older-read": [true, true, true, true, true],
 };
 let failed = false;
 for (const [scenario, wanted] of Object.entries(expected)) {
