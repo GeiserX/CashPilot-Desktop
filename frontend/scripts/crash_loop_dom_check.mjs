@@ -29,7 +29,7 @@ const [dist = "dist"] = process.argv.slice(2);
 assert.ok(process.env.CHROME_BIN, "Set CHROME_BIN to your Chromium executable.");
 
 function crashLoopScenario(scenario) {
-  const initialStatus = { "recovered degraded": "restarting", "recovered down": "exited" }[scenario] || "running";
+  const initialStatus = { "recovered degraded": "restarting", "recovered down": "exited", "manual refresh": "restarting" }[scenario] || "running";
   const state = {
     config: { mode: "lead", firstRunComplete: true, displayCurrency: "USD" },
     runtime: { kind: "existing-docker", available: true, reason: "running", message: "Docker's engine answered.", nativeAvailable: false },
@@ -63,6 +63,9 @@ function crashLoopScenario(scenario) {
       return new Promise((resolve) => { finishRead = () => resolve(snapshot); });
     },
     GetLogs: () => "line one of its log\n",
+    // The deployments as the store held them when Refresh asked: older than the
+    // live status the full read after it returns.
+    RefreshDeployments: () => structuredClone(state.deployments).map((dep) => ({ ...dep, status: "restarting" })),
   }, { get: (app, name) => async (...args) => app[name]?.(...args) ?? null }) } };
 
   const q = (selector) => document.querySelector(selector);
@@ -87,6 +90,14 @@ function crashLoopScenario(scenario) {
       state.producerStates = { honeygain: { slug: "honeygain", state: "failing", looping: true, reasons: ["It keeps restarting, so it never runs long enough to earn."] } };
       await wait(31_000);
       return [before, pill(), green()];
+    }
+    if (scenario === "manual refresh") {
+      // The service recovered; the owner presses Refresh.
+      const before = statusCell();
+      state.deployments[0].status = "running";
+      q("#refresh").click();
+      await wait(1_500);
+      return [before, statusCell()];
     }
     if (scenario.startsWith("recovered")) {
       const before = [statusCell(), attention()];
@@ -154,6 +165,7 @@ const expected = {
   hidden: [[0, "100 · 100% up"], true, "Restarting repeatedly"],
   "keeps input": [[true, true, true], "Restarting repeatedly"],
   "hidden pending": 0,
+  "manual refresh": ["restarting", "running"],
 };
 let failed = false;
 for (const [scenario, wanted] of Object.entries(expected)) {
