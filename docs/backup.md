@@ -44,9 +44,22 @@ app's backups.
 ## Restore from the app
 
 **Settings > Restore from a backup** puts a node identity or wallet back on this
-machine from a `.cpbackup` file. It covers Mysterium, ProxyBase and Anyone, whose
-identity sits on a named Docker volume. Choose the file, read what the restore
-would create, type the passphrase and confirm. The rules:
+machine from a `.cpbackup` file. It covers Mysterium, ProxyBase Markets and Anyone, whose
+identity sits on a named Docker volume. On a Mac, on Windows x64 and on Linux
+x86_64, Desktop runs Mysterium as a native program instead, so its identity is
+not on a Docker volume and the app refuses to restore it there. Mysterium's Docker container runs only behind the LAN fence
+([LAN isolation](configuration.md#lan-isolation)). With isolation off, on Podman or
+with Windows containers, its deploy is refused, and so is the restore: it stops at
+the step that creates the container, before it writes any data. The error says
+Mysterium runs only behind the LAN fence. The restore then tries to remove the
+volumes it made. If it cannot remove one, the error names it and the service stays
+held: delete the partial restore under **Settings > Restore from a backup**. Restore
+Mysterium only where its deploy is allowed.
+With isolation on, a node whose data was restored waits until the fence holds (see
+**Checked before it starts** below).
+
+Choose the file, read what the restore would create, type the passphrase and
+confirm. The rules:
 
 - **It only creates.** This machine must not have the service in any state (no
   container, no copy, nothing set aside), and its identity volume must not exist.
@@ -87,21 +100,46 @@ would create, type the passphrase and confirm. The rules:
 - **Nothing kept.** The app reads the file where it is and keeps only its path and
   SHA-256 for 15 minutes; the restore reads it again and refuses a file that
   changed. The passphrase is used once and never stored or logged. The service's
-  saved settings are used, so fill them in on its deploy form first.
+  saved settings are used, so fill them in on its deploy form first and choose
+  **Save Credentials**, not **Deploy**. Save Credentials stores them without
+  creating the service; a deploy creates its container, and the restore then
+  refuses.
 
 Storj and Sia keep their state in host folders, and Storj's is over the export
 cap: restore those with the command line steps.
 
+**On Windows.** Backup and restore cover Docker volumes only. With Docker
+Desktop running Linux containers, the same steps apply to Docker earners such as
+ProxyBase Markets and Anyone, but we have not tested this on Windows. Desktop runs
+Mysterium natively on Windows x64, even when Docker is installed. The app cannot
+restore its identity, and the Docker volume example below does not restore a
+native node. The LAN fence applies only to Docker deployments of Mysterium
+([LAN isolation](configuration.md#lan-isolation)). The command line steps below
+run on Windows too; steps 1 and 2 have a PowerShell version.
+
 ## Restore a backup from the command line
 
 **1. Open the file** on a machine you trust (needs Go and git). Run `cpbackup` from
-a checkout of the release that made the backup:
+a checkout of the release that made the backup. The file does not record which
+release that was. If you do not know it, use the newest release: every release
+since v0.31.0 writes the same format (version 1), and `cpbackup` reads it.
+
+For example, with release v2.3.0 and a Mysterium backup in your Downloads folder:
 
 ```bash
-git clone --branch <version> https://github.com/GeiserX/CashPilot-Desktop
+git clone --branch v2.3.0 https://github.com/GeiserX/CashPilot-Desktop
 cd CashPilot-Desktop
-go run ./cmd/cpbackup decrypt <file>.cpbackup --out restored
+go run ./cmd/cpbackup decrypt ~/Downloads/cashpilot-mysterium-my-mac-20261215.cpbackup --out restored
 ```
+
+In Windows PowerShell, use `$HOME` for your home folder:
+
+```powershell
+go run ./cmd/cpbackup decrypt "$HOME\Downloads\cashpilot-mysterium-my-mac-20261215.cpbackup" --out restored
+```
+
+Use your release's tag and your file's path. The app names each export
+`cashpilot-<service>-<machine>-<date>.cpbackup`.
 
 It asks for the passphrase or private key at the prompt, never on the command
 line. It checks the file, refuses an altered one, and writes one tar per folder
@@ -120,7 +158,9 @@ mysterium from my-mac, checksum verified.
   restored/mysterium-node.tar  ->  restores /var/lib/mysterium-node
 ```
 
-The web app's `python -m app.state_backup decrypt` does the same.
+The web app's `python -m app.state_backup decrypt` does the same, with Docker or
+with Python alone. Its steps are on the web app's
+[Restore a backup from the command line](https://geiserx.github.io/CashPilot/backup/#restore-a-backup-from-the-command-line).
 
 **2. Put it back into an empty volume, before the service starts.** A service that
 started without its state has already made a new identity. For the example above:
@@ -131,12 +171,21 @@ docker run --rm -i --network none -v mysterium-data:/var/lib/mysterium-node \
   alpine:3.22 tar -x -C /var/lib < restored/mysterium-node.tar
 ```
 
+PowerShell has no `<` redirect. On Windows, mount the `restored` folder instead,
+from the folder that holds it:
+
+```powershell
+docker volume create mysterium-data
+docker run --rm --network none -v mysterium-data:/var/lib/mysterium-node -v "${PWD}\restored:/restored:ro" alpine:3.22 tar -x -C /var/lib -f /restored/mysterium-node.tar
+```
+
 The volume name and path are the ones in the service's catalog entry
 (`docker.volumes`). If the service already runs with a new identity, remove it in
 CashPilotClub first, keeping its volumes, and move that volume's contents aside.
 
-**3. Deploy the service** from CashPilotClub. It finds the restored volume and starts
-with the old identity.
+**3. Deploy the service** from CashPilotClub. A service that runs in Docker finds
+the restored volume and starts with the old identity. A native Mysterium node does
+not read the volume (see [Restore from the app](#restore-from-the-app)).
 
 To make a key pair for public-key mode, run `go run ./cmd/cpbackup keygen` in that checkout. Keep the private key
 offline and give CashPilotClub only the public one.
