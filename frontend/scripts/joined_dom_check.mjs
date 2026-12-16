@@ -267,7 +267,8 @@ function joinedScenario(scenario) {
     events["earnings:changed"]?.();
     await settle();
     await settle();
-    return [before, !q('[data-session-install="teneo"]')?.textContent.includes("track")];
+    // The line stays, and says only to install the app (wizard.manualTipNoReader).
+    return [before, q('[data-session-install="teneo"]')?.textContent.trim() === "Install this provider's native app."];
   }
 
   // SupportXMR's card from Needs attention's Fix credentials (no Catalog: headless
