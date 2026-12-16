@@ -2224,7 +2224,7 @@
   "main.service.removedUnchecked": "{slug} を削除しました。CashPilotClub は、どのボリュームがまだこのコンピューターにあるかを確認できませんでした。確認するには: {cli} volume ls",
   "main.service.cliMaybePodman": "このコンピューターで Podman を使っている場合は、docker の代わりに podman と入力してください。",
   "main.service.removedRouted": "{slug} を削除しました。プロキシ経由で動いていたため、削除してもボリュームは削除されず、保存されたデータはまだこのコンピューターにあります。削除するには、{cli} volume ls で一覧を表示してから、その名前を指定して {cli} volume rm を実行してください。",
-  "main.service.removedDataUnknown": "{slug} を削除しました。CashPilotClub は使用していたボリュームを読み取れなかったため、どれも削除していません。残っているものを確認するには、{cli} volume ls でボリュームの一覧を表示してから、その名前を指定して {cli} volume rm を実行してください。",
+  "main.service.removedDataUnknown": "{slug} を削除しました。CashPilotClub は使用していたボリュームを読み取れなかったため、どれも削除していません。このコンピューターのボリュームの一覧を表示するには: {cli} volume ls",
   "main.service.removedFoldersKept": "{slug} を削除しました。このコンピューターで使用していたフォルダーには触れていません。",
   "main.service.removedNothingKept": "{slug} を削除しました。それ以外に保存されていたものはありません。",
   "main.service.actionComplete": "{action, select, start {{slug} を開始しました。} stop {{slug} を停止しました。} other {{slug} の {action} が完了しました。}}",

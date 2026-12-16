@@ -2224,7 +2224,7 @@
   "main.service.removedUnchecked": "{slug} removido. O CashPilotClub não conseguiu verificar quais dos volumes dele continuam neste computador. Para vê-los: {cli} volume ls",
   "main.service.cliMaybePodman": "Se este computador usa Podman, digite podman em vez de docker.",
   "main.service.removedRouted": "{slug} removido. Ele rodava por um proxy, e removê-lo nunca exclui os volumes dele, então os dados que ele salvou continuam neste computador. Para excluí-los, liste-os com {cli} volume ls e depois rode {cli} volume rm com os nomes deles.",
-  "main.service.removedDataUnknown": "{slug} removido. O CashPilotClub não conseguiu ler quais volumes ele usava, então não excluiu nenhum deles. Para ver o que restou, liste os volumes com {cli} volume ls e depois rode {cli} volume rm com os nomes deles.",
+  "main.service.removedDataUnknown": "{slug} removido. O CashPilotClub não conseguiu ler quais volumes ele usava, então não excluiu nenhum deles. Para listar os volumes deste computador: {cli} volume ls",
   "main.service.removedFoldersKept": "{slug} removido. As pastas que ele usava neste computador não foram tocadas.",
   "main.service.removedNothingKept": "{slug} removido. Nada mais estava guardado para ele.",
   "main.service.actionComplete": "{action, select, start {{slug} iniciado.} stop {{slug} parado.} other {{slug}: {action} concluído.}}",

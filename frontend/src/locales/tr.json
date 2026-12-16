@@ -2224,7 +2224,7 @@
   "main.service.removedUnchecked": "{slug} kaldırıldı. CashPilotClub hangi birimlerinin hâlâ bu bilgisayarda olduğunu denetleyemedi. Görmek için: {cli} volume ls",
   "main.service.cliMaybePodman": "Bu bilgisayar Podman kullanıyorsa docker yerine podman yazın.",
   "main.service.removedRouted": "{slug} kaldırıldı. Bir proxy üzerinden çalışıyordu ve kaldırmak birimlerini asla silmez, bu yüzden kaydettiği veriler hâlâ bu bilgisayarda. Silmek için onları {cli} volume ls ile listeleyin, ardından adlarıyla {cli} volume rm çalıştırın.",
-  "main.service.removedDataUnknown": "{slug} kaldırıldı. CashPilotClub hangi birimleri kullandığını okuyamadı, bu yüzden hiçbirini silmedi. Neyin kaldığını görmek için birimleri {cli} volume ls ile listeleyin, ardından adlarıyla {cli} volume rm çalıştırın.",
+  "main.service.removedDataUnknown": "{slug} kaldırıldı. CashPilotClub hangi birimleri kullandığını okuyamadı, bu yüzden hiçbirini silmedi. Bu bilgisayardaki birimleri listelemek için: {cli} volume ls",
   "main.service.removedFoldersKept": "{slug} kaldırıldı. Bu bilgisayarda kullandığı klasörlere dokunulmadı.",
   "main.service.removedNothingKept": "{slug} kaldırıldı. Onun için başka hiçbir şey saklanmıyordu.",
   "main.service.actionComplete": "{action, select, start {{slug} başlatma tamamlandı.} stop {{slug} durdurma tamamlandı.} other {{slug} {action} tamamlandı.}}",

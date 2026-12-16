@@ -2224,7 +2224,7 @@
   "main.service.removedUnchecked": "{slug} видалено. CashPilotClub не вдалося перевірити, які з його томів досі на цьому комп'ютері. Щоб побачити їх: {cli} volume ls",
   "main.service.cliMaybePodman": "Якщо на цьому комп'ютері працює Podman, введіть podman замість docker.",
   "main.service.removedRouted": "{slug} видалено. Він працював через проксі, а під час видалення його томи ніколи не видаляються, тож збережені ним дані досі на цьому комп'ютері. Щоб видалити їх, виведіть їх список командою {cli} volume ls, а потім виконайте {cli} volume rm з їхніми назвами.",
-  "main.service.removedDataUnknown": "{slug} видалено. CashPilotClub не вдалося прочитати, які томи він використовував, тож жоден із них не видалено. Щоб побачити, що залишилося, виведіть список томів командою {cli} volume ls, а потім виконайте {cli} volume rm з їхніми назвами.",
+  "main.service.removedDataUnknown": "{slug} видалено. CashPilotClub не вдалося прочитати, які томи він використовував, тож жоден із них не видалено. Щоб вивести список томів на цьому комп'ютері: {cli} volume ls",
   "main.service.removedFoldersKept": "{slug} видалено. Папки, які він використовував на цьому комп'ютері, не зачеплено.",
   "main.service.removedNothingKept": "{slug} видалено. Більше для нього нічого не зберігалося.",
   "main.service.actionComplete": "{action, select, start {{slug}: запуск завершено.} stop {{slug}: зупинку завершено.} other {{slug}: {action} завершено.}}",

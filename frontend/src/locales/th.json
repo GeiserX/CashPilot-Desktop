@@ -2224,7 +2224,7 @@
   "main.service.removedUnchecked": "นำ {slug} ออกแล้ว CashPilotClub ตรวจสอบไม่ได้ว่าวอลุ่มใดของบริการนี้ยังอยู่บนคอมพิวเตอร์เครื่องนี้ หากต้องการดู: {cli} volume ls",
   "main.service.cliMaybePodman": "หากคอมพิวเตอร์เครื่องนี้ใช้ Podman ให้พิมพ์ podman แทน docker",
   "main.service.removedRouted": "นำ {slug} ออกแล้ว บริการนี้ทำงานผ่านพร็อกซี และการนำออกจะไม่ลบวอลุ่มของมันเลย ข้อมูลที่บันทึกไว้จึงยังอยู่บนคอมพิวเตอร์เครื่องนี้ หากต้องการลบ ให้แสดงรายการด้วย {cli} volume ls แล้วเรียก {cli} volume rm ตามด้วยชื่อของวอลุ่มเหล่านั้น",
-  "main.service.removedDataUnknown": "นำ {slug} ออกแล้ว CashPilotClub อ่านไม่ได้ว่าบริการนี้ใช้วอลุ่มใด จึงไม่ได้ลบวอลุ่มใดเลย หากต้องการดูสิ่งที่เหลืออยู่ ให้แสดงรายการวอลุ่มด้วย {cli} volume ls แล้วเรียก {cli} volume rm ตามด้วยชื่อของวอลุ่มเหล่านั้น",
+  "main.service.removedDataUnknown": "นำ {slug} ออกแล้ว CashPilotClub อ่านไม่ได้ว่าบริการนี้ใช้วอลุ่มใด จึงไม่ได้ลบวอลุ่มใดเลย หากต้องการดูรายการวอลุ่มบนคอมพิวเตอร์เครื่องนี้: {cli} volume ls",
   "main.service.removedFoldersKept": "นำ {slug} ออกแล้ว ไม่ได้แตะต้องโฟลเดอร์ที่บริการนี้ใช้บนคอมพิวเตอร์เครื่องนี้",
   "main.service.removedNothingKept": "นำ {slug} ออกแล้ว ไม่มีข้อมูลอื่นที่เก็บไว้สำหรับบริการนี้",
   "main.service.actionComplete": "{action, select, start {เริ่ม {slug} เสร็จสิ้น} stop {หยุด {slug} เสร็จสิ้น} other {{slug} {action} เสร็จสิ้น}}",

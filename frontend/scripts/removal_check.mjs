@@ -12,6 +12,8 @@
 //   node scripts/removal_check.mjs      # against ./.harness-build
 
 import { deletableVolumes, deleteDataConfirmText, planHasCritical, removalChoice, removeConfirmText, removedText, volumesToCheck } from "../.harness-build/render/removal.js";
+import { setLocale } from "../.harness-build/render/i18n.js";
+import { readdirSync, readFileSync } from "node:fs";
 
 let failures = 0;
 let checks = 0;
@@ -175,6 +177,22 @@ check("the banner without a plan gives no redeploy advice", !redeployAdvice.test
 // app did: it deleted none of them.
 check("the banner without a plan says the app deleted none of them", /deleted none of them/i.test(unknownBanner), unknownBanner);
 check("the banner without a plan never claims the data is still here", !/is still on this computer|stays on this computer/i.test(unknownBanner), unknownBanner);
+// The app does not know which volumes were this service's, so the banner never tells
+// the user to delete any: what volume ls lists can belong to anything else on the
+// computer. Every language, every runtime answer.
+const localeDir = new URL("../src/locales/", import.meta.url);
+const englishNoPlan = removedText("traffmonetizer", null, false, null, "docker");
+for (const file of readdirSync(localeDir).filter((name) => name.endsWith(".json"))) {
+  const code = file.replace(/\.json$/, "");
+  setLocale(code, JSON.parse(readFileSync(new URL(file, localeDir), "utf8")));
+  // A language that silently fell back to English would pass the check below untested.
+  if (code !== "en") check(`the banner without a plan is drawn in ${code}`, removedText("traffmonetizer", null, false, null, "docker") !== englishNoPlan);
+  for (const cli of ["docker", "podman", ""]) {
+    const text = removedText("traffmonetizer", null, false, null, cli);
+    check(`in ${code} with the runtime "${cli}", the banner without a plan lists the volumes and never says volume rm`, text.includes(" volume ls") && !text.includes("volume rm"), text);
+  }
+}
+setLocale("en");
 
 // A service with nothing stored gets the short version rather than a promise about
 // data it does not have.

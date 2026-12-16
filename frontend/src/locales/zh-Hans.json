@@ -2224,7 +2224,7 @@
   "main.service.removedUnchecked": "已移除 {slug}。CashPilotClub 无法检查它的哪些数据卷仍在这台电脑上。要查看它们：{cli} volume ls",
   "main.service.cliMaybePodman": "如果这台电脑运行的是 Podman，请输入 podman 而不是 docker。",
   "main.service.removedRouted": "已移除 {slug}。它通过代理运行，移除它绝不会删除它的数据卷，所以它保存的数据仍在这台电脑上。要删除这些数据，先用 {cli} volume ls 列出数据卷，再用它们的名称运行 {cli} volume rm。",
-  "main.service.removedDataUnknown": "已移除 {slug}。CashPilotClub 无法读取它使用了哪些数据卷，所以没有删除其中任何一个。要查看还剩下什么，先用 {cli} volume ls 列出数据卷，再用它们的名称运行 {cli} volume rm。",
+  "main.service.removedDataUnknown": "已移除 {slug}。CashPilotClub 无法读取它使用了哪些数据卷，所以没有删除其中任何一个。要列出这台电脑上的数据卷：{cli} volume ls",
   "main.service.removedFoldersKept": "已移除 {slug}。它在这台电脑上使用的文件夹没有被改动。",
   "main.service.removedNothingKept": "已移除 {slug}。没有为它保存其他内容。",
   "main.service.actionComplete": "{action, select, start {{slug} 已完成启动。} stop {{slug} 已完成停止。} other {{slug} {action} 已完成。}}",

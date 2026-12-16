@@ -2224,7 +2224,7 @@
   "main.service.removedUnchecked": "Usunięto {slug}. CashPilotClub nie mógł sprawdzić, które z jej wolumenów są nadal na tym komputerze. Aby je zobaczyć: {cli} volume ls",
   "main.service.cliMaybePodman": "Jeśli na tym komputerze działa Podman, wpisz podman zamiast docker.",
   "main.service.removedRouted": "Usunięto {slug}. Działała przez proxy, a usunięcie jej nigdy nie usuwa jej wolumenów, więc zapisane przez nią dane są nadal na tym komputerze. Aby je usunąć, wyświetl je poleceniem {cli} volume ls, a potem uruchom {cli} volume rm z ich nazwami.",
-  "main.service.removedDataUnknown": "Usunięto {slug}. CashPilotClub nie mógł odczytać, których wolumenów używała, więc nie usunął żadnego z nich. Aby zobaczyć, co zostało, wyświetl wolumeny poleceniem {cli} volume ls, a potem uruchom {cli} volume rm z ich nazwami.",
+  "main.service.removedDataUnknown": "Usunięto {slug}. CashPilotClub nie mógł odczytać, których wolumenów używała, więc nie usunął żadnego z nich. Aby wyświetlić wolumeny na tym komputerze: {cli} volume ls",
   "main.service.removedFoldersKept": "Usunięto {slug}. Foldery, których używała na tym komputerze, nie zostały ruszone.",
   "main.service.removedNothingKept": "Usunięto {slug}. Nic więcej nie było dla niej przechowywane.",
   "main.service.actionComplete": "{action, select, start {{slug}: uruchamianie zakończone.} stop {{slug}: zatrzymywanie zakończone.} other {{slug}: zakończono {action}.}}",

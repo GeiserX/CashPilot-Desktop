@@ -2224,7 +2224,7 @@
   "main.service.removedUnchecked": "{slug} dihapus. CashPilotClub tidak dapat memeriksa volume mana miliknya yang masih ada di komputer ini. Untuk melihatnya: {cli} volume ls",
   "main.service.cliMaybePodman": "Jika komputer ini menjalankan Podman, ketik podman, bukan docker.",
   "main.service.removedRouted": "{slug} dihapus. Layanan ini berjalan melalui proxy, dan menghapusnya tidak pernah menghapus volumenya, jadi data yang disimpannya masih ada di komputer ini. Untuk menghapusnya, tampilkan daftarnya dengan {cli} volume ls, lalu jalankan {cli} volume rm dengan namanya.",
-  "main.service.removedDataUnknown": "{slug} dihapus. CashPilotClub tidak dapat membaca volume mana yang digunakannya, jadi tidak ada satu pun yang dihapusnya. Untuk melihat apa yang tersisa, tampilkan daftar volume dengan {cli} volume ls, lalu jalankan {cli} volume rm dengan namanya.",
+  "main.service.removedDataUnknown": "{slug} dihapus. CashPilotClub tidak dapat membaca volume mana yang digunakannya, jadi tidak ada satu pun yang dihapusnya. Untuk menampilkan daftar volume di komputer ini: {cli} volume ls",
   "main.service.removedFoldersKept": "{slug} dihapus. Folder yang digunakannya di komputer ini tidak disentuh.",
   "main.service.removedNothingKept": "{slug} dihapus. Tidak ada hal lain yang disimpan untuknya.",
   "main.service.actionComplete": "{action, select, start {{slug} selesai dimulai.} stop {{slug} selesai dihentikan.} other {{slug} {action} selesai.}}",

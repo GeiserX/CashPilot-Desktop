@@ -2224,7 +2224,7 @@
   "main.service.removedUnchecked": "Đã gỡ {slug}. CashPilotClub không kiểm tra được những volume nào của nó vẫn còn trên máy tính này. Để xem: {cli} volume ls",
   "main.service.cliMaybePodman": "Nếu máy tính này chạy Podman, hãy gõ podman thay cho docker.",
   "main.service.removedRouted": "Đã gỡ {slug}. Nó chạy qua proxy, và việc gỡ nó không bao giờ xóa các volume của nó, nên mọi dữ liệu nó đã lưu vẫn còn trên máy tính này. Để xóa chúng, hãy liệt kê chúng bằng {cli} volume ls, rồi chạy {cli} volume rm với tên của chúng.",
-  "main.service.removedDataUnknown": "Đã gỡ {slug}. CashPilotClub không đọc được nó đã dùng những volume nào, nên không xóa volume nào cả. Để xem những gì còn lại, hãy liệt kê các volume bằng {cli} volume ls, rồi chạy {cli} volume rm với tên của chúng.",
+  "main.service.removedDataUnknown": "Đã gỡ {slug}. CashPilotClub không đọc được nó đã dùng những volume nào, nên không xóa volume nào cả. Để liệt kê các volume trên máy tính này: {cli} volume ls",
   "main.service.removedFoldersKept": "Đã gỡ {slug}. Các thư mục nó dùng trên máy tính này không bị động đến.",
   "main.service.removedNothingKept": "Đã gỡ {slug}. Không có gì khác được lưu cho nó.",
   "main.service.actionComplete": "{action, select, start {Đã khởi động xong {slug}.} stop {Đã dừng xong {slug}.} other {Đã hoàn tất {action} {slug}.}}",

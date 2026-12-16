@@ -2224,7 +2224,7 @@
   "main.service.removedUnchecked": "أُزيل {slug}. تعذّر على CashPilotClub التحقق من وحدات التخزين التي لا تزال على هذا الكمبيوتر. لعرضها: {cli} volume ls",
   "main.service.cliMaybePodman": "إذا كان هذا الكمبيوتر يشغّل Podman، فاكتب podman بدلًا من docker.",
   "main.service.removedRouted": "أُزيل {slug}. كان يعمل عبر وكيل، وإزالته لا تحذف وحدات التخزين الخاصة به أبدًا، لذا لا تزال أي بيانات حفظها على هذا الكمبيوتر. لحذفها، اعرضها باستخدام {cli} volume ls، ثم شغّل {cli} volume rm مع أسمائها.",
-  "main.service.removedDataUnknown": "أُزيل {slug}. تعذّر على CashPilotClub قراءة وحدات التخزين التي كان يستخدمها، لذا لم يحذف أيًّا منها. لمعرفة ما تبقّى، اعرض وحدات التخزين باستخدام {cli} volume ls، ثم شغّل {cli} volume rm مع أسمائها.",
+  "main.service.removedDataUnknown": "أُزيل {slug}. تعذّر على CashPilotClub قراءة وحدات التخزين التي كان يستخدمها، لذا لم يحذف أيًّا منها. لعرض وحدات التخزين على هذا الكمبيوتر: {cli} volume ls",
   "main.service.removedFoldersKept": "أُزيل {slug}. لم تُمسّ المجلدات التي كان يستخدمها على هذا الكمبيوتر.",
   "main.service.removedNothingKept": "أُزيل {slug}. لم يكن هناك شيء آخر مخزّن له.",
   "main.service.actionComplete": "{action, select, start {اكتمل تشغيل {slug}.} stop {اكتمل إيقاف {slug}.} other {اكتمل {action} لـ {slug}.}}",

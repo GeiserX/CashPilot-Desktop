@@ -2224,7 +2224,7 @@
   "main.service.removedUnchecked": "{slug} verwijderd. CashPilotClub kon niet controleren welke van zijn volumes nog op deze computer staan. Om ze te zien: {cli} volume ls",
   "main.service.cliMaybePodman": "Draait deze computer Podman, typ dan podman in plaats van docker.",
   "main.service.removedRouted": "{slug} verwijderd. Het liep via een proxy, en bij het verwijderen worden de volumes nooit verwijderd, dus de opgeslagen gegevens staan nog op deze computer. Om ze te verwijderen, toon je ze met {cli} volume ls en voer je daarna {cli} volume rm uit met hun namen.",
-  "main.service.removedDataUnknown": "{slug} verwijderd. CashPilotClub kon niet lezen welke volumes het gebruikte, dus het heeft er geen enkele verwijderd. Om te zien wat er nog staat, toon je de volumes met {cli} volume ls en voer je daarna {cli} volume rm uit met hun namen.",
+  "main.service.removedDataUnknown": "{slug} verwijderd. CashPilotClub kon niet lezen welke volumes het gebruikte, dus het heeft er geen enkele verwijderd. Om de volumes op deze computer te tonen: {cli} volume ls",
   "main.service.removedFoldersKept": "{slug} verwijderd. De mappen die het op deze computer gebruikte, zijn niet aangeraakt.",
   "main.service.removedNothingKept": "{slug} verwijderd. Er was verder niets voor opgeslagen.",
   "main.service.actionComplete": "{action, select, start {Starten van {slug} voltooid.} stop {Stoppen van {slug} voltooid.} other {{slug}: {action} voltooid.}}",
