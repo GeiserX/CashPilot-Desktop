@@ -513,7 +513,7 @@
   "removal.remove.askedNext": "Susunod na itatanong sa iyo kung buburahin din ito.",
   "removal.remove.routed": "Ihihinto at buburahin nito ang kopya nito na tumatakbo sa isang proxy. Hindi kailanman binubura ng pag-alis dito ang mga volume nito, kaya mananatili sa computer na ito ang anumang data na na-save nito. Para ilista ang mga volume sa computer na ito: {cli} volume ls",
   "removal.remove.folders": "Hindi kailanman gagalawin ang mga folder na ito:",
-  "removal.loginStays": "Nananatili sa CashPilotClub ang naka-save nitong login.",
+  "removal.loginStays": "Nananatili sa CashPilotClub ang anumang login o setting na na-save mo para dito.",
   "removal.data.title": "Burahin din ang naka-save na data ng {service}?",
   "removal.data.critical": "Ang ilan dito ay hindi na mababawi. Walang backup at walang paraan para likhain ito muli.",
   "removal.data.fromScratch": "Magsisimula sa umpisa ang serbisyo sa susunod na i-deploy mo ito.",

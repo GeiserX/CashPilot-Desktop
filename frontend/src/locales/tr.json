@@ -513,7 +513,7 @@
   "removal.remove.askedNext": "Ardından bunları da silmek isteyip istemediğiniz sorulur.",
   "removal.remove.routed": "Bu, proxy üzerinden çalışan kopyasını durdurup siler. Kaldırmak birimlerini asla silmez, bu yüzden kaydettiği veriler bu bilgisayarda kalır. Bu bilgisayardaki birimleri listelemek için: {cli} volume ls",
   "removal.remove.folders": "Bu klasörlere hiçbir zaman dokunulmaz:",
-  "removal.loginStays": "Kayıtlı giriş bilgileri CashPilotClub'da kalır.",
+  "removal.loginStays": "Bunun için kaydettiğiniz giriş bilgileri veya ayarlar CashPilotClub'da kalır.",
   "removal.data.title": "{service} hizmetinin kayıtlı verileri de silinsin mi?",
   "removal.data.critical": "Bunların bir kısmı kurtarılamaz. Yedeği yok ve yeniden oluşturmanın yolu yok.",
   "removal.data.fromScratch": "Hizmet bir sonraki dağıtımda sıfırdan başlar.",

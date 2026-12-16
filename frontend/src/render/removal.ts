@@ -81,8 +81,9 @@ export function planHasCritical(plan: RemovalPlan): boolean {
  */
 export function removeConfirmText(serviceName: string, plan: RemovalPlan, cli: string): string {
   const lines = [t("removal.remove.title", { service: serviceName }), ""];
-  // The removal keeps a saved login whatever is answered (services.Manager.remove).
-  const login = plan.savedLogin ? ["", t("removal.loginStays")] : [];
+  // The removal keeps any saved login or settings whatever is answered
+  // (services.Manager.remove). The sentence says "any", so it is true with none saved.
+  const login = ["", t("removal.loginStays")];
   if (plan.routed) {
     // No container of its own, and its volumes stay whatever is answered: nothing to
     // ask about, and a redeploy is no way to delete them.
@@ -160,10 +161,10 @@ export function deleteDataConfirmText(serviceName: string, plan: RemovalPlan): s
  * docker or podman, or "" when nothing could tell (withCommands).
  */
 export function removedText(slug: string, plan: RemovalPlan | null, deleteData: boolean, present: string[] | null, cli: string): string {
-  if (!plan) return withCommands("main.service.removedDataUnknown", {slug}, cli);
-  const text = removedVolumesText(slug, plan, deleteData, present, cli);
-  // The removal keeps a saved login whatever was answered (services.Manager.remove).
-  return plan.savedLogin ? `${text} ${t("removal.loginStays")}` : text;
+  const text = plan ? removedVolumesText(slug, plan, deleteData, present, cli) : withCommands("main.service.removedDataUnknown", {slug}, cli);
+  // The removal keeps any saved login or settings whatever was answered
+  // (services.Manager.remove). On its own line: the volume text can end in a command.
+  return `${text}\n${t("removal.loginStays")}`;
 }
 
 /** removedText's sentence about the volumes, for a plan that was read. */

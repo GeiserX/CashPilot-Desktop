@@ -123,11 +123,6 @@ type RemovalPlan struct {
 	// container of its own, and removing it keeps its volumes whatever is answered
 	// (docs/proxies.md), so the owner is never asked to delete them.
 	Routed bool `json:"routed"`
-	// SavedLogin is a service with a login saved in CashPilotClub. A removal keeps
-	// the saved login (services.Manager.remove), so the texts say it stays instead of
-	// promising that nothing else is stored. The App fills it (PlanServiceRemoval);
-	// it is no part of the Fingerprint.
-	SavedLogin bool `json:"savedLogin"`
 }
 
 // removalRole is what one container a removal takes is to the service.
