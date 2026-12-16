@@ -220,6 +220,12 @@ for (const status of [{ kind: "busy", text: "Deploying through Gate..." }, { kin
     const line = card.match(/Last test[^<]*/)?.[0] ?? "";
     check(`a failed test's quoted text keeps ${label} as written`, line.includes(`[${raw}] refused`), line);
   }
+  // A whole stamp followed by ordinary punctuation is still a time, and changes.
+  for (const [raw, shown] of [["2025-12-15T18:06:50Z: refused", "2025-12-15 19:06:50: refused"], ["2025-12-15T18:06:50Z. Retrying", "2025-12-15 19:06:50. Retrying"]]) {
+    const card = renderProxyCard({ ...proxy, lastTest: { ok: false, at: "2025-12-15T18:07:23Z", error: `Tunnel log: ${raw}` } });
+    const line = card.match(/Last test[^<]*/)?.[0] ?? "";
+    check(`a failed test's quoted "${raw}" shows on the local clock`, line.includes(shown), line);
+  }
 }
 
 if (failures) {
