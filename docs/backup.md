@@ -44,10 +44,10 @@ app's backups.
 ## Restore from the app
 
 **Settings > Restore from a backup** puts a node identity or wallet back on this
-machine from a `.cpbackup` file. It covers Mysterium, ProxyBase and Anyone, whose
+machine from a `.cpbackup` file. It covers Mysterium, ProxyBase Markets and Anyone, whose
 identity sits on a named Docker volume. On a Mac, on Windows x64 and on Linux
 x86_64, Desktop runs Mysterium as a native program instead, so its identity is
-not on a Docker volume and the app refuses to restore it there. Mysterium runs only behind the LAN fence
+not on a Docker volume and the app refuses to restore it there. Mysterium's Docker container runs only behind the LAN fence
 ([LAN isolation](configuration.md#lan-isolation)). With isolation off, on Podman or
 with Windows containers, its deploy is refused, and so is the restore: it stops at
 the step that creates the container, before it writes any data. The error says
@@ -110,7 +110,7 @@ cap: restore those with the command line steps.
 
 **On Windows.** Backup and restore cover Docker volumes only. With Docker
 Desktop running Linux containers, the same steps apply to Docker earners such as
-ProxyBase and Anyone, but we have not tested this on Windows. Desktop runs
+ProxyBase Markets and Anyone, but we have not tested this on Windows. Desktop runs
 Mysterium natively on Windows x64, even when Docker is installed. The app cannot
 restore its identity, and the Docker volume example below does not restore a
 native node. The LAN fence applies only to Docker deployments of Mysterium
@@ -183,8 +183,9 @@ The volume name and path are the ones in the service's catalog entry
 (`docker.volumes`). If the service already runs with a new identity, remove it in
 CashPilotClub first, keeping its volumes, and move that volume's contents aside.
 
-**3. Deploy the service** from CashPilotClub. It finds the restored volume and starts
-with the old identity.
+**3. Deploy the service** from CashPilotClub. A service that runs in Docker finds
+the restored volume and starts with the old identity. A native Mysterium node does
+not read the volume (see [Restore from the app](#restore-from-the-app)).
 
 To make a key pair for public-key mode, run `go run ./cmd/cpbackup keygen` in that checkout. Keep the private key
 offline and give CashPilotClub only the public one.
