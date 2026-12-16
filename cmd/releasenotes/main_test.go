@@ -28,8 +28,11 @@ var allAssets = []string{
 	"CashPilot-Desktop-darwin-arm64.zip",
 	"CashPilot-Desktop-darwin-amd64.zip",
 	"CashPilot-Desktop-linux-amd64.tar.gz",
+	"CashPilot-Desktop-linux-arm64.tar.gz",
 	"CashPilot-Desktop-windows-amd64-setup.exe",
 	"CashPilot-Desktop-windows-amd64.exe",
+	"CashPilot-Desktop-windows-arm64-setup.exe",
+	"CashPilot-Desktop-windows-arm64.exe",
 	"SHA256SUMS",
 }
 
@@ -102,7 +105,10 @@ func TestWhatChangedForYouListsOnlyWhatAUserCanReach(t *testing.T) {
 func TestEveryFileIsLinkedAndTheInstallerIsTheOneToUse(t *testing.T) {
 	body := render(v160, allAssets)
 	download := section(t, body, "## Download", "## What changed for you")
-	for _, a := range allAssets[:4] {
+	for _, a := range allAssets {
+		if a == "SHA256SUMS" {
+			continue
+		}
 		if !strings.Contains(download, "https://github.com/GeiserX/CashPilot-Desktop/releases/download/v1.6.0/"+a) {
 			t.Errorf("no download link for %s:\n%s", a, download)
 		}
@@ -229,6 +235,53 @@ func TestEachMacFileNamesItsChip(t *testing.T) {
 	intelOnly := section(t, render(v160, []string{"CashPilot-Desktop-darwin-amd64.zip"}), "## Download", "## What changed for you")
 	if !strings.Contains(intelOnly, "### Install on macOS") || strings.Contains(intelOnly, "Apple silicon") {
 		t.Errorf("an Intel-only release must keep the macOS steps and name only Intel:\n%s", intelOnly)
+	}
+}
+
+// Windows and Linux each ship an x64 and an Arm file. Each line names its CPU and
+// says how to find out which one the computer has, so nobody downloads a build
+// their computer runs only emulated, or not at all. A release from before the Arm
+// builds names neither Arm nor the help.
+func TestEachWindowsAndLinuxFileNamesItsCPU(t *testing.T) {
+	download := section(t, render(v160, allAssets), "## Download", "## What changed for you")
+	for _, want := range []string{
+		"**Windows (x64):** [CashPilot-Desktop-windows-amd64-setup.exe]",
+		"**Windows (Arm):** [CashPilot-Desktop-windows-arm64-setup.exe]",
+		"[CashPilot-Desktop-windows-arm64.exe]",
+		"**Linux (x64):** [CashPilot-Desktop-linux-amd64.tar.gz]",
+		"**Linux (Arm64):** [CashPilot-Desktop-linux-arm64.tar.gz]",
+		"**System type**",
+		"`uname -m`",
+	} {
+		if !strings.Contains(download, want) {
+			t.Errorf("the notes lack %q:\n%s", want, download)
+		}
+	}
+	linux := section(t, download, "### Install on Linux")
+	if strings.Contains(linux, "linux-amd64") || !strings.Contains(linux, "tar -xzf CashPilot-Desktop-linux-") {
+		t.Errorf("with two Linux files the steps must fit either one:\n%s", linux)
+	}
+
+	x64Only := section(t, render(v160, []string{
+		"CashPilot-Desktop-linux-amd64.tar.gz",
+		"CashPilot-Desktop-windows-amd64-setup.exe",
+		"CashPilot-Desktop-windows-amd64.exe",
+		"SHA256SUMS",
+	}), "## Download", "## What changed for you")
+	for _, gone := range []string{"Arm", "arm64", "System type", "uname"} {
+		if strings.Contains(x64Only, gone) {
+			t.Errorf("an x64-only release must not mention %q:\n%s", gone, x64Only)
+		}
+	}
+	if !strings.Contains(x64Only, "tar -xzf CashPilot-Desktop-linux-amd64.tar.gz") {
+		t.Errorf("with one Linux file the steps name it:\n%s", x64Only)
+	}
+
+	armOnly := section(t, render(v160, []string{"CashPilot-Desktop-windows-arm64-setup.exe", "CashPilot-Desktop-linux-arm64.tar.gz"}), "## Download", "## What changed for you")
+	for _, want := range []string{"**Windows (Arm):** [CashPilot-Desktop-windows-arm64-setup.exe]", "the installer", "### Install on Windows", "Installed apps", "tar -xzf CashPilot-Desktop-linux-arm64.tar.gz"} {
+		if !strings.Contains(armOnly, want) {
+			t.Errorf("an Arm-only release lacks %q:\n%s", want, armOnly)
+		}
 	}
 }
 

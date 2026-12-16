@@ -83,8 +83,8 @@ type HostFacts struct {
 	EditionID string `json:"editionId"`
 
 	// Arch is the CPU from Win32_Processor.Architecture: x64, arm64, x86, arm or
-	// unknown. Never GOARCH: the app ships one x64 exe, which an Arm PC runs
-	// emulated, so GOARCH says amd64 there.
+	// unknown. Never GOARCH: an Arm PC can run the x64 exe emulated, and then
+	// GOARCH says amd64 there.
 	Arch string `json:"arch"`
 
 	// HypervisorPresent is Win32_ComputerSystem.HypervisorPresent. Firmware is

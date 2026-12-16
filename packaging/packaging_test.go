@@ -64,9 +64,18 @@ func read(t *testing.T, path string) string {
 	return string(b)
 }
 
-// downloadOnly are published assets no package installs: the portable Windows exe.
-// winget installs the installer instead.
-var downloadOnly = map[string]bool{"CashPilot-Desktop-windows-amd64.exe": true}
+// downloadOnly are published assets no package installs: the portable Windows
+// exes, since winget installs the installer instead, and the Arm64 Linux and
+// Windows builds. render.sh renders each package from a published release, and
+// no release had the Arm64 files yet when they were added; the AUR package
+// (aarch64) and the winget manifest (an arm64 installer) can carry them once one
+// does.
+var downloadOnly = map[string]bool{
+	"CashPilot-Desktop-windows-amd64.exe":       true,
+	"CashPilot-Desktop-windows-arm64.exe":       true,
+	"CashPilot-Desktop-windows-arm64-setup.exe": true,
+	"CashPilot-Desktop-linux-arm64.tar.gz":      true,
+}
 
 // publishedAssets returns the asset file names desktop-release.yml uploads, built from
 // its matrix and the dist/ names in its per-OS packaging steps. Windows publishes

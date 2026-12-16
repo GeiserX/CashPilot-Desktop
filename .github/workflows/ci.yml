@@ -31,6 +31,11 @@ jobs:
           - os: ubuntu-latest
             race: true
             coverage: true
+          # Linux and Windows on Arm64 get their own release files, built and
+          # tested on these runners, so the suite runs here too.
+          - os: ubuntu-24.04-arm
+            race: true
+            coverage: false
           - os: macos-latest
             race: true
             coverage: false
@@ -46,6 +51,9 @@ jobs:
           # runner does not guarantee. Windows still builds, vets and runs the
           # whole suite; only the race instrumentation is left to the other two.
           - os: windows-latest
+            race: false
+            coverage: false
+          - os: windows-11-arm
             race: false
             coverage: false
     steps:
@@ -79,7 +87,7 @@ jobs:
       # Formatting is a property of the source, not of the platform, so it is
       # checked once rather than three times.
       - name: Formatting
-        if: runner.os == 'Linux'
+        if: matrix.os == 'ubuntu-latest'
         run: |
           unformatted=$(gofmt -l .)
           if [ -n "$unformatted" ]; then
@@ -124,12 +132,12 @@ jobs:
       # Record coverage for the native archive permission tests separately
       # from the longer Windows suite.
       - name: Test (Windows backup archive coverage)
-        if: runner.os == 'Windows'
+        if: matrix.os == 'windows-latest'
         shell: bash
         run: go test -coverprofile=coverage.out ./cmd/cpbackup
 
       - name: Upload coverage to Codecov
-        if: matrix.coverage || runner.os == 'Windows'
+        if: matrix.coverage || matrix.os == 'windows-latest'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: coverage.out
@@ -198,9 +206,19 @@ jobs:
   # Apps & Features entry, seed what the app itself creates, uninstall silently
   # twice (keep everything, then remove everything) and check what is gone and
   # what stays. The release runs the same script on the installer it ships.
+  # One run per CPU the release ships. windows-11-arm has no Docker, so its run
+  # skips only the container checks (-NoDocker).
   installer:
-    name: windows installer (install + uninstall)
-    runs-on: windows-latest
+    name: windows installer (install + uninstall, ${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            arch: amd64
+          - os: windows-11-arm
+            arch: arm64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -216,32 +234,10 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       # wails build skips the installer with only a warning when makensis is
-      # missing, so this makes sure it is there.
+      # missing, so this makes sure it is there. The release runs the same script.
       - name: Install NSIS
         shell: pwsh
-        run: |
-          if (Get-Command makensis.exe -CommandType Application -ErrorAction SilentlyContinue) { return }
-          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS'
-          $makensis = Join-Path $nsis 'makensis.exe'
-          if (-not (Test-Path -LiteralPath $makensis -PathType Leaf)) {
-            $version = '3.13'
-            $filename = "nsis-$version-setup.exe"
-            $url = "https://downloads.sourceforge.net/project/nsis/NSIS%203/$version/$filename"
-            $installer = Join-Path $env:RUNNER_TEMP $filename
-            $expectedHash = 'db9a1038bbc0e53fef24f423fd609979bd578e942f1be1198db186d1c42652a3'
-
-            curl.exe --fail --silent --show-error --location --proto-redir '=https' `
-              --retry 3 --retry-all-errors --connect-timeout 15 --max-time 60 --output $installer $url
-            if ($LASTEXITCODE -ne 0) { throw "NSIS $version download failed (curl exit code $LASTEXITCODE)" }
-
-            $actualHash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
-            if ($actualHash -ne $expectedHash) { throw "NSIS $version SHA-256 mismatch: expected $expectedHash, got $actualHash" }
-
-            $setup = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
-            if ($setup.ExitCode -ne 0) { throw "NSIS $version setup failed (exit code $($setup.ExitCode))" }
-          }
-          if (-not (Test-Path -LiteralPath $makensis -PathType Leaf)) { throw "makensis.exe is not in $nsis" }
-          Add-Content -Path $env:GITHUB_PATH -Value $nsis
+        run: ./scripts/windows-install-nsis.ps1
 
       - name: Install frontend dependencies
         working-directory: frontend
@@ -249,11 +245,64 @@ jobs:
 
       - name: Build the app and its installer
         shell: bash
-        run: go run github.com/wailsapp/wails/v2/cmd/wails@v2.12.0 build -clean -nsis
+        run: go run github.com/wailsapp/wails/v2/cmd/wails@v2.12.0 build -clean -platform "windows/${{ matrix.arch }}" -nsis
+
+      # An Arm PC runs an x64 exe emulated, so only the header proves the CPU.
+      - name: Check the exe's CPU
+        shell: bash
+        run: go run ./cmd/archcheck -os windows -arch "${{ matrix.arch }}" "build/bin/CashPilot Desktop.exe"
 
       - name: Install, uninstall and check
         shell: pwsh
-        run: ./scripts/windows-installer-check.ps1 -Installer "build/bin/CashPilot-Desktop-setup.exe"
+        run: |
+          $noDocker = '${{ matrix.arch }}' -eq 'arm64'
+          ./scripts/windows-installer-check.ps1 -Installer "build/bin/CashPilot-Desktop-setup.exe" -Arch "${{ matrix.arch }}" -NoDocker:$noDocker
+
+  # The Linux app on both CPUs the release ships, on every PR: build it the way
+  # the release does, on a runner with that CPU, and check that the binary is
+  # that CPU's code.
+  linux-app:
+    name: Linux app (build, ${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.12'
+          cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build the earner start program
+        run: go generate ./internal/shimbin
+
+      - name: Build the app
+        run: go run github.com/wailsapp/wails/v2/cmd/wails@v2.12.0 build -clean -platform "linux/${{ matrix.arch }}" -tags webkit2_41
+
+      - name: Check the binary's CPU
+        run: go run ./cmd/archcheck -os linux -arch "${{ matrix.arch }}" "build/bin/CashPilot Desktop"
 
   # The Intel Mac app, end to end, on every PR: build it the way the release
   # does, check that the executable is x86_64 code for macOS 12 or newer, then open it and check that
