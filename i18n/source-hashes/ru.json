@@ -1348,6 +1348,7 @@
   "go.runtime.native.notDeployed": "ea16edf0b833",
   "go.runtime.native.notRunning": "3656b67cb5e3",
   "go.runtime.native.ready": "a6ddaf1a68da",
+  "go.runtime.native.registryUnreadable": "aefc21ee7042",
   "go.runtime.native.starting": "f83266e185b5",
   "go.runtime.other.compose.clear": "01c01bbfd2ce",
   "go.runtime.other.compose.manage": "2145c4d291cc",
