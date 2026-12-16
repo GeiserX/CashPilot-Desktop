@@ -276,6 +276,7 @@ async function onBackendEvent() {
 function render() {
   if (!state) return;
   drawnUseKey = useKey(state);
+  drawnReadersKey = readersKey(state);
   // Whatever was on screen is replaced: a checklist there stops drawing.
   dockerGuide?.dispose();
   dockerGuide = null;
@@ -560,6 +561,7 @@ function setRuntimeReading(runtime: RuntimeStatus, notice: NotificationItem | nu
 // render() sets it on every draw, so the first change after start redraws too.
 let drawnUseKey = "";
 // The balance readers and the joined state the open setup cards were drawn with.
+// render() sets it too, so the first background read after start is compared.
 let drawnReadersKey = "";
 function readersKey(current: AppState): string {
   return JSON.stringify([current.balanceReaders ?? null, Boolean(current.pairing)]);
@@ -573,7 +575,7 @@ function updateRuntimeSurfaces(current: AppState) {
   const linksChanged = drawnUseKey !== useKey(current);
   drawnUseKey = useKey(current);
   // Which balances this Desktop reads decides a setup card's Collect or Save.
-  const readersChanged = drawnReadersKey !== "" && drawnReadersKey !== readersKey(current);
+  const readersChanged = drawnReadersKey !== readersKey(current);
   drawnReadersKey = readersKey(current);
   const slot = document.querySelector("#runtime-card-slot");
   if (slot) {
