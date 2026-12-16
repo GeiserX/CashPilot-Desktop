@@ -212,7 +212,14 @@ export function renderDashboard(current: AppState) {
   wireShellNav();
   maybeResetScroll();
 
-  document.querySelector("#refresh")?.addEventListener("click", refreshState);
+  document.querySelector("#refresh")?.addEventListener("click", async () => {
+    try {
+      await refreshState(true);
+      showInfoToast(t("main.dashboard.refreshed"));
+    } catch (error) {
+      showErrorToast(String(error));
+    }
+  });
   document.querySelector("#open-wizard-empty")?.addEventListener("click", openWizard);
   document.querySelectorAll<HTMLButtonElement>("[data-chart-days]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -234,7 +241,7 @@ export function renderDashboard(current: AppState) {
   });
   document.querySelector<HTMLInputElement>("[data-server-commands-switch]")?.addEventListener("change", (event) => {
     const on = (event.target as HTMLInputElement).checked;
-    void SetServerCommands(on).then(refreshState, (error) => setOutput(t("main.serverCommands.switchFailed", {error: String(error)})));
+    void SetServerCommands(on).then(() => refreshState(), (error) => setOutput(t("main.serverCommands.switchFailed", {error: String(error)})));
   });
   wireServerCommandsFirewall(document, {
     allow: AllowServerCommandsThroughFirewall,
