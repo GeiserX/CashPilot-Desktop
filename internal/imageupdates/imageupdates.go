@@ -117,8 +117,11 @@ type Check struct {
 	LatestDigest  string
 	RunningID     string
 	RunningDigest string
-	ContainerID   string
-	Status        string
+	// LatestCreated and RunningCreated are when each build was made; zero when unknown.
+	LatestCreated  time.Time
+	RunningCreated time.Time
+	ContainerID    string
+	Status         string
 }
 
 // Record is one history row.
@@ -213,6 +216,12 @@ func UpdateService(ctx context.Context, h Hooks, slug, mode string) (string, err
 		return "unknown", nil
 	}
 	if check.RunningID == check.LatestID {
+		return "current", nil
+	}
+	// The followed tag can name a build older than the one that runs: the app
+	// followed "latest" before its catalog pin named a version. Never go back:
+	// the running build counts as current.
+	if !check.LatestCreated.IsZero() && !check.RunningCreated.IsZero() && check.LatestCreated.Before(check.RunningCreated) {
 		return "current", nil
 	}
 	rec := Record{Slug: slug, OldImage: check.RunningID, NewImage: check.LatestID, OldDigest: check.RunningDigest, NewDigest: check.LatestDigest}

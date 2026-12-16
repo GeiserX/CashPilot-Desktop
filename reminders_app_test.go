@@ -131,7 +131,6 @@ func TestRemindersForServicesAnOnlineWorkerRuns(t *testing.T) {
 	}
 
 	// The same worker online again: its service gets its reminder.
-	withTestReferralCatalog(t, app)
 	offline.Status = "online"
 	if _, err := app.store.UpsertFleetDevice(offline); err != nil {
 		t.Fatal(err)
@@ -556,7 +555,6 @@ func TestAppStateInUseFollowsDeployAndRemoval(t *testing.T) {
 func TestANodeIsInUseOnlyOnceItsAccountIsSaved(t *testing.T) {
 	under := newAppUnderTest(t)
 	app := under.App
-	withTestReferralCatalog(t, app)
 	if _, err := app.DeployService("mysterium", map[string]string{"UI_ADDRESS": "127.0.0.1"}, nil, nil); err != nil {
 		t.Fatal(err)
 	}

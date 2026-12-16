@@ -25,7 +25,11 @@ func TestProxyBaseContainerContract(t *testing.T) {
 		t.Fatal("proxybase service not found in catalog")
 	}
 
-	if !strings.HasPrefix(svc.Docker.Image, "ghcr.io/proxybaseorg/peer-cli@sha256:") {
+	// The web pins tag and digest (peer-cli:v2.0.3@sha256:...); the digest is what runs.
+	ref := svc.Docker.Image
+	repo, _, _ := strings.Cut(ref, "@")
+	repo, _, _ = strings.Cut(repo, ":")
+	if repo != "ghcr.io/proxybaseorg/peer-cli" || !strings.Contains(ref, "@sha256:") {
 		t.Errorf("ProxyBase must use the digest-pinned GHCR peer-cli image, got %q", svc.Docker.Image)
 	}
 

@@ -89,7 +89,11 @@ type ImageCheck struct {
 	// RunningID and RunningDigest are the build the container runs.
 	RunningID     string
 	RunningDigest string
-	ContainerID   string
+	// LatestCreated and RunningCreated are when each build was made; zero when
+	// Docker does not say.
+	LatestCreated  time.Time
+	RunningCreated time.Time
+	ContainerID    string
 	// Status is the container's state: running, exited, restarting...
 	Status string
 }
@@ -132,8 +136,10 @@ func (p *DockerProvider) CheckImage(ctx context.Context, slug string, svc catalo
 		return ImageCheck{}, err
 	}
 	check.LatestID, check.LatestDigest = latest.ID, repoDigest(latest.RepoDigests, ref)
+	check.LatestCreated = imageCreated(latest.Created)
 	if running, err := cli.ImageInspect(ctx, check.RunningID); err == nil {
 		check.RunningDigest = repoDigest(running.RepoDigests, ref)
+		check.RunningCreated = imageCreated(running.Created)
 	}
 	return check, nil
 }
@@ -386,4 +392,14 @@ func removeOldImage(cli *client.Client, imageID string) string {
 	default:
 		return err.Error()
 	}
+}
+
+// imageCreated reads an image's creation time; zero when Docker gives none or an
+// unreadable one, so no comparison is made.
+func imageCreated(s string) time.Time {
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
 }

@@ -371,3 +371,32 @@ func TestABuildThatRunsIsRecordedAsInstalledWhenALaterStepFails(t *testing.T) {
 		t.Fatalf("a deploy that installed nothing = %q; want failed", got)
 	}
 }
+
+func TestAnOlderTaggedBuildIsNeverDeployed(t *testing.T) {
+	// The app followed "latest" and runs a newer build than the version tag its
+	// catalog pin now names.
+	c := moved("a")
+	c.RunningCreated = time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+	c.LatestCreated = c.RunningCreated.Add(-48 * time.Hour)
+	for _, mode := range []string{Auto, Notify} {
+		f := newFake(map[string]Check{"a": c})
+		if got := update(t, f, "a", mode); got != "current" {
+			t.Fatalf("%s: got %q, want current", mode, got)
+		}
+		if len(f.deployed) != 0 || len(f.rows) != 0 {
+			t.Fatalf("%s: an older build deployed %v and recorded %+v", mode, f.deployed, f.rows)
+		}
+	}
+}
+
+func TestANewerOrUndatedBuildStillUpdates(t *testing.T) {
+	run := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+	for name, latest := range map[string]time.Time{"newer": run.Add(time.Hour), "undated": {}} {
+		c := moved("a")
+		c.RunningCreated, c.LatestCreated = run, latest
+		f := newFake(map[string]Check{"a": c})
+		if got := update(t, f, "a", Auto); got != Updated || len(f.deployed) != 1 {
+			t.Fatalf("%s: got %q, deployed %v; want one update", name, got, f.deployed)
+		}
+	}
+}

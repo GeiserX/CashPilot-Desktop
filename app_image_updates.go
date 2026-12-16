@@ -260,6 +260,7 @@ func (a *App) imageUpdateHooks() imageupdates.Hooks {
 			return imageupdates.Check{
 				Floating: check.Floating, LatestID: check.LatestID, LatestDigest: check.LatestDigest,
 				RunningID: check.RunningID, RunningDigest: check.RunningDigest,
+				LatestCreated: check.LatestCreated, RunningCreated: check.RunningCreated,
 				ContainerID: check.ContainerID, Status: check.Status,
 			}, true, nil
 		},
