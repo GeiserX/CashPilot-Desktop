@@ -2195,6 +2195,7 @@
   "main.wizard.services.docker": "Zarządzane przez Dockera",
   "main.wizard.services.residentialIp": "IP domowy",
   "main.wizard.services.residentialIpPreferred": "Zalecany IP domowy",
+  "main.wizard.services.deployedHere": "Już wdrożone tutaj",
   "main.wizard.services.none": "Żadna usługa nie pasuje do tych kategorii.",
   "main.wizard.setup.title": "Skonfiguruj i wdróż",
   "main.wizard.setup.lede": "W razie potrzeby najpierw utwórz konto, a potem wpisz dane logowania, których CashPilotClub potrzebuje do wdrożenia lub zbierania zarobków.",

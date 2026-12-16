@@ -767,6 +767,8 @@ export interface RouteState {
   udp?: Record<string, boolean> | null;
   recorded: Record<string, number> | null;
   running: Record<string, number> | null;
+  // Every service with a proxied copy record on this machine, running or not.
+  proxied?: Record<string, boolean> | null;
   proxiedOnly: boolean;
 }
 

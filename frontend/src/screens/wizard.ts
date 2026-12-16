@@ -24,7 +24,7 @@ import { routeChoice, routedDeployText, runRouteDeploy, wizardAfterNav } from ".
 import { thirdPartyAckGiven } from "../render/third_party";
 import { type PhrasePanelView, phraseWords, pickPositions, renderPhrasePanel, seedFileVar, walletChoiceRefusal, walletDeployAnswer, wordsMatch } from "../render/wallet";
 import { runWorkerDeploy, whereChoice, workerDeployText } from "../render/where";
-import { categoryTile, renderWizardServiceSetup, serviceTile } from "../render/wizard";
+import { categoryTile, renderWizardServiceSetup, serviceTile, wizardServiceDeployedMark } from "../render/wizard";
 import type { AdminStep, AppState, CredentialCheckResult, Deployment, PreflightReport, RouteState, Service, WalletChoice, WorkerTarget } from "../wails";
 import { useStateOf } from "../render/domain";
 
@@ -371,7 +371,7 @@ function renderWizardServices(services: Service[]) {
     <h2>${ht("main.wizard.services.title")}</h2>
     <p class="muted">${ht("main.wizard.services.lede")}</p>
     <div class="wizard-service-grid">
-      ${services.map((service) => serviceTile(service, wizardSelected.includes(service.slug))).join("") || `<p class="muted">${ht("main.wizard.services.none")}</p>`}
+      ${services.map((service) => serviceTile(service, wizardSelected.includes(service.slug), wizardServiceDeployedMark(service.slug, state))).join("") || `<p class="muted">${ht("main.wizard.services.none")}</p>`}
     </div>
   `;
 }

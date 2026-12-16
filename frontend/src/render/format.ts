@@ -105,3 +105,28 @@ export function relativeTime(iso: string, now: number = Date.now()): string {
   if (hours < 24) return ago.format(-hours, "hour");
   return ago.format(-Math.round(hours / 24), "day");
 }
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** A time's day on this computer's calendar, YYYY-MM-DD. */
+export function localDay(d: Date): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+/** A time on this computer's clock, HH:MM:SS. */
+export function localClock(d: Date): string {
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+
+/**
+ * An RFC 3339 time as this computer's clock shows it, the way the Logs panel
+ * shows a line: HH:MM:SS today, YYYY-MM-DD HH:MM:SS on another day. Every
+ * screen that prints a time uses it, so a heartbeat and the log line next to
+ * it read in the same zone. A value that is not a time ("not connected yet")
+ * comes back as it is.
+ */
+export function localStamp(iso: string, now: Date = new Date()): string {
+  const at = /^\d{4}-\d{2}-\d{2}T/.test(iso) ? new Date(iso) : null;
+  if (!at || Number.isNaN(at.getTime())) return iso;
+  return localDay(at) === localDay(now) ? localClock(at) : `${localDay(at)} ${localClock(at)}`;
+}

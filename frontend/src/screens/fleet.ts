@@ -8,6 +8,7 @@ import { activeView, drewDocker, state } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { flashCopied } from "../render/copy";
 import { deployNotice, type DeployStatus, runDeployWithStatus } from "../render/deploy_consent";
+import { fleetDeviceMeta } from "../render/fleet";
 import { renderFleetConnect } from "../render/fleet_reach";
 import { type FleetSnippet, renderFleetSnippets } from "../render/fleet_snippets";
 import { escapeHtml } from "../render/format";
@@ -197,7 +198,7 @@ function renderFleetDevice(device: FleetState["devices"][number], miners?: Miner
       <div class="split">
         <div>
           <strong><span class="runtime-dot ${device.status === "online" ? "ok" : "warn"}"></span> ${escapeHtml(device.name)}</strong>
-          <p class="muted compact-copy">${escapeHtml(device.endpoint || t("main.fleet.device.noEndpoint"))} · ${escapeHtml(device.os || t("main.fleet.device.unknownOs"))} ${escapeHtml(device.arch || "")} · ${escapeHtml(device.lastSeen || t("main.fleet.device.neverSeen"))}</p>
+          <p class="muted compact-copy">${fleetDeviceMeta(device)}</p>
           ${line}
         </div>
         <div class="device-actions">

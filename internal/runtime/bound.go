@@ -29,6 +29,7 @@ func (b Bound) Remove(ctx context.Context, h slughold.HeldSlug, slug string, opt
 	if err := slughold.Verify(h, slug); err != nil {
 		return err
 	}
+	defer b.p.recountOn(b.cli)
 	return b.p.removeWith(ctx, b.cli, slug, opts)
 }
 
@@ -42,6 +43,7 @@ func (b Bound) RemoveCopy(ctx context.Context, h slughold.HeldSlug, slug string,
 	if err := slughold.Verify(h, slug); err != nil {
 		return err
 	}
+	defer b.p.recountOn(b.cli)
 	return b.p.removeCopyWith(ctx, b.cli, slug, n, stopTimeoutSeconds, volumes)
 }
 

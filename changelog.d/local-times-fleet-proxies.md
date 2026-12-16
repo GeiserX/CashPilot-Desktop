@@ -1,0 +1,1 @@
+- Fleet's device heartbeat and a proxy's last test time now show in this computer's local time, the way the Logs panel does (HH:MM:SS today, with the date on another day), instead of raw UTC stamps such as "2026-12-15T17:23:29Z".

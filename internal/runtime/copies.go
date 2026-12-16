@@ -147,6 +147,7 @@ func (p *DockerProvider) StopCopy(ctx context.Context, h slughold.HeldSlug, slug
 		return err
 	}
 	defer cli.Close()
+	defer p.requestRecount()
 	name, err := managedCopy(ctx, cli, slug, n)
 	if err != nil {
 		return err
@@ -165,6 +166,7 @@ func (p *DockerProvider) StartCopy(ctx context.Context, h slughold.HeldSlug, slu
 		return err
 	}
 	defer cli.Close()
+	defer p.requestRecount()
 	name, err := managedCopy(ctx, cli, slug, n)
 	if err != nil {
 		return err
@@ -214,6 +216,7 @@ func (p *DockerProvider) RestartCopy(ctx context.Context, h slughold.HeldSlug, s
 		return err
 	}
 	defer cli.Close()
+	defer p.requestRecount()
 	name, err := managedCopy(ctx, cli, slug, n)
 	if err != nil {
 		return err
@@ -248,6 +251,7 @@ func (p *DockerProvider) RemoveCopy(ctx context.Context, h slughold.HeldSlug, sl
 		return err
 	}
 	defer cli.Close()
+	defer p.requestRecount()
 	return p.removeCopyWith(ctx, cli, slug, n, stopTimeoutSeconds, volumes)
 }
 

@@ -18,7 +18,7 @@
 // breakdown the facts strip shows a balance from) and returns HTML.
 
 import { credentialCheckControl } from "./credential_check.js";
-import type { CollectorField, RouteState, ScalingLimit, Service, ServiceEarning, SessionConsent, WorkerTarget } from "../wails";
+import type { CollectorField, Deployment, RouteState, ScalingLimit, Service, ServiceEarning, SessionConsent, WorkerTarget } from "../wails";
 import { accountLink, type InUse, signupLink } from "./domain.js";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht } from "./i18n.js";
@@ -65,13 +65,50 @@ export function categoryTile(name: string, copy: string, category: string, selec
     </button>`;
 }
 
-export function serviceTile(service: Service, selected: boolean): string {
+export function serviceTile(service: Service, selected: boolean, deployedMark = ""): string {
   return `
     <button class="wizard-service" aria-pressed="${selected}" data-wizard-service="${escapeHtml(service.slug)}">
       <strong>${selectionMark(selected)}${escapeHtml(service.name)}</strong>
       <span>${escapeHtml(service.shortDescription || service.category)}</span>
       <small>${wizardServiceMeta(service)}</small>
+      ${deployedMark}
     </button>`;
+}
+
+/** What says a service runs on this computer: the app state's local parts. */
+export interface DeployedHereState {
+  deployments?: readonly Pick<Deployment, "slug">[] | null;
+  copies?: Record<string, readonly unknown[] | null> | null;
+  route?: Pick<RouteState, "proxied"> | null;
+}
+
+/**
+ * Whether this computer deploys slug, running or stopped: its primary
+ * deployment, a numbered copy (which can outlive the primary), or a proxied copy
+ * whose container the runtime last saw (route.proxied). That last one covers a
+ * routed service too, which has no deployment row by design. route.running is not
+ * read: it comes from the stored copy records, which a failed replacement keeps.
+ * A remembered route with no copy is not a deployment, and other machines'
+ * services are never read here.
+ */
+export function deployedHere(slug: string, here: DeployedHereState | null | undefined): boolean {
+  if (!here) return false;
+  return Boolean(
+    here.deployments?.some((deployment) => deployment.slug === slug) ||
+      (here.copies?.[slug]?.length ?? 0) > 0 ||
+      here.route?.proxied?.[slug],
+  );
+}
+
+/**
+ * The mark on a "Select services" tile for a service this computer already
+ * deploys (deployedHere). It is words, not colour only, so a second deploy of
+ * the same service is a choice and not an accident. Empty for a service that
+ * is not deployed here.
+ */
+export function wizardServiceDeployedMark(slug: string, here: DeployedHereState | null | undefined): string {
+  if (!deployedHere(slug, here)) return "";
+  return `<small class="wizard-service-deployed">${ht("main.wizard.services.deployedHere")}</small>`;
 }
 
 /**

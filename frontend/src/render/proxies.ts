@@ -13,7 +13,7 @@
 
 import type { IPScore, ProxiesState, ProxyCopyView, ProxyImportLine, ProxyImportResult, ProxyView } from "../wails";
 import { deployNotice, type DeployStatus } from "./deploy_consent.js";
-import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
+import { escapeHtml, localStamp } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, raw, t } from "./i18n.js";
 import { ipBadge } from "./ipquality.js";
 import { ackText } from "./route.js";
@@ -105,8 +105,8 @@ export function renderProxyCard(p: ProxyView, blocked = ""): string {
     .join("");
   const test = p.lastTest
     ? p.lastTest.ok
-      ? `<p class="muted compact-copy">${ht("proxies.testPassed", { at: p.lastTest.at ?? "" })}</p>`
-      : `<p class="tip">${ht("proxies.testFailed", { at: p.lastTest.at ?? "", error: p.lastTest.error ?? "" })}</p>`
+      ? `<p class="muted compact-copy">${ht("proxies.testPassed", { at: localStamp(p.lastTest.at ?? "") })}</p>`
+      : `<p class="tip">${ht("proxies.testFailed", { at: localStamp(p.lastTest.at ?? ""), error: p.lastTest.error ?? "" })}</p>`
     : "";
   const capped = p.cap.cappedAt ? `<p class="tip">${p.cap.capReason ? ht("proxies.stoppedReason", { reason: p.cap.capReason }) : ht("proxies.stoppedCap")}</p>` : "";
   return `
@@ -445,7 +445,7 @@ export function renderProxiesSection(state: ProxiesState, editing: ProxyView | "
   const proxyOptions = proxies.map((p) => `<option value="${p.id}" ${p.cap.cappedAt ? "disabled" : ""}>${p.cap.cappedAt ? ht("proxies.proxyCapped", { name: p.name }) : escapeHtml(p.name)}</option>`).join("");
   const runForm = proxies.length && candidates.some((c) => !c.refusal)
     ? `
-      <div class="fleet-form" data-proxy-run>
+      <div class="fleet-form proxy-run-form" data-proxy-run>
         <select data-proxy-run-service>${options}</select>
         <select data-proxy-run-proxy>${proxyOptions}</select>
         <button class="primary compact-btn" data-proxy-run-deploy${deployStatus?.kind === "busy" || blocked ? " disabled" : ""}>${ht("proxies.runCopy")}</button>
