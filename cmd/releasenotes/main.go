@@ -370,12 +370,12 @@ func writeDownloads(b *strings.Builder, r Release) {
 		b.WriteString("\nThe app is signed and notarized by Apple. macOS still asks once for every app downloaded from the Internet.\n")
 	}
 	if linux != "" || linuxArm != "" {
-		file := firstOf(linux, linuxArm)
-		if linux != "" && linuxArm != "" {
-			file = strings.TrimSuffix(linux, "amd64.tar.gz") + "*.tar.gz"
-		}
 		b.WriteString("\n### Install on Linux\n\n")
-		fmt.Fprintf(b, "Unpack it with `tar -xzf %s`, then run `./\"CashPilot Desktop\"`. It needs GTK 3 and WebKitGTK 4.1.\n", file)
+		if linux != "" && linuxArm != "" {
+			fmt.Fprintf(b, "Unpack it with `tar -xzf %s` (x64) or `tar -xzf %s` (Arm64), then run `./\"CashPilot Desktop\"`. It needs GTK 3 and WebKitGTK 4.1.\n", linux, linuxArm)
+		} else {
+			fmt.Fprintf(b, "Unpack it with `tar -xzf %s`, then run `./\"CashPilot Desktop\"`. It needs GTK 3 and WebKitGTK 4.1.\n", firstOf(linux, linuxArm))
+		}
 	}
 }
 

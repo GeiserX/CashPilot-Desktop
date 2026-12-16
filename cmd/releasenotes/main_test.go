@@ -258,8 +258,16 @@ func TestEachWindowsAndLinuxFileNamesItsCPU(t *testing.T) {
 		}
 	}
 	linux := section(t, download, "### Install on Linux")
-	if strings.Contains(linux, "linux-amd64") || !strings.Contains(linux, "tar -xzf CashPilot-Desktop-linux-") {
-		t.Errorf("with two Linux files the steps must fit either one:\n%s", linux)
+	for _, want := range []string{
+		"tar -xzf CashPilot-Desktop-linux-amd64.tar.gz",
+		"tar -xzf CashPilot-Desktop-linux-arm64.tar.gz",
+	} {
+		if !strings.Contains(linux, want) {
+			t.Errorf("with two Linux files the steps must name %q:\n%s", want, linux)
+		}
+	}
+	if strings.Contains(linux, "*.tar.gz") {
+		t.Errorf("with two Linux files the steps must not use a glob:\n%s", linux)
 	}
 
 	x64Only := section(t, render(v160, []string{
