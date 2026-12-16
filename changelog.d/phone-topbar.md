@@ -1,1 +1,1 @@
-- **Narrow windows** keep the navigation tabs, Alerts and setup steps within reach. Scroll the tabs horizontally to see more without moving the page.
+- **Narrow windows** keep the navigation tabs, Alerts and setup steps within reach. Scroll the tabs horizontally to see more without moving the page. An open Alerts list sits below the tabs, so every tab stays tappable, and the runtime label on a setup card stays on one line.

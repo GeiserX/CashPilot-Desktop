@@ -7,6 +7,10 @@
 // Skip. The runtime step must open at the top of the page, not where the
 // provider list was scrolled to. Then it scrolls the runtime step and opens the
 // dashboard, which must also open at the top.
+//
+// On the way it measures the layout at each width: the page never scrolls
+// sideways, the open Alerts popover fits the window and leaves every tab it can
+// see tappable, and the setup card's runtime pill stays on one line.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -22,6 +26,7 @@ function checkOnboardingScroll(leaveBy) {
     slug: "svc" + n, name: "Service " + n, category: "bandwidth", status: "active",
     signupUrl: "https://example.com/signup/" + n, website: "https://example.com/" + n,
     requiresAccount: true, docker: { image: "fixture/svc" + n + ":1", env: [] },
+    shortDescription: "Share the spare bandwidth of this computer with Service " + n + " and earn a little for it.",
   });
   const state = {
     config: { mode: "", firstRunComplete: false },
@@ -100,6 +105,17 @@ function checkOnboardingScroll(leaveBy) {
     q(".notification-menu").open = true;
     const popover = q(".notification-popover").getBoundingClientRect();
     const alertsFit = popover.left >= 0 && popover.right <= innerWidth && popover.bottom <= innerHeight;
+    // A tap on any tab in view lands on that tab, not on the open popover.
+    const navBox = nav.getBoundingClientRect();
+    const tabsInView = [...nav.children].filter((tab) => {
+      const box = tab.getBoundingClientRect();
+      const x = (box.left + box.right) / 2;
+      return x > Math.max(navBox.left, 0) && x < Math.min(navBox.right, innerWidth);
+    });
+    const tabsUsable = tabsInView.length > 0 && tabsInView.every((tab) => {
+      const box = tab.getBoundingClientRect();
+      return document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2)?.closest(".sidebar-link") === tab;
+    });
     q(".notification-menu").open = false;
     q(".topbar-add").click();
     await until(() => q(".wizard-progress"), "wizard");
@@ -110,11 +126,15 @@ function checkOnboardingScroll(leaveBy) {
     if (!q(".wizard-setup-card")) throw Error("Missing service setup");
     await pause();
     measure("setup");
+    // The pill's text on one line: a pill has a fixed height.
+    const pillText = document.createRange();
+    pillText.selectNodeContents(q(".wizard-setup-card .pill"));
+    const pillOneLine = new Set([...pillText.getClientRects()].map((line) => Math.round(line.top))).size === 1;
     q('[data-view="catalog"]').click();
     measure("catalog");
     // Headless Chrome can suspend timers while Catalog is the active screen.
     q('[data-view="dashboard"]').click();
-    return { scrolled, runtimeStep, atTop, runtimeScrolled, dashboardAtTop, widths, barHeight, focusFits, alertsFit, tabsFit };
+    return { scrolled, runtimeStep, atTop, runtimeScrolled, dashboardAtTop, widths, barHeight, focusFits, alertsFit, tabsFit, tabsUsable, pillOneLine };
   }
 
   document.addEventListener("DOMContentLoaded", async () => {
@@ -157,7 +177,7 @@ for (const [leaveBy, width] of [["continue", 320], ["skip", 390], ["continue", 8
     try {
       console.log("layout", width, JSON.stringify(result));
       assert.deepEqual(result, {
-        ...expected, barHeight: width < 900 ? 81 : 48, focusFits: true, alertsFit: true, tabsFit: true,
+        ...expected, barHeight: width < 900 ? 81 : 48, focusFits: true, alertsFit: true, tabsFit: true, tabsUsable: true, pillOneLine: true,
         widths: { welcome: width, providers: width, dashboard: width, wizard: width, setup: width, catalog: width },
       });
       console.log(`onboarding scroll DOM: ${leaveBy} passed`);
