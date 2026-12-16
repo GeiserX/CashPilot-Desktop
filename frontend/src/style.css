@@ -480,7 +480,9 @@ section { margin-bottom: 28px; }
 }
 .attn-fail { border-inline-start-color: var(--error); }
 .attn-warn { border-inline-start-color: var(--warning); }
-.attn-tag { font-size: var(--fs-2); font-weight: 600; white-space: nowrap; }
+/* A tag wraps inside its fixed column: a long one ("Restarting repeatedly") printed
+   on one line ran over the service name beside it. */
+.attn-tag { font-size: var(--fs-2); font-weight: 600; min-width: 0; overflow-wrap: break-word; hyphens: auto; }
 .attn-fail .attn-tag { color: var(--error); }
 .attn-warn .attn-tag { color: var(--warning); }
 .attn-what { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
