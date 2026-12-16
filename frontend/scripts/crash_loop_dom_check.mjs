@@ -13,6 +13,11 @@
 //      drawn as running, with no attention row left for it.
 //   3. hidden: a hidden window reads nothing for a minute, and reads at once when
 //      it is shown again.
+//   4. keeps input: a read that finds nothing new leaves the page as it is, with
+//      the open log and a half-typed backup passphrase; a read that finds a loop
+//      redraws it.
+//   5. hidden pending: a timer read queued behind a read in flight is dropped when
+//      the window is hidden before that read ends.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -36,6 +41,9 @@ function crashLoopScenario(scenario) {
     }],
     health: { honeygain: { score: 100, uptimePercent: 100, samples: 9, restarts: 0, crashes: 0, stops: 0 } },
     producerStates: {},
+    stateBackups: scenario === "keeps input"
+      ? [{ slug: "honeygain", name: "Honeygain", volumes: [{ target: "/data", holds: "its node identity" }], state: "none", confirmedAt: "", method: "", tracksChanges: false }]
+      : [],
   };
   // Hidden from the start in the hidden scenario: the first read still happens
   // (boot), and nothing periodic may follow it.
@@ -43,9 +51,18 @@ function crashLoopScenario(scenario) {
   Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") });
   let reads = 0;
+  let holdRead = false;
+  let finishRead = null;
   window.runtime = { EventsOnMultiple() { return () => {}; } };
   window.go = { main: { App: new Proxy({
-    GetAppState() { reads++; return structuredClone(state); },
+    GetAppState() {
+      reads++;
+      const snapshot = structuredClone(state);
+      if (!holdRead) return snapshot;
+      holdRead = false;
+      return new Promise((resolve) => { finishRead = () => resolve(snapshot); });
+    },
+    GetLogs: () => "line one of its log\n",
   }, { get: (app, name) => async (...args) => app[name]?.(...args) ?? null }) } };
 
   const q = (selector) => document.querySelector(selector);
@@ -77,6 +94,39 @@ function crashLoopScenario(scenario) {
       await wait(31_000);
       return [before, statusCell(), attention()];
     }
+    if (scenario === "keeps input") {
+      q('.services-table [data-row-action="logs"][data-slug="honeygain"]').click();
+      await until(() => (q("#service-output")?.textContent || "").includes("line one"), "the open log");
+      q('[data-backup-action="export"]').click();
+      await until(() => q('.backup-form input[name="secret"]'), "the passphrase field");
+      const field = q('.backup-form input[name="secret"]');
+      field.value = "half-typed";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      const readsBefore = reads;
+      await wait(31_000);
+      const kept = [
+        reads > readsBefore,
+        (q("#service-output")?.textContent || "").includes("line one"),
+        q('.backup-form input[name="secret"]') === field && field.value === "half-typed",
+      ];
+      state.producerStates = { honeygain: { slug: "honeygain", state: "failing", looping: true, reasons: ["It keeps restarting."] } };
+      await wait(31_000);
+      return [kept, pill()];
+    }
+    if (scenario === "hidden pending") {
+      // The timer's next read is held open, and the timer fires again behind it.
+      holdRead = true;
+      await wait(31_000);
+      await until(() => finishRead, "the held read");
+      await wait(30_000);
+      hidden = true;
+      document.dispatchEvent(new Event("visibilitychange"));
+      await wait(100);
+      const before = reads;
+      finishRead();
+      await wait(2_000);
+      return reads - before;
+    }
     // hidden
     const booted = reads;
     state.producerStates = { honeygain: { slug: "honeygain", state: "failing", looping: true, reasons: ["It keeps restarting."] } };
@@ -102,6 +152,8 @@ const expected = {
   "recovered degraded": [["restarting", "Degraded Honeygain container is restarting (cashpilot-honeygain) Logs Start"], "running", ""],
   "recovered down": [["exited", "Down Honeygain container is exited (cashpilot-honeygain) Logs Start"], "running", ""],
   hidden: [[0, "100 · 100% up"], true, "Restarting repeatedly"],
+  "keeps input": [[true, true, true], "Restarting repeatedly"],
+  "hidden pending": 0,
 };
 let failed = false;
 for (const [scenario, wanted] of Object.entries(expected)) {
