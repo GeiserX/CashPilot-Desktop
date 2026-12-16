@@ -19,7 +19,7 @@
 import { citationLink } from "./citation.js";
 import type { PreflightReport, RuntimeStatus, Service } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
-import { hasReferralLink, registrableDomain } from "./details.js";
+import { disclosureFacts, hasReferralLink, registrableDomain, UNKNOWN } from "./details.js";
 import { ht, t } from "./i18n.js";
 import { runtimeState, setupDockerButton } from "./runtime_state.js";
 
@@ -113,10 +113,29 @@ export function minerFee(service: Service | undefined): string {
  * `report` is null while the check is still running, or when it failed — both
  * render nothing rather than an empty panel that implies an answer.
  */
-export function renderPreflight(report: PreflightReport | null | undefined, workerId: number | null = null, dockerGap = ""): string {
-  const summary = dockerGap || report?.summary;
+export function renderPreflight(report: PreflightReport | null | undefined, workerId: number | null = null, dockerGap = "", service?: Service): string {
+  let summary = dockerGap || report?.summary;
   if (workerId !== null || !summary) return "";
-  const verdict = tone(dockerGap ? "will_earn_nothing" : report?.verdict ?? "");
+  // The local checks do not assess the provider, the line or image availability.
+  // Risk is catalog prose, so never infer safety from its wording or a missing field.
+  let level = dockerGap ? "will_earn_nothing" : report?.verdict ?? "";
+  if (level === "looks_fine" && !report?.blocking) {
+    summary = t("preflight.localClear");
+    if (service?.custom) {
+      level = "check_these";
+      summary = t("preflight.uncheckedImage");
+    } else if (service) {
+      const rating = service.ratingResult;
+      const missing = disclosureFacts(service).some((fact) => fact.value === UNKNOWN);
+      if (!rating?.rated || rating.grade === "D" || rating.grade === "F" || rating.thinEvidence || missing) {
+        level = "check_these";
+        const grade = rating?.rated ? rating.summary || rating.grade : t("rating.notRated");
+        summary = `${t("rating.title")} · ${grade}. ${t("preflight.review")}`;
+        if (missing) summary += " " + t("preflight.missingDisclosure");
+      }
+    }
+  }
+  const verdict = tone(level);
   const findings = report?.findings || [];
   const notChecked = report?.notChecked || [];
 
