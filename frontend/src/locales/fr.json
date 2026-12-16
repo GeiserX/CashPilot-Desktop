@@ -513,7 +513,7 @@
   "removal.remove.askedNext": "On vous demandera ensuite s'il faut aussi les supprimer.",
   "removal.remove.routed": "Cela arrête et supprime sa copie qui passe par un proxy. Le supprimer ne supprime jamais ses volumes, donc les données qu'il a enregistrées restent sur cet ordinateur. Pour lister les volumes de cet ordinateur : {cli} volume ls",
   "removal.remove.folders": "Ces dossiers ne sont jamais touchés :",
-  "removal.loginStays": "Les identifiants ou réglages enregistrés pour ce service restent dans CashPilotClub.",
+  "removal.loginStays": "Les identifiants enregistrés pour ce service restent dans CashPilotClub.",
   "removal.data.title": "Supprimer aussi les données enregistrées de {service} ?",
   "removal.data.critical": "Une partie ne peut pas être récupérée. Il n'existe aucune sauvegarde ni aucun moyen de la recréer.",
   "removal.data.fromScratch": "Le service repartirait de zéro lors de votre prochain déploiement.",

@@ -513,7 +513,7 @@
   "removal.remove.askedNext": "Następnie padnie pytanie, czy usunąć też te dane.",
   "removal.remove.routed": "To zatrzyma i usunie jej kopię działającą przez proxy. Usunięcie jej nigdy nie usuwa jej wolumenów, więc zapisane przez nią dane zostają na tym komputerze. Aby wyświetlić wolumeny na tym komputerze: {cli} volume ls",
   "removal.remove.folders": "Tych folderów nic nigdy nie dotyka:",
-  "removal.loginStays": "Zapisane dla niej dane logowania lub ustawienia zostają w CashPilotClub.",
+  "removal.loginStays": "Zapisane dla niej dane logowania zostają w CashPilotClub.",
   "removal.data.title": "Usunąć też zapisane dane {service}?",
   "removal.data.critical": "Części z nich nie da się odzyskać. Nie ma kopii zapasowej ani sposobu, aby je odtworzyć.",
   "removal.data.fromScratch": "Przy następnym wdrożeniu usługa zaczęłaby od zera.",

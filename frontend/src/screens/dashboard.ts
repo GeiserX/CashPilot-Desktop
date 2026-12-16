@@ -582,7 +582,7 @@ async function askAboutRemoval(slug: string, serviceName: string): Promise<Remov
   try {
     plan = await PlanServiceRemoval(slug);
   } catch {
-    // The removal keeps any saved login or settings (services.Manager.remove).
+    // The removal keeps any saved login (services.Manager.remove).
     return confirm(`${t("main.service.removeConfirm", {name: serviceName})}\n\n${t("removal.loginStays")}`) ? {deleteData: false, allowCritical: false, plan: null, cli} : null;
   }
   if (!confirm(removeConfirmText(serviceName, plan, cli))) return null;
