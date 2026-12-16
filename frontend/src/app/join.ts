@@ -3,6 +3,7 @@ import { JoinCashPilot } from "../../wailsjs/go/main/App";
 import { t } from "../render/i18n";
 import { renderJoinOutcome } from "../render/mode";
 import type { JoinResult } from "../wails";
+import { loadAppState } from "./hooks";
 import { showErrorToast } from "./toast";
 
 // The join form, on the first run and in Settings: one live heartbeat, then the
@@ -36,6 +37,9 @@ export function wireJoinForm(scope: ParentNode, onBack: () => void, onContinue: 
     }
     field("block").value = "";
     field("key").value = "";
+    // Joined now: every screen must read the joined state (no local Collect, the
+    // server's pairing), whatever the owner opens next, not only after Continue.
+    loadAppState().catch((error) => showErrorToast({scope: "mode", error: String(error)}));
     connect.closest(".gate-actions")?.remove();
     out.querySelector<HTMLButtonElement>("#join-continue")?.addEventListener("click", () => void onContinue());
   });

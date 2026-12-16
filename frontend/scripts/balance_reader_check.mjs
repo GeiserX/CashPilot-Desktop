@@ -115,9 +115,30 @@ check("the summary status is a render function", typeof summary === "function");
 if (typeof summary === "function") {
   check("summary: a manual service with no reader is not 'Tracking'", summary(manual, false, readers, false) !== t("main.wizard.summary.tracking"));
   check("summary: a manual service with a reader is 'Tracking'", summary({...manual, slug: "honeygain"}, false, readers, false) === t("main.wizard.summary.tracking"));
-  check("summary: joined, a manual service stays 'Tracking'", summary(manual, false, [], true) === t("main.wizard.summary.tracking"));
+  check("summary: joined, a manual service says the server reads it", summary(manual, false, [], true) === t("main.wizard.summary.byServer"));
   check("summary: no list, a manual service stays 'Tracking'", summary(manual, false, null, false) === t("main.wizard.summary.tracking"));
   check("summary: a Docker service is Ready", summary(service("honeygain", "Honeygain"), false, readers, false) === t("main.wizard.summary.ready"));
+}
+
+// A joined Desktop collects nothing itself, so a pool's Check pool balance is hidden.
+// The address must still be saved: Save takes its place, and the tip and summary say
+// what is on screen, and that the server this Desktop joined reads the balance.
+const pool2 = {...service("supportxmr", "SupportXMR"), manualOnly: true, collector: {accrual: "pool"}};
+const poolFields = {supportxmr: [{key: "SUPPORTXMR_ADDRESS", label: "Monero payout address", required: true}]};
+const poolCard = (list, joined) => renderWizardServiceSetup(pool2, poolFields, "host", null, null, null, null, null, null, null, false, null, null, undefined, null, null, list, joined);
+const joinedPool = poolCard([], true);
+const saveButton = 'data-wizard-action="save"';
+check("joined pool: Save is offered", joinedPool.includes(saveButton), joinedPool);
+check("joined pool: no Check pool balance", !joinedPool.includes(collectButton));
+check("joined pool: the tip names no hidden button", !joinedPool.includes(t("wizard.checkPool")), joinedPool);
+check("joined pool: the tip says the joined server reads the balance", joinedPool.includes(t("wizard.poolTipJoined")));
+const localPool = poolCard(["supportxmr"], false);
+check("local pool with a reader: Check pool balance saves and reads, no separate Save", localPool.includes(collectButton) && !localPool.includes(saveButton) && localPool.includes(t("wizard.poolTip")));
+check("no list (an older backend): the pool card is as before", poolCard(null, false).includes(collectButton) && !poolCard(null, false).includes(saveButton));
+const unreadPool = poolCard(["honeygain"], false);
+check("a pool with no reader here: Save is offered, no Check pool balance", unreadPool.includes(saveButton) && !unreadPool.includes(collectButton) && !unreadPool.includes(t("wizard.checkPool")), unreadPool);
+if (typeof summary === "function") {
+  check("summary: a joined pool says the server reads it", summary(pool2, false, [], true) === t("main.wizard.summary.byServer"));
 }
 
 if (failures) {

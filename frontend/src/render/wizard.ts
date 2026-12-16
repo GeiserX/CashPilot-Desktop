@@ -123,6 +123,10 @@ export function renderWizardServiceSetup(
   // A service whose balance cannot be read gets no promise to track it: its install
   // tip says only to install the app, and noBalanceReaderNote says what is true.
   const tracked = tracksBalance(service.slug, balanceReaders, joined);
+  // Collect (a pool's Check pool balance) is offered only where this Desktop can
+  // read the balance. Where it cannot (joined, or no reader), Save takes its place,
+  // so a pool's address is still saved: Check pool balance used to save it first.
+  const canCollect = hasBalanceReader(service.slug, balanceReaders);
   // A gated app's setup guide is its install steps, so it leaves the signup strip and
   // shows inside the session slot once the user accepts (render/session.ts).
   return `
@@ -146,7 +150,7 @@ export function renderWizardServiceSetup(
       ${ratingBlock(service)}
       ${gated
         ? `<div data-session-slot="${escapeHtml(service.slug)}">${renderSessionSlot(service, consent, false, tracked)}</div>`
-        : pool ? `<p class="tip">${ht("wizard.poolTip")}</p>`
+        : pool ? `<p class="tip">${ht(canCollect ? "wizard.poolTip" : joined ? "wizard.poolTipJoined" : "wizard.poolTipSaveOnly")}</p>`
         : service.manualOnly && !externalMiner ? `<p class="tip">${ht(tracked ? "wizard.manualTip" : "wizard.manualTipNoReader")}</p>` : ""}
       ${credentialHint(service)}
       ${tracked ? "" : noBalanceReaderNote(service)}
@@ -174,9 +178,9 @@ export function renderWizardServiceSetup(
       <div data-preflight-slug="${escapeHtml(service.slug)}"></div>
       ${thirdPartyAckSection(service)}
       ${externalMiner ? "" : `<div class="actions left">
-        ${pool ? "" : `<button class="secondary" data-wizard-action="save" data-slug="${escapeHtml(service.slug)}">${ht("wizard.save")}</button>`}
+        ${pool && canCollect ? "" : `<button class="secondary" data-wizard-action="save" data-slug="${escapeHtml(service.slug)}">${ht("wizard.save")}</button>`}
         <button class="primary" data-wizard-action="deploy" data-slug="${escapeHtml(service.slug)}" ${service.manualOnly ? "disabled" : ""}>${ht("wizard.deploy")}</button>
-        ${hasBalanceReader(service.slug, balanceReaders) ? `<button class="secondary" data-wizard-action="collect" data-slug="${escapeHtml(service.slug)}">${pool ? ht("wizard.checkPool") : ht("wizard.collect")}</button>` : ""}
+        ${canCollect ? `<button class="secondary" data-wizard-action="collect" data-slug="${escapeHtml(service.slug)}">${pool ? ht("wizard.checkPool") : ht("wizard.collect")}</button>` : ""}
       </div>`}
       ${renderDeployPanel(service.slug, deployFeedback)}
       ${composeExportControl(service)}
@@ -197,10 +201,14 @@ function noBalanceReaderNote(service: Service): string {
 }
 
 /**
- * The setup summary's word for a service: a manual app is "Tracking" only when its
- * balance can be read (tracksBalance), a Docker service waits for Docker or is ready.
+ * The setup summary's word for a service. A manual app (a pool too) is read by the
+ * server a joined Desktop reports to, and here only when this app has its reader;
+ * a Docker service waits for Docker or is ready.
  */
 export function wizardSummaryStatus(service: Service, dockerGap: boolean, readers?: string[] | null, joined = false): string {
-  if (service.manualOnly) return ht(tracksBalance(service.slug, readers, joined) ? "main.wizard.summary.tracking" : "main.wizard.summary.notTracked");
+  if (service.manualOnly) {
+    if (joined) return ht("main.wizard.summary.byServer");
+    return ht(hasBalanceReader(service.slug, readers) ? "main.wizard.summary.tracking" : "main.wizard.summary.notTracked");
+  }
   return ht(dockerGap ? "main.wizard.summary.checkDocker" : "main.wizard.summary.ready");
 }
