@@ -96,6 +96,20 @@ type TestResult struct {
 	OK    bool   `json:"ok"`
 	At    string `json:"at"`
 	Error string `json:"error"`
+	// Started is when the test began, RFC3339 with nanoseconds; "" for a result
+	// saved before tests were ordered.
+	Started string `json:"started,omitempty"`
+}
+
+// StartedAfter reports whether r is the result of a test that began after start, so
+// a test that began at start must not replace it. Two tests of one proxy can
+// overlap, and the one that started last is the one that counts.
+func (r *TestResult) StartedAfter(start time.Time) bool {
+	if r == nil || r.Started == "" {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339Nano, r.Started)
+	return err == nil && at.After(start)
 }
 
 // State is what changes while a proxy is used. It holds no secret.

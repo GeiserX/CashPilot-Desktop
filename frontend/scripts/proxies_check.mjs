@@ -154,7 +154,7 @@ for (const status of [{ kind: "busy", text: "Deploying through Gate..." }, { kin
 // 12. The owner tick.
 {
   const risky = renderProxiesSection({ ...state, candidates: [...state.candidates, { slug: "honeygain", name: "Honeygain", refusal: "", needs: ["account_risk"] }] }, null);
-  check("RULE 12: the tick is offered", /<input type="checkbox" data-proxy-ack-for="honeygain" value="account_risk">/.test(risky), risky);
+  check("RULE 12: the tick is offered", /<input type="checkbox" data-proxy-ack-for="honeygain" name="proxy-ack:honeygain:account_risk" value="account_risk">/.test(risky), risky);
   check("RULE 12: it says the account may be suspended", risky.includes("Your Honeygain account may be suspended"), risky);
   check("RULE 12: a service with no needs gets no tick", !section.includes("data-proxy-ack-for"));
   const ticks = [
@@ -172,7 +172,7 @@ for (const status of [{ kind: "busy", text: "Deploying through Gate..." }, { kin
   const bitping = { slug: "bitping", name: "Bitping", refusal: "", needs: ["net_raw"], udp: false };
   const form = renderProxiesSection({ ...state, candidates: [mysterium, bitping] }, null);
   for (const [key, words] of [["net_admin", "It holds NET_ADMIN"], ["tun_device", "this computer&#039;s /dev/net/tun"], ["no_inbound", "nobody can reach it"], ["net_raw", "It holds NET_RAW"]]) {
-    const label = form.match(new RegExp(`<label[^>]*><input type="checkbox" data-proxy-ack-for="[a-z]+" value="${key}">[^<]*</label>`))?.[0] || "";
+    const label = form.match(new RegExp(`<label[^>]*><input type="checkbox" data-proxy-ack-for="([a-z]+)" name="proxy-ack:\\1:${key}" value="${key}">[^<]*</label>`))?.[0] || "";
     check(`RULE 13: the ${key} tick is offered in its own words`, label.includes(words), label || form);
   }
   check("RULE 13: no tick shows its bare key", !/value="(net_admin|net_raw|tun_device|no_inbound)"> (net_admin|net_raw|tun_device|no_inbound)</.test(form), form);

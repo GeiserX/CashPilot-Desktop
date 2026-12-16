@@ -323,6 +323,8 @@ func specOf(d proxies.Definition) runtime.ProxySpec {
 
 // TestProxy brings up a throwaway tunnel and reports the exit IP and country it gets.
 // The outcome stays on the proxy, so a failure outlives the toast that showed it.
+// Tests of one proxy can overlap; only the one that started last is recorded, so an
+// older test that took longer never replaces a newer result.
 func (m *Manager) TestProxy(ctx context.Context, id int64) (ProxyTestResult, error) {
 	d, _, err := m.loadProxy(id)
 	if err != nil {
@@ -332,18 +334,25 @@ func (m *Manager) TestProxy(ctx context.Context, id int64) (ProxyTestResult, err
 	if err != nil {
 		return ProxyTestResult{}, err
 	}
+	start := proxyNow().UTC()
+	started := start.Format(time.RFC3339Nano)
 	exit, testErr := p.TestProxy(ctx, specOf(d), detectOwnIP(ctx))
 	now := proxyNow().UTC().Format(time.RFC3339)
 	if testErr != nil {
 		msg := maskSecrets(testErr.Error(), d)
 		_ = m.patchState(id, func(s *proxies.State) {
-			s.LastTest = &proxies.TestResult{OK: false, At: now, Error: truncateText(msg, 400)}
+			if !s.LastTest.StartedAfter(start) {
+				s.LastTest = &proxies.TestResult{OK: false, At: now, Error: truncateText(msg, 400), Started: started}
+			}
 		})
 		return ProxyTestResult{}, errors.New(msg)
 	}
 	_ = m.patchState(id, func(s *proxies.State) {
+		if s.LastTest.StartedAfter(start) {
+			return
+		}
 		s.LastExitIP, s.LastCountry, s.LastCheckedAt = exit.IP, exit.Country, now
-		s.LastTest = &proxies.TestResult{OK: true, At: now}
+		s.LastTest = &proxies.TestResult{OK: true, At: now, Started: started}
 	})
 	return ProxyTestResult{ExitIP: exit.IP, Country: exit.Country, MS: exit.MS}, nil
 }

@@ -439,15 +439,15 @@ export function renderProxiesSection(state: ProxiesState, editing: ProxyView | "
     .filter((c) => !c.refusal)
     .flatMap((c) => [
       ...(c.udp ? [`<p class="muted compact-copy" data-proxy-udp-for="${escapeHtml(c.slug)}">${escapeHtml(c.name)}: ${ht("proxies.udpHint")}</p>`] : []),
-      ...(c.needs || []).map((key) => `<label class="muted compact-copy"><input type="checkbox" data-proxy-ack-for="${escapeHtml(c.slug)}" value="${escapeHtml(key)}"> ${escapeHtml(ackText(key))}</label>`),
+      ...(c.needs || []).map((key) => `<label class="muted compact-copy"><input type="checkbox" data-proxy-ack-for="${escapeHtml(c.slug)}" name="proxy-ack:${escapeHtml(c.slug)}:${escapeHtml(key)}" value="${escapeHtml(key)}"> ${escapeHtml(ackText(key))}</label>`),
     ])
     .join("");
   const proxyOptions = proxies.map((p) => `<option value="${p.id}" ${p.cap.cappedAt ? "disabled" : ""}>${p.cap.cappedAt ? ht("proxies.proxyCapped", { name: p.name }) : escapeHtml(p.name)}</option>`).join("");
   const runForm = proxies.length && candidates.some((c) => !c.refusal)
     ? `
       <div class="fleet-form proxy-run-form" data-proxy-run>
-        <select data-proxy-run-service>${options}</select>
-        <select data-proxy-run-proxy>${proxyOptions}</select>
+        <select data-proxy-run-service name="proxy-run-service">${options}</select>
+        <select data-proxy-run-proxy name="proxy-run-proxy">${proxyOptions}</select>
         <button class="primary compact-btn" data-proxy-run-deploy${deployStatus?.kind === "busy" || blocked ? " disabled" : ""}>${ht("proxies.runCopy")}</button>
       </div>${acks}`
     : `<p class="muted compact-copy">${proxies.length ? ht("proxies.deployFirst") : ht("proxies.addFirst")}</p>`;

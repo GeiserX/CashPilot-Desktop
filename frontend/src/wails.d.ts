@@ -266,7 +266,7 @@ export interface ProxyView {
   lastExitIp: string;
   lastCountry: string;
   lastCheckedAt: string;
-  lastTest: { ok: boolean; at: string; error: string } | null;
+  lastTest: { ok: boolean; at: string; error: string; started?: string } | null;
   copies: ProxyCopyView[];
   // The local lists' verdict on lastExitIp (internal/ipquality); null when unknown.
   lastExitScore?: IPScore | null;

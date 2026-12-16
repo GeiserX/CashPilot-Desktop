@@ -7,6 +7,7 @@ import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireChrome, wireShe
 import { activeView, drewDocker, state } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { flashCopied } from "../render/copy";
+import { keepFormDrafts } from "../app/form_drafts";
 import { deployNotice, type DeployStatus, runDeployWithStatus } from "../render/deploy_consent";
 import { fleetDeviceMeta } from "../render/fleet";
 import { renderFleetConnect } from "../render/fleet_reach";
@@ -48,6 +49,11 @@ function metricCard(label: string, value: string, caption: string) {
   `;
 }
 
+// Fleet's forms whose fields a redraw keeps (app/form_drafts.ts): Add Worker and the
+// Run a copy choices with their consent ticks. The proxy editor and the paste box
+// keep their own live forms.
+const FLEET_FORMS = ".fleet-form, [data-proxy-ack-for]";
+
 // Counts Fleet redraws, so one that finishes after a newer one never writes the page.
 let fleetRequest = 0;
 
@@ -77,6 +83,9 @@ export async function renderFleet() {
   const livePaste = document.querySelector<HTMLFormElement>("[data-proxy-list-form]");
   proxyPasting = proxyPastingForRedraw(proxyPasting, livePaste !== null);
   const shownMiners = minersToDraw(fleetMinersLast, fleet);
+  // What the owner typed or picked in Fleet's forms (Add Worker, Run a copy) and the
+  // focus survive the redraw. Leaving Fleet drew no form, so nothing is kept then.
+  const restoreForms = keepFormDrafts(root, FLEET_FORMS);
   root.innerHTML = withChrome(`
     <div class="app-layout">
       <div class="main-content">
@@ -138,6 +147,7 @@ export async function renderFleet() {
     freshEditor.replaceWith(liveEditor);
   }
   keepLivePaste(livePaste, document);
+  restoreForms();
   if (watchesMiners(fleet)) keepFleetMinersFresh(fleet);
   // The page shows the snippets with the key masked; the real ones stay in memory.
   const snippets: Record<FleetSnippet, string> = {worker: fleet.workerSnippet, mobile: fleet.mobileSnippet};
@@ -235,15 +245,11 @@ export function redrawFleetProxies(current: AppState) {
   const liveEditor = panel.querySelector<HTMLFormElement>("[data-proxy-editor]");
   const livePaste = panel.querySelector<HTMLFormElement>("[data-proxy-list-form]");
   proxyPasting = proxyPastingForRedraw(proxyPasting, livePaste !== null);
-  const chosen = [...panel.querySelectorAll<HTMLSelectElement>("[data-proxy-run] select")].map((select) => select.value);
+  const restoreForms = keepFormDrafts(panel, FLEET_FORMS);
   const holder = document.createElement("div");
   holder.innerHTML = renderProxiesSection(proxiesState, proxyEditing, proxyDeployStatus, current.runtime, proxyPasting);
   const fresh = holder.querySelector<HTMLElement>(".proxies-panel");
   if (!fresh) return;
-  fresh.querySelectorAll<HTMLSelectElement>("[data-proxy-run] select").forEach((select, index) => {
-    const value = chosen[index];
-    if (value !== undefined && [...select.options].some((option) => option.value === value && !option.disabled)) select.value = value;
-  });
   panel.replaceWith(fresh);
   wireShellNav(fresh);
   wireProxies();
@@ -252,6 +258,7 @@ export function redrawFleetProxies(current: AppState) {
     freshEditor.replaceWith(liveEditor);
   }
   keepLivePaste(livePaste, fresh);
+  restoreForms(fresh);
 }
 
 // The paste box's typed list and settings live only in its form, so a redraw while it
@@ -316,7 +323,7 @@ function wirePaste() {
 // The Proxies section's buttons. Every action re-renders the Fleet page, which reads
 // the proxies again, so what is shown is always what the backend now holds.
 function wireProxies() {
-  const on = (selector: string, handler: (button: HTMLButtonElement) => Promise<void> | void) => {
+  const on = (selector: string, handler: (button: HTMLButtonElement) => Promise<void | boolean> | void | boolean) => {
     document.querySelectorAll<HTMLButtonElement>(selector).forEach((button) => {
       button.addEventListener("click", () => void runProxyAction(button, handler));
     });
@@ -369,11 +376,18 @@ function wireProxies() {
     await SaveProxy(Number(form.dataset.proxyEditor || 0), proxyValuesFrom(fields));
     proxyEditing = null;
   });
+  // Pass or fail, the backend records the test's result on the proxy (the test that
+  // started last wins), and the Fleet redraw after it draws the card from that
+  // record, as a reload does. So a failure redraws too.
   on("[data-proxy-test]", async (b) => {
-    const result = await TestProxy(Number(b.dataset.proxyTest));
-    showInfoToast({scope: "proxy test", message: result.country
-      ? t("main.proxy.testResultCountry", {ip: result.exitIp ?? "", country: result.country, ms: result.ms ?? ""})
-      : t("main.proxy.testResult", {ip: result.exitIp ?? "", ms: result.ms ?? ""})});
+    try {
+      const result = await TestProxy(Number(b.dataset.proxyTest));
+      showInfoToast({scope: "proxy test", message: result.country
+        ? t("main.proxy.testResultCountry", {ip: result.exitIp ?? "", country: result.country, ms: result.ms ?? ""})
+        : t("main.proxy.testResult", {ip: result.exitIp ?? "", ms: result.ms ?? ""})});
+    } catch (error) {
+      showErrorToast({scope: "proxy test", error: String(error)});
+    }
   });
   on("[data-proxy-delete]", async (b) => {
     if (!confirm(t("main.proxy.deleteConfirm"))) return;
@@ -409,25 +423,41 @@ function wireProxies() {
     };
     if (!slug || !id) {
       say("cancelled", t("main.proxy.chooseFirst"));
-      return;
+      return false;
     }
     const service = proxiesState?.candidates.find((item) => item.slug === slug)?.name || slug;
     const proxy = proxyById(id)?.name || t("main.proxy.selected");
-    await runDeployWithStatus(t("main.proxy.deploying", {service, proxy}), say, async () => {
+    const answer = await runDeployWithStatus(t("main.proxy.deploying", {service, proxy}), say, async () => {
       const result = await DeployProxiedCopy(slug, id, readAcks("data-proxy-ack-for", slug));
       return {
         kind: "ok",
         text: `${result.exitIp ? t("main.proxy.running", {service, proxy, ip: result.exitIp}) : t("main.proxy.runningNoIp", {service, proxy})}${result.warning ? ` ${result.warning}` : ""}`,
       };
     });
+    if (answer.kind === "ok") {
+      // The ticks were consent for this copy: the redraw must not keep them for the next.
+      document.querySelectorAll<HTMLInputElement>("[data-proxy-ack-for]").forEach((tick) => { tick.checked = false; });
+      return;
+    }
+    // A failed deploy changed nothing. Only the Proxies section is drawn again, the
+    // way a Docker change draws it: its Run a copy button is usable (a redraw while
+    // the deploy ran drew it busy), the error stays beside it and the choices stay.
+    // The Add Worker form is outside it and keeps what was typed and the focus.
+    if (state) redrawFleetProxies(state);
+    return false;
   });
 }
 
-async function runProxyAction(button: HTMLButtonElement, handler: (button: HTMLButtonElement) => Promise<void> | void) {
+// A handler that returns false changed nothing and showed why itself: no redraw. Once
+// the owner has left Fleet nothing is drawn; Fleet reads everything again on return.
+async function runProxyAction(button: HTMLButtonElement, handler: (button: HTMLButtonElement) => Promise<void | boolean> | void | boolean) {
   button.disabled = true;
   try {
-    await handler(button);
-    render();
+    if (await handler(button) === false) {
+      button.disabled = false;
+      return;
+    }
+    if (activeView === "fleet") render();
   } catch (error) {
     showErrorToast({scope: "proxies", error: String(error)});
     button.disabled = false;
@@ -443,6 +473,13 @@ async function addFleetDevice() {
   };
   try {
     await AddFleetDevice(values);
+    // Added: the redraw keeps Fleet's form drafts, so empty the form first.
+    for (const id of ["#fleet-name", "#fleet-endpoint", "#fleet-services"]) {
+      const field = document.querySelector<HTMLInputElement>(id);
+      if (field) field.value = "";
+    }
+    const kind = document.querySelector<HTMLSelectElement>("#fleet-kind");
+    if (kind) kind.selectedIndex = 0;
     render();
   } catch (error) {
     showErrorToast({scope: "fleet", error: String(error)});
