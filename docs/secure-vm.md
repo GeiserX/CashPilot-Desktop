@@ -101,7 +101,7 @@ On macOS:
 shasum -a 256 CashPilot-Desktop-windows-amd64-setup.exe
 ```
 
-On Linux, with `SHA256SUMS` in the same folder, this checks every file you downloaded and prints `OK` for each:
+On Linux, with `SHA256SUMS` in the same folder, this checks matching release filenames and prints `OK` for each. Because `--ignore-missing` silently skips renamed files, confirm that the output explicitly prints your downloaded filename followed by `OK` (or check a specific file directly with `grep 'CashPilot-Desktop-windows-amd64-setup.exe' SHA256SUMS | sha256sum -c -`):
 
 ```bash
 sha256sum -c SHA256SUMS --ignore-missing

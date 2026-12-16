@@ -65,9 +65,13 @@ https://github.com/GeiserX/CashPilot
 
 1. On the dashboard, choose **Remove** on it. You are asked separately whether to delete its data
    volume too; saying no keeps the data for a later deploy. You can delete kept data later with
-   `docker volume rm cashpilot-custom-<name>-data`, or, while the service is still listed under
-   **Your custom services**, by deploying it again and removing it with its data.
+   `docker volume rm cashpilot-custom-<name>-data` (or `podman volume rm cashpilot-custom-<name>-data`
+   on Podman), or, while the service is still listed under **Your custom services**, by deploying it
+   again and removing it with its data. If you cleared **Data path** while keeping the volume,
+   restore **Data path** before redeploying so the volume mounts again, or remove the volume with
+   the CLI command above.
 2. Then, under **Catalog**, **Your custom services**, choose **Delete**. CashPilotClub refuses while
    the service is still deployed here. A data volume you kept in step 1 stays; a new custom
    service never gets the same internal name, so it never mounts it. Delete it by hand when you
-   no longer need it: `docker volume rm cashpilot-custom-<name>-data`.
+   no longer need it: `docker volume rm cashpilot-custom-<name>-data` (or
+   `podman volume rm cashpilot-custom-<name>-data` on Podman).

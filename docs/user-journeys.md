@@ -2,7 +2,7 @@
 
 This is a record of one user-testing run, not a guide. It says what testers could and could not do, what we fixed, and what is still open.
 
-**None of the fixes is merged.** They are on local branches off `main` at `8553cf74`: `tau/fix-desktop-action-feedback`, `-collector-messages`, `-cpbackup-cli`, `-crashloop-status`, `-docs`, `-docs-app-agree`, `-inspection-minors`, `-phone-topbar`, `-preflight-verdict`, `-proxy-test-result`, `-reminder-translations`, `-selection-and-grades` and `-status-summary` (all `tau/fix-desktop-…`). `tau/rewalk-merged` at `d13b386a` merges all of them. `tau/fix-desktop-orphan-entry` has no commits.
+**Landing status:** This stacked PR series lands the fixes originally developed on local branches off `main` at `8553cf74` (`tau/fix-desktop-action-feedback`, `-collector-messages`, `-cpbackup-cli`, `-crashloop-status`, `-docs`, `-docs-app-agree`, `-inspection-minors`, `-phone-topbar`, `-preflight-verdict`, `-proxy-test-result`, `-reminder-translations`, `-selection-and-grades`, and `-status-summary`, combined and re-walked on `tau/rewalk-merged` at `d13b386a`). Part 1 (`#595`) lands the docs, collector-message (unsupported-reader and Earn.fm), and translation updates; Part 2 (`#593`) lands the Go backend/runtime fixes; Part 3 (`#594`) lands the frontend, script, and changelog updates. `tau/fix-desktop-orphan-entry` had no commits, and items listed under "Needs a decision from the owner" remain open.
 
 ## What was tested, and how
 

@@ -118,11 +118,14 @@ Importing turns Mysterium on, but CashPilotClub starts a new node with a new
 identity. The old node's keystore and any unsettled earnings stay in
 money4band's `.data/mysterium-node` folder
 ([app-config.json](https://github.com/MRColorR/money4band/blob/3bfafb1d9a738aac11f2049d6f2c3515ff783bb8/config/app-config.json)).
-There is no settle button: the old node settles by itself once it holds 5 MYST
-unsettled ([Cashing out](https://geiserx.github.io/CashPilot/guides/mysterium/#cashing-out)
-in CashPilotClub's Mysterium guide). Before you give up the old identity, keep its
-node running until that last settlement reaches your wallet, or keep the identity
-as below. Below 5 MYST, the old node does not settle by itself.
+Automatic settlement runs once the old node holds 5 MYST unsettled
+([Cashing out](https://geiserx.github.io/CashPilot/guides/mysterium/#cashing-out)
+in CashPilotClub's Mysterium guide). You can also trigger a manual settlement from
+NodeUI's **Settle now** button — including for balances below 5 MYST (standard
+settlement/network fees apply) — so you do not need to keep the old node running
+or retain its identity just to wait for automatic settlement. Otherwise, keep the
+old node running until that last settlement reaches your wallet, or keep the
+identity as below.
 
 To keep the old identity instead, put that folder into CashPilotClub's
 `mysterium-data` volume before you deploy Mysterium. money4band and CashPilotClub
@@ -140,17 +143,23 @@ docker volume inspect mysterium-data
 
 It must answer `no such volume`. If it prints a volume, `mysterium-data` already exists: stop here and read step 2 of
 [Restore a backup from the command line](../backup.md#restore-a-backup-from-the-command-line)
-first. If the volume is absent, run these in money4band's folder (add `sudo` to
-`tar` if it cannot read a file):
+first. If the volume is absent, run these in money4band's folder (add `sudo` to `tar`
+and `rm` if it cannot read a file). The `umask 077` keeps the keystore archive
+readable only by its owner (`0600`), chaining with `&&` stops before creating
+the volume if `tar` fails or produces a partial archive, and the final `rm -f`
+deletes the temporary keystore archive once copied:
 
 ```bash
-tar -C .data -cf mysterium-node.tar mysterium-node
-docker volume create mysterium-data
-docker run --rm -i --network none -v mysterium-data:/var/lib/mysterium-node \
-  alpine:3.22 tar -x -C /var/lib < mysterium-node.tar
+(umask 077 && tar -C .data -cf mysterium-node.tar mysterium-node) \
+  && docker volume create mysterium-data \
+  && docker run --rm -i --network none -v mysterium-data:/var/lib/mysterium-node \
+       alpine:3.22 tar -x -C /var/lib < mysterium-node.tar \
+  && rm -f mysterium-node.tar
 ```
 
-These are step 2 of that page, with the tar made from money4band's folder.
+If `tar` fails, remove any partial `mysterium-node.tar` (with `sudo rm -f` if you
+used `sudo`) and fix file permissions before retrying. These are step 2 of that
+page, with the tar made from money4band's folder.
 
 If Desktop runs Mysterium on Docker and you have a passphrase-protected
 `.cpbackup` of the identity instead, from CashPilotClub's web app or Desktop,
