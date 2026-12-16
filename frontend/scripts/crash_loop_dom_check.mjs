@@ -58,6 +58,8 @@ function crashLoopScenario(scenario) {
     GetAppState() {
       reads++;
       const snapshot = structuredClone(state);
+      // Sums the backend adds in map order differ in the last digit between reads.
+      if (scenario === "keeps input") snapshot.deployments[0].cpuPercent = reads % 2 ? 0.3 : 0.1 + 0.2;
       if (!holdRead) return snapshot;
       holdRead = false;
       return new Promise((resolve) => { finishRead = () => resolve(snapshot); });
