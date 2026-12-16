@@ -149,7 +149,7 @@ func run(src, ref, out, overlayDir string, check bool) error {
 	)
 	if src != "" {
 		origin = filepath.Join(src, "services")
-		upstream, err = readDir(origin)
+		upstream, err = readDir(origin, true)
 		for _, f := range singles() {
 			if err != nil || f.local == "" {
 				continue
@@ -193,7 +193,9 @@ func run(src, ref, out, overlayDir string, check bool) error {
 		return err
 	}
 
-	have, err := readDir(out)
+	// Desktop's own copy is read whole: a _desktop/ file left there by an older
+	// sync is not web metadata, so -check reports it and a sync deletes it.
+	have, err := readDir(out, false)
 	if err != nil {
 		return err
 	}
@@ -298,7 +300,10 @@ func isIgnoredCatalogPath(rel string) bool {
 // able to say "everything is missing" rather than fail to run. Line endings are
 // normalised to LF, so a Windows checkout (core.autocrlf=true rewrites every file on
 // the way out of git) is not reported as a catalog where every single file drifted.
-func readDir(root string) (map[string][]byte, error) {
+//
+// skipDesktop leaves out services/_desktop/: set for the web repository, where that
+// folder is Desktop's sync metadata, and unset for Desktop's own copy.
+func readDir(root string, skipDesktop bool) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	err := filepath.WalkDir(root, func(p string, d os.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -310,12 +315,12 @@ func readDir(root string) (map[string][]byte, error) {
 		}
 		relSlash := filepath.ToSlash(rel)
 		if d.IsDir() {
-			if isIgnoredCatalogPath(relSlash) {
+			if skipDesktop && isIgnoredCatalogPath(relSlash) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if !strings.HasSuffix(d.Name(), ".yml") || isIgnoredCatalogPath(relSlash) {
+		if !strings.HasSuffix(d.Name(), ".yml") || (skipDesktop && isIgnoredCatalogPath(relSlash)) {
 			return nil
 		}
 		raw, err := os.ReadFile(p)
