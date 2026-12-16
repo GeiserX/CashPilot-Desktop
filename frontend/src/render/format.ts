@@ -137,9 +137,10 @@ export function localStamp(iso: string, now: Date = new Date()): string {
  * time beside a quoted "…T04:14:38Z" read as an hour apart when they were not.
  */
 export function localStampsIn(text: string, now: Date = new Date()): string {
-  // Whole stamps only (nothing word-like right after: "…Zebra" is no time), and
+  // Whole stamps only (no letter or digit right after: "…Zebra" is no time, while
+  // "…Z: refused" and "…Z." are), and
   // only real dates: JavaScript would roll February 30 over to March 2.
-  return text.replace(/\b(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})(?![\w.:+-])/g,
+  return text.replace(/\b(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})(?!\w)/g,
     (iso, y, mo, d, h, mi, sec) => {
       const at = new Date(Date.UTC(+y, +mo - 1, +d, +h, +mi, +sec));
       const real = at.getUTCFullYear() === +y && at.getUTCMonth() === +mo - 1 && at.getUTCDate() === +d
