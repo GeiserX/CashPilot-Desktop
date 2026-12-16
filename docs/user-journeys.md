@@ -2,7 +2,7 @@
 
 This is a record of one user-testing run, not a guide. It says what testers could and could not do, what we fixed, and what is still open.
 
-**None of the fixes is merged.** They are on local branches off `main` at `8553cf74`: `tau/fix-desktop-action-feedback`, `-collector-messages`, `-cpbackup-cli`, `-crashloop-status`, `-docs`, `-docs-app-agree`, `-inspection-minors`, `-phone-topbar`, `-preflight-verdict`, `-proxy-test-result`, `-reminder-translations`, `-selection-and-grades` and `-status-summary` (all `tau/fix-desktop-…`). `tau/rewalk-merged` at `78a06329` merges all of them. `tau/fix-desktop-orphan-entry` has no commits.
+**None of the fixes is merged.** They are on local branches off `main` at `8553cf74`: `tau/fix-desktop-action-feedback`, `-collector-messages`, `-cpbackup-cli`, `-crashloop-status`, `-docs`, `-docs-app-agree`, `-inspection-minors`, `-phone-topbar`, `-preflight-verdict`, `-proxy-test-result`, `-reminder-translations`, `-selection-and-grades` and `-status-summary` (all `tau/fix-desktop-…`). `tau/rewalk-merged` at `d13b386a` merges all of them. `tau/fix-desktop-orphan-entry` has no commits.
 
 ## What was tested, and how
 
@@ -20,7 +20,7 @@ This is a record of one user-testing run, not a guide. It says what testers coul
 |---|---|
 | main | `8553cf74` |
 | re-walk build | main + the 12 code fix branches, at `01ffc1ee`. It includes `2809f93b` and `543922c3`. |
-| final merge | `tau/rewalk-merged` `78a06329` = re-walk build + `b8636a8a`, `24e27430`, `daf368e3`, `807225dc`, `32548a9c` and the test-only `fe1f800c` |
+| final merge | `tau/rewalk-merged` `d13b386a` = re-walk build + `b8636a8a`, `caa83502`, `540b5f72`, `24e27430`, `daf368e3`, `807225dc`, `206c28b4`, `c8b31b75`, `32548a9c`, the merge fix `498b28b9` and the test-only `fe1f800c` |
 | docs re-walk | `tau/fix-desktop-docs` at `95638181`. The eight later docs commits were not walked. |
 
 ## Surfaces and personas
@@ -67,7 +67,7 @@ Severity is the verifier's. IDs are from the run: letters and DI-* are app findi
 
 ### Fixed
 
-"Tests only" marks the fixes made after the re-walks. The walk budget was spent, so their proof is the tests named here, each red on the old code and green on the fix. Their independent review had not finished when we wrote this.
+"Tests only" marks the fixes made after the re-walks. The walk budget was spent, so their proof is the tests named here, each red on the old code and green on the fix. An independent reviewer on another model approved each of them, and the final merge, on 2026-12-16.
 
 | Id | Sev | What the user saw | Root cause | Fix (branch, SHAs) | Test proof | Re-walk |
 |---|---|---|---|---|---|---|
@@ -81,16 +81,16 @@ Severity is the verifier's. IDs are from the run: letters and DI-* are app findi
 | J, K | major | A custom service said both "no host folders" and "keeps data in a host directory". A compose export was offered that the docs say does not exist. | Wrong sentence for a named volume. Export controls not filtered. | docs-app-agree `beae92ae`, `caff1497` | `custom_test.go`, `details_check.mjs` | PROVEN |
 | L | major | The docs disagreed on which network earners join. | `docs/custom-services.md` still named Docker's default bridge. | `5c1add05`, `471b77be`, `77d707ec` | — (docs) | PROVEN |
 | M | major | Three different ways to delete kept data. | The dialog, the banner and the docs each had their own rule. | `8d16c4e5`, `fb227772`, `fe3bc202`, `56f2b4e6`, `8b07efba`, `b08f1f07`, `466ee63e`, `6f2edc13`, `fddcd410` | `removal_check.mjs`, `removal_cli_dom_check.mjs`, `app_removal_consent_e2e_test.go` | PROVEN |
-| Removal text | blocker, made by M | After removal: "Nothing else was stored for it", while the login stayed saved. | `fb227772` and `56f2b4e6` checked volumes only. | `b8636a8a` | `removal_check.mjs` | Tests only |
+| Removal text | blocker, made by M | After removal: "Nothing else was stored for it", while the login stayed saved. | `fb227772` and `56f2b4e6` checked volumes only. | `b8636a8a`, `caa83502`, `540b5f72` | `removal_check.mjs` | Tests only. Every removal text now says only that a saved login stays, and a command stays alone on its line. |
 | N | major | A proxy test result showed only after a reload. | The card was not redrawn when the result came. | proxy-test-result `43ca4017`, `81e2a522`, `108cd223`, `d0cb8e5b`, `21f58a4f`, `dafa74a4` | `proxy_test_dom_check.mjs`, `internal/services/proxies_test.go` | PROVEN |
 | Q, phone CF5 | minor | "Nothing needs you" beside "Alerts 1" or beside a wallet with no backup. | The summary ignored alerts and backups. | status-summary `513678ba` | `console_render_check.mjs` | PROVEN |
 | S, phone CF6 | minor | Grades A to F had no key. Their reasons showed only on hover. | The reason lived only in a title attribute. | selection-and-grades `fd7a4c1d`, `3f989665` | `rating_check.mjs`, `providers_check.mjs` | Phone CF6 PROVEN. S NOT PROVEN: no key, and the fix showed "C, 13 of 20" beside "4/20". |
-| Grade key | minor | The two score forms above, and no key. | `3f989665` used two formats. | `32548a9c` | `rating_check.mjs`, `providers_check.mjs` | Tests only |
+| Grade key | minor | The two score forms above, and no key. | `3f989665` used two formats. | `32548a9c`, and `498b28b9` for the pre-deploy card | `rating_check.mjs`, `providers_check.mjs`, `preflight_render_check.mjs` | Tests only |
 | T | minor | A selected tile had only a faint border. | No tick, no selected state. | `fd7a4c1d` | `wizard_render_check.mjs` | PROVEN. Phone CF7 NOT EXERCISED. |
 | AA, AB, AC, phone CF10 | minor | "Count one or the other", Delete and Refresh gave no feedback. A redeploy did not say it reattached the kept data. | No confirmation messages. | action-feedback `89cfc967`, `4e406e78`, `dd2e4cec` | `custom_check.mjs`, `income_export_check.mjs`, `wizard_deploy_dom_check.mjs` | AC and CF10 PROVEN. AB NOT PROVEN (the 8 s notice was not captured). AA NOT EXERCISED. |
 | AE (DI-2) | minor | The LAN fence line kept counting a removed earner. | The count refreshed only on deploy and every 5 minutes. | inspection-minors `59f49ed2`, `e88bf65f`, `2982bafa` | `internal/runtime/fence_recount_test.go` | PROVEN |
 | DI-24, DI-31 | minor | The proxy picker cut off the digit that tells proxies apart. Deployed services had no mark in the picker. | Narrow select. No deployed state. | `f975b424`, `cac6baf9`, `fb5108c7`, `9480767d`, `769785e9` | `proxy_run_dom_check.mjs`, `wizard_render_check.mjs` | PROVEN |
-| DI-11 | minor | Fleet showed UTC, Logs showed local time. | Fleet printed raw UTC stamps. | `3bfabded`, then `807225dc` | `fleet_render_check.mjs`, `proxies_check.mjs` | NOT PROVEN: local and UTC on one proxy error line. `807225dc` tests only. |
+| DI-11 | minor | Fleet showed UTC, Logs showed local time. | Fleet printed raw UTC stamps. | `3bfabded`, then `807225dc`, `206c28b4`, `c8b31b75` | `fleet_render_check.mjs`, `proxies_check.mjs` | NOT PROVEN: local and UTC on one proxy error line. The later three convert only whole, real timestamps, also before punctuation. Tests only. |
 | Phone layout (CF3, CF13, DI-22) | minor | At phone width the tab bar overflowed, labels overlapped and steppers were cut. | The desktop bar forced a 635 px layout. | phone-topbar `69a8580e`, `a8a8825e`, then `daf368e3` | `onboarding_scroll_dom_check.mjs` | NOT PROVEN: steps fit, but Alerts covered the tabs and Settings was off screen. `daf368e3` tests only. |
 | S-1 | minor | 18 reminder controls in English in all 19 translations. | Missing strings. | reminder-translations `aacf6102`, `071a5db3`, `2918bd43` | `reminders_render_check.mjs` | NOT EXERCISED |
 | S-7, S-8, S-9 | minor | `cpbackup --help` exited 2. A bad command gave only the usage line. The source example fetched an old release. | CLI argument handling. | cpbackup-cli `2c2e6b95`, `605ca019`, `73165e60`, `54e1f979`, `d4fe2514` | `cmd/cpbackup/help_test.go` | NOT EXERCISED |
@@ -127,6 +127,10 @@ Severity is the verifier's. IDs are from the run: letters and DI-* are app findi
 | Removal safety | major | Removal acts on names it looks up again after the owner agreed. It can drift from what the owner approved. | NEEDS-FIX, owner: pin removal to the approved container IDs. Also: named volumes Docker refuses to delete, and `docs/proxies.md:372`. |
 | Native Mysterium restore | major | Desktop runs Mysterium natively where a binary exists (`app.go:332`, `internal/services/manager.go:173`). Restore refuses it (`internal/services/restore.go:37`), and the CLI only fills a Docker volume. | NEEDS-FIX, owner: there is no documented restore path for a native node. |
 | Docs gaps | minor | No date for the Intel Mac build or for Secure VM on Windows and Linux. No prices. CHANGELOG has no v2.1.0 to v2.3.0 headings. The Windows restore and its PowerShell command were never run. | Owner. |
+| Fleet copy skips the login notice | minor | A removal started from a proxied copy on Fleet does not say that the saved login stays. | Owner (`frontend/src/screens/fleet.ts:410`). |
+| German and Russian Settings tabs | minor | At 900 px the Settings tab labels overlap. | Owner (`frontend/src/style.css:263`). |
+| Consent races | minor | A consent answer can land after a newer read and be drawn over (`frontend/src/screens/wizard.ts:158`, `frontend/src/main.ts:238`). | Owner. |
+| Command lines in removal texts | minor | The removal texts put a sentence before the `docker volume rm` command on the same line, so a copy of the line takes the words too (`frontend/src/locales/en.json:2286`). | Owner. |
 | I, AB, DI-11, S, phone layout | minor | See the Fixed table. | NOT PROVEN or tests only. |
 | Smaller pre-existing items found in review | minor | An old success notice after a newer failure. Test disabled when the fleet read fails. Focus lost on Fleet redraw. An edit lost while Leave is pending. A stale install line after consent and leave in one read. Manual Refresh ordering (`frontend/src/app/refresh.ts:9`). A restart count that never resets. Unhandled `loadAppState` rejections (`frontend/src/screens/dashboard.ts:215`). A routed deploy mark that waits up to 60 s. | Owner. |
 
@@ -139,7 +143,6 @@ The re-walks also repeated minors that no fix caused: install commands under "Ru
 - Provider counts differ between screens (X, DI-15).
 - "1 crashes" and "1 days old" (S-4). The missing-file message repeats "open" (S-10).
 - DI-13, DI-19, DI-23, DI-25, DI-27, DI-32 to DI-36, DI-38, DI-39: wording drift, broken lines, notices over buttons, mixed button case, grey placeholders that look like values.
-- With one-letter proxy credentials, every such letter is masked inside the app's messages ("t\*\*\*nnel"). This needs a walk with realistic values.
 - **Not product defects:** phone CF1, CF2, CF4 (the browser tool's hit-testing at phone width), console errors from the dev bridge, container-ID host names (DI-21), and the unstamped dev version in the footer.
 - **Not reproduced:** AF, phone CF14, W5-C11. AG (blank window on reload) was sub-second.
 
@@ -164,7 +167,7 @@ The re-walks also repeated minors that no fix caused: install commands under "Ru
 - **Real phone width:** only headless Chromium with touch emulation. The original 390 px width was not re-walked.
 - **Translated screens, Podman and other runtimes:** English and Docker only.
 - **CLI and reminder fixes:** no walk used them.
-- **Fixes after the re-walks:** `b8636a8a`, `24e27430`, `daf368e3`, `807225dc`, `32548a9c` and `fe1f800c` are proven by tests only, not re-walked (walk budget spent). `2809f93b` and `543922c3` were in the re-walk build, but no walk reached their path.
+- **Fixes after the re-walks:** `b8636a8a`, `caa83502`, `540b5f72`, `24e27430`, `daf368e3`, `807225dc`, `206c28b4`, `c8b31b75`, `32548a9c`, `498b28b9` and `fe1f800c` are proven by tests only, not re-walked (walk budget spent). `2809f93b` and `543922c3` were in the re-walk build, but no walk reached their path.
 - **Eight later docs commits:** proven by reading only, not re-walked.
 
 ## What an agent cannot judge here
