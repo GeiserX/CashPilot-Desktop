@@ -76,8 +76,8 @@ own device: every device name the catalog derives from this computer's name gets
   provider pays per device and allows several per IP. Where a provider allows one
   device per IP the box is locked at 1, with the reason under it; run the service on
   machines on other connections instead.
-- A service that keeps data in a host directory or publishes a host port runs once,
-  because its copies would share the directory and fight over the port. So does a
+- A service that keeps data in a volume or a host directory, or publishes a host port,
+  runs once, because its copies would share the data and fight over the port. So does a
   service that runs here as a program rather than a container. Traffmonetizer is the
   exception for data: each copy gets its own named volume (`traffmonetizer-data`,
   then `traffmonetizer-data-2`, ...), so each copy keeps its own device id across

@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -264,5 +265,70 @@ func TestRemoveCopyLeftOnlySetAsideTakesItsOwnVolume(t *testing.T) {
 	}
 	if _, ok := docker.Container(name + setAsideSuffix); ok {
 		t.Fatal("the set-aside copy is still there")
+	}
+}
+
+// Removing a service that runs twice keeps copy 2's own volume as well as copy 1's when
+// the data is kept, so the plan the remove dialog reads names both, read off the live
+// copies: the command it gives to delete kept data must not leave one behind.
+func TestPlanRemovalNamesEachCopysOwnVolume(t *testing.T) {
+	startHarnessDocker(t)
+	p := NewDockerProvider()
+	ctx := context.Background()
+	for n := 1; n <= 2; n++ {
+		if _, err := p.Deploy(ctx, slughold.MintForTest(perCopyService.Slug), DeploySpec{Slug: perCopyService.Slug, Service: perCopyService, Env: map[string]string{"TOKEN": "t"}, Instance: n}, nil); err != nil {
+			t.Fatalf("Deploy copy %d: %v", n, err)
+		}
+	}
+	plan, err := p.PlanRemoval(ctx, perCopyService.Slug, map[string]string{})
+	if err != nil {
+		t.Fatalf("PlanRemoval: %v", err)
+	}
+	if len(plan.Volumes) != 1 || plan.Volumes[0].Source != "percopy-data" {
+		t.Fatalf("the service's own volumes are %+v, want only percopy-data", plan.Volumes)
+	}
+	if got := plan.VolumesLeft(false, nil); !slices.Equal(got, []string{"percopy-data", "percopy-data-2"}) {
+		t.Fatalf("keeping the data leaves %v, want both copies' volumes", got)
+	}
+	own := func(n int, deleteData bool) []string {
+		if !deleteData {
+			return nil
+		}
+		return []string{fmt.Sprintf("percopy-data-%d", n)}
+	}
+	if got := plan.VolumesLeft(true, own); len(got) != 0 {
+		t.Fatalf("deleting the data leaves %v, want none", got)
+	}
+}
+
+// A failed roll-back can leave copy 2 only under its set-aside name. Removing the
+// service still finds that copy and takes its own volume with the data
+// (removeCopyWith), and keeps it otherwise, so the plan names that volume too: the
+// command to delete kept data and the delete question must not leave it out.
+func TestPlanRemovalNamesTheVolumeOfACopyLeftOnlySetAside(t *testing.T) {
+	docker := startHarnessDocker(t)
+	p := NewDockerProvider()
+	ctx := context.Background()
+	for n := 1; n <= 2; n++ {
+		if _, err := p.Deploy(ctx, slughold.MintForTest(perCopyService.Slug), DeploySpec{Slug: perCopyService.Slug, Service: perCopyService, Env: map[string]string{"TOKEN": "t"}, Instance: n}, nil); err != nil {
+			t.Fatalf("Deploy copy %d: %v", n, err)
+		}
+	}
+	name := copyName(perCopyService.Slug, 2)
+	docker.SetState(name, "exited")
+	docker.Rename(name, name+setAsideSuffix)
+	if copies, err := p.Copies(ctx, perCopyService.Slug); err != nil || !slices.Equal(copies, []int{2}) {
+		t.Fatalf("control: the removal's copy list is %v (err %v), want [2]", copies, err)
+	}
+	plan, err := p.PlanRemoval(ctx, perCopyService.Slug, map[string]string{})
+	if err != nil {
+		t.Fatalf("PlanRemoval: %v", err)
+	}
+	if got := plan.VolumesLeft(false, nil); !slices.Equal(got, []string{"percopy-data", "percopy-data-2"}) {
+		t.Fatalf("keeping the data leaves %v, want percopy-data-2 from the set-aside copy too", got)
+	}
+	own := func(n int, deleteData bool) []string { return []string{"percopy-data-2"} }
+	if got := plan.VolumesLeft(true, own); len(got) != 0 {
+		t.Fatalf("deleting the data leaves %v, want none: the set-aside copy takes its own", got)
 	}
 }

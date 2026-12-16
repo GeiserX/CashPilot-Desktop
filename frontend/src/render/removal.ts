@@ -14,7 +14,7 @@
 //
 // Pure: takes the plan the backend read off the live container, returns text.
 
-import type { DataMount, RemovalPlan } from "../wails";
+import type { DataMount, Deployment, RemovalPlan } from "../wails";
 import { t } from "./i18n.js"; // .js so the emitted ESM resolves in Node
 
 // mounts is the defensive read of a Go slice, which marshals to null when empty.
@@ -25,6 +25,45 @@ function mounts(list: DataMount[] | null | undefined): DataMount[] {
 /** Named volumes this service keeps, which deleting the data would destroy. */
 export function deletableVolumes(plan: RemovalPlan): DataMount[] {
   return mounts(plan.volumes);
+}
+
+/**
+ * Every volume still on this computer after the removal, for the answer given. The
+ * backend reads it off every container the removal takes, by the rule the removal
+ * deletes with, so the text never has to guess what is left.
+ */
+export function volumesLeft(plan: RemovalPlan, deleteData: boolean): string[] {
+  return (deleteData ? plan.leftWhenDeleted : plan.leftWhenKept) ?? [];
+}
+
+/** What deleting the data takes: the volumes keeping it leaves and deleting it does not. */
+export function deletedWithData(plan: RemovalPlan): string[] {
+  const left = volumesLeft(plan, true);
+  return volumesLeft(plan, false).filter((name) => !left.includes(name));
+}
+
+/**
+ * What deleting the data may take or may leave: volumes with the name of an unnamed
+ * one, which Docker deletes with their container unless another container still uses
+ * them or one was mounted again by name. Never named as deleted.
+ */
+export function maybeDeletedWithData(plan: RemovalPlan): DataMount[] {
+  return deletableVolumes(plan).filter((volume) => volume.uncertain);
+}
+
+/** Every volume the plan knows of, once: what the check after the removal looks for. */
+export function volumesToCheck(plan: RemovalPlan): string[] {
+  return [...new Set([...volumesLeft(plan, false), ...volumesLeft(plan, true)])];
+}
+
+/**
+ * A text that gives commands, in the runtime's own command line. cli is docker or
+ * podman, or "" when nothing could tell which: then the commands say docker, and
+ * one more sentence says that Podman takes podman.
+ */
+function withCommands(key: string, values: Record<string, string>, cli: string): string {
+  const text = t(key, {...values, cli: cli || "docker"});
+  return cli ? text : `${text} ${t("main.service.cliMaybePodman")}`;
 }
 
 /** Whether deleting the data would destroy something that cannot be recovered. */
@@ -40,18 +79,23 @@ export function planHasCritical(plan: RemovalPlan): boolean {
  * who pointed Storj at a 12 TB disk should be able to see that CashPilot is not about
  * to go near it.
  */
-export function removeConfirmText(serviceName: string, plan: RemovalPlan): string {
+export function removeConfirmText(serviceName: string, plan: RemovalPlan, cli: string): string {
   const lines = [t("removal.remove.title", { service: serviceName }), ""];
-  const volumes = deletableVolumes(plan);
+  if (plan.routed) {
+    // No container of its own, and its volumes stay whatever is answered: nothing to
+    // ask about, and a redeploy is no way to delete them.
+    lines.push(withCommands("removal.remove.routed", {}, cli));
+    return lines.join("\n");
+  }
+  const kept = volumesLeft(plan, false);
   const binds = mounts(plan.binds);
-  if (volumes.length === 0 && binds.length === 0) {
+  if (kept.length === 0 && binds.length === 0) {
     lines.push(t("removal.remove.nothingElse"));
     return lines.join("\n");
   }
   lines.push(t("removal.remove.dataStays"));
-  if (volumes.length > 0) {
-    lines.push("", t("removal.remove.askedNext"));
-  }
+  // Promised only when the second question is really asked.
+  if (deleteDataConfirmText(serviceName, plan) !== null) lines.push("", t("removal.remove.askedNext"));
   if (binds.length > 0) {
     lines.push("", t("removal.remove.folders"));
     for (const bind of binds) lines.push(`  ${bind.source}`);
@@ -62,27 +106,74 @@ export function removeConfirmText(serviceName: string, plan: RemovalPlan): strin
 /**
  * The second question: also delete the saved data.
  *
- * Returns null when the service has no named volume, so the app never asks a question
- * whose answer changes nothing. Cancel keeps the data, which is said out loud: a dialog
+ * Returns null when deleting the data would delete nothing the removal leaves
+ * otherwise, so the app never asks a question whose answer changes nothing. Cancel keeps the data, which is said out loud: a dialog
  * where the safe choice is the unlabelled one is a trap.
  */
 export function deleteDataConfirmText(serviceName: string, plan: RemovalPlan): string | null {
-  const volumes = deletableVolumes(plan);
-  if (volumes.length === 0) return null;
+  const deleted = deletedWithData(plan);
+  const maybe = maybeDeletedWithData(plan).filter((volume) => !deleted.includes(volume.source));
+  if (deleted.length === 0 && maybe.length === 0) return null;
+  const volumes = deletableVolumes(plan).filter((volume) => deleted.includes(volume.source));
 
   const lines = [t("removal.data.title", { service: serviceName }), ""];
   if (planHasCritical(plan)) {
     lines.push(t("removal.data.critical"));
-  } else {
+  } else if (deleted.length > 0) {
+    // Only when something surely goes: a volume that may stay may keep the service's state.
     lines.push(t("removal.data.fromScratch"));
   }
-  lines.push("", t("removal.data.list"));
-  for (const volume of volumes) {
-    lines.push(`  ${volume.source} (${volume.target})`);
-    if (volume.holds) lines.push(`    ${volume.holds}`);
+  if (deleted.length > 0) {
+    lines.push("", t("removal.data.list"));
+    for (const volume of volumes) {
+      lines.push(`  ${volume.source} (${volume.target})`);
+      if (volume.holds) lines.push(`    ${volume.holds}`);
+    }
+    // The rest it takes: copies' own volumes, and what a deploy set aside.
+    for (const name of deleted) if (!volumes.some((volume) => volume.source === name)) lines.push(`  ${name}`);
+  }
+  if (maybe.length > 0) {
+    lines.push("", t("removal.data.maybe"));
+    for (const volume of maybe) {
+      lines.push(`  ${volume.source} (${volume.target})`);
+      if (volume.holds) lines.push(`    ${volume.holds}`);
+    }
   }
   lines.push("", t("removal.data.cancel"));
   return lines.join("\n");
+}
+
+/**
+ * The line shown once the service is removed. plan is null when it could not be read,
+ * and then the volume names are unknown, which the line says instead of giving a
+ * command with nothing to delete in it. present is what a check after the removal
+ * found still on this computer of the plan's volumes (volumesToCheck), null when it
+ * could not be read. The line says only what that check found: without it, it says
+ * the app could not check and how to look, never that anything was deleted. With
+ * nothing left, it says only that the data the question listed was deleted: the
+ * check looked for no other volume. cli is the command line of the runtime in use,
+ * docker or podman, or "" when nothing could tell (withCommands).
+ */
+export function removedText(slug: string, plan: RemovalPlan | null, deleteData: boolean, present: string[] | null, cli: string): string {
+  if (!plan) return withCommands("main.service.removedDataUnknown", {slug}, cli);
+  if (plan.routed) return withCommands("main.service.removedRouted", {slug}, cli);
+  if (present === null) return withCommands("main.service.removedUnchecked", {slug}, cli);
+  if (present.length > 0) return withCommands("main.service.removedKeptData", {slug, volumes: present.join(" ")}, cli);
+  const folders = mounts(plan.binds).length > 0;
+  if (deleteData) return t(folders ? "main.service.removedWithDataFoldersKept" : "main.service.removedWithData", {slug});
+  return t(folders ? "main.service.removedFoldersKept" : "main.service.removedNothingKept", {slug});
+}
+
+/**
+ * The plan of a routed service's copy through a proxy, removed in Fleet
+ * (RemoveProxiedCopy). A routed service has no dashboard row, so that copy is all
+ * there is of it, and its removal keeps its volumes whatever is answered: it gets
+ * the routed question and message. null for a service with its own row, which
+ * removing one of its copies does not remove.
+ */
+export function proxiedCopyPlan(slug: string, deployments: Pick<Deployment, "slug">[] | null | undefined): RemovalPlan | null {
+  if ((deployments ?? []).some((deployment) => deployment.slug === slug)) return null;
+  return { slug, name: slug, volumes: null, binds: null, catalogKnown: true, routed: true };
 }
 
 /** How far the user agreed to go. */

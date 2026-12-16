@@ -58,6 +58,10 @@ export function ConfirmStateBackup(arg1) {
   return window['go']['main']['App']['ConfirmStateBackup'](arg1);
 }
 
+export function ContainerCLI(arg1) {
+  return window['go']['main']['App']['ContainerCLI'](arg1);
+}
+
 export function DeleteActivityData() {
   return window['go']['main']['App']['DeleteActivityData']();
 }
@@ -278,8 +282,8 @@ export function RemoveProxiedCopy(arg1, arg2) {
   return window['go']['main']['App']['RemoveProxiedCopy'](arg1, arg2);
 }
 
-export function RemoveService(arg1, arg2, arg3) {
-  return window['go']['main']['App']['RemoveService'](arg1, arg2, arg3);
+export function RemoveService(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['RemoveService'](arg1, arg2, arg3, arg4);
 }
 
 export function ResetProxyUsage(arg1) {
@@ -460,4 +464,8 @@ export function UndoStateBackup(arg1) {
 
 export function UnfinishedRestores() {
   return window['go']['main']['App']['UnfinishedRestores']();
+}
+
+export function VolumesOnComputer(arg1, arg2) {
+  return window['go']['main']['App']['VolumesOnComputer'](arg1, arg2);
 }

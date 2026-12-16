@@ -35,8 +35,12 @@ type Mount struct {
 	Source string
 	Target string
 	// Anonymous is a volume Docker made for an image's VOLUME path: a removal
-	// with v=1 deletes it, as Docker does.
+	// with v=1 deletes it, as Docker does, and its inspect carries the label
+	// com.docker.volume.anonymous that Docker 23 and later set on it.
 	Anonymous bool
+	// Bind is a host folder at Source, not a volume: inspect reports it as a bind
+	// mount, and nothing a removal does touches it.
+	Bind bool
 }
 
 // Container is one container the fake daemon is holding, as the tests want to
@@ -148,15 +152,17 @@ type Docker struct {
 	mu         sync.Mutex
 	containers map[string]*Container
 	volumes    map[string]bool
-	images     []string
-	calls      []string
-	callsFull  []string
-	logs       string
-	pullError  string
-	down       bool
-	downAfter  string
-	nextID     int
-	cpuTicks   uint64
+	// anonVolumes are the volumes made for an image's VOLUME path (Mount.Anonymous).
+	anonVolumes map[string]bool
+	images      []string
+	calls       []string
+	callsFull   []string
+	logs        string
+	pullError   string
+	down        bool
+	downAfter   string
+	nextID      int
+	cpuTicks    uint64
 	// networks are the user-defined networks, by name. The app creates one, its
 	// LAN fence network, and runs a one-shot helper container to write the fence.
 	networks map[string]map[string]any
@@ -217,7 +223,14 @@ type Docker struct {
 	// read gives a new one, and infoReads counts them.
 	engineID        string
 	engineIDPerRead bool
-	infoReads       int
+	// podman makes /version name Podman Engine, as Podman's compat API does.
+	podman bool
+	// failVersion makes /version answer a server error (FailVersion).
+	failVersion bool
+	// driverMissing are volumes whose inspect answers the 404 of a missing
+	// volume driver (SetVolumeDriverMissing).
+	driverMissing map[string]bool
+	infoReads     int
 	// infoStatus, when set, is the status /info answers with instead of the
 	// daemon's info (FailInfo, FailInfoWith).
 	infoStatus int
@@ -356,10 +369,11 @@ func NewDockerTLS() *Docker {
 
 func newDocker() *Docker {
 	d := &Docker{
-		containers: map[string]*Container{},
-		volumes:    map[string]bool{},
-		networks:   map[string]map[string]any{},
-		logs:       "cashpilot fake container log line one\ncashpilot fake container log line two\n",
+		containers:  map[string]*Container{},
+		volumes:     map[string]bool{},
+		anonVolumes: map[string]bool{},
+		networks:    map[string]map[string]any{},
+		logs:        "cashpilot fake container log line one\ncashpilot fake container log line two\n",
 	}
 	d.srv = httptest.NewUnstartedServer(http.HandlerFunc(d.handle))
 	// A dead daemon is simulated by dropping the connection, which the HTTP server
@@ -421,7 +435,13 @@ func (d *Docker) Seed(c Container) string {
 	}
 	c.Labels = labels
 	for _, m := range c.Mounts {
+		if m.Bind {
+			continue
+		}
 		d.volumes[m.Source] = true
+		if m.Anonymous {
+			d.anonVolumes[m.Source] = true
+		}
 	}
 	if c.Name == "" {
 		c.Name = c.ID
@@ -466,6 +486,34 @@ func (d *Docker) FailInfoWith(status int) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.infoStatus = status
+}
+
+// SetPodman makes the daemon answer /version as Podman does, naming Podman Engine
+// among its components.
+func (d *Docker) SetPodman(on bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.podman = on
+}
+
+// FailVersion makes /version answer a server error, as a daemon that is not
+// answering does, so nothing can tell Docker from Podman.
+func (d *Docker) FailVersion(on bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.failVersion = on
+}
+
+// SetVolumeDriverMissing makes an inspect of the volume name answer the 404
+// Docker gives when the volume's driver plugin is missing: the volume and its
+// data are still there.
+func (d *Docker) SetVolumeDriverMissing(name string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.driverMissing == nil {
+		d.driverMissing = map[string]bool{}
+	}
+	d.driverMissing[name] = true
 }
 
 // SetEngineID makes /info give id as the daemon's ID, as Docker gives the
@@ -729,9 +777,19 @@ func (d *Docker) handle(w http.ResponseWriter, r *http.Request) {
 	case path == "/_ping":
 		w.WriteHeader(http.StatusOK)
 	case path == "/version":
-		writeJSON(w, http.StatusOK, map[string]any{
-			"Version": "28.0.0-fake", "ApiVersion": "1.51", "Os": "linux", "Arch": "amd64",
-		})
+		d.mu.Lock()
+		podman, failVersion := d.podman, d.failVersion
+		d.mu.Unlock()
+		if failVersion {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "the daemon is not answering"})
+			return
+		}
+		version := map[string]any{"Version": "28.0.0-fake", "ApiVersion": "1.51", "Os": "linux", "Arch": "amd64"}
+		if podman {
+			version["Platform"] = map[string]any{"Name": "linux/amd64/fedora-40"}
+			version["Components"] = []map[string]any{{"Name": "Podman Engine", "Version": "5.2.0"}}
+		}
+		writeJSON(w, http.StatusOK, version)
 	case path == "/info":
 		// What a real daemon reports and the deploy asks for: its CPU (this
 		// machine's, as the fallback assumed before /info was answered), its OS
@@ -766,6 +824,8 @@ func (d *Docker) handle(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{})
 	case strings.HasPrefix(path, "/volumes/") && r.Method == http.MethodDelete:
 		d.removeVolume(w, strings.TrimPrefix(path, "/volumes/"))
+	case strings.HasPrefix(path, "/volumes/") && r.Method == http.MethodGet:
+		d.inspectVolume(w, strings.TrimPrefix(path, "/volumes/"))
 	case strings.HasPrefix(path, "/containers/"):
 		d.container(w, r, strings.TrimPrefix(path, "/containers/"))
 	case strings.HasPrefix(path, "/exec/"):
@@ -971,6 +1031,7 @@ func (d *Docker) create(w http.ResponseWriter, r *http.Request) {
 			anon := fmt.Sprintf("%064x", d.nextID*1000+len(c.Mounts))
 			c.Mounts = append(c.Mounts, Mount{Source: anon, Target: p, Anonymous: true})
 			d.volumes[anon] = true
+			d.anonVolumes[anon] = true
 		}
 	}
 	if c.Labels == nil {
@@ -1133,6 +1194,10 @@ func (d *Docker) inspect(w http.ResponseWriter, id string) {
 	}
 	mounts := make([]map[string]any, 0, len(c.Mounts))
 	for _, m := range c.Mounts {
+		if m.Bind {
+			mounts = append(mounts, map[string]any{"Type": "bind", "Source": m.Source, "Destination": m.Target, "RW": true})
+			continue
+		}
 		mounts = append(mounts, map[string]any{"Type": "volume", "Name": m.Source, "Destination": m.Target, "RW": true})
 	}
 	state := map[string]any{"Status": c.State, "Running": c.State == "running", "Restarting": c.State == "restarting", "Error": c.StateError, "ExitCode": c.ExitCode,
@@ -1578,16 +1643,52 @@ func (d *Docker) remove(w http.ResponseWriter, id string, force, volumes bool) {
 		return
 	}
 	// A named volume survives its container, exactly as the real daemon leaves it:
-	// only an explicit volume delete removes it. v=1 takes the anonymous ones.
+	// only an explicit volume delete removes it. v=1 takes the anonymous ones,
+	// except one another container still mounts: Docker ignores that "in use".
 	if volumes {
 		for _, m := range c.Mounts {
-			if m.Anonymous {
+			if m.Anonymous && !m.Bind && !d.mountedByAnother(c, m.Source) {
 				delete(d.volumes, m.Source)
 			}
 		}
 	}
 	delete(d.containers, c.Name)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// inspectVolume answers a volume inspect as Docker 23 and later do: an anonymous
+// volume carries the label com.docker.volume.anonymous, a named one none.
+func (d *Docker) inspectVolume(w http.ResponseWriter, name string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.driverMissing[name] {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": `error looking up volume plugin gone-driver: plugin "gone-driver" not found`})
+		return
+	}
+	if !d.volumes[name] {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "get " + name + ": no such volume"})
+		return
+	}
+	labels := map[string]string{}
+	if d.anonVolumes[name] {
+		labels["com.docker.volume.anonymous"] = ""
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"Name": name, "Driver": "local", "Scope": "local", "Labels": labels})
+}
+
+// mountedByAnother reports a container other than c that mounts the volume name.
+func (d *Docker) mountedByAnother(c *Container, name string) bool {
+	for _, other := range d.containers {
+		if other == c {
+			continue
+		}
+		for _, m := range other.Mounts {
+			if !m.Bind && m.Source == name {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (d *Docker) removeVolume(w http.ResponseWriter, name string) {

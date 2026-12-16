@@ -2092,6 +2092,11 @@ func (a *App) PlanServiceRemoval(slug string) (runtime.RemovalPlan, error) {
 	if err := a.ready(); err != nil {
 		return runtime.RemovalPlan{}, err
 	}
+	// A routed service has no container of its own to read, and its removal keeps
+	// its volumes whatever is answered (Manager.remove), so its plan says only that.
+	if _, routed := a.services.Route(slug); routed {
+		return runtime.RemovalPlan{Slug: slug, Name: slug, Routed: true}, nil
+	}
 	return a.services.PlanRemoval(a.ctx, slug)
 }
 
@@ -2099,11 +2104,13 @@ func (a *App) PlanServiceRemoval(slug string) (runtime.RemovalPlan, error) {
 // it stored is destroyed with it, and allowCritical is the separate yes required for
 // data that cannot be recovered — a node identity, a keystore. Both default to false
 // at the call site, so the ordinary remove never destroys anything irreversible.
-func (a *App) RemoveService(slug string, deleteData, allowCritical bool) error {
+// confirmed is the Fingerprint of the plan the owner answered; "" when no plan could
+// be read. A service that changed since is refused (services.Manager.RemoveConfirmed).
+func (a *App) RemoveService(slug string, deleteData, allowCritical bool, confirmed string) error {
 	if err := a.ready(); err != nil {
 		return err
 	}
-	if err := a.services.Remove(a.ctx, slug, deleteData, allowCritical); err != nil {
+	if err := a.services.RemoveConfirmed(a.ctx, slug, deleteData, allowCritical, confirmed); err != nil {
 		a.emitError("remove", err)
 		// The service went, but a copy's volume stayed on disk: the screens still
 		// have to drop the service.
@@ -2118,6 +2125,23 @@ func (a *App) RemoveService(slug string, deleteData, allowCritical bool) error {
 	// irreversible path in the app was untestable end to end because of it.
 	a.emitEvent("deployment:changed", slug)
 	return nil
+}
+
+// VolumesOnComputer are the names in names that are volumes on this computer now, so
+// the message after a removal names what really stayed rather than what the plan
+// expected.
+func (a *App) VolumesOnComputer(slug string, names []string) ([]string, error) {
+	if err := a.ready(); err != nil {
+		return nil, err
+	}
+	return a.services.VolumesOnComputer(a.ctx, slug, names)
+}
+
+// ContainerCLI is the command line of the runtime slug runs on, docker or podman,
+// so the commands the removal texts give work on this computer. "" when the daemon
+// does not answer: the texts then say docker and that Podman takes podman.
+func (a *App) ContainerCLI(slug string) string {
+	return a.services.ContainerCLI(a.ctx, slug)
 }
 
 // ListCustomServices returns the services the user added from an image reference,

@@ -1,6 +1,6 @@
 // The Fleet page: the workers and phones that report here, how they reach this
 // computer, and the proxies.
-import { AddFleetDevice, AddProxyList, CheckProxyList, CommandWorkerCopy, DeleteProxy, DeployProxiedCopy, GetFleetState, GetProxiesState, RemoveFleetDevice, RemoveProxiedCopy, ResetProxyUsage, SaveProxy, StartProxiedCopy, StopProxiedCopy, TestProxy } from "../../wailsjs/go/main/App";
+import { AddFleetDevice, AddProxyList, CheckProxyList, CommandWorkerCopy, ContainerCLI, DeleteProxy, DeployProxiedCopy, GetFleetState, GetProxiesState, RemoveFleetDevice, RemoveProxiedCopy, ResetProxyUsage, SaveProxy, StartProxiedCopy, StopProxiedCopy, TestProxy } from "../../wailsjs/go/main/App";
 import { readAcks } from "../app/dom";
 import { loadAppState, render } from "../app/hooks";
 import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireChrome, wireShellNav, withChrome } from "../app/shell";
@@ -16,6 +16,7 @@ import { ht, t } from "../render/i18n";
 import { renderThisLine, thisLineHolder } from "../render/ipquality";
 import { minerRows, minersToDraw, minerTick, renderMiners, tickGate, watchesMiners } from "../render/miners";
 import { fleetRedrawIsCurrent, keepsLiveProxyEditor, openProxyPasting, proxyListAddDone, proxyListAddInput, proxyListAddStarted, proxyListCheckDone, proxyListEdited, type ProxyListInput, proxyListFileRefusal, proxyListValuesFrom, type ProxyPasting, proxyPastingForRedraw, proxyValuesFrom, renderProxiesSection } from "../render/proxies";
+import { proxiedCopyPlan, removeConfirmText, removedText } from "../render/removal";
 import { copyCommandQuestion, workerCopiesSection } from "../render/workercopies";
 import type { AppState, FleetState, MinerSnapshot, ProxiesState, ProxyView } from "../wails";
 
@@ -385,8 +386,17 @@ function wireProxies() {
   on("[data-proxy-copy-stop]", (b) => StopProxiedCopy(b.dataset.slug || "", Number(b.dataset.proxyCopyStop)));
   on("[data-proxy-copy-start]", (b) => StartProxiedCopy(b.dataset.slug || "", Number(b.dataset.proxyCopyStart)));
   on("[data-proxy-copy-remove]", async (b) => {
-    if (!confirm(t("main.proxy.removeCopyConfirm"))) return;
-    await RemoveProxiedCopy(b.dataset.slug || "", Number(b.dataset.proxyCopyRemove));
+    const slug = b.dataset.slug || "";
+    const id = Number(b.dataset.proxyCopyRemove);
+    // A routed service is removed here: the same question and message as a removal
+    // on the dashboard, which say its volumes stay.
+    const plan = proxiedCopyPlan(slug, state?.deployments);
+    const name = proxyById(id)?.copies.find((c) => c.slug === slug)?.name || slug;
+    const cli = plan ? await ContainerCLI(slug).catch(() => "") : "";
+    if (!confirm(plan ? removeConfirmText(name, plan, cli) : t("main.proxy.removeCopyConfirm"))) return;
+    await RemoveProxiedCopy(slug, id);
+    // Asked again: the runtime may not have answered before the removal.
+    if (plan) showInfoToast({scope: "proxy", message: removedText(slug, plan, false, null, cli || await ContainerCLI(slug).catch(() => ""))});
   });
   on("[data-proxy-run-deploy]", async () => {
     if (proxyDeployStatus?.kind === "busy") return;

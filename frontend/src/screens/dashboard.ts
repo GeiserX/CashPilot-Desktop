@@ -1,6 +1,6 @@
 // The Dashboard: the earnings, the services running here and their actions, usage,
 // reminders, backups and the wallet details.
-import { AllowServerCommandsThroughFirewall, CollectService, ConfirmStateBackup, DeployService, EnableIsolation, ExportIncomeCSV, ExportStateBackup, GetCopyLogs, GetLogs, GetUsage, IgnoreDrift, PlanServiceRemoval, ReminderAction, RemoveService, RevealWalletSeed, SetServerCommands, StartService, StartServiceCopy, StopService, StopServiceCopy, UndoStateBackup } from "../../wailsjs/go/main/App";
+import { AllowServerCommandsThroughFirewall, CollectService, ConfirmStateBackup, ContainerCLI, DeployService, EnableIsolation, ExportIncomeCSV, ExportStateBackup, GetCopyLogs, GetLogs, GetUsage, IgnoreDrift, PlanServiceRemoval, ReminderAction, RemoveService, RevealWalletSeed, SetServerCommands, StartService, StartServiceCopy, StopService, StopServiceCopy, UndoStateBackup, VolumesOnComputer } from "../../wailsjs/go/main/App";
 import { openWizard, render } from "../app/hooks";
 import { refreshState } from "../app/refresh";
 import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireChrome, wireShellNav, withChrome } from "../app/shell";
@@ -19,7 +19,7 @@ import { renderIncomeExport } from "../render/income_export";
 import { renderLogLines } from "../render/logs";
 import { renderJoinedBanner } from "../render/mode";
 import { renderReminders, withReminders } from "../render/reminders";
-import { deleteDataConfirmText, type RemovalChoice, removalChoice, removeConfirmText } from "../render/removal";
+import { deleteDataConfirmText, type RemovalChoice, removalChoice, removeConfirmText, removedText, volumesToCheck } from "../render/removal";
 import { renderServerCommands } from "../render/server_commands";
 import { wireServerCommandsFirewall } from "../render/server_commands_wire";
 import { renderServicesTable } from "../render/services";
@@ -28,7 +28,7 @@ import { renderStallServerNote } from "../render/stall_server";
 import { allTimeNote, totalCaption, totalText } from "../render/total";
 import { renderUsagePanel } from "../render/usage";
 import { phraseWords, renderRevealPanel, type RevealView } from "../render/wallet";
-import type { AppState, PointsBalance, Service, UsageView } from "../wails";
+import type { AppState, PointsBalance, RemovalPlan, Service, UsageView } from "../wails";
 
 let selectedService: Service | null = null;
 
@@ -568,23 +568,30 @@ function drawReveal(slot: HTMLElement) {
 // When the plan cannot be read (the container is already gone, or the daemon is down)
 // the removal still goes ahead, but only ever as the safe kind: nothing can say what
 // the data is, so nothing is deleted.
-async function askAboutRemoval(slug: string, serviceName: string): Promise<RemovalChoice | null> {
-  let plan;
+//
+// The plan comes back with the answers, so the line after the removal names what was
+// really kept; null says it could not be read. cli is docker, podman, or "" when the
+// runtime did not say, for the commands the texts give.
+type RemovalAnswers = RemovalChoice & {plan: RemovalPlan | null; cli: string};
+
+async function askAboutRemoval(slug: string, serviceName: string): Promise<RemovalAnswers | null> {
+  const cli = await ContainerCLI(slug).catch(() => "");
+  let plan: RemovalPlan;
   try {
     plan = await PlanServiceRemoval(slug);
   } catch {
-    return confirm(t("main.service.removeConfirm", {name: serviceName})) ? {deleteData: false, allowCritical: false} : null;
+    return confirm(t("main.service.removeConfirm", {name: serviceName})) ? {deleteData: false, allowCritical: false, plan: null, cli} : null;
   }
-  if (!confirm(removeConfirmText(serviceName, plan))) return null;
+  if (!confirm(removeConfirmText(serviceName, plan, cli))) return null;
   const dataQuestion = deleteDataConfirmText(serviceName, plan);
-  if (!dataQuestion) return {deleteData: false, allowCritical: false};
-  return removalChoice(plan, confirm(dataQuestion));
+  if (!dataQuestion) return {deleteData: false, allowCritical: false, plan, cli};
+  return {...removalChoice(plan, confirm(dataQuestion)), plan, cli};
 }
 
 async function runServiceAction(slug: string, action: string) {
   selectedService = state?.services.find((svc) => svc.slug === slug) || null;
   try {
-    let removal: RemovalChoice | null = null;
+    let removal: RemovalAnswers | null = null;
     if (action === "remove") {
       removal = await askAboutRemoval(slug, selectedService?.name || slug);
       if (!removal) return;
@@ -608,14 +615,23 @@ async function runServiceAction(slug: string, action: string) {
       setOutput(t("main.service.started", {slug}));
     }
     if (action === "remove" && removal) {
-      await RemoveService(slug, removal.deleteData, removal.allowCritical);
+      // The fingerprint of the plan the questions named: a service that changed
+      // since is refused, so an answer never covers data it did not name.
+      await RemoveService(slug, removal.deleteData, removal.allowCritical, removal.plan?.fingerprint ?? "");
+      // Which of the volumes the plan knew are really still here: the message names
+      // that, and says it could not check when the check fails (null).
+      let present: string[] | null = null;
+      if (removal.plan) {
+        const names = volumesToCheck(removal.plan);
+        present = names.length === 0 ? [] : await VolumesOnComputer(slug, names).catch(() => null);
+      }
       // Refresh first, then write the message. The generic "complete" line below used
       // to land on top of this one, so the user never got to read which of the two
       // removals actually happened - the one fact they need after an irreversible act.
       await refreshState();
-      setOutput(removal.deleteData
-        ? t("main.service.removedWithData", {slug})
-        : t("main.service.removedKeptData", {slug}));
+      // Asked again: the runtime may not have answered before the removal.
+      const cli = removal.cli || await ContainerCLI(slug).catch(() => "");
+      setOutput(removedText(slug, removal.plan, removal.deleteData, present, cli));
       return;
     }
     await refreshState();

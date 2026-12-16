@@ -69,7 +69,14 @@ declare module "../wailsjs/go/main/App" {
   export function StartService(slug: string): Promise<void>;
   export function StopService(slug: string): Promise<void>;
   export function RestartService(slug: string): Promise<void>;
-  export function RemoveService(slug: string, deleteData: boolean, allowCritical: boolean): Promise<void>;
+  // confirmed is the fingerprint of the plan the owner answered, "" when none was read;
+  // a service that changed since is refused.
+  export function RemoveService(slug: string, deleteData: boolean, allowCritical: boolean, confirmed: string): Promise<void>;
+  // The names given that are volumes on this computer now, for the message after a removal.
+  export function VolumesOnComputer(slug: string, names: string[]): Promise<string[]>;
+  // docker or podman: the command line of the runtime slug runs on, for the commands
+  // the removal texts give. "" when the daemon does not say which.
+  export function ContainerCLI(slug: string): Promise<string>;
   export function PlanServiceRemoval(slug: string): Promise<RemovalPlan>;
   export function GetLogs(slug: string, lines: number): Promise<string>;
   // Copy n (2 and up) of a service that runs more than once; copy 1 is the service.
@@ -1646,6 +1653,9 @@ export interface DataMount {
   volume: boolean;
   critical: boolean;
   holds: string;
+  // Has the name of an unnamed volume: deleting the data may delete it or may leave
+  // it (another container may still use it), so it is never named as deleted.
+  uncertain?: boolean;
 }
 
 // StateBackupRow is one deployed service with irreplaceable state. state is "none",
@@ -1717,6 +1727,15 @@ export interface RemovalPlan {
   volumes: DataMount[] | null;
   binds: DataMount[] | null;
   catalogKnown: boolean;
+  // Every volume still on this computer after the removal, when the data is kept and
+  // when it is deleted, as the backend read it off every container the removal takes.
+  leftWhenKept?: string[] | null;
+  leftWhenDeleted?: string[] | null;
+  // Runs only as its copy through a proxy: removing it keeps its volumes whatever
+  // is answered, so there is nothing to ask about.
+  routed?: boolean;
+  // Names every container the removal takes; RemoveService is given it back.
+  fingerprint?: string;
 }
 
 export interface ActivityTop {
