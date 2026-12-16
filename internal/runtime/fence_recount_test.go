@@ -296,3 +296,125 @@ func TestARecountNeverHoldsTheChangeAndBulkChangesShareOne(t *testing.T) {
 		t.Errorf("the four stops listed the earners %d times, want at most 2: the one running and one for the rest", n)
 	}
 }
+
+// hold makes the next call on the harness wait until the test releases it, or
+// ten seconds pass. entered closes when the call arrives.
+func hold(t *testing.T, docker *harness.Docker, call string) (entered <-chan struct{}, release func()) {
+	t.Helper()
+	in, out := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	release = func() { once.Do(func() { close(out) }) }
+	t.Cleanup(release)
+	docker.BeforeCall(call, func() {
+		close(in)
+		select {
+		case <-out:
+		case <-time.After(10 * time.Second):
+		}
+	})
+	return in, release
+}
+
+// The review found a recount that undid a newer isolation decision. A check
+// that turns isolation off had listed the earners and was still reading the
+// networks; an earner stopped, and its recount answered with the old mode,
+// "on". The check's own list was then older, so it was dropped with its mode:
+// the line said isolation on, earnfm inside, with the setting off. A recount
+// sets no mode; the check's decision stands, with the newer list.
+func TestARecountNeverUndoesANewerIsolationDecision(t *testing.T) {
+	ctx := context.Background()
+	docker, p := fencedDaemon(t, func(docker *harness.Docker) {
+		for _, slug := range []string{"earnfm", "urnetwork"} {
+			docker.Seed(harness.Container{Name: containerName(slug), Image: "example/" + slug + ":1.0.0", State: "running", Labels: recountLabels(slug, 1), NetworkMode: FenceNetwork})
+		}
+	})
+	eventually(t, p, "the first count", "earnfm", "urnetwork")
+	p.SetIsolationSetting(func() string { return "off" })
+	entered, release := hold(t, docker, "GET /networks")
+	checked := make(chan struct{})
+	go func() {
+		defer close(checked)
+		p.ReconcileFence(ctx)
+	}()
+	<-entered
+	if err := p.Stop(ctx, slughold.MintForTest("urnetwork"), "urnetwork", 1); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	eventually(t, p, "stopping urnetwork while the check ran", "earnfm")
+	release()
+	<-checked
+	p.fence.recounts.wait()
+	if st := p.FenceStatus(); st.Mode != FenceModeOff || len(st.Inside) != 0 {
+		t.Errorf("after the check turned isolation off: Mode %q, Setting %q, Inside %v; want Mode off and nothing inside", st.Mode, st.Setting, st.Inside)
+	}
+}
+
+// The review found a recount asked for before the first check dropped: the
+// first check could have listed the earners before the change, and showed
+// that list until the next FenceRecheck. The request waits for the mode.
+func TestARecountAskedBeforeTheFirstCheckRunsAfterIt(t *testing.T) {
+	ctx := context.Background()
+	docker, p, _ := rollbackDaemon(t)
+	for _, slug := range []string{"earnfm", "urnetwork"} {
+		docker.Seed(harness.Container{Name: containerName(slug), Image: "example/" + slug + ":1.0.0", State: "running", Labels: recountLabels(slug, 1), NetworkMode: "bridge"})
+	}
+	entered, release := hold(t, docker, "GET /networks")
+	checked := make(chan struct{})
+	go func() {
+		defer close(checked)
+		p.ReconcileFence(ctx)
+	}()
+	<-entered
+	if err := p.Stop(ctx, slughold.MintForTest("urnetwork"), "urnetwork", 1); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	release()
+	<-checked
+	if st := p.FenceStatus(); st.Mode != FenceModeLegacy {
+		t.Fatalf("precondition: Mode = %q, want legacy (earners on the default bridge)", st.Mode)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		got := p.FenceStatus().Outside
+		if slices.Equal(got, []string{"earnfm"}) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("outside = %v, want [earnfm]: the stop before the first check never recounted", got)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// The review found Shutdown left the recount running on a detached context.
+// StopFenceRecounts cancels it, waits for it to end, and no change after it
+// starts another.
+func TestShutdownStopsTheRecount(t *testing.T) {
+	ctx := context.Background()
+	docker, p := fencedDaemon(t, func(docker *harness.Docker) {
+		docker.Seed(harness.Container{Name: containerName("earnfm"), Image: "example/earnfm:1.0.0", State: "running", Labels: recountLabels("earnfm", 1), NetworkMode: FenceNetwork})
+	})
+	stopper, ok := any(p).(interface{ StopFenceRecounts() })
+	if !ok {
+		t.Fatal("the provider has no way to stop the recount for Shutdown")
+	}
+	entered, _ := hold(t, docker, "GET /containers/json")
+	if err := p.Stop(ctx, slughold.MintForTest("earnfm"), "earnfm", 1); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	<-entered
+	start := time.Now()
+	stopper.StopFenceRecounts()
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("StopFenceRecounts took %v while the recount's list hung: it did not cancel the recount", took)
+	}
+	if err := p.Start(ctx, slughold.MintForTest("earnfm"), "earnfm"); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	p.fence.recounts.mu.Lock()
+	running := p.fence.recounts.running
+	p.fence.recounts.mu.Unlock()
+	if running {
+		t.Error("a change after StopFenceRecounts started a recount")
+	}
+}

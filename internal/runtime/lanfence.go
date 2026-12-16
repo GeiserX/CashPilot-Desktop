@@ -226,13 +226,18 @@ type fence struct {
 	// slugs takes the services' locks for the provider's own changes
 	// (slug_locks.go). Taken before reconcileMu, or only tried while it is held.
 	slugs   slugLocks
-	stateMu sync.Mutex // status, lastList and shownList
+	stateMu sync.Mutex // status, earners, lastList, shownList and recountPending
 	status  FenceStatus
-	// lastList numbers each list of the earners as it starts; shownList is the
-	// number of the list the status shows. A list that started before the one
-	// shown is stale and never replaces it (setOutsideFrom).
+	// earners is the newest list of the earners, and shownList its number.
+	// lastList numbers each list as it starts. A list that started before the
+	// one kept is stale and never replaces it (keepEarners). Only a check sets
+	// the mode; the status shows earners against the mode it holds (show).
+	earners   []fenceEarner
 	lastList  uint64
 	shownList uint64
+	// recountPending is a recount asked for before a check set the mode. The
+	// check that sets it starts the recount (setOutsideFrom).
+	recountPending bool
 	// recounts runs the recounts a change asks for (fence_recount.go).
 	recounts recounter
 
@@ -1037,14 +1042,6 @@ func (f *fence) mode(ctx context.Context, cli fenceAPI) (string, *network.Inspec
 	return mode, net, earners, nil
 }
 
-// cachedMode is the mode the last check found. Unlike Status it reads no
-// setting, so a recount in the background never reads what the setters write.
-func (f *fence) cachedMode() string {
-	f.stateMu.Lock()
-	defer f.stateMu.Unlock()
-	return f.status.Mode
-}
-
 // startList numbers a list of the earners. Call it right before the list.
 func (f *fence) startList() uint64 {
 	f.stateMu.Lock()
@@ -1058,26 +1055,57 @@ func (f *fence) setOutside(mode string, earners []fenceEarner) {
 	f.setOutsideFrom(f.startList(), mode, earners)
 }
 
-// setOutsideFrom shows earners, which list number list read, unless a list that
-// started later is shown already: a slow list read Docker before that one did,
-// and showing it would bring back an earner since removed or stopped.
+// setOutsideFrom publishes mode, the decision of a check, with earners, which
+// list number list read, unless a list that started later is kept already: a
+// slow list read Docker before that one did, and showing it would bring back an
+// earner since removed or stopped. The mode is always the check's.
 func (f *fence) setOutsideFrom(list uint64, mode string, earners []fenceEarner) {
-	var running, stopped, inside []string
-	switch mode {
-	case FenceModeLegacy:
-		running, stopped = outsideFence(earners, "", true)
-	case FenceModeOn:
-		running, stopped = outsideFence(earners, FenceNetwork, false)
-		inside = insideFence(earners, FenceNetwork)
+	f.stateMu.Lock()
+	f.keepEarners(list, earners)
+	f.status.Mode = mode
+	f.show()
+	pending := f.recountPending && mode != ""
+	if pending {
+		f.recountPending = false
 	}
+	f.stateMu.Unlock()
+	if pending {
+		f.recountNow()
+	}
+}
+
+// setEarnersFrom keeps the earners a recount read, list number list, and shows
+// them against the mode the last check set. A recount never sets the mode: a
+// check that decided another one since the recount started has the last word.
+func (f *fence) setEarnersFrom(list uint64, earners []fenceEarner) {
 	f.stateMu.Lock()
 	defer f.stateMu.Unlock()
+	f.keepEarners(list, earners)
+	f.show()
+}
+
+// keepEarners keeps earners unless a list that started later is kept. Called
+// with stateMu held.
+func (f *fence) keepEarners(list uint64, earners []fenceEarner) {
 	if list < f.shownList {
 		return
 	}
-	f.shownList = list
+	f.shownList, f.earners = list, earners
+}
+
+// show works out who runs outside and inside the fence from the kept earners
+// and the mode. Called with stateMu held.
+func (f *fence) show() {
+	var running, stopped, inside []string
+	switch f.status.Mode {
+	case FenceModeLegacy:
+		running, stopped = outsideFence(f.earners, "", true)
+	case FenceModeOn:
+		running, stopped = outsideFence(f.earners, FenceNetwork, false)
+		inside = insideFence(f.earners, FenceNetwork)
+	}
 	s := &f.status
-	s.Mode, s.Outside, s.OutsideStopped, s.Inside = mode, running, stopped, inside
+	s.Outside, s.OutsideStopped, s.Inside = running, stopped, inside
 }
 
 // networkForDeploy is the network a bridge-networked earner joins: "" for Docker's
@@ -1288,15 +1316,12 @@ func firstName(names []string) string {
 
 // refreshOutside recounts the earners outside the fence after a deploy or removal,
 // so the dashboard does not keep naming a moved earner until the next check. A
-// later list that finished first wins (setOutsideFrom).
+// later list that finished first wins, and the mode stays the last check's
+// (setEarnersFrom).
 func (f *fence) refreshOutside(ctx context.Context, cli fenceAPI) {
-	mode := f.cachedMode()
-	if mode == "" {
-		return
-	}
 	list := f.startList()
 	if earners, err := listEarners(ctx, cli); err == nil {
-		f.setOutsideFrom(list, mode, earners)
+		f.setEarnersFrom(list, earners)
 	}
 }
 

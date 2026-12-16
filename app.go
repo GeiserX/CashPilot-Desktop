@@ -202,6 +202,8 @@ type fenceController interface {
 	GuardFenceGated(ctx context.Context)
 	// EgressIP is this machine's public IPv4 as the fence reads it, "" when unknown.
 	EgressIP(ctx context.Context) string
+	// StopFenceRecounts ends the background recount of the earners, for Shutdown.
+	StopFenceRecounts()
 }
 
 // collectorRegistry is the slice of *collectors.Registry the app depends on: run a
@@ -480,6 +482,9 @@ func (a *App) Shutdown(_ context.Context) {
 	a.stopIPQuality()
 	a.stopUpstream()
 	a.stopWorkerAPI()
+	if a.fence != nil {
+		a.fence.StopFenceRecounts()
+	}
 	if a.fleetAPI != nil {
 		_ = a.fleetAPI.Close()
 	}
