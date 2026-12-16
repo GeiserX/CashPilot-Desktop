@@ -99,15 +99,46 @@ function wizardCard(service: Service): string {
  */
 /**
  * Every open card's provider links, after the in-use read changed (main.ts). With
- * readers, also the parts that follow which balances this Desktop reads (a join, a
- * leave): the tips and the action row, so a pool's Check pool balance turns into
- * Save. Only then: an action in progress owns its buttons.
+ * readers, also what follows which balances this Desktop reads (a join, a leave):
+ * the tips, and the action row's Save and Collect, so a pool's Check pool balance
+ * turns into Save.
  */
 export function redrawWizardLinksAll(readers = false) {
   for (const card of document.querySelectorAll<HTMLElement>("[data-form-slug]")) {
     const slug = card.dataset.formSlug || "";
     redrawWizardLinks(slug);
-    if (readers) redrawWizardParts(slug, [`[data-reader-tips]`, `[data-wizard-actions]`]);
+    if (readers) {
+      redrawWizardParts(slug, [`[data-reader-tips]`]);
+      syncWizardActions(slug);
+    }
+  }
+}
+
+// The action row is never replaced: its buttons carry their click listeners, and
+// the preflight holds the Deploy button to enable it. A Save or Collect that is no
+// longer offered goes; one that is now offered is added and wired.
+function syncWizardActions(slug: string) {
+  const row = document.querySelector<HTMLElement>(`[data-wizard-actions="${CSS.escape(slug)}"]`);
+  const service = state?.services?.find((item) => item.slug === slug);
+  if (!row || !service) return;
+  const fresh = document.createElement("div");
+  fresh.innerHTML = wizardCard(service);
+  const want = fresh.querySelector<HTMLElement>("[data-wizard-actions]");
+  if (!want) return;
+  const deploy = row.querySelector<HTMLButtonElement>('[data-wizard-action="deploy"]');
+  for (const action of ["save", "collect"]) {
+    const have = row.querySelector<HTMLButtonElement>(`[data-wizard-action="${action}"]`);
+    const next = want.querySelector<HTMLButtonElement>(`[data-wizard-action="${action}"]`);
+    if (have && !next) {
+      have.remove();
+    } else if (!have && next) {
+      if (action === "save") {
+        if (deploy) deploy.before(next); else row.prepend(next);
+      } else if (deploy) deploy.after(next); else row.append(next);
+      wireWizardAction(next);
+    } else if (have && next) {
+      have.textContent = next.textContent;
+    }
   }
 }
 
@@ -232,20 +263,7 @@ export function renderSetupWizard(current: AppState) {
       wizardWhereDrafts[select.dataset.wizardWhere || ""] = whereChoice(select.value);
     });
   });
-  document.querySelectorAll<HTMLButtonElement>("[data-wizard-action]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const slug = button.dataset.slug || "";
-      const action = button.dataset.wizardAction || "";
-      if (action === "deploy") {
-        const where = button.closest("[data-form-slug]")?.querySelector<HTMLSelectElement>("[data-wizard-where]");
-        const workerId = whereChoice(where?.value);
-        const refusal = missingWizardWorker(workerId);
-        where?.setCustomValidity(refusal);
-        if (refusal) where?.reportValidity();
-      }
-      void runWizardAction(slug, action);
-    });
-  });
+  document.querySelectorAll<HTMLButtonElement>("[data-wizard-action]").forEach(wireWizardAction);
   document.querySelectorAll<HTMLButtonElement>("[data-credential-check]").forEach((button) => {
     const slug = button.dataset.credentialCheck || "";
     drawWizardCheck(slug);
@@ -666,6 +684,21 @@ function firstInvalidWizardInput(slug: string): HTMLInputElement | null {
   return null;
 }
 
+function wireWizardAction(button: HTMLButtonElement) {
+  button.addEventListener("click", () => {
+    const slug = button.dataset.slug || "";
+    const action = button.dataset.wizardAction || "";
+    if (action === "deploy") {
+      const where = button.closest("[data-form-slug]")?.querySelector<HTMLSelectElement>("[data-wizard-where]");
+      const workerId = whereChoice(where?.value);
+      const refusal = missingWizardWorker(workerId);
+      where?.setCustomValidity(refusal);
+      if (refusal) where?.reportValidity();
+    }
+    void runWizardAction(slug, action);
+  });
+}
+
 async function runWizardAction(slug: string, action: string) {
   const output = document.querySelector<HTMLPreElement>(`[data-output-slug="${slug}"]`);
   const workerId = action === "deploy" ? readWizardWhere(slug) : null;
@@ -708,7 +741,9 @@ async function runWizardAction(slug: string, action: string) {
       delete feedback.retrySecret;
       setWizardDeployFeedback(slug, feedback);
     }
-    if (!collect) {
+    // The save can outlast a join: the server reads the balances from then on, and
+    // the backend refuses a Collect here, so only the save is done.
+    if (!collect || !hasBalanceReader(slug, state?.balanceReaders)) {
       if (output) output.textContent = t("main.wizard.credentialsSaved");
       // A save can put a service in use (an account saved for a node), so the
       // card's links follow the backend's new answer.

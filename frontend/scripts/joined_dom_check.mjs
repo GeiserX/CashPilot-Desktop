@@ -61,6 +61,8 @@ function joinedScenario(scenario) {
           action: "claim", title: "Claim the daily reward", loss: "", occurrence: "", stage: "d1", due: "2026-12-30", daysLeft: 14, censored: false, closes: "", how: "", url: "", source: "" }] },
     };
   const calls = { saves: 0, collects: 0 };
+  // A Monero payout address of the right shape (the field checks it).
+  const address = "44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A";
   // The backend's events, so a check can fire one (a background collection's).
   const events = {};
   window.runtime = { EventsOnMultiple(name, callback) { events[name] = callback; return () => {}; } };
@@ -87,7 +89,12 @@ function joinedScenario(scenario) {
     },
     GetModeState: () => ({ mode: joined ? "follower" : "lead", name: "desk", pairing: joined ? pairing : null, hubOn: false, hubDevices: [] }),
     GetCredentials: () => ({ values: {}, savedSecrets: {} }),
-    SaveCredentials() { calls.saves += 1; return null; },
+    SaveCredentials() {
+      // A Check pool balance whose save is still working when the join goes through.
+      if (scenario === "pool-collect-during-join") return new Promise((resolve) => { window.finishSave = () => { calls.saves += 1; resolve(null); }; });
+      calls.saves += 1;
+      return null;
+    },
     CollectService() { calls.collects += 1; return Promise.reject("CashPilotClub is joined: the server reads the balances"); },
     JoinCashPilot() {
       const ok = { ok: true, code: "", message: "", serverUrl: server, hubWasOn: false, hubDevices: [] };
@@ -116,7 +123,7 @@ function joinedScenario(scenario) {
     const card = q('[data-form-slug="supportxmr"]');
     const save = card.querySelector('[data-wizard-action="save"]');
     const check = card.querySelector('[data-wizard-action="collect"]');
-    q('[data-wizard-env="SUPPORTXMR_ADDRESS"]').value = "44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A";
+    q('[data-wizard-env="SUPPORTXMR_ADDRESS"]').value = address;
     save?.click();
     await until(() => calls.saves > 0, "the save", 100).catch(() => {});
     await settle();
@@ -181,23 +188,68 @@ function joinedScenario(scenario) {
 
   // The owner opens SupportXMR's card while Connect works; the join goes through and
   // the read after it lands. The open card offers Save, not Check pool balance.
-  // [joined, Save offered, no Check pool balance]
+  // The new Save works (one save, no collect), and Deploy is the same button the
+  // card's checks hold, so it keeps their state.
+  // [joined, Save offered, no Check pool balance, Save saves once, no collect, same Deploy]
   async function poolDuringJoin() {
     await until(() => window.finishJoin, "the pending join");
+    const card = await openPoolCard();
+    const deploy = card.querySelector('[data-wizard-action="deploy"]');
+    window.finishJoin();
+    await settle();
+    await settle();
+    const save = card.querySelector('[data-wizard-action="save"]');
+    const offered = [joined, !!save, !card.querySelector('[data-wizard-action="collect"]')];
+    q('[data-wizard-env="SUPPORTXMR_ADDRESS"]').value = address;
+    save?.click();
+    await until(() => calls.saves > 0, "the save", 100).catch(() => {});
+    await settle();
+    return [...offered, calls.saves === 1, calls.collects === 0, card.querySelector('[data-wizard-action="deploy"]') === deploy];
+  }
+
+  // Check pool balance is clicked, and the join goes through while its save is still
+  // working. The server reads the balances now, so only the save is done.
+  // [joined, one save, no collect]
+  async function poolCollectDuringJoin() {
+    await until(() => q('[data-view="settings"]'), "the dashboard");
+    const card = await openPoolCard();
+    q('[data-wizard-env="SUPPORTXMR_ADDRESS"]').value = address;
+    card.querySelector('[data-wizard-action="collect"]').click();
+    await until(() => window.finishSave, "the save that is working");
+    await joinFromSettings();
+    await until(() => q("#join-continue"), "the join outcome");
+    window.finishSave();
+    await settle();
+    await settle();
+    return [joined, calls.saves === 1, calls.collects === 0];
+  }
+
+  // SupportXMR's card from Needs attention's Fix credentials (no Catalog: headless
+  // Chrome's timers stop there), as drawn before the join: it offers Check pool balance.
+  async function openPoolCard() {
     q('[data-view="dashboard"]').click();
     await until(() => q('[data-open-service="supportxmr"]'), "Needs attention's Fix credentials");
     q('[data-open-service="supportxmr"]').click();
     await until(() => q('[data-form-slug="supportxmr"] [data-wizard-action="collect"]'), "the SupportXMR card before the join");
-    window.finishJoin();
-    await settle();
-    await settle();
-    const card = q('[data-form-slug="supportxmr"]');
-    return [joined, !!card?.querySelector('[data-wizard-action="save"]'), !card?.querySelector('[data-wizard-action="collect"]')];
+    return q('[data-form-slug="supportxmr"]');
+  }
+
+  async function joinFromSettings() {
+    q('[data-view="settings"]').click();
+    await until(() => q('[data-mode-action="confirm-join"]'), "the mode card");
+    q('[data-mode-action="confirm-join"]').click();
+    await until(() => q('[data-mode-action="join"]'), "the join confirmation");
+    q('[data-mode-action="join"]').click();
+    await until(() => q("#join-form"), "the join form");
+    q('#join-form [name="url"]').value = server;
+    q('#join-form [name="key"]').value = "cp_test_key";
+    q("#join-form").requestSubmit();
   }
 
   document.addEventListener("DOMContentLoaded", async () => {
     try {
-      q("#result").textContent = JSON.stringify(await (scenario === "pool-save" ? poolSave() : joinThenDashboard()));
+      const run = scenario === "pool-save" ? poolSave : scenario === "pool-collect-during-join" ? poolCollectDuringJoin : joinThenDashboard;
+      q("#result").textContent = JSON.stringify(await run());
     } catch (error) {
       q("#result").textContent = JSON.stringify({ error: String(error) });
     }
@@ -214,7 +266,8 @@ const expected = {
   "join-refused-read": [true, true, true, true, true, true, true],
   "join-older-read": [true, true, true, true, true, true, true],
   "join-navigate": [true, true, true, true],
-  "join-navigate-pool": [true, true, true],
+  "join-navigate-pool": [true, true, true, true, true, true],
+  "pool-collect-during-join": [true, true, true],
 };
 let failed = false;
 for (const [scenario, wanted] of Object.entries(expected)) {
