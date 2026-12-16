@@ -9,8 +9,15 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
+)
+
+const (
+	storjSetupKey         = "storj.docker.setup"
+	storjSetupPlaceholder = "${STORJ_SETUP_COMMAND}"
+	storjSetupMarker      = "docker run "
 )
 
 // I18nDir holds the catalog's translations, vendored from the web repository with
@@ -85,12 +92,42 @@ func (s *translationSource) read(locale string) map[string]localText {
 	m := map[string]localText{}
 	for key, tr := range target {
 		en, ok := s.english[key]
-		if !ok || tr.Text == "" || tr.Source != sourceHash(en) {
+		if !ok || strings.TrimSpace(tr.Text) == "" {
 			continue
 		}
-		m[key] = localText{text: tr.Text, en: en}
+		template, _ := setupTemplate(key, en)
+		if tr.Source != sourceHash(template) {
+			continue
+		}
+		m[key] = localText{text: tr.Text, en: template}
 	}
 	return m
+}
+
+// setupTemplate keeps the executable Storj command out of translations and their
+// freshness hashes, matching CashPilot's _setup_template.
+func setupTemplate(key, text string) (template, command string) {
+	if key == storjSetupKey {
+		if idx := strings.Index(text, storjSetupMarker); idx >= 0 {
+			command = strings.TrimRightFunc(text[idx:], unicode.IsSpace)
+			return strings.ReplaceAll(text, command, storjSetupPlaceholder), command
+		}
+	}
+	return text, ""
+}
+
+func translateField(key, english string, tr localText) (string, bool) {
+	template, command := setupTemplate(key, english)
+	if template != tr.en {
+		return "", false
+	}
+	if command != "" {
+		if strings.Count(tr.text, storjSetupPlaceholder) != 1 {
+			return "", false
+		}
+		return strings.ReplaceAll(tr.text, storjSetupPlaceholder, command), true
+	}
+	return tr.text, true
 }
 
 func sourceHash(english string) string {
@@ -144,7 +181,7 @@ func localize(svc Service, texts map[string]localText) Service {
 			rating[strings.TrimSuffix(rest, ".text")] = text
 			continue
 		}
-		setPath(reflect.ValueOf(&svc).Elem(), strings.Split(field, "."), text)
+		setPath(reflect.ValueOf(&svc).Elem(), strings.Split(field, "."), key, text)
 	}
 	if rating != nil && svc.RatingResult != nil {
 		svc.RatingResult = localizeRating(*svc.RatingResult, rating)
@@ -188,10 +225,12 @@ func localizeRating(r RatingResult, texts map[string]localText) *RatingResult {
 // pointer it passes through, so the value it started from shares nothing it wrote.
 // A path that names nothing, or a field that no longer holds the English the
 // translation was made from, is left as it is.
-func setPath(v reflect.Value, segs []string, text localText) {
+func setPath(v reflect.Value, segs []string, key string, text localText) {
 	if len(segs) == 0 {
-		if v.Kind() == reflect.String && v.CanSet() && v.String() == text.en {
-			v.SetString(text.text)
+		if v.Kind() == reflect.String && v.CanSet() {
+			if translated, ok := translateField(key, v.String(), text); ok {
+				v.SetString(translated)
+			}
 		}
 		return
 	}
@@ -203,13 +242,13 @@ func setPath(v reflect.Value, segs []string, text localText) {
 		clone := reflect.New(v.Elem().Type())
 		clone.Elem().Set(v.Elem())
 		v.Set(clone)
-		setPath(clone.Elem(), segs, text)
+		setPath(clone.Elem(), segs, key, text)
 	case reflect.Struct:
 		t := v.Type()
 		for i := 0; i < t.NumField(); i++ {
 			name := strings.Split(t.Field(i).Tag.Get("yaml"), ",")[0]
 			if name == segs[0] && name != "" && name != "-" {
-				setPath(v.Field(i), segs[1:], text)
+				setPath(v.Field(i), segs[1:], key, text)
 				return
 			}
 		}
@@ -233,7 +272,7 @@ func setPath(v reflect.Value, segs []string, text localText) {
 			}
 		}
 		if idx >= 0 {
-			setPath(clone.Index(idx), segs[1:], text)
+			setPath(clone.Index(idx), segs[1:], key, text)
 		}
 	case reflect.Map:
 		if v.IsNil() || !v.CanSet() || v.Type().Key().Kind() != reflect.String || v.Type().Elem().Kind() != reflect.String || len(segs) != 1 {
@@ -244,9 +283,11 @@ func setPath(v reflect.Value, segs []string, text localText) {
 		for iter.Next() {
 			clone.SetMapIndex(iter.Key(), iter.Value())
 		}
-		key := reflect.ValueOf(segs[0]).Convert(v.Type().Key())
-		if cur := clone.MapIndex(key); cur.IsValid() && cur.String() == text.en {
-			clone.SetMapIndex(key, reflect.ValueOf(text.text).Convert(v.Type().Elem()))
+		mapKey := reflect.ValueOf(segs[0]).Convert(v.Type().Key())
+		if cur := clone.MapIndex(mapKey); cur.IsValid() {
+			if translated, ok := translateField(key, cur.String(), text); ok {
+				clone.SetMapIndex(mapKey, reflect.ValueOf(translated).Convert(v.Type().Elem()))
+			}
 		}
 		v.Set(clone)
 	}

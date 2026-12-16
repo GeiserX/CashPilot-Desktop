@@ -189,3 +189,119 @@ demo.docker.health_signals.1.means: {text: "La cuenta está bloqueada.", source:
 		t.Fatalf("the remaining signal says %q; the old index 0 translation belongs to the dropped signal, so it must stay English", got)
 	}
 }
+
+func TestStorjSetupTemplateTranslation(t *testing.T) {
+	const (
+		cmd      = `docker run --rm -e SETUP="true" storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb`
+		enSetup  = "Before first run, initialize the storage node config: " + cmd + "\n"
+		template = "Before first run, initialize the storage node config: ${STORJ_SETUP_COMMAND}\n"
+		otherCmd = "Run this once: docker run --rm example/other:1.0\n"
+	)
+
+	storjYAML := "name: Storj\nslug: storj\ncategory: storage\nstatus: active\ndescription: Stores data.\ndocker:\n  image: storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n  setup: |\n    Before first run, initialize the storage node config: " + cmd + "\n"
+	otherYAML := "name: Other\nslug: other\ncategory: storage\nstatus: active\ndescription: Other service.\ndocker:\n  image: example/other:1.0\n  setup: |\n    Run this once: docker run --rm example/other:1.0\n"
+
+	h := sourceHash
+	makeCatalog := func(es string) *Catalog {
+		t.Helper()
+		fsys := fstest.MapFS{
+			"services/storage/storj.yml": {Data: []byte(storjYAML)},
+			"services/storage/other.yml": {Data: []byte(otherYAML)},
+			"services/_i18n/en.yml": {Data: []byte(
+				"storj.docker.setup: \"Before first run, initialize the storage node config: ${STORJ_SETUP_COMMAND}\\n\"\n" +
+					"other.docker.setup: \"Run this once: docker run --rm example/other:1.0\\n\"\n",
+			)},
+			"services/_i18n/es.yml": {Data: []byte(es)},
+		}
+		cat, err := LoadEmbedded(fsys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cat
+	}
+
+	t.Run("fresh translation substitutes the real command", func(t *testing.T) {
+		cat := makeCatalog(
+			"storj.docker.setup: {text: \"Antes del primer arranque: ${STORJ_SETUP_COMMAND}\\n\", source: \"" + h(template) + "\"}\n" +
+				"other.docker.setup: {text: \"Ejecuta esto una vez: docker run --rm example/other:1.0\\n\", source: \"" + h(otherCmd) + "\"}\n",
+		)
+		storj, _ := cat.Get("storj")
+		got := cat.LocalizedOne(storj, "es").Docker.Setup
+		want := "Antes del primer arranque: " + cmd + "\n"
+		if got != want {
+			t.Errorf("storj.docker.setup = %q, want %q", got, want)
+		}
+
+		// Other keys containing "docker run " are translated as plain strings.
+		other, _ := cat.Get("other")
+		gotOther := cat.LocalizedOne(other, "es").Docker.Setup
+		wantOther := "Ejecuta esto una vez: docker run --rm example/other:1.0\n"
+		if gotOther != wantOther {
+			t.Errorf("other.docker.setup = %q, want %q", gotOther, wantOther)
+		}
+	})
+
+	t.Run("zero placeholders falls back to English", func(t *testing.T) {
+		cat := makeCatalog(
+			"storj.docker.setup: {text: \"Antes del primer arranque, inicializa el nodo.\\n\", source: \"" + h(template) + "\"}\n",
+		)
+		storj, _ := cat.Get("storj")
+		if got := cat.LocalizedOne(storj, "es").Docker.Setup; got != enSetup {
+			t.Errorf("0 placeholders = %q, want English %q", got, enSetup)
+		}
+	})
+
+	t.Run("two placeholders falls back to English", func(t *testing.T) {
+		cat := makeCatalog(
+			"storj.docker.setup: {text: \"Primero ${STORJ_SETUP_COMMAND} y luego ${STORJ_SETUP_COMMAND}\\n\", source: \"" + h(template) + "\"}\n",
+		)
+		storj, _ := cat.Get("storj")
+		if got := cat.LocalizedOne(storj, "es").Docker.Setup; got != enSetup {
+			t.Errorf("2 placeholders = %q, want English %q", got, enSetup)
+		}
+	})
+
+	t.Run("stale hash falls back to English", func(t *testing.T) {
+		cat := makeCatalog(
+			"storj.docker.setup: {text: \"Antes del primer arranque: ${STORJ_SETUP_COMMAND}\\n\", source: \"" + h(enSetup) + "\"}\n",
+		)
+		storj, _ := cat.Get("storj")
+		if got := cat.LocalizedOne(storj, "es").Docker.Setup; got != enSetup {
+			t.Errorf("stale hash = %q, want English %q", got, enSetup)
+		}
+	})
+}
+
+func TestRealCatalogStorjSetupTranslatesAllLocales(t *testing.T) {
+	cat := realCatalog(t)
+	storj, ok := cat.Get("storj")
+	if !ok {
+		t.Fatal("storj service not found in real catalog")
+	}
+	entries, err := fs.ReadDir(cat.translations.fsys, cat.translations.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var checked int
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".yml") || name == "en.yml" {
+			continue
+		}
+		locale := strings.TrimSuffix(name, ".yml")
+		got := cat.LocalizedOne(storj, locale).Docker.Setup
+		if got == storj.Docker.Setup {
+			t.Errorf("%s fell back to English for storj.docker.setup", locale)
+		}
+		if !strings.Contains(got, storj.Docker.Image) {
+			t.Errorf("%s storj.docker.setup missing pinned image %q: %q", locale, storj.Docker.Image, got)
+		}
+		if strings.Contains(got, "${STORJ_SETUP_COMMAND}") {
+			t.Errorf("%s storj.docker.setup left unexpanded placeholder: %q", locale, got)
+		}
+		checked++
+	}
+	if checked == 0 {
+		t.Fatal("no non-English locale files found")
+	}
+}
