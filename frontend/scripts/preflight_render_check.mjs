@@ -96,7 +96,7 @@ check("and it says so without inventing findings", !clean.includes("<li"), clean
 // The rest: ordering, tone, escaping, and the shapes Go can actually send.
 // ---------------------------------------------------------------------------
 const reassuring = report({ verdict: "looks_fine", summary: "Nothing stands out — should work normally here.", findings: [] });
-const ratingResult = { rated: true, grade: "A", summary: "A, 19 of 20", thinEvidence: false };
+const ratingResult = { rated: true, grade: "A", summary: "A, 19 of 20", score: 19, max: 20, thinEvidence: false };
 const disclosure = { sells: "Bandwidth", thirdPartyTraffic: "Yes", dataCollected: "IP", ispRisk: "None", accountRules: "One per IP" };
 const panelFor = (overrides = {}) => renderPreflight(reassuring, null, "", { ratingResult, disclosure, ...overrides });
 for (const grade of ["A", "B", "C"]) {
@@ -113,7 +113,9 @@ for (const [reason, rating] of [
 ]) {
   const panel = panelFor({ ratingResult: rating });
   check(reason + " alone prompts review without claiming missing disclosures", panel.includes("check these") &&
-    panel.includes(rating?.rated ? rating.summary || rating.grade : "not rated") && panel.includes("Review the provider rating") &&
+    panel.includes(rating?.rated ? rating.grade : "not rated") && panel.includes("Review the provider rating") &&
+    // Never Go's English summary: the score is printed as every other screen prints it.
+    !panel.includes("A, 19 of 20") && (!rating?.max || panel.includes("19 of 20 points")) &&
     !/looks fine|Nothing stands out|A dash|Fleet/.test(panel));
 }
 for (const field of Object.keys(disclosure)) {

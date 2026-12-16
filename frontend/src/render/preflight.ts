@@ -21,6 +21,7 @@ import type { PreflightReport, RuntimeStatus, Service } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { disclosureFacts, hasReferralLink, registrableDomain, UNKNOWN } from "./details.js";
 import { ht, t } from "./i18n.js";
+import { scoreText } from "./rating.js";
 import { runtimeState, setupDockerButton } from "./runtime_state.js";
 
 /** The four verdicts, in the same vocabulary the Go side and the web app use. */
@@ -129,7 +130,9 @@ export function renderPreflight(report: PreflightReport | null | undefined, work
       const missing = disclosureFacts(service).some((fact) => fact.value === UNKNOWN);
       if (!rating?.rated || rating.grade === "D" || rating.grade === "F" || rating.thinEvidence || missing) {
         level = "check_these";
-        const grade = rating?.rated ? rating.summary || rating.grade : t("rating.notRated");
+        // The letter and the score in the form every screen prints (scoreText), never
+        // Go's English summary ("C, 13 of 20"), which no language setting changes.
+        const grade = rating?.rated ? [rating.grade, scoreText(rating)].filter(Boolean).join(" · ") : t("rating.notRated");
         summary = `${t("rating.title")} · ${grade}. ${t("preflight.review")}`;
         if (missing) summary += " " + t("preflight.missingDisclosure");
       }
