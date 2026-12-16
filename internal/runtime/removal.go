@@ -4,12 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net"
-	"net/http"
 	"slices"
 	"sort"
 	"strings"
@@ -83,9 +79,10 @@ type DataMount struct {
 	Critical bool `json:"critical"`
 	// Holds is what is lost, in plain words, for the confirmation the user reads.
 	Holds string `json:"holds"`
-	// Uncertain is a volume deleting the data may delete or may leave: Docker takes
-	// it with its container only if it made it for an image's VOLUME path, and
-	// nothing could say whether it did (volumeKindOf). It is never named as deleted.
+	// Uncertain is a volume deleting the data asks Docker to take with its
+	// container, not by its name: Docker deletes it then only if it made it without
+	// a name, nobody mounted it again by name, and no other container uses it. So it
+	// is never named as deleted, before the removal or after (fates).
 	Uncertain bool `json:"uncertain"`
 }
 
@@ -113,10 +110,6 @@ type RemovalPlan struct {
 	// Manager fills them (Settle), since it decides which volumes a copy takes.
 	LeftWhenKept    []string `json:"leftWhenKept"`
 	LeftWhenDeleted []string `json:"leftWhenDeleted"`
-	// Uncertain are the volumes in those lists that the removal may delete after
-	// all (DataMount.Uncertain): the message names them as ones that may still be on
-	// this computer, until a check after the removal says which are.
-	Uncertain []string `json:"uncertain"`
 	// Fingerprint names every container the removal takes and what each mounts. A
 	// removal confirmed against it refuses when the service no longer matches it
 	// (services.Manager.RemoveConfirmed), so an answer covers only what it was
@@ -127,8 +120,6 @@ type RemovalPlan struct {
 	// critical is what the catalog marks unrecoverable, by container path; nil when
 	// nothing could say (planFromMounts).
 	critical map[string]string
-	// kinds are what each volume the taken containers mount was made as (volumeKinds).
-	kinds map[string]volumeKind
 	// Routed is a service that runs only as its copy through a proxy: it has no
 	// container of its own, and removing it keeps its volumes whatever is answered
 	// (docs/proxies.md), so the owner is never asked to delete them.
@@ -214,27 +205,9 @@ func volumeNames(mounts []container.MountPoint) []string {
 	return names
 }
 
-// volumeKind is what Docker or Podman made a volume as.
-type volumeKind int
-
-const (
-	// volumeUnsure is a volume nothing could say about: removing its container
-	// with its anonymous volumes may delete it or may leave it.
-	volumeUnsure volumeKind = iota
-	// volumeNamed is a volume made with a name: a container's removal leaves it.
-	volumeNamed
-	// volumeAnonymous is one made for an image's VOLUME path: ContainerRemove's
-	// RemoveVolumes deletes it.
-	volumeAnonymous
-)
-
-// anonymousVolumeLabel is the label Docker 23 and later put on every volume they
-// make without a name (moby daemon/volume/service.AnonymousLabel). Those are the
-// volumes ContainerRemove's RemoveVolumes deletes.
-const anonymousVolumeLabel = "com.docker.volume.anonymous"
-
 // hexName reports a name of 64 hex digits, which is how Docker and Podman name every
-// anonymous volume. A volume with any other name was made with that name.
+// volume they make without a name. A volume with any other name was made with that
+// name, and no container's removal deletes it.
 func hexName(name string) bool {
 	if len(name) != 64 {
 		return false
@@ -247,94 +220,6 @@ func hexName(name string) bool {
 	return true
 }
 
-// volumeKinds says what each volume the taken containers mount was made as. A name
-// that is not 64 hex digits is a named volume. For one that is, Docker's inspect
-// carries anonymousVolumeLabel, and Podman, whose Docker API leaves its own flag out,
-// answers Anonymous on its own API (podmanAnonymous). A volume neither can settle is
-// unsure: an older Docker's, a named volume given such a name, or a failed read.
-func volumeKinds(ctx context.Context, cli *client.Client, taken []takenContainer) map[string]volumeKind {
-	kinds := map[string]volumeKind{}
-	podman := -1 // unread
-	for _, c := range taken {
-		for _, name := range volumeNames(c.mounts) {
-			if _, done := kinds[name]; done {
-				continue
-			}
-			if !hexName(name) {
-				kinds[name] = volumeNamed
-				continue
-			}
-			kinds[name] = volumeUnsure
-			got, err := cli.VolumeInspect(ctx, name, client.VolumeInspectOptions{})
-			if err != nil {
-				continue
-			}
-			if _, ok := got.Volume.Labels[anonymousVolumeLabel]; ok {
-				kinds[name] = volumeAnonymous
-				continue
-			}
-			if podman < 0 {
-				podman = 0
-				if isPodman(ctx, cli) {
-					podman = 1
-				}
-			}
-			if podman == 1 {
-				if anonymous, ok := podmanAnonymous(ctx, cli, name); ok && anonymous {
-					kinds[name] = volumeAnonymous
-				} else if ok {
-					kinds[name] = volumeNamed
-				}
-			}
-		}
-	}
-	return kinds
-}
-
-// podmanAnonymous is Podman's own answer to whether it made the volume name for an
-// image's VOLUME path: the Anonymous field of its libpod volume inspect, which
-// Podman leaves out when false. ok is false when Podman did not answer. It is a
-// read (GET), on the connection the client dials.
-func podmanAnonymous(ctx context.Context, cli *client.Client, name string) (anonymous, ok bool) {
-	dial := cli.Dialer()
-	hc := &http.Client{Transport: &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) },
-	}}
-	defer hc.CloseIdleConnections()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://podman/v4.0.0/libpod/volumes/"+name+"/json", nil)
-	if err != nil {
-		return false, false
-	}
-	resp, err := hc.Do(req)
-	if err != nil {
-		return false, false
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return false, false
-	}
-	var got struct {
-		Name      string `json:"Name"`
-		Anonymous bool   `json:"Anonymous"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&got); err != nil || got.Name != name {
-		return false, false
-	}
-	return got.Anonymous, true
-}
-
-// kind is what volume name was made as: what volumeKinds read, or, for a name it did
-// not read, named unless it has the shape of an anonymous one.
-func (p RemovalPlan) kind(name string) volumeKind {
-	if k, ok := p.kinds[name]; ok {
-		return k
-	}
-	if hexName(name) {
-		return volumeUnsure
-	}
-	return volumeNamed
-}
-
 // fate is what a removal does to one volume.
 type fate int
 
@@ -345,10 +230,12 @@ const (
 )
 
 // fates is what this removal does to each volume a container it takes mounts, for
-// one answer: deleted by name, or with its container when it is anonymous
-// (containerTakes); maybe deleted when nothing could say whether it is; otherwise
-// kept. ownCopy(n, deleteData) is what the removal deletes with copy n
-// (services.Manager.copyVolumesToDelete).
+// one answer: deleted when it is deleted by name (containerTakes); maybe deleted when
+// its container goes with its unnamed volumes and it has the name of one, because
+// Docker keeps one another container uses or that was mounted again by name;
+// otherwise kept. Nothing reads how a volume was made: only the check after the
+// removal says what really went. ownCopy(n, deleteData) is what the removal deletes
+// with copy n (services.Manager.copyVolumesToDelete).
 func (p RemovalPlan) fates(deleteData bool, ownCopy func(n int, deleteData bool) []string) map[string]fate {
 	out := map[string]fate{}
 	for _, c := range p.taken {
@@ -362,9 +249,7 @@ func (p RemovalPlan) fates(deleteData bool, ownCopy func(n int, deleteData bool)
 			switch {
 			case slices.Contains(named, name):
 				f = fateGone
-			case anonymous && p.kind(name) == volumeAnonymous:
-				f = fateGone
-			case anonymous && p.kind(name) == volumeUnsure:
+			case anonymous && hexName(name):
 				f = fateMaybe
 			}
 			if cur, ok := out[name]; !ok || f > cur {
@@ -377,8 +262,8 @@ func (p RemovalPlan) fates(deleteData bool, ownCopy func(n int, deleteData bool)
 
 // VolumesLeft is every volume that may still be on this computer after this
 // removal, with the data deleted or kept: each volume a container the removal takes
-// mounts, unless removing one of them surely deletes it (fates). Sorted, and empty
-// rather than nil.
+// mounts, unless the removal deletes it by name (fates). Sorted, and empty rather
+// than nil.
 func (p RemovalPlan) VolumesLeft(deleteData bool, ownCopy func(n int, deleteData bool) []string) []string {
 	return leftOf(p.fates(deleteData, ownCopy))
 }
@@ -396,8 +281,8 @@ func leftOf(fates map[string]fate) []string {
 
 // Settle fills in what the plan says from every container the removal takes, with
 // ownCopy(n, deleteData) what the removal deletes with copy n: the volumes left for
-// each answer and those that may be gone, the volumes the answer decides with what
-// the catalog says each holds, every host folder once, and the fingerprint. A plan
+// each answer, the volumes the answer decides with what the catalog says each holds,
+// every host folder once, and the fingerprint. A plan
 // that read no container (the native runtime's) keeps its own lists.
 func (p RemovalPlan) Settle(ownCopy func(n int, deleteData bool) []string) RemovalPlan {
 	if len(p.taken) == 0 {
@@ -405,13 +290,6 @@ func (p RemovalPlan) Settle(ownCopy func(n int, deleteData bool) []string) Remov
 	}
 	kept, deleted := p.fates(false, ownCopy), p.fates(true, ownCopy)
 	p.LeftWhenKept, p.LeftWhenDeleted = leftOf(kept), leftOf(deleted)
-	p.Uncertain = []string{}
-	for name := range kept {
-		if kept[name] == fateMaybe || deleted[name] == fateMaybe {
-			p.Uncertain = append(p.Uncertain, name)
-		}
-	}
-	sort.Strings(p.Uncertain)
 
 	p.Volumes, p.Binds = nil, nil
 	volumes := map[string]int{}
@@ -501,6 +379,21 @@ func (p *DockerProvider) VolumesOnComputer(ctx context.Context, names []string) 
 		present = append(present, name)
 	}
 	return present, nil
+}
+
+// ContainerCLI is the command line of the runtime this computer uses, for the
+// commands the removal texts give: podman on a Podman daemon, docker otherwise, as
+// isPodman tells them apart everywhere else.
+func (p *DockerProvider) ContainerCLI(ctx context.Context) string {
+	cli, err := dockerClient()
+	if err != nil {
+		return "docker"
+	}
+	defer cli.Close()
+	if isPodman(ctx, cli) {
+		return "podman"
+	}
+	return "docker"
 }
 
 // HasCritical reports whether deleting the data would destroy something unrecoverable.

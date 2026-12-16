@@ -251,11 +251,13 @@ func seedDesktop(app *appUnderTest, name string, labels map[string]string, mount
 	app.Docker.Seed(harness.Container{Name: name, Image: "traffmonetizer/cli_v2:1.0.0", State: "running", Labels: all, Mounts: mounts})
 }
 
-// After a removal, the volumes still on the daemon are exactly the ones the plan
-// said would be left, for both answers to "delete the data too". The message after
-// the removal names that list and nothing else, so every container a removal
-// touches counts: the service, its copies, what a deploy set aside beside either,
-// and the copies that run through a proxy.
+// After a removal, every volume still on the daemon is one the plan said may be
+// left, for both answers to "delete the data too", and every named volume the plan
+// said would be left is. An unnamed volume the plan names may go with its
+// container: Docker keeps one another container still uses, so the plan never says
+// it is deleted, and the message after the removal names what the check finds.
+// Every container a removal touches counts: the service, its copies, what a deploy
+// set aside beside either, and the copies that run through a proxy.
 func TestThePlanNamesEveryVolumeARemovalLeaves(t *testing.T) {
 	cases := map[string]struct {
 		copies int
@@ -349,10 +351,31 @@ func TestThePlanNamesEveryVolumeARemovalLeaves(t *testing.T) {
 				if !slices.Equal(got, want) && !(len(got) == 0 && len(want) == 0) {
 					t.Fatalf("control: the removal left %v, want %v", got, want)
 				}
-				if !slices.Equal(said, got) && !(len(said) == 0 && len(got) == 0) {
-					t.Errorf("the plan said %v would be left, and the removal left %v", said, got)
+				for _, v := range got {
+					if !slices.Contains(said, v) {
+						t.Errorf("the plan said %v may be left, and the removal also left %s", said, v)
+					}
+				}
+				for _, v := range said {
+					if !slices.Contains(got, v) && !isUnnamed(v) {
+						t.Errorf("the plan said the named volume %s would be left, and the removal deleted it", v)
+					}
 				}
 			})
 		}
 	}
+}
+
+// isUnnamed reports a name of 64 hex digits, the name Docker gives a volume it
+// makes without one.
+func isUnnamed(name string) bool {
+	if len(name) != 64 {
+		return false
+	}
+	for _, r := range name {
+		if !strings.ContainsRune("0123456789abcdef", r) {
+			return false
+		}
+	}
+	return true
 }

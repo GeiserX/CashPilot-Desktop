@@ -55,7 +55,6 @@ type planJSON struct {
 	Binds           []runtime.DataMount `json:"binds"`
 	LeftWhenKept    []string            `json:"leftWhenKept"`
 	LeftWhenDeleted []string            `json:"leftWhenDeleted"`
-	Uncertain       []string            `json:"uncertain"`
 	Fingerprint     string              `json:"fingerprint"`
 }
 
@@ -234,8 +233,8 @@ func TestThePlanNeverClaimsANamedVolumeThatLooksAnonymousIsDeleted(t *testing.T)
 	if left := leftAfter(t, plan, true); !slices.Contains(left, hex) {
 		t.Errorf("deleting the data leaves %v; the plan claims the named volume %s is deleted", left, hex)
 	}
-	if read := readPlan(t, plan); !slices.Contains(read.Uncertain, hex) {
-		t.Errorf("the plan's uncertain volumes are %v, want %s", read.Uncertain, hex)
+	if !slices.ContainsFunc(readPlan(t, plan).Volumes, func(m runtime.DataMount) bool { return m.Source == hex && m.Uncertain }) {
+		t.Errorf("the plan's volumes are %+v, want %s marked uncertain", plan.Volumes, hex)
 	}
 	if err := app.RemoveService("traffmonetizer", true, true, plan.Fingerprint); err != nil {
 		t.Fatalf("RemoveService: %v", err)
@@ -269,5 +268,48 @@ func TestThePlanNamesEachHostFolderOfEveryContainerOnce(t *testing.T) {
 	}
 	if !slices.Equal(named, []string{folder}) {
 		t.Errorf("the plan names the host folders %v, want %s once", named, folder)
+	}
+}
+
+// Docker's anonymous label says how a volume was made, not that a removal deletes
+// it: Docker leaves one another container still uses, and ignores that "in use".
+// The plan never says such a volume is deleted, and the check after the removal,
+// which the message is built from, finds it.
+func TestAnAnonymousVolumeAnotherContainerUsesIsNeverCalledDeleted(t *testing.T) {
+	app := newAppUnderTest(t)
+	deployTraffmonetizer(t, app, 1)
+	shared := anonymousVolume(30)
+	seedDesktop(app, "cashpilot-traffmonetizer-replaced", nil, harness.Mount{Source: shared, Target: "/cache", Anonymous: true})
+	app.Docker.Seed(harness.Container{Name: "someone-elses", Image: "busybox:1.36", State: "running",
+		Mounts: []harness.Mount{{Source: shared, Target: "/data", Anonymous: true}}})
+	plan, err := app.PlanServiceRemoval("traffmonetizer")
+	if err != nil {
+		t.Fatalf("PlanServiceRemoval: %v", err)
+	}
+	if left := leftAfter(t, plan, true); !slices.Contains(left, shared) {
+		t.Errorf("deleting the data leaves %v; the plan calls %s deleted", left, shared)
+	}
+	if err := app.RemoveService("traffmonetizer", true, true, plan.Fingerprint); err != nil {
+		t.Fatalf("RemoveService: %v", err)
+	}
+	if !hasVolume(app, shared) {
+		t.Fatalf("control: Docker deleted a volume another container uses; volumes %v", app.Docker.Volumes())
+	}
+	present, err := app.VolumesOnComputer("traffmonetizer", append(slices.Clone(plan.LeftWhenKept), plan.LeftWhenDeleted...))
+	if err != nil || !slices.Contains(present, shared) {
+		t.Errorf("the check after the removal found %v, %v; want %s among them", present, err, shared)
+	}
+}
+
+// The commands the removal texts give name the runtime this computer uses, read the
+// way the app tells Podman from Docker everywhere else (isPodman).
+func TestTheRemovalCommandsNameTheRuntimeInUse(t *testing.T) {
+	app := newAppUnderTest(t)
+	if cli := app.ContainerCLI("traffmonetizer"); cli != "docker" {
+		t.Errorf("on Docker the command is %q, want docker", cli)
+	}
+	app.Docker.SetPodman(true)
+	if cli := app.ContainerCLI("traffmonetizer"); cli != "podman" {
+		t.Errorf("on Podman the command is %q, want podman", cli)
 	}
 }

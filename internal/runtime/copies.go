@@ -118,7 +118,7 @@ func managedCopyInspect(ctx context.Context, cli inspectClient, slug string, n i
 // with what each mounts: copies 2..N (removeCopyWith), each as a roll-back may have
 // left it only set aside, and what a deploy set aside beside it, then the copies
 // through a proxy (removeAllProxied). A container that went in the meantime has
-// nothing left to name. Then it reads what each volume they mount was made as.
+// nothing left to name.
 func removalTaken(ctx context.Context, cli *client.Client, slug string, plan RemovalPlan) (RemovalPlan, error) {
 	copies, err := copiesWith(ctx, cli, slug)
 	if err != nil {
@@ -160,7 +160,6 @@ func removalTaken(ctx context.Context, cli *client.Client, slug string, plan Rem
 			plan.taken = append(plan.taken, takenContainer{role: proxiedRole(c.Labels), id: got.ID, mounts: got.Mounts})
 		}
 	}
-	plan.kinds = volumeKinds(ctx, cli, plan.taken)
 	return plan, nil
 }
 

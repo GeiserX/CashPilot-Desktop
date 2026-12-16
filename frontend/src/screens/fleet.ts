@@ -1,6 +1,6 @@
 // The Fleet page: the workers and phones that report here, how they reach this
 // computer, and the proxies.
-import { AddFleetDevice, AddProxyList, CheckProxyList, CommandWorkerCopy, DeleteProxy, DeployProxiedCopy, GetFleetState, GetProxiesState, RemoveFleetDevice, RemoveProxiedCopy, ResetProxyUsage, SaveProxy, StartProxiedCopy, StopProxiedCopy, TestProxy } from "../../wailsjs/go/main/App";
+import { AddFleetDevice, AddProxyList, CheckProxyList, CommandWorkerCopy, ContainerCLI, DeleteProxy, DeployProxiedCopy, GetFleetState, GetProxiesState, RemoveFleetDevice, RemoveProxiedCopy, ResetProxyUsage, SaveProxy, StartProxiedCopy, StopProxiedCopy, TestProxy } from "../../wailsjs/go/main/App";
 import { readAcks } from "../app/dom";
 import { loadAppState, render } from "../app/hooks";
 import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireChrome, wireShellNav, withChrome } from "../app/shell";
@@ -391,9 +391,10 @@ function wireProxies() {
     // on the dashboard, which say its volumes stay.
     const plan = proxiedCopyPlan(slug, state?.deployments);
     const name = proxyById(id)?.copies.find((c) => c.slug === slug)?.name || slug;
-    if (!confirm(plan ? removeConfirmText(name, plan) : t("main.proxy.removeCopyConfirm"))) return;
+    const cli = plan ? await ContainerCLI(slug).catch(() => "docker") : "docker";
+    if (!confirm(plan ? removeConfirmText(name, plan, cli) : t("main.proxy.removeCopyConfirm"))) return;
     await RemoveProxiedCopy(slug, id);
-    if (plan) showInfoToast({scope: "proxy", message: removedText(slug, plan, false)});
+    if (plan) showInfoToast({scope: "proxy", message: removedText(slug, plan, false, null, cli)});
   });
   on("[data-proxy-run-deploy]", async () => {
     if (proxyDeployStatus?.kind === "busy") return;

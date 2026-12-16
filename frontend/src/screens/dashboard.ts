@@ -1,6 +1,6 @@
 // The Dashboard: the earnings, the services running here and their actions, usage,
 // reminders, backups and the wallet details.
-import { AllowServerCommandsThroughFirewall, CollectService, ConfirmStateBackup, DeployService, EnableIsolation, ExportIncomeCSV, ExportStateBackup, GetCopyLogs, GetLogs, GetUsage, IgnoreDrift, PlanServiceRemoval, ReminderAction, RemoveService, RevealWalletSeed, SetServerCommands, StartService, StartServiceCopy, StopService, StopServiceCopy, UndoStateBackup, VolumesOnComputer } from "../../wailsjs/go/main/App";
+import { AllowServerCommandsThroughFirewall, CollectService, ConfirmStateBackup, ContainerCLI, DeployService, EnableIsolation, ExportIncomeCSV, ExportStateBackup, GetCopyLogs, GetLogs, GetUsage, IgnoreDrift, PlanServiceRemoval, ReminderAction, RemoveService, RevealWalletSeed, SetServerCommands, StartService, StartServiceCopy, StopService, StopServiceCopy, UndoStateBackup, VolumesOnComputer } from "../../wailsjs/go/main/App";
 import { openWizard, render } from "../app/hooks";
 import { refreshState } from "../app/refresh";
 import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireChrome, wireShellNav, withChrome } from "../app/shell";
@@ -563,24 +563,28 @@ function drawReveal(slot: HTMLElement) {
 // the data is, so nothing is deleted.
 //
 // The plan comes back with the answers, so the line after the removal names what was
-// really kept; null says it could not be read.
-async function askAboutRemoval(slug: string, serviceName: string): Promise<(RemovalChoice & {plan: RemovalPlan | null}) | null> {
+// really kept; null says it could not be read. cli is docker or podman, for the
+// commands the texts give.
+type RemovalAnswers = RemovalChoice & {plan: RemovalPlan | null; cli: string};
+
+async function askAboutRemoval(slug: string, serviceName: string): Promise<RemovalAnswers | null> {
+  const cli = await ContainerCLI(slug).catch(() => "docker");
   let plan: RemovalPlan;
   try {
     plan = await PlanServiceRemoval(slug);
   } catch {
-    return confirm(t("main.service.removeConfirm", {name: serviceName})) ? {deleteData: false, allowCritical: false, plan: null} : null;
+    return confirm(t("main.service.removeConfirm", {name: serviceName})) ? {deleteData: false, allowCritical: false, plan: null, cli} : null;
   }
-  if (!confirm(removeConfirmText(serviceName, plan))) return null;
+  if (!confirm(removeConfirmText(serviceName, plan, cli))) return null;
   const dataQuestion = deleteDataConfirmText(serviceName, plan);
-  if (!dataQuestion) return {deleteData: false, allowCritical: false, plan};
-  return {...removalChoice(plan, confirm(dataQuestion)), plan};
+  if (!dataQuestion) return {deleteData: false, allowCritical: false, plan, cli};
+  return {...removalChoice(plan, confirm(dataQuestion)), plan, cli};
 }
 
 async function runServiceAction(slug: string, action: string) {
   selectedService = state?.services.find((svc) => svc.slug === slug) || null;
   try {
-    let removal: (RemovalChoice & {plan: RemovalPlan | null}) | null = null;
+    let removal: RemovalAnswers | null = null;
     if (action === "remove") {
       removal = await askAboutRemoval(slug, selectedService?.name || slug);
       if (!removal) return;
@@ -608,14 +612,17 @@ async function runServiceAction(slug: string, action: string) {
       // since is refused, so an answer never covers data it did not name.
       await RemoveService(slug, removal.deleteData, removal.allowCritical, removal.plan?.fingerprint ?? "");
       // Which of the volumes the plan knew are really still here: the message names
-      // that, and falls back to the plan's own list when it cannot be read.
+      // that, and says it could not check when the check fails (null).
       let present: string[] | null = null;
-      if (removal.plan) present = await VolumesOnComputer(slug, volumesToCheck(removal.plan)).catch(() => null);
+      if (removal.plan) {
+        const names = volumesToCheck(removal.plan);
+        present = names.length === 0 ? [] : await VolumesOnComputer(slug, names).catch(() => null);
+      }
       // Refresh first, then write the message. The generic "complete" line below used
       // to land on top of this one, so the user never got to read which of the two
       // removals actually happened - the one fact they need after an irreversible act.
       await refreshState();
-      setOutput(removedText(slug, removal.plan, removal.deleteData, present));
+      setOutput(removedText(slug, removal.plan, removal.deleteData, present, removal.cli));
       return;
     }
     await refreshState();

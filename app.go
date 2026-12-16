@@ -2101,6 +2101,12 @@ func (a *App) VolumesOnComputer(slug string, names []string) ([]string, error) {
 	return a.services.VolumesOnComputer(a.ctx, slug, names)
 }
 
+// ContainerCLI is the command line of the runtime slug runs on, docker or podman,
+// so the commands the removal texts give work on this computer.
+func (a *App) ContainerCLI(slug string) string {
+	return a.services.ContainerCLI(a.ctx, slug)
+}
+
 // ListCustomServices returns the services the user added from an image reference,
 // as the editor may see them: a secret variable's value is never sent.
 func (a *App) ListCustomServices() ([]services.CustomServiceView, error) {

@@ -51,7 +51,7 @@ const bigDisk = {target: "/app/config", source: "/Volumes/Storj", volume: false,
 // --- The first question never promises to delete the data --------------------------
 
 const withData = plan({volumes: [keystore]});
-const firstQuestion = removeConfirmText("Mysterium", withData);
+const firstQuestion = removeConfirmText("Mysterium", withData, "docker");
 check(
   "the remove question says the data stays",
   /stays on this computer/i.test(firstQuestion),
@@ -84,7 +84,7 @@ const cases = {
 for (const [label, p] of Object.entries(cases)) {
   for (const deleteData of [false, true]) {
     const left = deleteData ? p.leftWhenDeleted : p.leftWhenKept;
-    const banner = removedText(p.slug, p, deleteData);
+    const banner = removedText(p.slug, p, deleteData, left, "docker");
     const answer = deleteData ? "deleting" : "keeping";
     if (left.length > 0) {
       check(`${label}, ${answer}: the banner names what is left and how to delete it`, banner.includes(`still on this computer: ${left.join(" ")}`) && banner.includes(`docker volume rm ${left.join(" ")}`), banner);
@@ -97,7 +97,7 @@ for (const [label, p] of Object.entries(cases)) {
     }
     check(`${label}, ${answer}: the banner gives no redeploy advice`, !redeployAdvice.test(banner), banner);
   }
-  const question = removeConfirmText(p.slug, p);
+  const question = removeConfirmText(p.slug, p, "docker");
   check(`${label}: the remove question gives no redeploy advice`, !redeployAdvice.test(question), question);
   // The second question lists what deleting takes: what keeping leaves and deleting does not.
   const data = deleteDataConfirmText(p.slug, p);
@@ -111,19 +111,19 @@ for (const [label, p] of Object.entries(cases)) {
 // Nothing a delete would take: no second question, and the first does not promise one.
 const onlyProxied = plan({slug: "urnetwork", leftWhenKept: ["urnetwork-data-p3"], leftWhenDeleted: ["urnetwork-data-p3"]});
 check("nothing a delete takes means no second question", deleteDataConfirmText("URnetwork", onlyProxied) === null);
-const onlyProxiedQuestion = removeConfirmText("URnetwork", onlyProxied);
+const onlyProxiedQuestion = removeConfirmText("URnetwork", onlyProxied, "docker");
 check("nothing a delete takes means the first question promises no second", !/asked next/i.test(onlyProxiedQuestion) && /stays on this computer/i.test(onlyProxiedQuestion), onlyProxiedQuestion);
 
 // Host folders stay whatever is answered: after deleting the volumes, the banner says so.
-const deletedWithFolder = removedText("storj", plan({slug: "storj", volumes: [keystore], binds: [bigDisk]}), true);
+const deletedWithFolder = removedText("storj", plan({slug: "storj", volumes: [keystore], binds: [bigDisk]}), true, [], "docker");
 check("deleting the data of a service with a folder says the folder was not touched", /saved data removed/i.test(deletedWithFolder) && /folders it used/i.test(deletedWithFolder), deletedWithFolder);
 
 // A routed service has no container of its own, and its removal keeps its volumes
 // whatever is answered (docs/proxies.md): no redeploy advice, since that cannot delete
 // them, and no promise that something was deleted.
 const routed = plan({slug: "urnetwork", routed: true});
-const routedQuestion = removeConfirmText("URnetwork", routed);
-const routedBanner = removedText("urnetwork", routed, false);
+const routedQuestion = removeConfirmText("URnetwork", routed, "docker");
+const routedBanner = removedText("urnetwork", routed, false, null, "docker");
 check("the remove question of a routed service says its volumes stay", /never deletes its volumes/i.test(routedQuestion), routedQuestion);
 check("the remove question of a routed service gives no redeploy advice", !redeployAdvice.test(routedQuestion), routedQuestion);
 check("a routed service is not told nothing is stored", !/nothing else is stored/i.test(routedQuestion), routedQuestion);
@@ -143,8 +143,8 @@ check(
   typeof removal.proxiedCopyPlan === "function" && removal.proxiedCopyPlan("urnetwork", [{slug: "urnetwork"}]) === null,
 );
 if (copyPlan) {
-  const copyQuestion = removeConfirmText("URnetwork", copyPlan);
-  const copyBanner = removedText("urnetwork", copyPlan, false);
+  const copyQuestion = removeConfirmText("URnetwork", copyPlan, "docker");
+  const copyBanner = removedText("urnetwork", copyPlan, false, null, "docker");
   check("removing a proxied copy says its volumes stay", /never deletes its volumes/i.test(copyQuestion) && copyQuestion.includes("docker volume ls"), copyQuestion);
   check("removing a proxied copy gives no redeploy advice", !redeployAdvice.test(copyQuestion), copyQuestion);
   check("the message after removing a proxied copy says its volumes stay", /never deletes its volumes/i.test(copyBanner) && copyBanner.includes("docker volume ls"), copyBanner);
@@ -157,29 +157,29 @@ const {t} = await import("../.harness-build/render/i18n.js");
 check("removing a proxied copy in Fleet says its saved data stays", /saved data stays on this computer/i.test(t("main.proxy.removeCopyConfirm")), t("main.proxy.removeCopyConfirm"));
 
 // Host folders only: nothing to delete, and nothing to run.
-const bindBanner = removedText("storj", plan({slug: "storj", binds: [bigDisk]}), false);
+const bindBanner = removedText("storj", plan({slug: "storj", binds: [bigDisk]}), false, [], "docker");
 check("the banner of a bind-only service says its folders were not touched", /folders it used/i.test(bindBanner), bindBanner);
 check("the banner of a bind-only service gives no command", !/docker volume/i.test(bindBanner), bindBanner);
 
 // Nothing stored: the banner says so and gives no command.
-const emptyBanner = removedText("earnfm", plan({slug: "earnfm"}), false);
+const emptyBanner = removedText("earnfm", plan({slug: "earnfm"}), false, [], "docker");
 check("the banner of a service with nothing stored says so", /nothing else was stored/i.test(emptyBanner), emptyBanner);
 check("the banner of a service with nothing stored gives no command", !/docker volume/i.test(emptyBanner), emptyBanner);
 
 // No plan could be read: the names are unknown, and the banner says so plainly
 // instead of printing a command with no volume in it.
-const unknownBanner = removedText("mysterium", null, false);
+const unknownBanner = removedText("mysterium", null, false, null, "docker");
 check("the banner without a plan says the volumes could not be read", /could not read which volumes/i.test(unknownBanner) && unknownBanner.includes("docker volume ls"), unknownBanner);
 check("the banner without a plan gives no redeploy advice", !redeployAdvice.test(unknownBanner), unknownBanner);
 
 // A service with nothing stored gets the short version rather than a promise about
 // data it does not have.
-const bare = removeConfirmText("EarnFM", plan());
+const bare = removeConfirmText("EarnFM", plan(), "docker");
 check("a service with no stored data is not told its data survives", !/stays on this computer/i.test(bare), bare);
 
 // A host folder is named, so a user who pointed Storj at a 12 TB disk can see it is
 // not in scope.
-const withBind = removeConfirmText("Storj", plan({volumes: [keystore], binds: [bigDisk]}));
+const withBind = removeConfirmText("Storj", plan({volumes: [keystore], binds: [bigDisk]}), "docker");
 check("host folders are named in the remove question", withBind.includes("/Volumes/Storj"), withBind);
 
 // --- The second question is separate, and names what is lost ------------------------
@@ -225,7 +225,7 @@ check("an empty plan is not critical", !planHasCritical(plan()));
 // --- A null slice from Go must not be read as a missing field -----------------------
 
 check("null volumes read as none", deletableVolumes(plan()).length === 0);
-check("null binds do not throw", removeConfirmText("EarnFM", plan({volumes: [scratch]})).length > 0);
+check("null binds do not throw", removeConfirmText("EarnFM", plan({volumes: [scratch]}), "docker").length > 0);
 
 // --- Keeping the data must not be a dead end -----------------------------------------
 
@@ -233,9 +233,9 @@ check("null binds do not throw", removeConfirmText("EarnFM", plan({volumes: [scr
 // plan and the delete both start from the live container, and it is gone. So the text
 // after the removal gives the command, with the names, and the remove question never
 // offers a redeploy, which cannot always delete it.
-const keptBanner = removedText("mysterium", plan({volumes: [keystore, scratch]}), false);
+const keptBanner = removedText("mysterium", plan({volumes: [keystore, scratch]}), false, ["mysterium-data", "scratch-data"], "docker");
 check("the banner after keeping the data gives docker volume rm with every volume", keptBanner.includes("docker volume rm mysterium-data scratch-data"), keptBanner);
-check("the remove question gives no redeploy advice", !redeployAdvice.test(removeConfirmText("Mysterium", plan({volumes: [keystore, scratch]}))));
+check("the remove question gives no redeploy advice", !redeployAdvice.test(removeConfirmText("Mysterium", plan({volumes: [keystore, scratch]}), "docker")));
 check("a service with nothing stored is not told about deleting data later", !/docker volume|asked next/i.test(bare), bare);
 
 // --- The two answers, turned into what the backend may do ----------------------------
@@ -278,33 +278,59 @@ check("deleting a set-aside critical volume carries the extra yes", removalChoic
 
 // --- A volume the removal may or may not delete -------------------------------------
 
-// A named volume with an anonymous volume's 64-hex name: Docker keeps it, but nothing
-// could say so. The backend lists it as left for both answers and as uncertain. No
-// text calls it deleted: the second question names it as one that may stay, and the
-// banner says it may still be here, until the check after the removal says which.
+// Docker deletes an unnamed volume with its container, unless another container still
+// uses it or it was mounted again by name; a named volume that only looks unnamed
+// stays. So nothing before the removal calls such a volume deleted: the backend lists
+// it as left for both answers, and the second question names it under one honest
+// sentence instead of under what would be deleted.
 const unsure = "ab".repeat(32);
 const unsureVolume = {target: "/cache", source: unsure, volume: true, critical: false, holds: "", uncertain: true};
-const unsurePlan = plan({slug: "traffmonetizer", volumes: [tmData, unsureVolume], leftWhenKept: ["traffmonetizer-data", unsure], leftWhenDeleted: [unsure], uncertain: [unsure]});
+const unsurePlan = plan({slug: "traffmonetizer", volumes: [tmData, unsureVolume], leftWhenKept: ["traffmonetizer-data", unsure], leftWhenDeleted: [unsure]});
 const unsureQuestion = deleteDataConfirmText("Traffmonetizer", unsurePlan) ?? "";
 const deletedPart = unsureQuestion.split(t("removal.data.maybe"))[0];
-check("the second question lists the certain volume as deleted", deletedPart.includes("traffmonetizer-data"), unsureQuestion);
-check("the second question never lists an uncertain volume as deleted", !deletedPart.includes(unsure), unsureQuestion);
-check("the second question names the uncertain volume as one that may stay", unsureQuestion.includes(t("removal.data.maybe")) && unsureQuestion.split(t("removal.data.maybe"))[1].includes(unsure), unsureQuestion);
-const unsureBanner = removedText("traffmonetizer", unsurePlan, true);
-check("without the check, the banner says the uncertain volume may still be here", unsureBanner.includes(`may still be on this computer: ${unsure}`) && !/saved data removed/i.test(unsureBanner), unsureBanner);
+check("the second question lists the named volume as deleted", deletedPart.includes("traffmonetizer-data"), unsureQuestion);
+check("the second question never lists an unnamed volume as deleted", !deletedPart.includes(unsure), unsureQuestion);
+check("the second question names the unnamed volume under the honest sentence", unsureQuestion.includes(t("removal.data.maybe")) && unsureQuestion.split(t("removal.data.maybe"))[1].includes(unsure), unsureQuestion);
+check("the honest sentence says another container may keep it", /unless another container still uses/i.test(t("removal.data.maybe")), t("removal.data.maybe"));
 check("the check after the removal asks about every volume the plan knows", JSON.stringify(volumesToCheck(unsurePlan)) === JSON.stringify(["traffmonetizer-data", unsure]), JSON.stringify(volumesToCheck(unsurePlan)));
-const goneBanner = removedText("traffmonetizer", unsurePlan, true, []);
-check("when the check finds nothing left, the banner says the data went", goneBanner === "traffmonetizer and its saved data removed.", goneBanner);
-const stayedBanner = removedText("traffmonetizer", unsurePlan, true, [unsure]);
-check("when the check finds the volume, the banner says it is still here", stayedBanner.includes(`still on this computer: ${unsure}`) && !/may still be/i.test(stayedBanner), stayedBanner);
-// The check finds what the plan did not expect: a volume the delete could not take.
-const refusedBanner = removedText("traffmonetizer", plan({slug: "traffmonetizer", volumes: [tmData], leftWhenKept: ["traffmonetizer-data"], leftWhenDeleted: []}), true, ["traffmonetizer-data"]);
-check("the banner follows the check, not the plan, when they differ", refusedBanner.includes("still on this computer: traffmonetizer-data"), refusedBanner);
-// Only an uncertain volume: the second question is still asked, and promised.
-const onlyUnsure = plan({slug: "traffmonetizer", volumes: [unsureVolume], leftWhenKept: [unsure], leftWhenDeleted: [unsure], uncertain: [unsure]});
+// Only an unnamed volume: the second question is still asked, and promised.
+const onlyUnsure = plan({slug: "traffmonetizer", volumes: [unsureVolume], leftWhenKept: [unsure], leftWhenDeleted: [unsure]});
 check("a volume the delete may take still gets the second question", (deleteDataConfirmText("Traffmonetizer", onlyUnsure) ?? "").includes(unsure));
 check("a volume the delete may take is not promised to start the service from scratch", !/from scratch/i.test(deleteDataConfirmText("Traffmonetizer", onlyUnsure) ?? ""));
-check("a volume the delete may take is promised in the first question", /asked next/i.test(removeConfirmText("Traffmonetizer", onlyUnsure)));
+check("a volume the delete may take is promised in the first question", /asked next/i.test(removeConfirmText("Traffmonetizer", onlyUnsure, "docker")));
+
+// --- The banner says only what the check after the removal found ---------------------
+
+const goneBanner = removedText("traffmonetizer", unsurePlan, true, [], "docker");
+check("when the check finds nothing left, the banner says the data went", goneBanner === "traffmonetizer and its saved data removed.", goneBanner);
+const stayedBanner = removedText("traffmonetizer", unsurePlan, true, [unsure], "docker");
+check("when the check finds a volume, the banner names it as still here", stayedBanner.includes(`still on this computer: ${unsure}`), stayedBanner);
+// A volume the plan expected the delete to take, found still here.
+const refusedBanner = removedText("traffmonetizer", plan({slug: "traffmonetizer", volumes: [tmData], leftWhenKept: ["traffmonetizer-data"], leftWhenDeleted: []}), true, ["traffmonetizer-data"], "docker");
+check("the banner follows the check, not the plan, when they differ", refusedBanner.includes("still on this computer: traffmonetizer-data"), refusedBanner);
+// The check could not be read: the banner says so and how to look, and never that
+// anything was deleted, even where the plan expected every volume to go.
+for (const [label, p] of [["named only", cases["single copy"]], ["with an unnamed volume", unsurePlan]]) {
+  for (const deleteData of [false, true]) {
+    const unchecked = removedText(p.slug, p, deleteData, null, "docker");
+    check(`check failed, ${label}, deleteData=${deleteData}: the banner says it could not check`, /could not check/i.test(unchecked) && unchecked.includes("docker volume ls"), unchecked);
+    check(`check failed, ${label}, deleteData=${deleteData}: the banner never says the data went`, !/saved data removed|nothing else was stored/i.test(unchecked), unchecked);
+  }
+}
+
+// --- The commands name the runtime in use -------------------------------------------
+
+const onPodman = {
+  "the banner of kept data": removedText("traffmonetizer", cases["single copy"], false, ["traffmonetizer-data"], "podman"),
+  "the banner when the check failed": removedText("traffmonetizer", cases["single copy"], true, null, "podman"),
+  "the banner without a plan": removedText("traffmonetizer", null, false, null, "podman"),
+  "the banner of a routed service": removedText("urnetwork", routed, false, null, "podman"),
+  "the remove question of a routed service": removeConfirmText("URnetwork", routed, "podman"),
+};
+for (const [label, text] of Object.entries(onPodman)) {
+  check(`on Podman, ${label} gives podman commands`, text.includes("podman volume") && !/docker/i.test(text), text);
+}
+check("on Podman the kept-data banner gives podman volume rm with the names", onPodman["the banner of kept data"].includes("podman volume rm traffmonetizer-data"), onPodman["the banner of kept data"]);
 
 if (failures > 0) {
   console.error(`\n${failures} of ${checks} removal checks FAILED`);

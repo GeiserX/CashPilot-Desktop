@@ -1071,7 +1071,6 @@ func (p *DockerProvider) removeWith(ctx context.Context, cli *client.Client, slu
 				plan.taken = append(plan.taken, takenContainer{role: roleSetAside, mounts: aside.Mounts})
 			}
 		}
-		plan.kinds = volumeKinds(ctx, cli, plan.taken)
 		plan = plan.Settle(nil)
 	}
 	if err := RefuseCriticalLoss(slug, plan, opts); err != nil {

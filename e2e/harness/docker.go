@@ -203,7 +203,9 @@ type Docker struct {
 	// read gives a new one, and infoReads counts them.
 	engineID        string
 	engineIDPerRead bool
-	infoReads       int
+	// podman makes /version name Podman Engine, as Podman's compat API does.
+	podman    bool
+	infoReads int
 	// infoStatus, when set, is the status /info answers with instead of the
 	// daemon's info (FailInfo, FailInfoWith).
 	infoStatus int
@@ -459,6 +461,14 @@ func (d *Docker) FailInfoWith(status int) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.infoStatus = status
+}
+
+// SetPodman makes the daemon answer /version as Podman does, naming Podman Engine
+// among its components.
+func (d *Docker) SetPodman(on bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.podman = on
 }
 
 // SetEngineID makes /info give id as the daemon's ID, as Docker gives the
@@ -722,9 +732,15 @@ func (d *Docker) handle(w http.ResponseWriter, r *http.Request) {
 	case path == "/_ping":
 		w.WriteHeader(http.StatusOK)
 	case path == "/version":
-		writeJSON(w, http.StatusOK, map[string]any{
-			"Version": "28.0.0-fake", "ApiVersion": "1.51", "Os": "linux", "Arch": "amd64",
-		})
+		d.mu.Lock()
+		podman := d.podman
+		d.mu.Unlock()
+		version := map[string]any{"Version": "28.0.0-fake", "ApiVersion": "1.51", "Os": "linux", "Arch": "amd64"}
+		if podman {
+			version["Platform"] = map[string]any{"Name": "linux/amd64/fedora-40"}
+			version["Components"] = []map[string]any{{"Name": "Podman Engine", "Version": "5.2.0"}}
+		}
+		writeJSON(w, http.StatusOK, version)
 	case path == "/info":
 		// What a real daemon reports and the deploy asks for: its CPU (this
 		// machine's, as the fallback assumed before /info was answered), its OS
@@ -1483,10 +1499,11 @@ func (d *Docker) remove(w http.ResponseWriter, id string, force, volumes bool) {
 		return
 	}
 	// A named volume survives its container, exactly as the real daemon leaves it:
-	// only an explicit volume delete removes it. v=1 takes the anonymous ones.
+	// only an explicit volume delete removes it. v=1 takes the anonymous ones,
+	// except one another container still mounts: Docker ignores that "in use".
 	if volumes {
 		for _, m := range c.Mounts {
-			if m.Anonymous && !m.Bind {
+			if m.Anonymous && !m.Bind && !d.mountedByAnother(c, m.Source) {
 				delete(d.volumes, m.Source)
 			}
 		}
@@ -1509,6 +1526,21 @@ func (d *Docker) inspectVolume(w http.ResponseWriter, name string) {
 		labels["com.docker.volume.anonymous"] = ""
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"Name": name, "Driver": "local", "Scope": "local", "Labels": labels})
+}
+
+// mountedByAnother reports a container other than c that mounts the volume name.
+func (d *Docker) mountedByAnother(c *Container, name string) bool {
+	for _, other := range d.containers {
+		if other == c {
+			continue
+		}
+		for _, m := range other.Mounts {
+			if !m.Bind && m.Source == name {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (d *Docker) removeVolume(w http.ResponseWriter, name string) {

@@ -43,9 +43,9 @@ export function deletedWithData(plan: RemovalPlan): string[] {
 }
 
 /**
- * What deleting the data may take or may leave: Docker deletes such a volume with its
- * container only if it made it for an image's VOLUME path, and nothing could say
- * whether it did. Never named as deleted.
+ * What deleting the data may take or may leave: volumes with the name of an unnamed
+ * one, which Docker deletes with their container unless another container still uses
+ * them or one was mounted again by name. Never named as deleted.
  */
 export function maybeDeletedWithData(plan: RemovalPlan): DataMount[] {
   return deletableVolumes(plan).filter((volume) => volume.uncertain);
@@ -69,12 +69,12 @@ export function planHasCritical(plan: RemovalPlan): boolean {
  * who pointed Storj at a 12 TB disk should be able to see that CashPilot is not about
  * to go near it.
  */
-export function removeConfirmText(serviceName: string, plan: RemovalPlan): string {
+export function removeConfirmText(serviceName: string, plan: RemovalPlan, cli: string): string {
   const lines = [t("removal.remove.title", { service: serviceName }), ""];
   if (plan.routed) {
     // No container of its own, and its volumes stay whatever is answered: nothing to
     // ask about, and a redeploy is no way to delete them.
-    lines.push(t("removal.remove.routed"));
+    lines.push(t("removal.remove.routed", {cli}));
     return lines.join("\n");
   }
   const kept = volumesLeft(plan, false);
@@ -138,17 +138,15 @@ export function deleteDataConfirmText(serviceName: string, plan: RemovalPlan): s
  * and then the volume names are unknown, which the line says instead of giving a
  * command with nothing to delete in it. present is what a check after the removal
  * found still on this computer of the plan's volumes (volumesToCheck), null when it
- * could not be read: then the plan's list stands, and a volume the removal may have
- * deleted is named as one that may still be here.
+ * could not be read. The line says only what that check found: without it, it says
+ * the app could not check and how to look, never that anything was deleted. cli is
+ * the command line of the runtime in use, docker or podman.
  */
-export function removedText(slug: string, plan: RemovalPlan | null, deleteData: boolean, present: string[] | null = null): string {
-  if (!plan) return t("main.service.removedDataUnknown", {slug});
-  if (plan.routed) return t("main.service.removedRouted", {slug});
-  const left = present ?? volumesLeft(plan, deleteData);
-  if (left.length > 0) {
-    const unsure = present === null && left.some((name) => (plan.uncertain ?? []).includes(name));
-    return t(unsure ? "main.service.removedMaybeKeptData" : "main.service.removedKeptData", {slug, volumes: left.join(" ")});
-  }
+export function removedText(slug: string, plan: RemovalPlan | null, deleteData: boolean, present: string[] | null, cli: string): string {
+  if (!plan) return t("main.service.removedDataUnknown", {slug, cli});
+  if (plan.routed) return t("main.service.removedRouted", {slug, cli});
+  if (present === null) return t("main.service.removedUnchecked", {slug, cli});
+  if (present.length > 0) return t("main.service.removedKeptData", {slug, cli, volumes: present.join(" ")});
   const folders = mounts(plan.binds).length > 0;
   if (deleteData) return t(folders ? "main.service.removedWithDataFoldersKept" : "main.service.removedWithData", {slug});
   return t(folders ? "main.service.removedFoldersKept" : "main.service.removedNothingKept", {slug});

@@ -58,6 +58,10 @@ export function ConfirmStateBackup(arg1) {
   return window['go']['main']['App']['ConfirmStateBackup'](arg1);
 }
 
+export function ContainerCLI(arg1) {
+  return window['go']['main']['App']['ContainerCLI'](arg1);
+}
+
 export function DeleteActivityData() {
   return window['go']['main']['App']['DeleteActivityData']();
 }

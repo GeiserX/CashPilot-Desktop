@@ -43,6 +43,8 @@ export function CompleteOnboarding():Promise<void>;
 
 export function ConfirmStateBackup(arg1:string):Promise<void>;
 
+export function ContainerCLI(arg1:string):Promise<string>;
+
 export function DeleteActivityData():Promise<main.ActivityView>;
 
 export function DeleteCustomService(arg1:string):Promise<void>;
