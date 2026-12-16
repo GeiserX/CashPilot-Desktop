@@ -155,6 +155,7 @@ func TestAnAccountGroupIsInUseTogether(t *testing.T) {
 // services: using a member of group A suppresses signup for group A's siblings
 // only, never for group B or an ungrouped provider.
 func TestAccountGroupsDoNotLeakAcrossGroups(t *testing.T) {
+	// Group A is the catalog's own kryptex group; group B is added here.
 	withTwoGroups := func(t *testing.T, app *App) {
 		t.Helper()
 		mfs := fstest.MapFS{}
@@ -168,8 +169,6 @@ func TestAccountGroupsDoNotLeakAcrossGroups(t *testing.T) {
 			}
 			text := string(data)
 			switch path {
-			case "services/mining/kryptex-xmr.yml", "services/mining/kryptex-etc.yml":
-				text = strings.Replace(text, "\nreferral:\n", "\nreferral:\n  account_group: kryptex\n", 1)
 			case "services/bandwidth/earnapp.yml", "services/bandwidth/repocket.yml":
 				text = strings.Replace(text, "\nreferral:\n", "\nreferral:\n  account_group: group-b\n", 1)
 			}
