@@ -668,6 +668,8 @@
   "rating.thinEvidence": "कम सबूत: {n} मानदंड जाँचे नहीं गए।",
   "rating.source": "स्रोत",
   "rating.checked": "{day} को जाँचा गया",
+  "rating.score": "{max} में से {score} अंक",
+  "rating.legend": "ग्रेड A (सबसे अच्छा) से F तक होते हैं, हर प्रदाता की {max} अंकों की जाँच से।",
   "rating.how": "हम ग्रेड कैसे देते हैं",
   "rating.title": "रेटिंग",
   "rating.notRatedYet": "अभी रेटिंग नहीं हुई।",

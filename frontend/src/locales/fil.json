@@ -668,6 +668,8 @@
   "rating.thinEvidence": "Kulang ang ebidensya: {n} pamantayan ang hindi nasuri.",
   "rating.source": "pinagmulan",
   "rating.checked": "nasuri noong {day}",
+  "rating.score": "{score} sa {max} puntos",
+  "rating.legend": "Mula A (pinakamahusay) hanggang F ang mga grado, batay sa {max}-puntong pagsusuri sa bawat provider.",
   "rating.how": "Paano kami nagbibigay ng grado",
   "rating.title": "Rating",
   "rating.notRatedYet": "Wala pang rating.",

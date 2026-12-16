@@ -668,6 +668,8 @@
   "rating.thinEvidence": "أدلة قليلة: {n} معايير لم تُفحص.",
   "rating.source": "المصدر",
   "rating.checked": "رُوجع في {day}",
+  "rating.score": "{score} من {max} نقطة",
+  "rating.legend": "تتدرج الدرجات من A (الأفضل) إلى F، وفق فحص من {max} نقطة لكل مزوّد.",
   "rating.how": "كيف نقيّم",
   "rating.title": "التقييم",
   "rating.notRatedYet": "لم يُقيَّم بعد.",

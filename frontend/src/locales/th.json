@@ -668,6 +668,8 @@
   "rating.thinEvidence": "หลักฐานน้อย: มี {n} เกณฑ์ที่ยังไม่ได้ตรวจสอบ",
   "rating.source": "แหล่งที่มา",
   "rating.checked": "ตรวจสอบเมื่อ {day}",
+  "rating.score": "{score} จาก {max} คะแนน",
+  "rating.legend": "เกรดมีตั้งแต่ A (ดีที่สุด) ถึง F จากการตรวจสอบผู้ให้บริการแต่ละรายแบบ {max} คะแนน",
   "rating.how": "วิธีการจัดอันดับ",
   "rating.title": "การจัดอันดับ",
   "rating.notRatedYet": "ยังไม่ได้จัดอันดับ",

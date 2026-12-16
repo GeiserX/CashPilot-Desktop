@@ -668,6 +668,8 @@
   "rating.thinEvidence": "根拠が不十分: {n} 個の基準が未確認です。",
   "rating.source": "出典",
   "rating.checked": "{day} に確認",
+  "rating.score": "{max} 点中 {score} 点",
+  "rating.legend": "評価は A（最良）から F までで、各プロバイダーを {max} 点満点で確認した結果です。",
   "rating.how": "評価の方法",
   "rating.title": "評価",
   "rating.notRatedYet": "まだ評価されていません。",

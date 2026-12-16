@@ -17,7 +17,7 @@ import { ht, t } from "./i18n.js";
 import { customImageBadge } from "./image.js";
 import { containerState } from "./attention.js";
 import { customBadge } from "./custom.js";
-import { gradeBadge } from "./rating.js";
+import { gradeBadge, gradeLegend } from "./rating.js";
 import { codeEntryCopy, hasAccount } from "./details.js";
 import { type InUse, signupLink, type UseSnapshot, useStateOf } from "./domain.js";
 import { thirdPartyBadge } from "./third_party.js";
@@ -148,6 +148,7 @@ export function renderCatalogTable(services: Service[], deployments: Deployment[
     : "";
   if (!services.length) return `<p class="block-empty">${ht("catalog.noMatch")}</p>`;
   return `
+    ${gradeLegend(services)}
     <table class="catalog-table">
       <thead>
         <tr><th>${ht("catalog.col.service")}</th><th>${ht("catalog.col.kind")}</th><th>${ht("catalog.col.runsOn")}</th><th class="c-grade">${ht("catalog.col.grade")}</th><th class="c-act"></th></tr>

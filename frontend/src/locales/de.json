@@ -668,6 +668,8 @@
   "rating.thinEvidence": "Dünne Beweislage: {n} Kriterien nicht geprüft.",
   "rating.source": "Quelle",
   "rating.checked": "geprüft am {day}",
+  "rating.score": "{score} von {max} Punkten",
+  "rating.legend": "Die Noten reichen von A (am besten) bis F und beruhen auf einer Prüfung jedes Anbieters mit {max} Punkten.",
   "rating.how": "Wie wir bewerten",
   "rating.title": "Bewertung",
   "rating.notRatedYet": "Noch nicht bewertet.",

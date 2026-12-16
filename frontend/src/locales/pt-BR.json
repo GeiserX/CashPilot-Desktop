@@ -668,6 +668,8 @@
   "rating.thinEvidence": "Poucas evidências: {n} critérios não verificados.",
   "rating.source": "fonte",
   "rating.checked": "verificado em {day}",
+  "rating.score": "{score} de {max} pontos",
+  "rating.legend": "As notas vão de A (a melhor) a F, a partir de uma verificação de {max} pontos de cada provedor.",
   "rating.how": "Como avaliamos",
   "rating.title": "Avaliação",
   "rating.notRatedYet": "Ainda sem avaliação.",

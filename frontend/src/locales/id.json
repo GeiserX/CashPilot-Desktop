@@ -668,6 +668,8 @@
   "rating.thinEvidence": "Bukti tipis: {n} kriteria belum diperiksa.",
   "rating.source": "sumber",
   "rating.checked": "diperiksa {day}",
+  "rating.score": "{score} dari {max} poin",
+  "rating.legend": "Nilai berkisar dari A (terbaik) sampai F, dari pemeriksaan {max} poin atas setiap penyedia.",
   "rating.how": "Cara kami menilai",
   "rating.title": "Peringkat",
   "rating.notRatedYet": "Belum dinilai.",

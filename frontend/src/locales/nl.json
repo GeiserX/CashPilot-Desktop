@@ -668,6 +668,8 @@
   "rating.thinEvidence": "Weinig bewijs: {n} criteria niet gecontroleerd.",
   "rating.source": "bron",
   "rating.checked": "gecontroleerd op {day}",
+  "rating.score": "{score} van {max} punten",
+  "rating.legend": "Cijfers lopen van A (best) tot F, op basis van een controle van elke aanbieder op {max} punten.",
   "rating.how": "Hoe we beoordelen",
   "rating.title": "Beoordeling",
   "rating.notRatedYet": "Nog niet beoordeeld.",

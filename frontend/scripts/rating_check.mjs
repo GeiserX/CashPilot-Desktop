@@ -75,10 +75,15 @@ const alphaRow = table.split("</tr>").find((r) => r.includes("alpha desc")) || "
 const betaRow = table.split("</tr>").find((r) => r.includes("beta desc")) || "";
 check("a graded row shows the letter", alphaRow.includes("grade-badge grade-c"), alphaRow);
 check("an unrated row says not rated", betaRow.includes("not rated") && !betaRow.includes("grade-badge"), betaRow);
+check("the catalog says what a grade is, once", table.split("Grades go from A (best) to F, from a 20-point check of each provider.").length === 2, table.slice(0, 400));
+check("a catalog with no rated service has no grade line",
+  !renderCatalogTable([svc("beta", { ratingResult: { rated: false, grade: "", summary: "Not rated yet" } })], [], []).includes("grade-legend"));
 
 // The service card.
 const block = ratingBlock(svc("alpha"));
-check("the card shows the grade and the score", block.includes("grade-badge grade-c") && block.includes("C, 15 of 20"), block);
+check("the card shows the grade and the score in the one form", block.includes("grade-badge grade-c") && block.includes("15 of 20 points") && !block.includes("C, 15 of 20"), block);
+const thinBlock = ratingBlock(svc("alpha", { ratingResult: { ...graded, thinEvidence: true, unknownCount: 6, summary: "C, 15 of 20, thin evidence: 6 of 10 criteria unchecked" } }));
+check("a thin-evidence card says so once, translated, beside the score", thinBlock.includes("15 of 20 points · Thin evidence: 6 criteria unchecked.") && !/thin evidence: 6 of 10/.test(thinBlock), thinBlock);
 check("a ceiling that lowered the grade is explained", block.includes("caps the grade at C"), block);
 check("the card shows the top three cons, not the fourth", block.includes("Third con.") && !block.includes("Fourth con."), block);
 check("every con keeps its source and checked date", [1, 2, 3].every((n) => block.includes(`data-url="https://example.com/thread/${n}"`)) && block.split("checked 2026-11-04").length - 1 === 3, block);
@@ -92,7 +97,7 @@ check("con text is escaped and a non-https source gets no link", !hostile.includ
 
 // The wizard card carries the block for a catalog service.
 const card = renderWizardServiceSetup(svc("alpha"), {});
-check("the setup card shows the rating", card.includes("rating-block") && card.includes("C, 15 of 20"), card.slice(0, 400));
+check("the setup card shows the rating", card.includes("rating-block") && card.includes("15 of 20 points"), card.slice(0, 400));
 
 console.log(`${checks - failures}/${checks} rating checks passed`);
 if (failures) process.exit(1);

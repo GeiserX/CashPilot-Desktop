@@ -668,6 +668,8 @@
   "rating.thinEvidence": "Мало доказів: неперевірених критеріїв: {n}.",
   "rating.source": "джерело",
   "rating.checked": "перевірено {day}",
+  "rating.score": "{score} з {max} балів",
+  "rating.legend": "Оцінки йдуть від A (найкраща) до F і ґрунтуються на перевірці кожного постачальника за {max}-бальною шкалою.",
   "rating.how": "Як ми оцінюємо",
   "rating.title": "Рейтинг",
   "rating.notRatedYet": "Ще без рейтингу.",
