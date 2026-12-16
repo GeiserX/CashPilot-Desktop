@@ -35,6 +35,15 @@ function proxyScenario(scenario) {
     lastExitIp: "", lastCountry: "", lastCheckedAt: "", lastTest: null, copies: [],
   };
   const failure = "The tunnel did not reach the internet through the proxy within 45 s, so nothing was started behind it.";
+  // A test's time as the card prints it: this computer's clock (localStamp), the day
+  // too when it is not today.
+  const pad2 = (n) => String(n).padStart(2, "0");
+  const day = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  const shown = (iso) => {
+    const d = new Date(iso);
+    const clock = `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+    return day(d) === day(new Date()) ? clock : `${day(d)} ${clock}`;
+  };
   const deployFailure = "The proxy 198.51.100.4:1080 refused the tunnel's login.";
   const other = { ...structuredClone(proxy), id: 8, name: "198.51.100.4:1080", host: "198.51.100.4" };
   // The backend's rule: a test's result is recorded unless a test that started
@@ -119,7 +128,7 @@ function proxyScenario(scenario) {
     const before = cardText().includes("Last test");
     testButton().click();
     await until(() => usable() && cardText().includes("Last test"), "the card to show the test's result", 300).catch(() => {});
-    return [before, cardText().includes(scenario === "failed" ? `Last test failed 2026-12-15T19:01:00Z: ${failure}` : "Last test passed 2026-12-15T19:01:00Z."), usable()];
+    return [before, cardText().includes(scenario === "failed" ? `Last test failed ${shown("2026-12-15T19:01:00Z")}: ${failure}` : `Last test passed ${shown("2026-12-15T19:01:00Z")}.`), usable()];
   }
 
   // [the owner is on another page, it was not redrawn, no proxy card appeared on it]
@@ -146,7 +155,7 @@ function proxyScenario(scenario) {
     window.finish[2](true);
     await until(() => usable() && cardText().includes("Last test passed"), "the second test's result", 300).catch(() => {});
     await settle();
-    return [cardText().includes("Last test passed 2026-12-15T19:02:00Z."), !cardText().includes("Last test failed"), usable()];
+    return [cardText().includes(`Last test passed ${shown("2026-12-15T19:02:00Z")}.`), !cardText().includes("Last test failed"), usable()];
   }
 
   // Two tests of one proxy overlap: a redraw while the first ran drew Test anew. The
@@ -164,7 +173,7 @@ function proxyScenario(scenario) {
     window.finish[1](true);
     await settle();
     await settle();
-    return [cardText().includes(`Last test failed 2026-12-15T19:02:00Z: ${failure}`), !cardText().includes("Last test passed"), usable()];
+    return [cardText().includes(`Last test failed ${shown("2026-12-15T19:02:00Z")}: ${failure}`), !cardText().includes("Last test passed"), usable()];
   }
 
   // A Fleet redraw that read the proxies before the test ended answers after the
@@ -179,7 +188,7 @@ function proxyScenario(scenario) {
     await until(() => cardText().includes("Last test failed"), "the failure", 300).catch(() => {});
     window.releaseRead();
     await settle();
-    return [cardText().includes(`Last test failed 2026-12-15T19:01:00Z: ${failure}`), usable()];
+    return [cardText().includes(`Last test failed ${shown("2026-12-15T19:01:00Z")}: ${failure}`), usable()];
   }
 
   // [the error is next to the form, the typed name is kept, the focus is still in it,
@@ -240,7 +249,7 @@ function proxyScenario(scenario) {
     await until(() => usable() && cardText().includes(ok ? "Last test passed" : "Last test failed"), "the test's result", 300).catch(() => {});
     await settle();
     return [
-      cardText().includes(ok ? "Last test passed 2026-12-15T19:01:00Z." : `Last test failed 2026-12-15T19:01:00Z: ${failure}`),
+      cardText().includes(ok ? `Last test passed ${shown("2026-12-15T19:01:00Z")}.` : `Last test failed ${shown("2026-12-15T19:01:00Z")}: ${failure}`),
       q("#fleet-name")?.value === "box-3" && q("#fleet-kind")?.value === "mobile",
       q("#fleet-endpoint")?.value === "http://192.168.1.30:8081" && q("#fleet-services")?.value === "honeygain, earnapp",
       q("[data-proxy-run-service]")?.value === "earnapp" && q("[data-proxy-run-proxy]")?.value === "8"
