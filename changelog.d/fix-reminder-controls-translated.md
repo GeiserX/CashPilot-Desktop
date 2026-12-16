@@ -1,0 +1,1 @@
+- **Money waiting speaks your language.** Its Snooze and Mute controls, the More menu, the "too close" and "too late to snooze" notes, the rules links and the note on who Done, Snooze and Mute apply to were still English in every other language. All 19 translations now carry them, and a render check draws the panel in each language and fails on any English control text.

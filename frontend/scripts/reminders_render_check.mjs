@@ -14,6 +14,8 @@
 
 import { renderReminders, reminderAttention, withReminders, reminderWhen, reminderCloses, notificationMessage } from "../.harness-build/render/reminders.js";
 import { renderAttention } from "../.harness-build/render/attention.js";
+import { setLocale, currentLocale } from "../.harness-build/render/i18n.js";
+import { readFileSync, readdirSync } from "node:fs";
 
 let failures = 0;
 let checks = 0;
@@ -184,6 +186,103 @@ check("the bell's last day says only that it may be closed",
 check("the bell draws a deadline's dates", notificationMessage({ level: "info", title: "Grass deadline", message: "Due by 2027-01-21.", reminder: dated })
   === "by 21 Jan 2027, 51 days left · Closes 22 Jan 2027, at an hour the provider does not state, so act a day early.");
 check("any other notification keeps its message", notificationMessage({ level: "error", title: "x", message: "boom" }) === "boom");
+
+// Every language draws the row's controls in that language. The panel is drawn
+// with every control path: Snooze open and closed (too close, too late), both
+// Mute groups, the More menu, the note on who the actions apply to, and each
+// kind of rules link. No English text of these keys may appear, and each
+// translation must.
+const CONTROL_KEYS = [
+  "reminders.moreFor", "reminders.mute", "reminders.muteThis", "reminders.muteThisLong", "reminders.muteAllShort",
+  "reminders.snooze", "reminders.snooze1d", "reminders.snooze1dLong", "reminders.snooze7d", "reminders.snooze7dLong",
+  "reminders.tooClose", "reminders.tooLate", "reminders.rules.claim", "reminders.rules.withdraw",
+  "reminders.rules.keepActive", "reminders.rules.act", "reminders.rulesChecked", "reminders.scope",
+];
+// Text is escaped without its apostrophes (ht), attributes with them (escapeHtml).
+const escapeText = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const drawnIn = (html, f) => html.includes(escapeText(f)) || html.includes(escapeText(f).replace(/'/g, "&#039;"));
+// The literal text of a message with {name} filled in as drawn, split around its other placeholders.
+const fragments = (message) => message.replaceAll("{name}", "Grass").split(/\{[^}]+\}/).map((f) => f.trim()).filter((f) => f.length > 2);
+// A whole label as drawn, as a regex: its own words escaped either way, {name} as
+// Grass, {host} and {date} as their spans, and {rules} as the label given. A
+// placeholder these keys never use makes no pattern, so the key fails.
+const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const SPAN = { host: '<span class="mw-host">[^<]+</span>', date: '<span class="mw-date">[^<]+</span>' };
+function labelPattern(message, rules = null) {
+  let ok = true;
+  const source = message.split(/(\{[^}]+\})/).map((part) => {
+    const name = /^\{([^}]+)\}$/.exec(part)?.[1];
+    if (name === undefined) {
+      const text = escapeText(part);
+      return `(?:${reEscape(text)}|${reEscape(text.replace(/'/g, "&#039;"))})`;
+    }
+    if (name === "name") return "Grass";
+    if (SPAN[name]) return SPAN[name];
+    if (name === "rules" && rules) return `(?:${rules})`;
+    ok = false;
+    return "";
+  }).join("");
+  return ok ? source : null;
+}
+// Every label is drawn whole: as an element's entire text (>label<) or an
+// attribute's entire value (="label"), never only as part of a longer label, so a
+// two-character label such as 静音 is checked as strictly as a long one. A rules
+// label may also sit whole inside its "checked" line.
+function drawnWhole(html, messages, key) {
+  const message = messages[key];
+  if (typeof message !== "string" || message.trim() === "") return false;
+  const own = labelPattern(message);
+  if (own === null) return false;
+  let pattern = own;
+  if (key.startsWith("reminders.rules.")) {
+    const checked = labelPattern(messages["reminders.rulesChecked"] || "", own);
+    if (checked) pattern = `${own}|${checked}`;
+  }
+  return new RegExp(`(?:>(?:${pattern})<|="(?:${pattern})")`).test(html);
+}
+// rulesChecked wraps whichever rules label the row has.
+const RULES_KEYS = ["reminders.rules.claim", "reminders.rules.withdraw", "reminders.rules.keepActive", "reminders.rules.act"];
+function drawnWholeChecked(html, messages) {
+  const rules = RULES_KEYS.map((k) => labelPattern(messages[k] || "")).filter(Boolean).join("|");
+  const message = messages["reminders.rulesChecked"];
+  if (typeof message !== "string" || message.trim() === "" || !rules) return false;
+  const pattern = labelPattern(message, rules);
+  return pattern !== null && new RegExp(`>(?:${pattern})<`).test(html);
+}
+const localesDir = new URL("../src/locales/", import.meta.url);
+const english = JSON.parse(readFileSync(new URL("en.json", localesDir), "utf8"));
+const everyControl = {
+  joined: false, serverUrl: "", unknown: false, muted: [],
+  items: [
+    grass,
+    { ...grass, rule: "d1", stage: "d1", daysLeft: 1, canSnooze: false },
+    { ...honeygain, source: "https://www.example.com/terms", checked: "2026-11-02" },
+    { ...cash, source: "https://help.example.com/payouts", checked: "" },
+    { ...grass, rule: "other", action: "other", source: "https://help.example.com/x" },
+  ],
+};
+const languages = readdirSync(localesDir).filter((f) => f.endsWith(".json") && f !== "en.json").map((f) => f.slice(0, -5));
+check("the reminder controls are checked in every language", languages.length === 19, languages.join(" "));
+for (const code of languages) {
+  const translated = JSON.parse(readFileSync(new URL(`${code}.json`, localesDir), "utf8"));
+  setLocale(code, translated);
+  check(`${code}: the locale is selected`, currentLocale() === code, currentLocale());
+  const drawn = renderReminders(everyControl);
+  const english_left = CONTROL_KEYS.flatMap((key) => fragments(english[key]).filter((f) => drawnIn(drawn, f)).map((f) => `${key}: "${f}"`));
+  check(`${code}: no reminder control is drawn in English`, english_left.length === 0, english_left.join("; "));
+  const missing = CONTROL_KEYS.filter((key) => !(key === "reminders.rulesChecked" ? drawnWholeChecked(drawn, translated) : drawnWhole(drawn, translated, key)));
+  check(`${code}: every reminder control is drawn whole from its translation`, missing.length === 0, missing.map((k) => `${k}: "${translated[k]}"`).join("; "));
+}
+// The whole-label check sees a short label: in English, where Mute is drawn whole,
+// and not once the label is gone and only "Mute this reminder" holds the word.
+setLocale("en");
+{
+  const drawn = renderReminders(everyControl);
+  check("en: every reminder control is drawn whole", CONTROL_KEYS.every((key) => key === "reminders.rulesChecked" ? drawnWholeChecked(drawn, english) : drawnWhole(drawn, english, key)));
+  const gone = drawn.replaceAll('aria-label="Mute" ', "").replaceAll('aria-hidden="true">Mute<', 'aria-hidden="true"><');
+  check("a short label drawn only inside a longer one is missing", drawnIn(gone, "Mute") && !drawnWhole(gone, english, "reminders.mute"));
+}
+setLocale("en");
 
 if (failures) {
   console.error(`\n${failures} of ${checks} reminder checks failed`);
