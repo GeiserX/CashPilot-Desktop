@@ -3,8 +3,8 @@
 // Run it from a checkout of the release that made the backup. Put the backup in
 // the folder where you run git clone; after cd it is one level up:
 //
-//	git clone --branch <version> https://github.com/GeiserX/CashPilot-Desktop
-//	cd CashPilot-Desktop
+//	git clone --branch <version> https://github.com/GeiserX/CashPilot-Desktop cashpilot-src
+//	cd cashpilot-src
 //	go run ./cmd/cpbackup decrypt ../worker.cpbackup --out restored
 //	go run ./cmd/cpbackup keygen
 //
@@ -81,8 +81,8 @@ Run it from a checkout of the release that made the backup, and replace
 <version> with that release's tag, such as v2.3.0. Put worker.cpbackup in the
 folder where you run git clone. After cd it is one level up, so the decrypt
 line names it ../worker.cpbackup:
-  git clone --branch <version> https://github.com/GeiserX/CashPilot-Desktop
-  cd CashPilot-Desktop
+  git clone --branch <version> https://github.com/GeiserX/CashPilot-Desktop cashpilot-src
+  cd cashpilot-src
   go run ./cmd/cpbackup decrypt ../worker.cpbackup --out restored
 
 Restore steps: docs/backup.md
