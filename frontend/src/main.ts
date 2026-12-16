@@ -326,18 +326,13 @@ let drawnDashboardKey = "";
 
 // stateKey writes a value with every object's keys in order, so two reads of the same
 // state give the same text whatever order their fields arrived in.
-//
-// Numbers are written to 12 significant digits. The backend adds money up in map
-// order, so the same balances can come back as 0.6 one read and 0.6000000000000001
-// the next. No screen draws that last digit, and a read that differs only there must
-// not redraw the page and lose what the owner is typing.
+// Numbers are compared exactly: the backend sums in a fixed order, so the same
+// balances always come back as the same number.
 function stateKey(value: unknown): string {
-  return JSON.stringify(value, (_key, item) => {
-    if (typeof item === "number" && Number.isFinite(item)) return Number(item.toPrecision(12));
-    return item && typeof item === "object" && !Array.isArray(item)
+  return JSON.stringify(value, (_key, item) =>
+    item && typeof item === "object" && !Array.isArray(item)
       ? Object.fromEntries(Object.keys(item).sort().map((key) => [key, (item as Record<string, unknown>)[key]]))
-      : item;
-  });
+      : item);
 }
 document.addEventListener("visibilitychange", refreshOnReturn);
 window.addEventListener("focus", refreshOnReturn);

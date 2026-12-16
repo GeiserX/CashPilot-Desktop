@@ -1138,6 +1138,20 @@ func (a *App) computeEarningsSummaryAt(earnings []store.EarningsRecord, now time
 	for plat := range daysByPlat {
 		sort.Strings(daysByPlat[plat])
 	}
+	// Every sum and list below walks the series in this one order. Go's map order
+	// changes from call to call and float addition depends on order, so the same
+	// balances would add up to 0.6 on one read and 0.6000000000000001 on the next,
+	// and the dashboard would redraw on a change that is not there.
+	plats := make([]series, 0, len(daysByPlat))
+	for plat := range daysByPlat {
+		plats = append(plats, plat)
+	}
+	sort.Slice(plats, func(i, j int) bool {
+		if plats[i].platform != plats[j].platform {
+			return plats[i].platform < plats[j].platform
+		}
+		return plats[i].account < plats[j].account
+	})
 
 	// asOf carries the cumulative balance forward: the balance on the latest
 	// collected day on or before `day` (ok=false when nothing was collected on or
@@ -1181,7 +1195,7 @@ func (a *App) computeEarningsSummaryAt(earnings []store.EarningsRecord, now time
 	}
 	sumDelta := func(delta func(plat series, fromDay, toDay string) float64, fromDay, toDay string) float64 {
 		var sum float64
-		for plat := range daysByPlat {
+		for _, plat := range plats {
 			sum += delta(plat, fromDay, toDay)
 		}
 		return sum
@@ -1222,7 +1236,8 @@ func (a *App) computeEarningsSummaryAt(earnings []store.EarningsRecord, now time
 			}
 		}
 	}
-	for plat, days := range daysByPlat {
+	for _, plat := range plats {
+		days := daysByPlat[plat]
 		if len(days) == 0 {
 			continue
 		}
