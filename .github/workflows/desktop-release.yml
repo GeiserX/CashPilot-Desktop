@@ -33,10 +33,23 @@ jobs:
           - runner: macos-26-intel
             platform: darwin-amd64
             mach_o: x86_64
+          # Linux and Windows: one build per CPU, each on a runner with that CPU,
+          # so the tests run natively there too. `arch` is what wails builds
+          # (-platform <os>/<arch>) and what cmd/archcheck must then find in the
+          # binary's header. ubuntu-24.04-arm and windows-11-arm are GitHub's
+          # Arm64 runners, free on a public repository.
           - runner: ubuntu-latest
             platform: linux-amd64
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            platform: linux-arm64
+            arch: arm64
           - runner: windows-latest
             platform: windows-amd64
+            arch: amd64
+          - runner: windows-11-arm
+            platform: windows-arm64
+            arch: arm64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,15 +76,12 @@ jobs:
 
       # The Windows installer is built with NSIS. wails build skips it with only a
       # warning when makensis is missing, so make sure it is on PATH here, and the
-      # packaging step fails when the installer is not there.
+      # packaging step fails when the installer is not there. CI runs the same
+      # script.
       - name: Install NSIS (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS'
-          if (-not (Test-Path (Join-Path $nsis 'makensis.exe'))) { choco install nsis -y --no-progress }
-          if (-not (Test-Path (Join-Path $nsis 'makensis.exe'))) { Write-Error "makensis.exe is not in $nsis"; exit 1 }
-          Add-Content -Path $env:GITHUB_PATH -Value $nsis
+        run: ./scripts/windows-install-nsis.ps1
 
       - name: Install frontend dependencies
         working-directory: frontend
@@ -107,11 +117,22 @@ jobs:
         run: go generate ./internal/shimbin
 
       - name: Test
+        if: runner.os != 'Windows'
         run: go test ./...
+
+      # As in ci.yml: internal/winvm and the root package run on their own on
+      # Windows, or each slows the other past go test's 10-minute timeout.
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          go test $(go list ./... | grep -v '/internal/winvm$' | grep -vx 'github.com/GeiserX/CashPilot-Desktop')
+          go test .
+          go test ./internal/winvm/
 
       - name: Build Wails app (Linux)
         if: runner.os == 'Linux'
-        run: go run github.com/wailsapp/wails/v2/cmd/wails@v2.12.0 build -clean -tags webkit2_41 -ldflags "$CASHPILOT_LDFLAGS"
+        run: go run github.com/wailsapp/wails/v2/cmd/wails@v2.12.0 build -clean -platform "linux/${{ matrix.arch }}" -tags webkit2_41 -ldflags "$CASHPILOT_LDFLAGS"
 
       # Go 1.26 needs macOS 12, and wails defaults the binary's minimum to
       # 10.13. Without these flags an older Mac opens the app and it crashes
@@ -143,11 +164,26 @@ jobs:
           scripts/mac-build-check.sh "$app" "${{ matrix.mach_o }}" 12.0
 
       # -nsis also builds the installer, build/bin/CashPilot-Desktop-setup.exe,
-      # from build/windows/installer/project.nsi.
+      # from build/windows/installer/project.nsi. For windows/arm64 wails hands
+      # makensis ARG_WAILS_ARM64_BINARY, so the installer carries the Arm exe and
+      # installs only on an Arm PC.
       - name: Build Wails app and installer (Windows)
         if: runner.os == 'Windows'
         shell: bash
-        run: go run github.com/wailsapp/wails/v2/cmd/wails@v2.12.0 build -clean -nsis -ldflags "$CASHPILOT_LDFLAGS"
+        run: go run github.com/wailsapp/wails/v2/cmd/wails@v2.12.0 build -clean -platform "windows/${{ matrix.arch }}" -nsis -ldflags "$CASHPILOT_LDFLAGS"
+
+      # A file named for one CPU must hold that CPU's code. An Arm computer runs
+      # an x64 Windows exe emulated, so only the header can tell; cmd/archcheck
+      # reads it. The installer's payload is checked when the installer check
+      # below installs it.
+      - name: Check the binary's CPU (Linux)
+        if: runner.os == 'Linux'
+        run: go run ./cmd/archcheck -os linux -arch "${{ matrix.arch }}" "build/bin/CashPilot Desktop"
+
+      - name: Check the binary's CPU (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: go run ./cmd/archcheck -os windows -arch "${{ matrix.arch }}" "build/bin/CashPilot Desktop.exe"
 
       # Sign with the Developer ID certificate under the hardened runtime, notarize and
       # staple, so Gatekeeper opens the app instead of calling it damaged. A missing
@@ -198,6 +234,9 @@ jobs:
         env:
           WINDOWS_SIGN_CERT: ${{ secrets.WINDOWS_SIGN_CERT }}
           WINDOWS_SIGN_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGN_CERT_PASSWORD }}
+          # The define wails passes for this CPU: ARG_WAILS_AMD64_BINARY or
+          # ARG_WAILS_ARM64_BINARY (wails_tools.nsh).
+          NSIS_BINARY_DEFINE: ${{ matrix.arch == 'arm64' && 'ARG_WAILS_ARM64_BINARY' || 'ARG_WAILS_AMD64_BINARY' }}
         run: |
           # `secrets` is not allowed in a step `if:` (it makes GitHub reject the whole
           # workflow at startup), so gate on the secret here in the run body instead.
@@ -216,7 +255,7 @@ jobs:
           $exe = (Resolve-Path "build\bin\CashPilot Desktop.exe").Path
           Sign $exe
           Push-Location build\windows\installer
-          & makensis "-DARG_WAILS_AMD64_BINARY=$exe" project.nsi
+          & makensis "-D$env:NSIS_BINARY_DEFINE=$exe" project.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
           Pop-Location
           Sign (Resolve-Path "build\bin\CashPilot-Desktop-setup.exe").Path
@@ -258,7 +297,13 @@ jobs:
       - name: Check the installer (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/windows-installer-check.ps1 -Installer "dist/CashPilot-Desktop-${{ matrix.platform }}-setup.exe"
+        run: |
+          # windows-11-arm has no Docker, so its run skips only the container checks.
+          $noDocker = '${{ matrix.arch }}' -eq 'arm64'
+          ./scripts/windows-installer-check.ps1 -Installer "dist/CashPilot-Desktop-${{ matrix.platform }}-setup.exe" -Arch "${{ matrix.arch }}" -NoDocker:$noDocker
+          # The portable exe is the signed exe the installer carries; check its CPU too.
+          go run ./cmd/archcheck -os windows -arch "${{ matrix.arch }}" "dist/CashPilot-Desktop-${{ matrix.platform }}.exe"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Upload artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -376,9 +421,12 @@ jobs:
           set -euo pipefail
           labels='CashPilot-Desktop-windows-amd64-setup.exe|CashPilotClub Desktop for Windows (installer, x64)
           CashPilot-Desktop-windows-amd64.exe|CashPilotClub Desktop for Windows (portable, x64)
+          CashPilot-Desktop-windows-arm64-setup.exe|CashPilotClub Desktop for Windows (installer, Arm)
+          CashPilot-Desktop-windows-arm64.exe|CashPilotClub Desktop for Windows (portable, Arm)
           CashPilot-Desktop-darwin-arm64.zip|CashPilotClub Desktop for macOS (Apple silicon)
           CashPilot-Desktop-darwin-amd64.zip|CashPilotClub Desktop for macOS (Intel)
           CashPilot-Desktop-linux-amd64.tar.gz|CashPilotClub Desktop for Linux (x64)
+          CashPilot-Desktop-linux-arm64.tar.gz|CashPilotClub Desktop for Linux (Arm64)
           SHA256SUMS|SHA256SUMS (checksums of every file)
           CashPilot-Desktop-provenance.intoto.jsonl|Build provenance (signed, for gh attestation verify)'
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[] | "\(.id) \(.name)"' > assets.txt

@@ -106,7 +106,8 @@ found at tag time.
 ## Build & Release
 
 Tag releases (`v*`) build Linux/macOS/Windows on free GitHub-hosted runners
-(`ubuntu-latest`/`macos-latest`/`macos-26-intel`/`windows-latest`). Both macOS builds (Apple silicon and Intel, macOS 12 or newer) are signed with a
+(`ubuntu-latest`/`ubuntu-24.04-arm`/`macos-latest`/`macos-26-intel`/`windows-latest`/`windows-11-arm`),
+one native build per OS and CPU: darwin, linux and windows, each on amd64 and arm64. `cmd/archcheck` refuses a Linux or Windows binary whose header names the wrong CPU. Both macOS builds (Apple silicon and Intel, macOS 12 or newer) are signed with a
 Developer ID certificate, notarized and stapled in `desktop-release.yml`; the job fails if any `APPLE_*`
 secret is missing, so it never ships unsigned. Windows is signed only if `WINDOWS_SIGN_CERT` is set; Linux is unsigned.
 

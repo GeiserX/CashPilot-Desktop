@@ -5,8 +5,12 @@ Unicode true
 ##
 ## `wails build -nsis` compiles this file. It writes wails_tools.nsh next to it
 ## from wails.json first, and the defines below win over that file's defaults.
-## To compile it by hand after one such build:
+## Each installer carries one exe, for one CPU: wails passes
+## ARG_WAILS_AMD64_BINARY for a windows/amd64 build and ARG_WAILS_ARM64_BINARY
+## for windows/arm64, and wails.checkArchitecture refuses a PC with the other
+## CPU. To compile it by hand after one such build:
 ##   makensis -DARG_WAILS_AMD64_BINARY="..\..\bin\CashPilot Desktop.exe" project.nsi
+##   makensis -DARG_WAILS_ARM64_BINARY="..\..\bin\CashPilot Desktop.exe" project.nsi
 ##
 ## The install is per user, with no admin prompt: the app goes to
 ## %LOCALAPPDATA%\Programs\CashPilot Desktop and its Apps & Features entry to HKCU.
@@ -30,7 +34,9 @@ Unicode true
 !define UNINST_KEY_NAME "CashPilotDesktop"
 !define REQUEST_EXECUTION_LEVEL "user"
 !define HELPER_TASK "CashPilot\Helper"
-!define PORTABLE_EXECUTABLE "CashPilot-Desktop-windows-amd64.exe"
+## The portable exes' names. WebView2 keeps each one's cache under its name.
+!define PORTABLE_EXECUTABLE_AMD64 "CashPilot-Desktop-windows-amd64.exe"
+!define PORTABLE_EXECUTABLE_ARM64 "CashPilot-Desktop-windows-arm64.exe"
 
 !include "wails_tools.nsh"
 !include "LogicLib.nsh"
@@ -260,11 +266,12 @@ Section "uninstall"
     Delete "$DESKTOP\${INFO_PRODUCTNAME}.lnk"
 
     # WebView2 keeps its cache in %APPDATA%\<exe name>. The app stores nothing
-    # there, so the installed copy's cache always goes. The portable copy's goes
-    # with the data.
+    # there, so the installed copy's cache always goes. The portable copies' go
+    # with the data: an Arm PC may have run the x64 one before the Arm build.
     RMDir /r "$APPDATA\${PRODUCT_EXECUTABLE}"
     ${If} $DeleteData == 1
-        RMDir /r "$APPDATA\${PORTABLE_EXECUTABLE}"
+        RMDir /r "$APPDATA\${PORTABLE_EXECUTABLE_AMD64}"
+        RMDir /r "$APPDATA\${PORTABLE_EXECUTABLE_ARM64}"
     ${EndIf}
 
     SetRegView 64

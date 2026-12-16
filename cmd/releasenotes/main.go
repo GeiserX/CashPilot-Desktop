@@ -290,23 +290,33 @@ func writeBeforeYouUpgrade(b *strings.Builder, r Release) {
 	b.WriteString("\n")
 }
 
+// windowsLine writes the download line of one Windows build: the installer, the
+// portable exe, or both.
+func windowsLine(b *strings.Builder, r Release, cpu, installer, portable string) {
+	switch {
+	case installer != "" && portable != "":
+		fmt.Fprintf(b, "- **Windows (%s):** %s is the installer. Use this one. %s is the portable app: it runs from any folder and installs nothing.\n", cpu, r.link(installer), r.link(portable))
+	case installer != "":
+		fmt.Fprintf(b, "- **Windows (%s):** %s, the installer.\n", cpu, r.link(installer))
+	case portable != "":
+		fmt.Fprintf(b, "- **Windows (%s):** %s. It runs from any folder and installs nothing.\n", cpu, r.link(portable))
+	}
+}
+
 func writeDownloads(b *strings.Builder, r Release) {
 	installer := findAsset(r.Assets, "-windows-amd64-setup.exe")
 	portable := findAsset(r.Assets, "-windows-amd64.exe")
+	armInstaller := findAsset(r.Assets, "-windows-arm64-setup.exe")
+	armPortable := findAsset(r.Assets, "-windows-arm64.exe")
 	mac := findAsset(r.Assets, "-darwin-arm64.zip")
 	macIntel := findAsset(r.Assets, "-darwin-amd64.zip")
 	linux := findAsset(r.Assets, "-linux-amd64.tar.gz")
+	linuxArm := findAsset(r.Assets, "-linux-arm64.tar.gz")
 
 	b.WriteString("## Download\n\n")
 	b.WriteString("Pick the file for your computer. The same files are under **Assets** at the bottom of this page.\n\n")
-	switch {
-	case installer != "" && portable != "":
-		fmt.Fprintf(b, "- **Windows (64-bit):** %s is the installer. Use this one. %s is the portable app: it runs from any folder and installs nothing.\n", r.link(installer), r.link(portable))
-	case installer != "":
-		fmt.Fprintf(b, "- **Windows (64-bit):** %s, the installer.\n", r.link(installer))
-	case portable != "":
-		fmt.Fprintf(b, "- **Windows (64-bit):** %s. It runs from any folder and installs nothing.\n", r.link(portable))
-	}
+	windowsLine(b, r, "x64", installer, portable)
+	windowsLine(b, r, "Arm", armInstaller, armPortable)
 	if mac != "" {
 		fmt.Fprintf(b, "- **macOS (Apple silicon, M1 or newer):** %s\n", r.link(mac))
 	}
@@ -314,9 +324,23 @@ func writeDownloads(b *strings.Builder, r Release) {
 		fmt.Fprintf(b, "- **macOS (Intel):** %s\n", r.link(macIntel))
 	}
 	if linux != "" {
-		fmt.Fprintf(b, "- **Linux (64-bit):** %s\n", r.link(linux))
+		fmt.Fprintf(b, "- **Linux (x64):** %s\n", r.link(linux))
+	}
+	if linuxArm != "" {
+		fmt.Fprintf(b, "- **Linux (Arm64):** %s\n", r.link(linuxArm))
 	}
 
+	// The Arm builds run natively on an Arm PC. The x64 build runs there only
+	// emulated, slower, and the x64 Linux build not at all.
+	if (installer != "" || portable != "") && (armInstaller != "" || armPortable != "") {
+		b.WriteString("\nNot sure which Windows PC you have? Open Settings > System > About. **System type** says x64-based processor or ARM-based processor.\n")
+	}
+	if linux != "" && linuxArm != "" {
+		b.WriteString("\nNot sure which Linux computer you have? Run `uname -m`: `x86_64` is x64 and `aarch64` is Arm64.\n")
+	}
+
+	installer = firstOf(installer, armInstaller)
+	portable = firstOf(portable, armPortable)
 	if installer != "" || portable != "" {
 		b.WriteString("\n### Install on Windows\n\n")
 		b.WriteString("1. Download the file.\n")
@@ -345,10 +369,22 @@ func writeDownloads(b *strings.Builder, r Release) {
 		b.WriteString("2. Open CashPilotClub Desktop. The first time, macOS asks: \"CashPilotClub Desktop\" is an app downloaded from the Internet. Are you sure you want to open it? Click **Open**.\n")
 		b.WriteString("\nThe app is signed and notarized by Apple. macOS still asks once for every app downloaded from the Internet.\n")
 	}
-	if linux != "" {
+	if linux != "" || linuxArm != "" {
 		b.WriteString("\n### Install on Linux\n\n")
-		fmt.Fprintf(b, "Unpack it with `tar -xzf %s`, then run `./\"CashPilot Desktop\"`. It needs GTK 3 and WebKitGTK 4.1.\n", linux)
+		if linux != "" && linuxArm != "" {
+			fmt.Fprintf(b, "Unpack it with `tar -xzf %s` (x64) or `tar -xzf %s` (Arm64), then run `./\"CashPilot Desktop\"`. It needs GTK 3 and WebKitGTK 4.1.\n", linux, linuxArm)
+		} else {
+			fmt.Fprintf(b, "Unpack it with `tar -xzf %s`, then run `./\"CashPilot Desktop\"`. It needs GTK 3 and WebKitGTK 4.1.\n", firstOf(linux, linuxArm))
+		}
 	}
+}
+
+// firstOf returns a when it is set, else b.
+func firstOf(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 func writeChanges(b *strings.Builder, r Release) {

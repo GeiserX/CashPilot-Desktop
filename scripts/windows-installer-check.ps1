@@ -17,15 +17,26 @@ uninstalls with /REMOVEEARNERS /DELETEDATA. Then the data folder, the firewall
 rule and the container CashPilot Desktop made must be gone, and the container a
 CashPilot worker made, and an unrelated one, must still be there.
 
+-Arch names the CPU the installer is for. The installed exe must be a program
+for that CPU, by the machine field of its PE header: an Arm PC runs an x64 exe
+emulated, so a wrong file would still start.
+
+-NoDocker is for a runner with no Docker, such as windows-11-arm. The container
+checks are skipped and named as skipped; everything else runs. The uninstaller
+then reports that it could not reach Docker for /REMOVEEARNERS, and still removes
+the native earner, its firewall rule and the data.
+
 It changes this user's profile, the firewall and Docker, so it is for a
 throwaway CI runner, and it needs admin rights for the firewall rule. It exits 1
 when any check fails.
 
 .EXAMPLE
-pwsh -File scripts/windows-installer-check.ps1 -Installer build/bin/CashPilot-Desktop-setup.exe
+pwsh -File scripts/windows-installer-check.ps1 -Installer build/bin/CashPilot-Desktop-setup.exe -Arch amd64
 #>
 param(
-    [Parameter(Mandatory = $true)] [string] $Installer
+    [Parameter(Mandatory = $true)] [string] $Installer,
+    [Parameter(Mandatory = $true)] [ValidateSet('amd64', 'arm64')] [string] $Arch,
+    [switch] $NoDocker
 )
 
 $ErrorActionPreference = 'Stop'
@@ -57,6 +68,20 @@ function Test-Task { $null -ne (Get-ScheduledTask -TaskPath $taskPath -TaskName 
 function Test-RunOnce { $null -ne (Get-ItemProperty -Path $runOnceKey -Name $runOnceValue -ErrorAction SilentlyContinue) }
 function Get-AppProcess { @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath -ieq $exe }) }
 function Test-Container([string] $name) { (docker ps -a --filter "name=^$name$" --format '{{.Names}}') -eq $name }
+function Check-Container([bool] $present, [string] $name, [string] $what) {
+    if ($NoDocker) { Write-Host "skip  $what (no Docker on this runner)"; return }
+    Check ((Test-Container $name) -eq $present) $what
+}
+
+# The machine field of a PE file's COFF header: 0x8664 for x64, 0xAA64 for Arm64.
+$peMachines = @{ amd64 = 0x8664; arm64 = 0xAA64 }
+function Get-PEMachine([string] $path) {
+    $b = [IO.File]::ReadAllBytes($path)
+    if ($b.Length -lt 64 -or $b[0] -ne 0x4D -or $b[1] -ne 0x5A) { return -1 }
+    $pe = [BitConverter]::ToInt32($b, 0x3C)
+    if ($pe -lt 0 -or $pe + 6 -gt $b.Length -or [BitConverter]::ToUInt32($b, $pe) -ne 0x00004550) { return -1 }
+    return [int][BitConverter]::ToUInt16($b, $pe + 4)
+}
 
 function Install-App {
     $p = Start-Process -FilePath $Installer -ArgumentList '/S' -Wait -PassThru
@@ -85,6 +110,10 @@ function Seed-OldShortcuts {
 
 function Check-Installed {
     Check (Test-Path $exe) "the app is in $installDir"
+    if (Test-Path $exe) {
+        $machine = Get-PEMachine $exe
+        Check ($machine -eq $peMachines[$Arch]) ("the installed app is a {0} program (PE machine 0x{1:X4}, got 0x{2:X4})" -f $Arch, $peMachines[$Arch], $machine)
+    }
     Check (Test-Path $uninstaller) 'uninstall.exe is next to it'
     Check (Test-Path $startMenuLink) 'the Start menu shortcut exists'
     Check (Test-Path $desktopLink) 'the desktop shortcut exists'
@@ -127,19 +156,23 @@ Check $isAdmin 'this runner is elevated, so the firewall rule of round 2 can be 
 # the runner's Docker runs those; they are only created, never started.
 # Some runners boot with the Docker service not started yet, so start it and wait
 # for its pipe before the first docker command.
-$dockerService = Get-Service -Name docker -ErrorAction SilentlyContinue
-if ($dockerService -and $dockerService.Status -ne 'Running') { Start-Service -Name docker }
-$deadline = (Get-Date).AddMinutes(3)
-while (-not (Test-Path '\\.\pipe\docker_engine') -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
-Check (Test-Path '\\.\pipe\docker_engine') 'the Docker engine answers on its pipe'
-$build = [Environment]::OSVersion.Version.Build
-$image = if ($build -ge 26100) { 'mcr.microsoft.com/windows/nanoserver:ltsc2025' } else { 'mcr.microsoft.com/windows/nanoserver:ltsc2022' }
-docker pull $image | Out-Null
-Check ($LASTEXITCODE -eq 0) "Docker pulled $image"
-docker create --name cp-desktop-test --label cashpilot.managed=true --label cashpilot.runtime=existing-docker --label cashpilot.service=cp-test $image cmd | Out-Null
-docker create --name cp-worker-test --label cashpilot.managed=true --label cashpilot.service=cp-test $image cmd | Out-Null
-docker create --name cp-unrelated-test $image cmd | Out-Null
-Check ((Test-Container 'cp-desktop-test') -and (Test-Container 'cp-worker-test') -and (Test-Container 'cp-unrelated-test')) 'the three test containers exist'
+if ($NoDocker) {
+    Write-Host 'skip  the container checks: -NoDocker (this runner has no Docker)'
+} else {
+    $dockerService = Get-Service -Name docker -ErrorAction SilentlyContinue
+    if ($dockerService -and $dockerService.Status -ne 'Running') { Start-Service -Name docker }
+    $deadline = (Get-Date).AddMinutes(3)
+    while (-not (Test-Path '\\.\pipe\docker_engine') -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+    Check (Test-Path '\\.\pipe\docker_engine') 'the Docker engine answers on its pipe'
+    $build = [Environment]::OSVersion.Version.Build
+    $image = if ($build -ge 26100) { 'mcr.microsoft.com/windows/nanoserver:ltsc2025' } else { 'mcr.microsoft.com/windows/nanoserver:ltsc2022' }
+    docker pull $image | Out-Null
+    Check ($LASTEXITCODE -eq 0) "Docker pulled $image"
+    docker create --name cp-desktop-test --label cashpilot.managed=true --label cashpilot.runtime=existing-docker --label cashpilot.service=cp-test $image cmd | Out-Null
+    docker create --name cp-worker-test --label cashpilot.managed=true --label cashpilot.service=cp-test $image cmd | Out-Null
+    docker create --name cp-unrelated-test $image cmd | Out-Null
+    Check ((Test-Container 'cp-desktop-test') -and (Test-Container 'cp-worker-test') -and (Test-Container 'cp-unrelated-test')) 'the three test containers exist'
+}
 
 try {
     Write-Host '--- round 1: install, then the default uninstall (keep earners and data)'
@@ -177,9 +210,9 @@ try {
     Check-AppGone
     Check (Test-Path (Join-Path $dataDir 'config.json')) 'the settings stay (the default keeps the data)'
     Check (Test-Path (Join-Path $dataDir 'data\keep-me.txt')) 'the data folder stays'
-    Check (Test-Container 'cp-desktop-test') 'the Desktop container stays (the default keeps the earners)'
-    Check (Test-Container 'cp-worker-test') 'the worker container stays'
-    Check (Test-Container 'cp-unrelated-test') 'the unrelated container stays'
+    Check-Container $true 'cp-desktop-test' 'the Desktop container stays (the default keeps the earners)'
+    Check-Container $true 'cp-worker-test' 'the worker container stays'
+    Check-Container $true 'cp-unrelated-test' 'the unrelated container stays'
 
     Write-Host '--- round 2: install again, then uninstall with /REMOVEEARNERS /DELETEDATA'
     Seed-OldShortcuts
@@ -205,12 +238,12 @@ try {
     Check-AppGone
     Check (-not (Test-Path $dataDir)) 'the data folder is gone (asked to delete the data)'
     Check ($null -eq (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)) "the native earner's firewall rule is gone"
-    Check (-not (Test-Container 'cp-desktop-test')) 'the Desktop container is gone (asked to remove the earners)'
-    Check (Test-Container 'cp-worker-test') 'the worker container stays: only Desktop containers go'
-    Check (Test-Container 'cp-unrelated-test') 'the unrelated container stays'
+    Check-Container $false 'cp-desktop-test' 'the Desktop container is gone (asked to remove the earners)'
+    Check-Container $true 'cp-worker-test' 'the worker container stays: only Desktop containers go'
+    Check-Container $true 'cp-unrelated-test' 'the unrelated container stays'
 }
 finally {
-    docker rm -f cp-desktop-test cp-worker-test cp-unrelated-test 2>$null | Out-Null
+    if (-not $NoDocker) { docker rm -f cp-desktop-test cp-worker-test cp-unrelated-test 2>$null | Out-Null }
     Get-NetFirewallRule -DisplayName 'CashPilot: block cp-test *' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     Unregister-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
 }
