@@ -247,12 +247,15 @@ async function loadAppState(scope: "all" | "runtime" = "all", quiet = false) {
   if (previous && (previous.config.firstRunComplete || !current.config.firstRunComplete)) updateRuntimeSurfaces(current, quiet);
 }
 
-// See AppHooks.publishState. A full read started before now has a request number
-// at most runtimeCheckStarted, so it is dropped as older than this state; the
-// runtime checks keep their own order.
+// See AppHooks.publishState. The published state takes a request number of its
+// own: every full read started before it is older and dropped, and the next one
+// is newer, so it applies, or marks what it could not read unknown when it fails.
+// The runtime checks keep their own order. The screen shown follows at once, as
+// after any read (the view that holds the join's outcome is not redrawn).
 function publishState(next: AppState) {
-  lastFullRead = runtimeCheckStarted + 1;
+  lastFullRead = ++runtimeCheckStarted;
   setState(next);
+  if (next.config.firstRunComplete) updateRuntimeSurfaces(next);
 }
 
 function onBackendEvent() {
@@ -634,6 +637,11 @@ function setRuntimeReading(runtime: RuntimeStatus, notice: NotificationItem | nu
 // removal, a save, an unknown read) redraws every view that draws them.
 // render() sets it on every draw, so the first change after start redraws too.
 let drawnUseKey = "";
+// The balance readers and the joined state the open setup cards were drawn with.
+let drawnReadersKey = "";
+function readersKey(current: AppState): string {
+  return JSON.stringify([current.balanceReaders ?? null, Boolean(current.pairing)]);
+}
 
 function useKey(current: AppState): string {
   return JSON.stringify([current.inUse ?? null, current.inUseUnknown || [], Boolean(current.inUseAllUnknown)]);
@@ -642,6 +650,9 @@ function useKey(current: AppState): string {
 function updateRuntimeSurfaces(current: AppState, quiet = false) {
   const linksChanged = drawnUseKey !== useKey(current);
   drawnUseKey = useKey(current);
+  // Which balances this Desktop reads decides a setup card's Collect or Save.
+  const readersChanged = drawnReadersKey !== "" && drawnReadersKey !== readersKey(current);
+  drawnReadersKey = readersKey(current);
   const slot = document.querySelector("#runtime-card-slot");
   if (slot) {
     const card = runtimeCard(current.runtime);
@@ -661,8 +672,8 @@ function updateRuntimeSurfaces(current: AppState, quiet = false) {
   if (linksChanged) {
     if (activeView === "catalog") render();
     else if (activeView === "import") renderImportIfShown();
-    else if (activeView === "wizard") redrawWizardLinksAll();
-  }
+    else if (activeView === "wizard") redrawWizardLinksAll(readersChanged);
+  } else if (readersChanged && activeView === "wizard") redrawWizardLinksAll(true);
   // Import's Deploy, Fleet's proxied copies and Activity's sampling line follow Docker.
   if (dockerChanged(current.runtime)) {
     if (activeView === "import") renderImportIfShown();
