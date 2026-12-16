@@ -1,0 +1,1 @@
+- **Narrow windows** keep the navigation tabs, Alerts and setup steps within reach. Scroll the tabs horizontally to see more without moving the page.
