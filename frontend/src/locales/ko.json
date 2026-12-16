@@ -679,6 +679,8 @@
   "rating.thinEvidence": "근거 부족: {n}개 기준이 확인되지 않았습니다.",
   "rating.source": "출처",
   "rating.checked": "{day}에 확인",
+  "rating.score": "{max}점 중 {score}점",
+  "rating.legend": "등급은 A(최고)부터 F까지이며, 각 제공업체를 {max}점 만점으로 확인한 결과입니다.",
   "rating.how": "등급 산정 방법",
   "rating.title": "등급",
   "rating.notRatedYet": "아직 등급이 없습니다.",

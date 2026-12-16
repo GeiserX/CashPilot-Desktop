@@ -679,6 +679,8 @@
   "rating.thinEvidence": "Мало данных: не проверено критериев: {n}.",
   "rating.source": "источник",
   "rating.checked": "проверено {day}",
+  "rating.score": "{score} из {max} баллов",
+  "rating.legend": "Оценки идут от A (лучшая) до F и основаны на проверке каждого провайдера по {max}-балльной шкале.",
   "rating.how": "Как мы оцениваем",
   "rating.title": "Рейтинг",
   "rating.notRatedYet": "Рейтинга пока нет.",

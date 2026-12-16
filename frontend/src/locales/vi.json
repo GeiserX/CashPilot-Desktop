@@ -679,6 +679,8 @@
   "rating.thinEvidence": "Ít bằng chứng: {n} tiêu chí chưa kiểm tra.",
   "rating.source": "nguồn",
   "rating.checked": "kiểm tra {day}",
+  "rating.score": "{score} trên {max} điểm",
+  "rating.legend": "Xếp hạng đi từ A (tốt nhất) đến F, dựa trên đợt kiểm tra {max} điểm cho từng nhà cung cấp.",
   "rating.how": "Cách chúng tôi xếp hạng",
   "rating.title": "Xếp hạng",
   "rating.notRatedYet": "Chưa được xếp hạng.",

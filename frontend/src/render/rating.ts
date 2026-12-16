@@ -20,6 +20,24 @@ export const RATINGS_URL = "https://geiserx.github.io/CashPilot/ratings/";
 
 const GRADES = new Set(["A", "B", "C", "D", "F"]);
 
+/**
+ * The score, in the one form every screen prints it: "13 of 20 points". Never Go's
+ * English summary ("C, 13 of 20"), which repeats the badge's letter and is not
+ * translated. "" when no maximum came with it.
+ */
+export function scoreText(r: Pick<RatingResult, "score" | "max">): string {
+  return r.max ? t("rating.score", { score: r.score, max: r.max }) : "";
+}
+
+/**
+ * The one line that says what a grade is, for a list of grades. "" when no service
+ * in it is rated, as there is no grade to explain.
+ */
+export function gradeLegend(services: Pick<Service, "ratingResult">[]): string {
+  const max = services.map((service) => service.ratingResult).find((r) => r?.rated && GRADES.has(r.grade) && r.max)?.max;
+  return max ? `<p class="muted compact-copy grade-legend">${ht("rating.legend", { max })}</p>` : "";
+}
+
 /** The letter as a badge; its tooltip is the thin-evidence note and the worst con. */
 export function gradeBadge(r: RatingResult | null | undefined): string {
   if (!r || !r.rated || !GRADES.has(r.grade)) return `<span class="muted">${ht("rating.notRated")}</span>`;
@@ -55,7 +73,7 @@ export function ratingBlock(service: Service): string {
   return `
     <div class="detail-block rating-block">
       <strong class="detail-title">${ht("rating.title")}</strong>
-      <div class="rating-head">${gradeBadge(r)} <span class="rating-score">${escapeHtml(r.summary || "")}</span> ${how}</div>
+      <div class="rating-head">${gradeBadge(r)} <span class="rating-score">${escapeHtml([scoreText(r), r.thinEvidence ? t("rating.thinEvidence", { n: r.unknownCount }) : ""].filter(Boolean).join(" · "))}</span> ${how}</div>
       ${caps ? `<ul class="rating-caps">${caps}</ul>` : ""}
       ${cons ? `<div class="rating-label">${ht("rating.topCons")}</div><ul class="rating-list">${cons}</ul>` : ""}
       ${pros ? `<details class="rating-pros"><summary>${ht("rating.pros", { n: (r.pros || []).length })}</summary><ul class="rating-list">${pros}</ul></details>` : ""}

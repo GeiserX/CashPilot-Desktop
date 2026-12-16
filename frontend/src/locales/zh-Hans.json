@@ -679,6 +679,8 @@
   "rating.thinEvidence": "证据不足：{n} 项标准未检查。",
   "rating.source": "来源",
   "rating.checked": "检查于 {day}",
+  "rating.score": "{max} 分中得 {score} 分",
+  "rating.legend": "等级从 A（最好）到 F，来自对每个服务商满分 {max} 分的检查。",
   "rating.how": "我们的评级方法",
   "rating.title": "评级",
   "rating.notRatedYet": "尚未评级。",

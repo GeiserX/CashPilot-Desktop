@@ -19,7 +19,7 @@ import { codeEntryCopy } from "./details.js"; // .js so the emitted ESM resolves
 import { signupLink, type UseSnapshot, useStateOf } from "./domain.js";
 import { kindLabel } from "./catalog.js";
 import { escapeHtml } from "./format.js";
-import { gradeBadge } from "./rating.js";
+import { gradeBadge, gradeLegend, scoreText } from "./rating.js";
 import { ht, t } from "./i18n.js";
 
 export interface SignupProvider {
@@ -70,10 +70,10 @@ function providerRow(p: SignupProvider): string {
   const rating = s.ratingResult;
   const grade = p.grade ? gradeBadge(rating) : "";
   const con = rating?.topCons?.[0];
-  // Go includes the evidence warning in the English summary. Use the score
-  // directly when adding the translated warning so it only appears once.
+  // The score in the one form every screen uses (scoreText), never Go's English
+  // summary, which repeats the letter and carries its own evidence warning.
   const explanation = grade && rating ? [
-    rating.thinEvidence && rating.max ? `${rating.score}/${rating.max}` : rating.summary,
+    scoreText(rating),
     rating.thinEvidence ? t("rating.thinEvidence", { n: rating.unknownCount }) : "",
     con?.text,
     con?.text && con.checkedOn ? t("rating.checked", { day: con.checkedOn }) : "",
@@ -110,7 +110,7 @@ function providerRow(p: SignupProvider): string {
 export function renderProvidersStep(services: Service[] | null | undefined, inUse?: UseSnapshot | string[] | null): string {
   const providers = signupProviders(services, inUse);
   const list = providers.length
-    ? `<div class="onboarding-providers" role="list">${providers.map(providerRow).join("")}</div>`
+    ? `${gradeLegend(providers.map((p) => p.service))}<div class="onboarding-providers" role="list">${providers.map(providerRow).join("")}</div>`
     : "";
   const disclosure = providers.some((p) => p.hasReferral)
     ? `<p class="muted compact-copy onboarding-providers-note">${ht("firstrun.providers.disclosure")}</p>`

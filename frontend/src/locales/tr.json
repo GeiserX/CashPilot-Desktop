@@ -679,6 +679,8 @@
   "rating.thinEvidence": "Zayıf kanıt: {n} ölçüt kontrol edilmedi.",
   "rating.source": "kaynak",
   "rating.checked": "{day} tarihinde kontrol edildi",
+  "rating.score": "{max} puan üzerinden {score}",
+  "rating.legend": "Notlar A'dan (en iyi) F'ye kadar gider ve her sağlayıcının {max} puanlık kontrolünden çıkar.",
   "rating.how": "Nasıl derecelendiriyoruz",
   "rating.title": "Derecelendirme",
   "rating.notRatedYet": "Henüz derecelendirilmedi.",

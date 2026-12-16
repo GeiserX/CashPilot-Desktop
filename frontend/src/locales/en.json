@@ -679,6 +679,8 @@
   "rating.thinEvidence": "Thin evidence: {n} criteria unchecked.",
   "rating.source": "source",
   "rating.checked": "checked {day}",
+  "rating.score": "{score} of {max} points",
+  "rating.legend": "Grades go from A (best) to F, from a {max}-point check of each provider.",
   "rating.how": "How we grade",
   "rating.title": "Rating",
   "rating.notRatedYet": "Not rated yet.",
