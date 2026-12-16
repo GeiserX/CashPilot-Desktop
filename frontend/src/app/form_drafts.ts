@@ -28,24 +28,37 @@ function fieldsIn(scope: ParentNode, form: string): Field[] {
  * them back on the same fields after the redraw, in `into` (scope by default). A
  * field that is no longer drawn is skipped, and so is a choice the new list no
  * longer offers. Password fields are never kept.
+ *
+ * A tick is consent to the choices it was given with. So when any kept choice
+ * cannot be put back (its list no longer offers it, or the list is gone), no tick
+ * is put back: one ticked for a proxy that went away must never send a copy
+ * through another.
  */
 export function keepFormDrafts(scope: ParentNode, form: string): (into?: ParentNode) => void {
-  const kept = new Map<string, { value: string; checked: boolean }>();
+  const kept = new Map<string, { value: string; checked: boolean; choice: boolean }>();
   for (const field of fieldsIn(scope, form)) {
-    kept.set(draftKey(field), { value: field.value, checked: field instanceof HTMLInputElement && field.checked });
+    kept.set(draftKey(field), { value: field.value, checked: field instanceof HTMLInputElement && field.checked, choice: field instanceof HTMLSelectElement });
   }
   const active = document.activeElement;
   const focused = active && fieldsIn(scope, form).includes(active as Field) ? draftKey(active) : "";
   return (into: ParentNode = scope) => {
     let focus: Field | null = null;
-    for (const field of fieldsIn(into, form)) {
+    const fields = fieldsIn(into, form);
+    const choices = new Map<string, Field>();
+    for (const field of fields) if (field instanceof HTMLSelectElement) choices.set(draftKey(field), field);
+    const choiceLost = [...kept].some(([key, draft]) => {
+      if (!draft.choice) return false;
+      const field = choices.get(key) as HTMLSelectElement | undefined;
+      return !field || ![...field.options].some((option) => option.value === draft.value && !option.disabled);
+    });
+    for (const field of fields) {
       const key = draftKey(field);
       const draft = kept.get(key);
       if (!draft) continue;
       if (field instanceof HTMLSelectElement) {
         if ([...field.options].some((option) => option.value === draft.value && !option.disabled)) field.value = draft.value;
       } else if (field instanceof HTMLInputElement && (field.type === "checkbox" || field.type === "radio")) {
-        field.checked = draft.checked;
+        if (!choiceLost) field.checked = draft.checked;
       } else {
         field.value = draft.value;
       }

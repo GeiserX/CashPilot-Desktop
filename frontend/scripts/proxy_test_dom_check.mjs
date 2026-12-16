@@ -57,14 +57,15 @@ function proxyScenario(scenario) {
     GetProxiesState() {
       // What the backend holds when the read is answered: a held read answers with
       // the state of the moment it was asked, as a slow read does.
-      const read = { proxies: [structuredClone(proxy), structuredClone(other)], tunnelImage: "", tunnelImageError: "",
+      const read = { proxies: [structuredClone(proxy), ...(window.otherGone ? [] : [structuredClone(other)])], tunnelImage: "", tunnelImageError: "",
         candidates: [{ slug: "honeygain", name: "Honeygain", refusal: "" }, { slug: "earnapp", name: "EarnApp", refusal: "", needs: ["account_risk"] }] };
       if (!window.holdNextRead) return read;
       window.holdNextRead = false;
       return new Promise((resolve) => { window.releaseRead = () => resolve(read); });
     },
     AddFleetDevice() { return null; },
-    DeployProxiedCopy() {
+    DeployProxiedCopy(...args) {
+      window.deployCalls = [...(window.deployCalls || []), args];
       if (scenario === "deployed") return { exitIp: "203.0.113.30", warning: "" };
       return new Promise((_, reject) => { window.failDeploy = () => reject(deployFailure); });
     },
@@ -248,6 +249,29 @@ function proxyScenario(scenario) {
     ];
   }
 
+  // The owner picks proxy 8 and ticks the consent, and proxy 8 goes away (deleted,
+  // or capped) while a test runs. The tick was consent for proxy 8: after the
+  // redraw it is cleared, and Run a copy never sends it through another proxy.
+  // [proxy 8 is no longer the choice, the tick is cleared, no copy went out with the tick]
+  async function consentProxyLost(ok, how) {
+    await openFleet();
+    testButton().click();
+    q("[data-proxy-run-service]").value = "earnapp";
+    q("[data-proxy-run-proxy]").value = "8";
+    q('[data-proxy-ack-for="earnapp"]').checked = true;
+    if (how === "gone") window.otherGone = true;
+    else other.cap.cappedAt = "2026-12-15T19:00:30Z";
+    window.finish[1](ok);
+    await until(() => usable() && cardText().includes(ok ? "Last test passed" : "Last test failed"), "the test's result", 300).catch(() => {});
+    await settle();
+    const result = [q("[data-proxy-run-proxy]")?.value !== "8", q('[data-proxy-ack-for="earnapp"]')?.checked === false];
+    q("[data-proxy-run-service]").value = "earnapp";
+    q("[data-proxy-run-deploy]")?.click();
+    await settle();
+    result.push(!(window.deployCalls || []).some((args) => JSON.stringify(args).includes("account_risk")));
+    return result;
+  }
+
   // A worker that was added leaves an empty form: kept drafts never refill it.
   // [the form is empty, the kind is back to Worker]
   async function addedWorker() {
@@ -283,6 +307,7 @@ function proxyScenario(scenario) {
   const exercises = {
     "added-worker": addedWorker,
     "keeps-forms-fail": () => keepsForms(false), "keeps-forms-pass": () => keepsForms(true), deployed,
+    "consent-gone-fail": () => consentProxyLost(false, "gone"), "consent-capped-pass": () => consentProxyLost(true, "capped"),
     passed: once, failed: once, "late-away": lateAway, "pass-after-fail": passAfterFail, overlapping,
     "reverse-snapshot": reverseSnapshot, "deploy-failed": () => deployFailed(false), "deploy-failed-after-redraw": () => deployFailed(true),
   };
@@ -308,6 +333,8 @@ const expected = {
   "keeps-forms-fail": [true, true, true, true, true],
   "keeps-forms-pass": [true, true, true, true, true],
   deployed: [true, true, true],
+  "consent-gone-fail": [true, true, true],
+  "consent-capped-pass": [true, true, true],
   "added-worker": [true, true],
 };
 let failed = false;
