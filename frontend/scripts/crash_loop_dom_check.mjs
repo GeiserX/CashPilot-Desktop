@@ -18,6 +18,10 @@
 //      redraws it.
 //   5. hidden pending: a timer read queued behind a read in flight is dropped when
 //      the window is hidden before that read ends.
+//   6. tag fits: in a desktop and a narrow window, with the app's stylesheet, the
+//      loop's attention tag wraps inside its own column and never runs over the
+//      service name beside it. Headless Chrome draws a window at least 500px wide,
+//      which is already the narrow layout (max-width: 900px) a phone gets.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -40,7 +44,9 @@ function crashLoopScenario(scenario) {
       containerId: "c1", cpuPercent: 0, memoryMb: 0, customImage: "", instances: 1,
     }],
     health: { honeygain: { score: 100, uptimePercent: 100, samples: 9, restarts: 0, crashes: 0, stops: 0 } },
-    producerStates: {},
+    producerStates: scenario.startsWith("tag fits")
+      ? { honeygain: { slug: "honeygain", state: "failing", looping: true, reasons: ["It keeps restarting, so it never runs long enough to earn."] } }
+      : {},
     stateBackups: scenario === "keeps input"
       ? [{ slug: "honeygain", name: "Honeygain", volumes: [{ target: "/data", holds: "its node identity" }], state: "none", confirmedAt: "", method: "", tracksChanges: false }]
       : [],
@@ -85,6 +91,17 @@ function crashLoopScenario(scenario) {
   async function exercise() {
     await until(() => q(".services-table"), "the dashboard's services table");
     await wait(500);
+    if (scenario.startsWith("tag fits")) {
+      // Where the tag's text is drawn, against its own cell and the name beside it.
+      const row = q(".attn-row.attn-fail");
+      const tag = row.querySelector(".attn-tag");
+      const range = document.createRange();
+      range.selectNodeContents(tag);
+      const text = range.getBoundingClientRect();
+      const cell = tag.getBoundingClientRect();
+      const name = row.querySelector(".attn-what").getBoundingClientRect();
+      return [tag.textContent, text.right <= cell.right + 0.5, text.right <= name.left + 0.5 || text.bottom <= name.top + 0.5];
+    }
     if (scenario === "loop") {
       const before = [pill(), green()];
       state.producerStates = { honeygain: { slug: "honeygain", state: "failing", looping: true, reasons: ["It keeps restarting, so it never runs long enough to earn."] } };
@@ -166,18 +183,25 @@ const expected = {
   "keeps input": [[true, true, true], "Restarting repeatedly"],
   "hidden pending": 0,
   "manual refresh": ["restarting", "running"],
+  "tag fits wide": ["Restarting repeatedly", true, true],
+  "tag fits narrow": ["Restarting repeatedly", true, true],
 };
+// Only these scenarios draw with the stylesheet, in a window of this size.
+const windows = { "tag fits wide": "1280,900", "tag fits narrow": "390,900" };
+const [, styleAsset] = index.match(/href="\/(assets\/[^"]+\.css)"/);
+const style = readFileSync(join(dist, styleAsset), "utf8").replaceAll("</style", "<\\/style");
 let failed = false;
 for (const [scenario, wanted] of Object.entries(expected)) {
   const dir = mkdtempSync(join(tmpdir(), "cashpilot-crashloop-"));
   try {
     const page = join(dir, "test.html");
-    writeFileSync(page, `<!doctype html><div id="app"></div><pre id="result"></pre>
+    writeFileSync(page, `<!doctype html>${windows[scenario] ? `<style>${style}</style>` : ""}<div id="app"></div><pre id="result"></pre>
       <script>(${crashLoopScenario})(${JSON.stringify(scenario)})</script>
       <script type="module">${bundle.replaceAll("</script", "<\\/script")}</script>`);
     const html = execFileSync(process.env.CHROME_BIN, [
       "--headless", "--disable-background-networking", "--no-first-run",
       "--user-data-dir=" + join(dir, "profile"), "--virtual-time-budget=120000",
+      ...(windows[scenario] ? [`--window-size=${windows[scenario]}`] : []),
       "--dump-dom", pathToFileURL(page).href,
     ], { encoding: "utf8", timeout: 120_000, maxBuffer: 8_000_000, stdio: ["ignore", "pipe", "ignore"] });
     const got = JSON.parse(html.match(/<pre id="result">(.*?)<\/pre>/s)?.[1] || "{}");
