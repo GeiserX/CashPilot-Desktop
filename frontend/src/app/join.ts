@@ -4,6 +4,7 @@ import { t } from "../render/i18n";
 import { renderJoinOutcome } from "../render/mode";
 import type { JoinResult } from "../wails";
 import { loadAppState } from "./hooks";
+import { setState, state } from "./store";
 import { showErrorToast } from "./toast";
 
 // The join form, on the first run and in Settings: one live heartbeat, then the
@@ -39,6 +40,13 @@ export function wireJoinForm(scope: ParentNode, onBack: () => void, onContinue: 
     field("key").value = "";
     // Joined now: every screen must read the joined state (no local Collect, the
     // server's pairing), whatever the owner opens next, not only after Continue.
+    // The server reads every balance from now on, so that part is published at
+    // once: the full read below can be slow, or fail, and until it lands a screen
+    // opened from the old state offered Collect. Nothing is redrawn here, so the
+    // outcome and its Continue stay on screen.
+    if (state) {
+      setState({ ...state, balanceReaders: [], pairing: state.pairing || { serverUrl: result.serverUrl, lastHeartbeat: "", lastAttempt: "", lastError: "", errorCode: "" } });
+    }
     loadAppState().catch((error) => showErrorToast({scope: "mode", error: String(error)}));
     connect.closest(".gate-actions")?.remove();
     out.querySelector<HTMLButtonElement>("#join-continue")?.addEventListener("click", () => void onContinue());

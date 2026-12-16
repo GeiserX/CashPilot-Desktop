@@ -49,7 +49,13 @@ function joinedScenario(scenario) {
   const calls = { saves: 0, collects: 0 };
   window.runtime = { EventsOnMultiple() { return () => {}; } };
   window.go = { main: { App: new Proxy({
-    GetAppState: () => structuredClone(appState()),
+    GetAppState() {
+      // The full read after the join is slow (held) or fails (refused): the joined
+      // Desktop must not offer Collect in the meantime, nor after the failure.
+      if (joined && scenario === "join-held-read") return new Promise(() => {});
+      if (joined && scenario === "join-refused-read") return Promise.reject("the read failed");
+      return structuredClone(appState());
+    },
     GetSettingsState() {
       const env = (key) => ({ key, label: key, description: "", value: "", defaultValue: "" });
       return { environment: [env("CASHPILOT_RUNTIME_PROVIDER"), env("CASHPILOT_ISOLATION")], collectors: [] };
@@ -127,6 +133,8 @@ const bundle = readFileSync(join(dist, asset), "utf8");
 const expected = {
   "pool-save": [true, true, 1, 0, true],
   "join-then-dashboard": [true, true, true, true],
+  "join-held-read": [true, true, true, true],
+  "join-refused-read": [true, true, true, true],
 };
 let failed = false;
 for (const [scenario, wanted] of Object.entries(expected)) {

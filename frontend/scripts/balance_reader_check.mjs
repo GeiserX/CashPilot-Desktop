@@ -132,6 +132,9 @@ check("joined pool: Save is offered", joinedPool.includes(saveButton), joinedPoo
 check("joined pool: no Check pool balance", !joinedPool.includes(collectButton));
 check("joined pool: the tip names no hidden button", !joinedPool.includes(t("wizard.checkPool")), joinedPool);
 check("joined pool: the tip says the joined server reads the balance", joinedPool.includes(t("wizard.poolTipJoined")));
+// The address is saved here only: the server never receives it, so the tip must
+// not promise the server reads this address, and says to add it there.
+check("joined pool: the tip says the address stays here and must be added on the server", /on this computer only/.test(joinedPool) && /add it on that server too/.test(joinedPool), joinedPool);
 const localPool = poolCard(["supportxmr"], false);
 check("local pool with a reader: Check pool balance saves and reads, no separate Save", localPool.includes(collectButton) && !localPool.includes(saveButton) && localPool.includes(t("wizard.poolTip")));
 check("no list (an older backend): the pool card is as before", poolCard(null, false).includes(collectButton) && !poolCard(null, false).includes(saveButton));
