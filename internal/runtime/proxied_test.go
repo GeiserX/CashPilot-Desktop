@@ -205,7 +205,7 @@ func (f *fakeTunnelDocker) restart(_ context.Context, id string, _ int) error {
 	f.record("restart " + c.name)
 	return nil
 }
-func (f *fakeTunnelDocker) remove(_ context.Context, id string) error {
+func (f *fakeTunnelDocker) remove(_ context.Context, id string, _ bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	c := f.find(id)

@@ -202,6 +202,8 @@ type fenceController interface {
 	GuardFenceGated(ctx context.Context)
 	// EgressIP is this machine's public IPv4 as the fence reads it, "" when unknown.
 	EgressIP(ctx context.Context) string
+	// StopFenceRecounts ends the background recount of the earners, for Shutdown.
+	StopFenceRecounts()
 }
 
 // collectorRegistry is the slice of *collectors.Registry the app depends on: run a
@@ -480,6 +482,9 @@ func (a *App) Shutdown(_ context.Context) {
 	a.stopIPQuality()
 	a.stopUpstream()
 	a.stopWorkerAPI()
+	if a.fence != nil {
+		a.fence.StopFenceRecounts()
+	}
 	if a.fleetAPI != nil {
 		_ = a.fleetAPI.Close()
 	}
@@ -547,6 +552,11 @@ type AppState struct {
 	// CredentialChecks lists the services whose deploy form has a Test login
 	// button (internal/collectors/check.go).
 	CredentialChecks []string `json:"credentialChecks"`
+	// BalanceReaders lists the services whose balance this app can read, so the
+	// deploy card can say before a deploy that one's will not be tracked, and only
+	// they offer Collect. Empty while joined: the server reads the balances then,
+	// and a manual collect here is refused.
+	BalanceReaders []string `json:"balanceReaders"`
 	// Scaling is, per slug, how many copies of the service this machine may run and
 	// why not more: the deploy form's Instances box.
 	Scaling map[string]services.ScalingLimit `json:"scaling"`
@@ -610,6 +620,10 @@ type RouteState struct {
 	Recorded map[string]int64 `json:"recorded"`
 	// Running is slug -> proxy id of the routed services that run as their copy now.
 	Running map[string]int64 `json:"running"`
+	// Proxied is every service with a proxied copy whose container exists on this
+	// machine, running or not, as the last read of the proxied copies found it. A
+	// copy can outlive the service's own deployment row.
+	Proxied map[string]bool `json:"proxied"`
 	// ProxiedOnly is CASHPILOT_PROXIED_ONLY: no service runs from this machine's own IP.
 	ProxiedOnly bool `json:"proxiedOnly"`
 }
@@ -808,8 +822,12 @@ func (a *App) GetAppState() (AppState, error) {
 	// Fetch these once and thread them into the helpers below instead of letting
 	// each helper re-run its own full-table scan (they were each queried up to 3x
 	// per GetAppState call before this).
-	deployments := a.store.ListDeployments()
-	earnings := a.store.ListLatestEarnings()
+	// Each row's status is the runtime's word now, and its verdict is worked out from
+	// that same read, so a recovered service is never drawn as the row's older
+	// "restarting". The window reads this again on a timer while it shows the
+	// dashboard (frontend/src/main.ts).
+	deployments, producerStates := a.liveHealth(a.store.ListDeployments())
+	earnings := a.latestEarnings()
 	visible := a.catalog.ListVisible()
 	// Docker's status with the native runtime's part added (host_check.go), so the
 	// frontend can proceed, and say honestly what runs, on Docker OR native.
@@ -832,7 +850,7 @@ func (a *App) GetAppState() (AppState, error) {
 		Currencies:       supportedCurrencies(),
 		Summary:          a.computeEarningsSummary(earnings),
 		Health:           a.store.HealthScores(7),
-		ProducerStates:   a.producerStates(deployments),
+		ProducerStates:   producerStates,
 		InUse:            snap.sorted(snap.inUse),
 		InUseUnknown:     snap.sorted(snap.unknown),
 		InUseAllUnknown:  snap.allUnknown,
@@ -843,6 +861,7 @@ func (a *App) GetAppState() (AppState, error) {
 		Hostname:         runtime.DeviceHostname(),
 		CollectorFields:  collectors.AllFields(),
 		CredentialChecks: collectors.CheckSlugs(),
+		BalanceReaders:   a.balanceReaders(),
 		Scaling:          a.services.ScalingLimits(visible),
 		Copies:           a.services.Copies(),
 		AddedDevices:     a.addedDeviceIDs(),
@@ -867,7 +886,15 @@ func (a *App) routeState(visible []catalog.Service) RouteState {
 		UDP:         map[string]bool{},
 		Recorded:    map[string]int64{},
 		Running:     a.services.Routes(),
+		Proxied:     map[string]bool{},
 		ProxiedOnly: services.ProxiedOnly(),
+	}
+	// From the last read of the containers, never the records: a failed
+	// replacement removes the pair and keeps its record.
+	for _, c := range a.services.ProxiedCopies() {
+		if c.Status != "missing" || c.TunnelStatus != "missing" {
+			out.Proxied[c.Slug] = true
+		}
 	}
 	if views, err := a.services.ListProxies(); err == nil {
 		for _, v := range views {
@@ -1049,7 +1076,7 @@ func (a *App) GetEarningsSummary() (EarningsSummary, error) {
 	if err := a.ready(); err != nil {
 		return EarningsSummary{}, err
 	}
-	return a.computeEarningsSummary(a.store.ListLatestEarnings()), nil
+	return a.computeEarningsSummary(a.latestEarnings()), nil
 }
 
 // computeEarningsSummary converts the per-service CUMULATIVE daily balances into
@@ -1134,6 +1161,20 @@ func (a *App) computeEarningsSummaryAt(earnings []store.EarningsRecord, now time
 	for plat := range daysByPlat {
 		sort.Strings(daysByPlat[plat])
 	}
+	// Every sum and list below walks the series in this one order. Go's map order
+	// changes from call to call and float addition depends on order, so the same
+	// balances would add up to 0.6 on one read and 0.6000000000000001 on the next,
+	// and the dashboard would redraw on a change that is not there.
+	plats := make([]series, 0, len(daysByPlat))
+	for plat := range daysByPlat {
+		plats = append(plats, plat)
+	}
+	sort.Slice(plats, func(i, j int) bool {
+		if plats[i].platform != plats[j].platform {
+			return plats[i].platform < plats[j].platform
+		}
+		return plats[i].account < plats[j].account
+	})
 
 	// asOf carries the cumulative balance forward: the balance on the latest
 	// collected day on or before `day` (ok=false when nothing was collected on or
@@ -1177,7 +1218,7 @@ func (a *App) computeEarningsSummaryAt(earnings []store.EarningsRecord, now time
 	}
 	sumDelta := func(delta func(plat series, fromDay, toDay string) float64, fromDay, toDay string) float64 {
 		var sum float64
-		for plat := range daysByPlat {
+		for _, plat := range plats {
 			sum += delta(plat, fromDay, toDay)
 		}
 		return sum
@@ -1218,7 +1259,8 @@ func (a *App) computeEarningsSummaryAt(earnings []store.EarningsRecord, now time
 			}
 		}
 	}
-	for plat, days := range daysByPlat {
+	for _, plat := range plats {
+		days := daysByPlat[plat]
 		if len(days) == 0 {
 			continue
 		}
@@ -1943,7 +1985,7 @@ func (a *App) deployVia(ctx context.Context, deploy func(context.Context, string
 	// Collect this service's balance right away so the dashboard shows a figure
 	// shortly after deploy instead of waiting for the next scheduled tick. Only
 	// services with a native collector are worth kicking; the rest would merely
-	// persist a "not ported yet" error row.
+	// persist a "no balance reader" error row.
 	if a.collectors != nil && a.collectors.Supports(slug) {
 		a.startPostDeployCollect(slug)
 	}
@@ -2056,6 +2098,11 @@ func (a *App) PlanServiceRemoval(slug string) (runtime.RemovalPlan, error) {
 	if err := a.ready(); err != nil {
 		return runtime.RemovalPlan{}, err
 	}
+	// A routed service has no container of its own to read, and its removal keeps
+	// its volumes whatever is answered (Manager.remove), so its plan says only that.
+	if _, routed := a.services.Route(slug); routed {
+		return runtime.RemovalPlan{Slug: slug, Name: slug, Routed: true}, nil
+	}
 	return a.services.PlanRemoval(a.ctx, slug)
 }
 
@@ -2063,11 +2110,13 @@ func (a *App) PlanServiceRemoval(slug string) (runtime.RemovalPlan, error) {
 // it stored is destroyed with it, and allowCritical is the separate yes required for
 // data that cannot be recovered — a node identity, a keystore. Both default to false
 // at the call site, so the ordinary remove never destroys anything irreversible.
-func (a *App) RemoveService(slug string, deleteData, allowCritical bool) error {
+// confirmed is the Fingerprint of the plan the owner answered; "" when no plan could
+// be read. A service that changed since is refused (services.Manager.RemoveConfirmed).
+func (a *App) RemoveService(slug string, deleteData, allowCritical bool, confirmed string) error {
 	if err := a.ready(); err != nil {
 		return err
 	}
-	if err := a.services.Remove(a.ctx, slug, deleteData, allowCritical); err != nil {
+	if err := a.services.RemoveConfirmed(a.ctx, slug, deleteData, allowCritical, confirmed); err != nil {
 		a.emitError("remove", err)
 		// The service went, but a copy's volume stayed on disk: the screens still
 		// have to drop the service.
@@ -2082,6 +2131,23 @@ func (a *App) RemoveService(slug string, deleteData, allowCritical bool) error {
 	// irreversible path in the app was untestable end to end because of it.
 	a.emitEvent("deployment:changed", slug)
 	return nil
+}
+
+// VolumesOnComputer are the names in names that are volumes on this computer now, so
+// the message after a removal names what really stayed rather than what the plan
+// expected.
+func (a *App) VolumesOnComputer(slug string, names []string) ([]string, error) {
+	if err := a.ready(); err != nil {
+		return nil, err
+	}
+	return a.services.VolumesOnComputer(a.ctx, slug, names)
+}
+
+// ContainerCLI is the command line of the runtime slug runs on, docker or podman,
+// so the commands the removal texts give work on this computer. "" when the daemon
+// does not answer: the texts then say docker and that Podman takes podman.
+func (a *App) ContainerCLI(slug string) string {
+	return a.services.ContainerCLI(a.ctx, slug)
 }
 
 // ListCustomServices returns the services the user added from an image reference,
@@ -2178,6 +2244,12 @@ func (a *App) CollectService(slug string) (store.EarningsRecord, error) {
 	if a.joined() {
 		return store.EarningsRecord{}, errJoinedNoCollect
 	}
+	// No balance reader for this service: no retry and no login changes that, so
+	// nothing is saved for Needs attention and the bell to count, and the button
+	// says what to do instead.
+	if !a.collectors.Supports(slug) {
+		return store.EarningsRecord{}, errors.New(a.noReaderMessage(slug))
+	}
 	creds, err := a.store.GetCredentials(slug)
 	if err != nil {
 		return store.EarningsRecord{}, err
@@ -2191,6 +2263,58 @@ func (a *App) CollectService(slug string) (store.EarningsRecord, error) {
 	}
 	a.emitEvent("earnings:changed", record)
 	return record, nil
+}
+
+// noReaderMessage says that slug's balance cannot be read, and where to look instead.
+// A service whose catalog entry says it has no account (a client that mints its own
+// wallet, such as ProxyBase Markets) has no website to send anyone to.
+func (a *App) noReaderMessage(slug string) string {
+	name, account := slug, true
+	if a.catalog != nil {
+		if svc, ok := a.catalog.Get(slug); ok {
+			name = svc.Name
+			account = svc.Referral.Account == nil || *svc.Referral.Account
+		}
+	}
+	if !account {
+		return i18n.T("go.collectors.noReaderNoAccount", "name", name)
+	}
+	return i18n.T("go.collectors.noReaderAccount", "name", name)
+}
+
+// balanceReaders is AppState.BalanceReaders. While joined it is empty, not nil:
+// this Desktop collects nothing by hand then (CollectService refuses), so nothing
+// may offer Collect or Retry. Nil is what an older backend sends.
+func (a *App) balanceReaders() []string {
+	if a.joined() {
+		return []string{}
+	}
+	return collectors.ReaderSlugs()
+}
+
+// latestEarnings is each platform's latest reading, as every surface shows it (the
+// dashboard, Needs attention, the bell, the total, the metrics), less the errors of
+// services with no balance reader. Such an error can only say that nothing reads
+// this balance, which no retry and no login changes; Collect stopped saving it, and
+// rows saved before stay in the database. For those platforms the latest reading
+// without an error is shown, if there is one. An error older versions worded
+// differently for the same case reads as today's message (collectors.CurrentMessage).
+func (a *App) latestEarnings() []store.EarningsRecord {
+	all := a.store.ListLatestEarnings()
+	out := all[:0:0]
+	for _, record := range all {
+		if record.Error != "" && !collectors.HasReader(record.Platform) {
+			if earlier, ok := a.store.LatestSuccessfulEarning(record.Platform); ok {
+				out = append(out, earlier)
+			}
+			continue
+		}
+		if record.Error != "" {
+			record.Error = collectors.CurrentMessage(record.Platform, record.Error)
+		}
+		out = append(out, record)
+	}
+	return out
 }
 
 // startPostDeployCollect kicks collectOne for slug under a cancellable context

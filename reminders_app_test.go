@@ -230,7 +230,7 @@ func TestARemovedServiceIsNotInUseThroughItsCredentials(t *testing.T) {
 		}
 		return false
 	})
-	if err := app.RemoveService("honeygain", false, false); err != nil {
+	if err := app.RemoveService("honeygain", false, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	if slugs, _ := app.store.CredentialSlugs(); len(slugs) != 1 || slugs[0] != "honeygain" {
@@ -246,7 +246,7 @@ func TestARemovedServiceIsNotInUseThroughItsCredentials(t *testing.T) {
 		t.Fatal("deployed again: in use again")
 	}
 	// Saving its settings from the form adds it back too, as on the web app.
-	if err := app.RemoveService("honeygain", false, false); err != nil {
+	if err := app.RemoveService("honeygain", false, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	if inUse(t, app, "honeygain") {
@@ -540,7 +540,7 @@ func TestAppStateInUseFollowsDeployAndRemoval(t *testing.T) {
 	if !shown() || !inUse(t, app, "honeygain") {
 		t.Fatal("deployed: in use for the cards and the reminders")
 	}
-	if err := app.RemoveService("honeygain", false, false); err != nil {
+	if err := app.RemoveService("honeygain", false, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	if shown() || inUse(t, app, "honeygain") {

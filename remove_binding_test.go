@@ -47,7 +47,7 @@ func TestRemoveServiceCarriesTheUsersAnswersToTheRuntime(t *testing.T) {
 			provider := &recordingProvider{}
 			app := newRemovalTestApp(t, provider)
 
-			if err := app.RemoveService("keeper", tc.deleteData, tc.allowCritical); err != nil {
+			if err := app.RemoveService("keeper", tc.deleteData, tc.allowCritical, ""); err != nil {
 				t.Fatalf("RemoveService: %v", err)
 			}
 			if len(provider.removeOpts) != 1 {

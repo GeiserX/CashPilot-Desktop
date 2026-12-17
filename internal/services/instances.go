@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/i18n"
+	"github.com/GeiserX/CashPilot-Desktop/internal/proxies"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 )
 
@@ -24,8 +26,8 @@ type ScalingLimit struct {
 
 // ScalingLimit decides the Instances box for svc. One copy where the provider allows
 // one device per IP (a second copy behind the same address earns nothing), where the
-// service has host volumes or published ports (copies would share the directories
-// and fight over the ports; a volume_per_copy entry gives each copy its own volume,
+// service has volumes or published ports (copies would share the volumes or host
+// directories and fight over the ports; a volume_per_copy entry gives each copy its own volume,
 // so its volumes do not count), where it reads a USB receiver (serial_devices), where
 // a typed device id (DeviceLink) names the device, since every copy would carry the same one, and where it runs as a native program
 // here, which this app starts once. Otherwise MaxInstances. The reasons are the web app's wording.
@@ -47,7 +49,17 @@ func (m *Manager) ScalingLimit(svc catalog.Service) ScalingLimit {
 	// docker.volume_per_copy gives each copy its own named volume, so the copies
 	// share nothing (catalog.CopyVolumeName).
 	if len(svc.Docker.Volumes) > 0 && !svc.Docker.PerCopyVolumes() {
-		return ScalingLimit{1, name + " keeps data in a host directory, which two copies would share."}
+		// Name what is shared: a custom service, and many catalog entries, mount only
+		// a named volume, and their card says "no host folders". The web app says
+		// "a volume or host directory" for both.
+		where := "a named volume"
+		for _, mapping := range svc.Docker.Volumes {
+			if proxies.HostFolder(strings.SplitN(mapping, ":", 2)[0]) {
+				where = "a host directory"
+				break
+			}
+		}
+		return ScalingLimit{1, name + " keeps data in " + where + ", which two copies would share."}
 	}
 	if svc.Docker.PublishesPorts() {
 		return ScalingLimit{1, name + " publishes a port on the host, which two copies cannot share."}

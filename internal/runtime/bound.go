@@ -24,11 +24,27 @@ type Bound struct {
 // other.
 func (p *DockerProvider) On(cli *client.Client) Bound { return Bound{p: p, cli: cli} }
 
+// OpenBound opens one client on the currently resolved engine and returns a
+// Bound handle tied to that connection, plus its close function.
+func (p *DockerProvider) OpenBound() (Bound, func(), error) {
+	cli, err := dockerClient()
+	if err != nil {
+		return Bound{}, nil, err
+	}
+	return p.On(cli), func() { _ = cli.Close() }, nil
+}
+
+// PlanRemoval is DockerProvider.PlanRemoval on the bound client.
+func (b Bound) PlanRemoval(ctx context.Context, slug string, critical map[string]string) (RemovalPlan, error) {
+	return b.p.planRemovalWith(ctx, b.cli, slug, critical)
+}
+
 // Remove is DockerProvider.Remove on the bound client.
 func (b Bound) Remove(ctx context.Context, h slughold.HeldSlug, slug string, opts RemoveOptions) error {
 	if err := slughold.Verify(h, slug); err != nil {
 		return err
 	}
+	defer b.p.recountOn(ctx, b.cli)
 	return b.p.removeWith(ctx, b.cli, slug, opts)
 }
 
@@ -42,6 +58,7 @@ func (b Bound) RemoveCopy(ctx context.Context, h slughold.HeldSlug, slug string,
 	if err := slughold.Verify(h, slug); err != nil {
 		return err
 	}
+	defer b.p.recountOn(ctx, b.cli)
 	return b.p.removeCopyWith(ctx, b.cli, slug, n, stopTimeoutSeconds, volumes)
 }
 
