@@ -231,7 +231,11 @@ func stallMessage(name, copyLabel, container string, s stall.Stall) string {
 		"sent", mb(s.Sent), "hours", s.Hours, "peers", mb(s.Peers))
 }
 
-// currentStalls is the current stall alerts, by service and copy.
+// currentStalls is the current stall alerts, by service, copy, proxy and container.
+// The order is total: every proxied copy has Copy 0, and a tie left the map's
+// random order in the read, so two reads of the same alerts differed and the
+// Dashboard redrew itself (losing an open Logs panel) with nothing changed.
+// The map is keyed by container name, so the container settles every tie.
 func (a *App) currentStalls() []StallAlert {
 	a.stallMu.Lock()
 	defer a.stallMu.Unlock()
@@ -243,7 +247,13 @@ func (a *App) currentStalls() []StallAlert {
 		if out[i].Service != out[j].Service {
 			return out[i].Service < out[j].Service
 		}
-		return out[i].Copy < out[j].Copy
+		if out[i].Copy != out[j].Copy {
+			return out[i].Copy < out[j].Copy
+		}
+		if out[i].ProxyID != out[j].ProxyID {
+			return out[i].ProxyID < out[j].ProxyID
+		}
+		return out[i].Container < out[j].Container
 	})
 	return out
 }

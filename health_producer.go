@@ -1,6 +1,10 @@
 package main
 
 import (
+	"context"
+	"slices"
+	"time"
+
 	"github.com/GeiserX/CashPilot-Desktop/internal/health"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/services"
@@ -25,37 +29,110 @@ var _ health.CopyRestarter = (*services.Manager)(nil)
 // remove_error (internal/services/manager.go). Three failed Deploy clicks while the
 // container runtime was off would have put a red "it keeps stopping unexpectedly"
 // badge on a service that is up and earning, for the rest of the day. Desktop
-// records no event at all for a container that exits on its own, so that half of the
-// restart-loop signal had no real input; the runtime's own "restarting" state, which
-// internal/health reads from the deployment status, is the one that works.
+// records no event at all for a container that exits on its own. What is wired in
+// is the runtime's own answer, read now for each service's first copy
+// (deployedNow): its restart count and the start of its current run, which say a
+// container it keeps starting again is looping even in the second it is "running".
 func (a *App) producerStates(deployments []store.Deployment) map[string]health.Report {
-	// a.services is nil in the scheduler tests, and a.catalog before startup finishes;
-	// health.Collect treats either as "could not look" rather than dereferencing it.
-	var lookup health.ServiceLookup
-	if a.catalog != nil {
-		lookup = a.catalog
-	}
+	_, reports := a.liveHealth(deployments)
+	return reports
+}
+
+// liveHealth is the deployment rows with each status the runtime's word now, and the
+// verdicts worked out from that same read, so the status a row draws and its loop
+// verdict never disagree. GetAppState hands both to the window.
+func (a *App) liveHealth(deployments []store.Deployment) ([]store.Deployment, map[string]health.Report) {
+	lookup := a.healthLookup()
 	// Before the early return: a routed service has no deployment row, and its copy
 	// through the proxy is checked all the same.
 	if a.services != nil && lookup != nil {
 		health.CheckCopies(a.services, lookup, otherCopies(a.services.Copies(), a.services.ProxiedCopies()))
 	}
 	if len(deployments) == 0 {
+		return deployments, nil
+	}
+	deployed := a.deployedNow(a.ctx, deployments)
+	return withRuntimeStatus(deployments, deployed), health.Collect(a.ctx, a.healthLogs(), lookup, deployed)
+}
+
+// healthLookup is the catalog for internal/health, or nil: a.catalog is nil before
+// startup finishes, and health treats a nil lookup as "could not look" rather than
+// dereferencing it.
+func (a *App) healthLookup() health.ServiceLookup {
+	if a.catalog == nil {
 		return nil
+	}
+	return a.catalog
+}
+
+// healthLogs is the log reader for internal/health, or nil: a.services is nil in the
+// scheduler tests.
+func (a *App) healthLogs() health.LogReader {
+	if a.services == nil {
+		return nil
+	}
+	return a.services
+}
+
+// withRuntimeStatus is a copy of rows with each status the one deployedNow worked out
+// to draw. A refresh during a loop writes "restarting" into the row, and the
+// dashboard would keep drawing a recovered service as degraded with a Start button.
+// Nothing is written to the database: the next refresh does that.
+func withRuntimeStatus(rows []store.Deployment, deployed []health.Deployed) []store.Deployment {
+	out := slices.Clone(rows)
+	for i := range out {
+		if i < len(deployed) && deployed[i].Slug == out[i].Slug {
+			out[i].Status = deployed[i].ContainerState
+		}
+	}
+	return out
+}
+
+// runFactsTimeout bounds the runtime read behind the loop status, so a wedged runtime
+// costs a missing loop verdict (the rows' own word is used, see deployedNow), never
+// a frozen window.
+const runFactsTimeout = 3 * time.Second
+
+// deployedNow is the deployment rows with what the runtime says about each service's
+// first copy right now, each ContainerState the status the window draws for it: the
+// runtime's word when it answered for the container the row names, else the row's.
+// The one exception is a row that says "restarting" when no answer came (the read
+// failed or timed out, or that container is gone): a refresh caught that state in
+// passing, so it is no evidence of a loop now, and the row is drawn as unknown ("")
+// until the next read answers. Any other word in the row is kept, as before.
+func (a *App) deployedNow(ctx context.Context, deployments []store.Deployment) []health.Deployed {
+	var facts map[string][]health.RunFacts
+	if a.services != nil && len(deployments) > 0 {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		readCtx, cancel := context.WithTimeout(ctx, runFactsTimeout)
+		facts = a.services.RunFacts(readCtx)
+		cancel()
 	}
 	deployed := make([]health.Deployed, 0, len(deployments))
 	for _, dep := range deployments {
-		deployed = append(deployed, health.Deployed{
+		d := health.Deployed{
 			Slug:           dep.Slug,
 			ContainerState: dep.Status,
 			Runtime:        dep.Runtime,
-		})
+			ContainerID:    dep.ContainerID,
+		}
+		for _, f := range facts[dep.Slug] {
+			if health.SameContainer(f.ContainerID, dep.ContainerID) {
+				d.Run = &f
+				break
+			}
+		}
+		switch {
+		case d.Run != nil && d.Run.Status != "":
+			d.ContainerState = d.Run.Status
+		case d.Run == nil && a.services != nil && dep.Runtime != health.NativeRuntime && dep.Status == "restarting":
+			d.ContainerState = ""
+		}
+		deployed = append(deployed, d)
 	}
-	var logs health.LogReader
-	if a.services != nil {
-		logs = a.services
-	}
-	return health.Collect(a.ctx, logs, lookup, deployed)
+	return deployed
 }
 
 // otherCopies is every copy the windowed check judges besides a service's first:

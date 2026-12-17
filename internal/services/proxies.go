@@ -62,6 +62,34 @@ type proxyState struct {
 	// importMu serialises pasted lists (ImportProxies) from the read of the stored
 	// proxies to the insert, so two Adds of one list add it once.
 	importMu sync.Mutex
+	// testGenMu orders concurrent proxy tests per proxy by monotonic generation
+	// rather than wall-clock timestamps.
+	testGenMu      sync.Mutex
+	nextTestGen    map[int64]uint64
+	writtenTestGen map[int64]uint64
+}
+
+func (m *Manager) nextProxyTestGen(id int64) uint64 {
+	m.proxy.testGenMu.Lock()
+	defer m.proxy.testGenMu.Unlock()
+	if m.proxy.nextTestGen == nil {
+		m.proxy.nextTestGen = make(map[int64]uint64)
+	}
+	m.proxy.nextTestGen[id]++
+	return m.proxy.nextTestGen[id]
+}
+
+func (m *Manager) acceptProxyTestGen(id int64, gen uint64) bool {
+	m.proxy.testGenMu.Lock()
+	defer m.proxy.testGenMu.Unlock()
+	if m.proxy.writtenTestGen == nil {
+		m.proxy.writtenTestGen = make(map[int64]uint64)
+	}
+	if gen <= m.proxy.writtenTestGen[id] {
+		return false
+	}
+	m.proxy.writtenTestGen[id] = gen
+	return true
 }
 
 // ProxiedResult is what deploying a proxied copy reports.
@@ -323,6 +351,8 @@ func specOf(d proxies.Definition) runtime.ProxySpec {
 
 // TestProxy brings up a throwaway tunnel and reports the exit IP and country it gets.
 // The outcome stays on the proxy, so a failure outlives the toast that showed it.
+// Tests of one proxy can overlap; only the one that started last is recorded, so an
+// older test that took longer never replaces a newer result.
 func (m *Manager) TestProxy(ctx context.Context, id int64) (ProxyTestResult, error) {
 	d, _, err := m.loadProxy(id)
 	if err != nil {
@@ -332,18 +362,26 @@ func (m *Manager) TestProxy(ctx context.Context, id int64) (ProxyTestResult, err
 	if err != nil {
 		return ProxyTestResult{}, err
 	}
+	gen := m.nextProxyTestGen(id)
+	start := proxyNow().UTC()
+	started := start.Format(time.RFC3339Nano)
 	exit, testErr := p.TestProxy(ctx, specOf(d), detectOwnIP(ctx))
 	now := proxyNow().UTC().Format(time.RFC3339)
 	if testErr != nil {
 		msg := maskSecrets(testErr.Error(), d)
 		_ = m.patchState(id, func(s *proxies.State) {
-			s.LastTest = &proxies.TestResult{OK: false, At: now, Error: truncateText(msg, 400)}
+			if m.acceptProxyTestGen(id, gen) {
+				s.LastTest = &proxies.TestResult{OK: false, At: now, Error: truncateText(msg, 400), Started: started}
+			}
 		})
 		return ProxyTestResult{}, errors.New(msg)
 	}
 	_ = m.patchState(id, func(s *proxies.State) {
+		if !m.acceptProxyTestGen(id, gen) {
+			return
+		}
 		s.LastExitIP, s.LastCountry, s.LastCheckedAt = exit.IP, exit.Country, now
-		s.LastTest = &proxies.TestResult{OK: true, At: now}
+		s.LastTest = &proxies.TestResult{OK: true, At: now, Started: started}
 	})
 	return ProxyTestResult{ExitIP: exit.IP, Country: exit.Country, MS: exit.MS}, nil
 }

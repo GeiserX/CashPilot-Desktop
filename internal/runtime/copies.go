@@ -93,19 +93,74 @@ func managedCopy(ctx context.Context, cli inspectClient, slug string, n int) (st
 // managedCopyMounts is managedCopy that also returns the copy's mounts from the same
 // inspect, so a removal reads which volumes are its own without asking again.
 func managedCopyMounts(ctx context.Context, cli inspectClient, slug string, n int) (string, []container.MountPoint, error) {
+	name, got, err := managedCopyInspect(ctx, cli, slug, n)
+	return name, got.Mounts, err
+}
+
+// managedCopyInspect is managedCopyMounts with the whole inspect.
+func managedCopyInspect(ctx context.Context, cli inspectClient, slug string, n int) (string, container.InspectResponse, error) {
 	if n <= 1 {
-		return "", nil, errors.New(i18n.T("go.runtime.copies.firstIsService", "slug", slug))
+		return "", container.InspectResponse{}, errors.New(i18n.T("go.runtime.copies.firstIsService", "slug", slug))
 	}
 	name := copyName(slug, n)
 	inspect, err := cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
 	if err != nil {
-		return "", nil, err
+		return "", container.InspectResponse{}, err
 	}
 	cfg := inspect.Container.Config
 	if cfg == nil || !IsDesktopContainer(cfg.Labels) || cfg.Labels[LabelService] != slug || instanceOf(cfg.Labels) != n || IsProxied(cfg.Labels) {
-		return "", nil, errors.New(i18n.T("go.runtime.copies.notCopy", "name", name, "n", n, "slug", slug))
+		return "", container.InspectResponse{}, errors.New(i18n.T("go.runtime.copies.notCopy", "name", name, "n", n, "slug", slug))
 	}
-	return name, inspect.Container.Mounts, nil
+	return name, inspect.Container, nil
+}
+
+// removalTaken adds to plan the other containers a removal of the service takes,
+// with what each mounts: copies 2..N (removeCopyWith), each as a roll-back may have
+// left it only set aside, and what a deploy set aside beside it, then the copies
+// through a proxy (removeAllProxied). A container that went in the meantime has
+// nothing left to name.
+func removalTaken(ctx context.Context, cli *client.Client, slug string, plan RemovalPlan) (RemovalPlan, error) {
+	copies, err := copiesWith(ctx, cli, slug)
+	if err != nil {
+		return RemovalPlan{}, err
+	}
+	for _, n := range copies {
+		name, got, err := managedCopyInspect(ctx, cli, slug, n)
+		if cerrdefs.IsNotFound(err) {
+			left, ok, aerr := onlySetAside(ctx, cli, copyName(slug, n), slug, n)
+			if aerr != nil {
+				return RemovalPlan{}, aerr
+			}
+			if ok {
+				plan.taken = append(plan.taken, takenContainer{role: roleCopy, copy: n, id: left.ID, mounts: left.Mounts})
+			}
+			continue
+		}
+		if err != nil {
+			return RemovalPlan{}, err
+		}
+		plan.taken = append(plan.taken, takenContainer{role: roleCopy, copy: n, id: got.ID, mounts: got.Mounts})
+		if aside, ok, err := setAsideOf(ctx, cli, name); err != nil {
+			return RemovalPlan{}, err
+		} else if ok {
+			plan.taken = append(plan.taken, takenContainer{role: roleCopySetAside, copy: n, id: aside.ID, mounts: aside.Mounts})
+		}
+	}
+	d := liveTunnelDocker{cli: cli}
+	proxied, err := proxiedOf(ctx, d, slug)
+	if err != nil {
+		return RemovalPlan{}, err
+	}
+	for _, c := range proxied {
+		got, ok, err := d.inspect(ctx, c.ID)
+		if err != nil {
+			return RemovalPlan{}, err
+		}
+		if ok {
+			plan.taken = append(plan.taken, takenContainer{role: proxiedRole(c.Labels), id: got.ID, mounts: got.Mounts})
+		}
+	}
+	return plan, nil
 }
 
 func (p *DockerProvider) Copies(ctx context.Context, slug string) ([]int, error) {
@@ -147,6 +202,7 @@ func (p *DockerProvider) StopCopy(ctx context.Context, h slughold.HeldSlug, slug
 		return err
 	}
 	defer cli.Close()
+	defer p.requestRecount()
 	name, err := managedCopy(ctx, cli, slug, n)
 	if err != nil {
 		return err
@@ -165,6 +221,7 @@ func (p *DockerProvider) StartCopy(ctx context.Context, h slughold.HeldSlug, slu
 		return err
 	}
 	defer cli.Close()
+	defer p.requestRecount()
 	name, err := managedCopy(ctx, cli, slug, n)
 	if err != nil {
 		return err
@@ -214,6 +271,7 @@ func (p *DockerProvider) RestartCopy(ctx context.Context, h slughold.HeldSlug, s
 		return err
 	}
 	defer cli.Close()
+	defer p.requestRecount()
 	name, err := managedCopy(ctx, cli, slug, n)
 	if err != nil {
 		return err
@@ -248,6 +306,7 @@ func (p *DockerProvider) RemoveCopy(ctx context.Context, h slughold.HeldSlug, sl
 		return err
 	}
 	defer cli.Close()
+	defer p.requestRecount()
 	return p.removeCopyWith(ctx, cli, slug, n, stopTimeoutSeconds, volumes)
 }
 
@@ -262,8 +321,8 @@ func (p *DockerProvider) removeCopyWith(ctx context.Context, cli *client.Client,
 		if left, ok, aerr := onlySetAside(ctx, cli, copyName(slug, n), slug, n); aerr != nil {
 			return aerr
 		} else if ok {
-			own := ownCopyVolumes(left.Mounts, volumes)
-			if err := removeSetAside(ctx, cli, copyName(slug, n), false); err != nil {
+			anonymous, own := containerTakes(roleCopy, len(volumes) > 0, left.Mounts, volumes)
+			if err := removeSetAside(ctx, cli, copyName(slug, n), anonymous); err != nil {
 				return err
 			}
 			return removeCopyVolumes(ctx, cli, copyName(slug, n), own)
@@ -272,15 +331,17 @@ func (p *DockerProvider) removeCopyWith(ctx context.Context, cli *client.Client,
 	if err != nil {
 		return err
 	}
-	own := ownCopyVolumes(mounts, volumes)
+	// What this removal deletes of the volumes, by the rule the plan reads too.
+	anonymous, own := containerTakes(roleCopy, len(volumes) > 0, mounts, volumes)
+	asideAnonymous, _ := containerTakes(roleCopySetAside, len(volumes) > 0, nil, nil)
 	// Stopped first with its grace period, as every other removal here is.
 	timeout := stopTimeoutForContainer(ctx, cli, name, stopTimeoutSeconds)
 	_, _ = cli.ContainerStop(ctx, name, client.ContainerStopOptions{Timeout: &timeout})
 	// Its set-aside leftover first, as Remove does, so a failure here can be retried.
-	if err := removeSetAside(ctx, cli, name, false); err != nil {
+	if err := removeSetAside(ctx, cli, name, asideAnonymous); err != nil {
 		return err
 	}
-	if _, err := cli.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true}); err != nil {
+	if _, err := cli.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true, RemoveVolumes: anonymous}); err != nil {
 		return err
 	}
 	return removeCopyVolumes(ctx, cli, name, own)

@@ -149,6 +149,45 @@ func TestOnlyThePortableExe(t *testing.T) {
 	}
 }
 
+// The verify command is pasted into a shell, where a literal <file> is a
+// redirection, and gh refuses it until the CLI is signed in. When both Windows
+// files ship, each gets its own command: a portable-app user who pasted the
+// installer's command would check a file they do not have.
+func TestTheVerifyCommandRunsAsPasted(t *testing.T) {
+	const (
+		installer    = "CashPilot-Desktop-windows-amd64-setup.exe"
+		portable     = "CashPilot-Desktop-windows-amd64.exe"
+		armInstaller = "CashPilot-Desktop-windows-arm64-setup.exe"
+		armPortable  = "CashPilot-Desktop-windows-arm64.exe"
+	)
+	for _, c := range []struct {
+		assets, verify []string
+	}{
+		{[]string{installer, portable, "SHA256SUMS"}, []string{installer, portable}},
+		{[]string{installer, armInstaller, portable, armPortable, "SHA256SUMS"}, []string{installer, armInstaller, portable, armPortable}},
+		{[]string{installer, "SHA256SUMS"}, []string{installer}},
+		{[]string{portable, "SHA256SUMS"}, []string{portable}},
+	} {
+		download := section(t, render(v160, c.assets), "## Download", "## What changed for you")
+		if strings.Contains(download, "<file>") {
+			t.Errorf("the verify command has a placeholder:\n%s", download)
+		}
+		for _, file := range c.verify {
+			if want := "`gh attestation verify " + file + " -R GeiserX/CashPilot-Desktop`"; !strings.Contains(download, want) {
+				t.Errorf("no verify command for %s:\n%s", file, download)
+			}
+		}
+		if got := strings.Count(download, "gh attestation verify "); got != len(c.verify) {
+			t.Errorf("want %d verify commands, got %d:\n%s", len(c.verify), got, download)
+		}
+		for _, want := range []string{"gh auth login", "secure-vm.md#the-windows-download-is-not-code-signed"} {
+			if !strings.Contains(download, want) {
+				t.Errorf("the verify line lacks %q:\n%s", want, download)
+			}
+		}
+	}
+}
+
 func TestAReleaseWithNoUserChangeSaysSo(t *testing.T) {
 	body := render([]string{"ci: pin an action (#1)", "docs(design): write down a decision (#2)", "feat(winvm): add a fence rule (#3)"}, allAssets)
 	forYou := section(t, body, "## What changed for you", "<details>")
@@ -185,6 +224,9 @@ func TestTheUnsignedLineFollowsTheSignature(t *testing.T) {
 	unsigned := section(t, Render(r), "## Download", "## What changed for you")
 	if !strings.Contains(unsigned, "the Windows files are not code-signed yet") {
 		t.Errorf("an unsigned release must say so:\n%s", unsigned)
+	}
+	if !strings.Contains(unsigned, "Smart App Control") || !strings.Contains(unsigned, "docs/secure-vm.md#the-windows-download-is-not-code-signed") {
+		t.Errorf("an unsigned release must say what to do when Smart App Control blocks it:\n%s", unsigned)
 	}
 	r.WindowsSigned = true
 	signed := section(t, Render(r), "## Download", "## What changed for you")

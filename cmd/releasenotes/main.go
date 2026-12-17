@@ -339,6 +339,37 @@ func writeDownloads(b *strings.Builder, r Release) {
 		b.WriteString("\nNot sure which Linux computer you have? Run `uname -m`: `x86_64` is x64 and `aarch64` is Arm64.\n")
 	}
 
+	type winAsset struct{ label, file string }
+	var winVerify []winAsset
+	if installer != "" {
+		label := "the installer"
+		if armInstaller != "" {
+			label = "the x64 installer"
+		}
+		winVerify = append(winVerify, winAsset{label, installer})
+	}
+	if armInstaller != "" {
+		label := "the installer"
+		if installer != "" {
+			label = "the Arm64 installer"
+		}
+		winVerify = append(winVerify, winAsset{label, armInstaller})
+	}
+	if portable != "" {
+		label := "the portable app"
+		if armPortable != "" {
+			label = "the x64 portable app"
+		}
+		winVerify = append(winVerify, winAsset{label, portable})
+	}
+	if armPortable != "" {
+		label := "the portable app"
+		if portable != "" {
+			label = "the Arm64 portable app"
+		}
+		winVerify = append(winVerify, winAsset{label, armPortable})
+	}
+
 	installer = firstOf(installer, armInstaller)
 	portable = firstOf(portable, armPortable)
 	if installer != "" || portable != "" {
@@ -357,8 +388,34 @@ func writeDownloads(b *strings.Builder, r Release) {
 		} else {
 			b.WriteString("\nWhy the warnings: the Windows files are not code-signed yet. Windows warns about any unsigned file that few people have downloaded. ")
 		}
-		b.WriteString("To check that your file is the one this release built, compare it with `SHA256SUMS`, or run ")
-		fmt.Fprintf(b, "`gh attestation verify <file> -R %s`.\n", r.Repo)
+		// The real file name, so the command runs as pasted: a literal <file>
+		// is a shell redirection. With both files, one command each, so nobody
+		// checks the file they did not download.
+		verify := func(file string) string { return fmt.Sprintf("`gh attestation verify %s -R %s`", file, r.Repo) }
+		var run string
+		switch len(winVerify) {
+		case 1:
+			run = "run " + verify(winVerify[0].file)
+		case 2:
+			run = fmt.Sprintf("run %s for %s or %s for %s",
+				verify(winVerify[0].file), winVerify[0].label,
+				verify(winVerify[1].file), winVerify[1].label)
+		default:
+			parts := make([]string, len(winVerify))
+			for i, a := range winVerify {
+				parts[i] = fmt.Sprintf("%s for %s", verify(a.file), a.label)
+			}
+			run = "run " + strings.Join(parts[:len(parts)-1], ", ") + ", or " + parts[len(parts)-1]
+		}
+		fmt.Fprintf(b, "To check that your file is the one this release built, compare it with `SHA256SUMS` "+
+			"([how](https://github.com/%s/blob/main/docs/secure-vm.md#the-windows-download-is-not-code-signed)), "+
+			"or %s (sign the GitHub CLI in first with `gh auth login`).\n", r.Repo, run)
+		if !r.WindowsSigned {
+			// Smart App Control has no per-app exception, so a reader it blocks
+			// needs the choices the guide lists, not only the warning.
+			fmt.Fprintf(b, "\nSmart App Control (Windows 11) may block an unsigned app outright, with no exception for one app. "+
+				"[What you can do then](https://github.com/%s/blob/main/docs/secure-vm.md#the-windows-download-is-not-code-signed).\n", r.Repo)
+		}
 	}
 	if mac != "" || macIntel != "" {
 		b.WriteString("\n### Install on macOS\n\n")

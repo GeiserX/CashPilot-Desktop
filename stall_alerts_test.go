@@ -423,3 +423,35 @@ func TestStallJudgesAProxiedCopy(t *testing.T) {
 		t.Fatalf("stalls = %+v, want none once the proxied copy stopped", got)
 	}
 }
+
+// Two quiet copies of one service through two proxies both have Copy 0. Every
+// read lists them, and the Alerts menu, in the same order, so the Dashboard sees
+// no change and does not redraw itself.
+func TestStallAlertsKeepOneOrderForProxiedCopies(t *testing.T) {
+	a := &App{stalls: map[string]StallAlert{}}
+	for _, al := range []StallAlert{
+		{Slug: "honeygain", Service: "Honeygain", Container: "cashpilot-honeygain-proxy-7", ProxyID: 7},
+		{Slug: "honeygain", Service: "Honeygain", Container: "cashpilot-honeygain-proxy-3", ProxyID: 3},
+		{Slug: "honeygain", Service: "Honeygain", Container: "cashpilot-honeygain-proxy-3b", ProxyID: 3},
+		{Slug: "honeygain", Service: "Honeygain", Container: "cashpilot-honeygain", Copy: 1},
+	} {
+		a.stalls[al.Container] = al
+	}
+	want := []string{"cashpilot-honeygain-proxy-3", "cashpilot-honeygain-proxy-3b", "cashpilot-honeygain-proxy-7", "cashpilot-honeygain"}
+	for read := 0; read < 64; read++ {
+		got := a.currentStalls()
+		for i, al := range got {
+			if al.Container != want[i] {
+				t.Fatalf("read %d: order %v, want %v", read, containersOf(got), want)
+			}
+		}
+	}
+}
+
+func containersOf(alerts []StallAlert) []string {
+	out := make([]string, len(alerts))
+	for i, al := range alerts {
+		out[i] = al.Container
+	}
+	return out
+}

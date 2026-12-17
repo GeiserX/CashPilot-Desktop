@@ -90,7 +90,7 @@ func TestTheAppRunsTraffmonetizerThreeTimes(t *testing.T) {
 		t.Fatalf("GetCopyLogs: %v", err)
 	}
 
-	if err := app.RemoveService("traffmonetizer", false, false); err != nil {
+	if err := app.RemoveService("traffmonetizer", false, false, ""); err != nil {
 		t.Fatalf("RemoveService: %v", err)
 	}
 	if names := app.Docker.Names(); len(names) != 0 {

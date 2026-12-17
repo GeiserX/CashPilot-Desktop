@@ -472,12 +472,8 @@ func (p *DockerProvider) Deploy(ctx context.Context, h slughold.HeldSlug, spec D
 	if problem := fenceGateProblem(svc, hostConfig, fenced, facts.OSType, p.fence.Status().Mode); problem != "" {
 		return ContainerInfo{}, errors.New(problem)
 	}
-	defer func() {
-		// Its bound starts when the deploy ends, not when it starts.
-		ctx, cancel := detachedCleanup(heldChangeBound)
-		defer cancel()
-		p.fence.refreshOutside(ctx, cli)
-	}()
+	// When the deploy ends, outside its lock and with a bound of its own.
+	defer p.requestRecount()
 
 	// From here to the end no other deploy of this name, and no recovery, runs:
 	// either would take this deploy's replacement for a leftover. After the
@@ -800,6 +796,7 @@ func (p *DockerProvider) Stop(ctx context.Context, h slughold.HeldSlug, slug str
 		return err
 	}
 	defer cli.Close()
+	defer p.requestRecount()
 	name := containerName(slug)
 	timeout := stopTimeoutForContainer(ctx, cli, name, stopTimeoutSeconds)
 	got, inspectErr := cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
@@ -845,6 +842,7 @@ func (p *DockerProvider) Start(ctx context.Context, h slughold.HeldSlug, slug st
 		return err
 	}
 	defer cli.Close()
+	defer p.requestRecount()
 	name := containerName(slug)
 	return p.startGuarded(ctx, cli, name, func() error {
 		_, err := cli.ContainerStart(ctx, name, client.ContainerStartOptions{})
@@ -949,6 +947,7 @@ func (p *DockerProvider) Restart(ctx context.Context, h slughold.HeldSlug, slug 
 		return err
 	}
 	defer cli.Close()
+	defer p.requestRecount()
 	name := containerName(slug)
 	timeout := stopTimeoutForContainer(ctx, cli, name, stopTimeoutSeconds)
 	return p.startGuarded(ctx, cli, name, func() error {
@@ -977,27 +976,43 @@ func waitStopped(cli *client.Client, id string, limit time.Duration) (client.Con
 	}
 }
 
-// PlanRemoval reports what removing this service would delete.
+// PlanRemoval reports what removing this service would delete, and reads every
+// container the removal takes (removalTaken), so the plan can say what is left.
 func (p *DockerProvider) PlanRemoval(ctx context.Context, slug string, critical map[string]string) (RemovalPlan, error) {
 	cli, err := dockerClient()
 	if err != nil {
 		return RemovalPlan{}, err
 	}
 	defer cli.Close()
+	return p.planRemovalWith(ctx, cli, slug, critical)
+}
+
+func (p *DockerProvider) planRemovalWith(ctx context.Context, cli *client.Client, slug string, critical map[string]string) (RemovalPlan, error) {
 	name := containerName(slug)
-	mounts, err := managedContainerMounts(ctx, cli, name)
+	got, err := managedContainerInspect(ctx, cli, name)
+	var plan RemovalPlan
 	if cerrdefs.IsNotFound(err) {
 		// Only its set-aside container may be left (setaside.go).
 		if left, ok, aerr := onlySetAside(ctx, cli, name, slug, 1); aerr != nil {
 			return RemovalPlan{}, aerr
 		} else if ok {
-			return planFromMounts(slug, name+setAsideSuffix, left.Mounts, critical), nil
+			plan = planFromMounts(slug, name+setAsideSuffix, left.Mounts, critical)
+			plan.taken = []takenContainer{{role: roleService, copy: 1, id: left.ID, mounts: left.Mounts}}
+			return removalTaken(ctx, cli, slug, plan)
 		}
 	}
 	if err != nil {
 		return RemovalPlan{}, err
 	}
-	return planFromMounts(slug, name, mounts, critical), nil
+	plan = planFromMounts(slug, name, got.Mounts, critical)
+	plan.taken = []takenContainer{{role: roleService, copy: 1, id: got.ID, mounts: got.Mounts}}
+	// What a deploy set aside beside it goes too (removeWith).
+	if aside, ok, err := setAsideOf(ctx, cli, name); err != nil {
+		return RemovalPlan{}, err
+	} else if ok {
+		plan.taken = append(plan.taken, takenContainer{role: roleSetAside, copy: 1, id: aside.ID, mounts: aside.Mounts})
+	}
+	return removalTaken(ctx, cli, slug, plan)
 }
 
 // Remove removes the service's container. The data it kept survives unless opts asks
@@ -1012,6 +1027,7 @@ func (p *DockerProvider) Remove(ctx context.Context, h slughold.HeldSlug, slug s
 		return err
 	}
 	defer cli.Close()
+	defer p.requestRecount()
 	return p.removeWith(ctx, cli, slug, opts)
 }
 
@@ -1047,9 +1063,29 @@ func (p *DockerProvider) removeWith(ctx context.Context, cli *client.Client, slu
 	plan := planFromMounts(slug, name, mounts, opts.Critical)
 
 	// Refuse BEFORE anything is removed. Refusing afterwards would already have
-	// destroyed the container this data belongs to.
+	// destroyed the container this data belongs to. The check covers every volume
+	// this call deletes: the container's, and those of what a deploy set aside
+	// beside it, which removeSetAside takes below.
+	if opts.DeleteData && !opts.AllowCritical {
+		plan.taken = []takenContainer{{role: roleService, mounts: mounts}}
+		if opts.ContainerID == "" && !asideOnly {
+			if aside, ok, err := setAsideOf(ctx, cli, name); err != nil {
+				return err
+			} else if ok {
+				plan.taken = append(plan.taken, takenContainer{role: roleSetAside, mounts: aside.Mounts})
+			}
+		}
+		plan = plan.Settle(nil)
+	}
 	if err := RefuseCriticalLoss(slug, plan, opts); err != nil {
 		return err
+	}
+
+	// What this removal deletes of the volumes, by the rule the plan reads too.
+	anonymous, named := containerTakes(roleService, opts.DeleteData, mounts, nil)
+	asideAnonymous, _ := containerTakes(roleSetAside, opts.DeleteData, nil, nil)
+	if asideOnly {
+		asideAnonymous = anonymous
 	}
 
 	// Stop it cleanly first, with its own grace period. Data that is being kept has
@@ -1064,7 +1100,7 @@ func (p *DockerProvider) removeWith(ctx context.Context, cli *client.Client, slu
 	// container gone, a retry would no longer find the service. A removal by ID
 	// takes its one container, set aside or not, and nothing else.
 	if opts.ContainerID == "" {
-		if err := removeSetAside(ctx, cli, name, opts.DeleteData); err != nil {
+		if err := removeSetAside(ctx, cli, name, asideAnonymous); err != nil {
 			return err
 		}
 	}
@@ -1072,26 +1108,23 @@ func (p *DockerProvider) removeWith(ctx context.Context, cli *client.Client, slu
 	// It is tied to the same choice: an anonymous volume is still the service's data,
 	// and nothing can say it is not the one thing that mattered.
 	if !asideOnly {
-		if _, err := cli.ContainerRemove(ctx, ref, client.ContainerRemoveOptions{Force: true, RemoveVolumes: opts.DeleteData}); err != nil {
+		if _, err := cli.ContainerRemove(ctx, ref, client.ContainerRemoveOptions{Force: true, RemoveVolumes: anonymous}); err != nil {
 			return err
 		}
 	}
-	if !opts.DeleteData {
-		return nil
-	}
-	for _, volume := range plan.Volumes {
-		if _, err := cli.VolumeRemove(ctx, volume.Source, client.VolumeRemoveOptions{Force: true}); err != nil {
+	for _, volume := range named {
+		if _, err := cli.VolumeRemove(ctx, volume, client.VolumeRemoveOptions{Force: true}); err != nil {
 			if volumeGone(err) {
 				continue
 			}
-			return fmt.Errorf("%s: %w", i18n.T("go.runtime.deploy.volumeDeleteFailed", "volume", volume.Source), err)
+			return fmt.Errorf("%s: %w", i18n.T("go.runtime.deploy.volumeDeleteFailed", "volume", volume), err)
 		}
 	}
 	return nil
 }
 
-// volumeGone reports whether a VolumeRemove error means the volume no longer
-// exists, so there is nothing left to delete. The Engine answers 404 for a
+// volumeGone reports whether a VolumeRemove or VolumeInspect error means the
+// volume no longer exists, so there is nothing left to delete. The Engine answers 404 for a
 // missing volume driver too, and then the data is still on disk, so a 404 alone
 // is not enough: only the volume store's own "no such volume" counts.
 func volumeGone(err error) bool {
@@ -2101,15 +2134,21 @@ func parseMemoryBytes(s string) (int64, error) {
 // the removal itself are both built from, so the question the user answers and the
 // action taken cannot describe different things.
 func managedContainerMounts(ctx context.Context, cli inspectClient, name string) ([]container.MountPoint, error) {
+	ctr, err := managedContainerInspect(ctx, cli, name)
+	return ctr.Mounts, err
+}
+
+// managedContainerInspect is managedContainerMounts with the whole inspect.
+func managedContainerInspect(ctx context.Context, cli inspectClient, name string) (container.InspectResponse, error) {
 	inspect, err := cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
 	if err != nil {
-		return nil, err
+		return container.InspectResponse{}, err
 	}
 	ctr := inspect.Container
 	if err := desktopOwned(name, ctr); err != nil {
-		return nil, err
+		return container.InspectResponse{}, err
 	}
-	return ctr.Mounts, nil
+	return ctr, nil
 }
 
 func isNamedVolume(source string) bool {

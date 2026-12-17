@@ -192,6 +192,7 @@ func (p *DockerProvider) DiscardRestore(ctx context.Context, h slughold.HeldSlug
 		return nil, err
 	}
 	defer cli.Close()
+	defer p.requestRecount()
 	return discardRestore(ctx, cli, slug, volumes)
 }
 
@@ -258,6 +259,8 @@ type restoreError struct {
 func (e *restoreError) Error() string { return e.msg }
 
 func (p *DockerProvider) restoreState(ctx context.Context, cli restoreClient, req RestoreRequest, steps restoreSteps) (RestoreResult, error) {
+	// Once the restored node started, or the undo removed it.
+	defer p.requestRecount()
 	svc := req.Spec.Service
 	slug := req.Spec.Slug
 	name := containerName(slug)
