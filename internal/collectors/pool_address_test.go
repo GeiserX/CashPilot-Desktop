@@ -120,7 +120,7 @@ func TestCollectSavedWithoutPayoutAddressSavesTheResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	record, err := registry.CollectSaved(context.Background(), "not-a-service", creds)
-	if err != nil || !strings.Contains(record.Error, "not ported yet") || record.PoolAddressHash != "" {
+	if err != nil || !strings.Contains(record.Error, "website or app") || record.PoolAddressHash != "" {
 		t.Fatalf("CollectSaved = %+v, %v; want the collector error saved", record, err)
 	}
 	if got := registry.store.ListLatestEarnings(); len(got) != 1 || got[0].Platform != "not-a-service" {
