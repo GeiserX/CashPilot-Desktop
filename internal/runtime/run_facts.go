@@ -115,9 +115,12 @@ func runFacts(ctx context.Context, cli runFactsClient) ([]RunFacts, error) {
 				}
 				st := got.Container.State
 				started, hasStart := dockerTime(st.StartedAt)
-				if hasStart && started.After(bound) {
+				if hasStart && started.After(bound) && attempt < 2 {
 					// The container started a new run between bound and inspect: retry so
 					// ReadAt belongs to the inspected run without overshooting into a later one.
+					// If this still holds on the final attempt (daemon clock ahead of host),
+					// keep the inspected facts with ReadAt=bound so runWindow skips the unsafe
+					// running-log window without dropping status or restart facts.
 					continue
 				}
 				facts.Status = string(st.Status)

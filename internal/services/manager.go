@@ -915,6 +915,12 @@ func (m *Manager) RemoveConfirmed(ctx context.Context, slug string, deleteData, 
 // matches (RemoveConfirmed). Its text is the owner's, in their language.
 var ErrRemovalChanged error = removalChanged{}
 
+// RoutedRemovalFingerprint identifies a removal plan confirmed for a routed
+// service on proxyID, distinct from "" (no plan could be read).
+func RoutedRemovalFingerprint(proxyID int64) string {
+	return fmt.Sprintf("routed:%d", proxyID)
+}
+
 type removalChanged struct{}
 
 func (removalChanged) Error() string { return i18n.T("go.services.removalChanged") }
@@ -1037,15 +1043,10 @@ func (m *Manager) remove(ctx context.Context, h HeldSlug, slug string, deleteDat
 		bound = b
 	}
 	if id, ok := m.Route(slug); ok {
-		if confirmed != "" {
-			plan, err := m.PlanRemoval(ctx, slug)
-			if cerrdefs.IsNotFound(err) || (err == nil && plan.Fingerprint != confirmed) {
-				err = ErrRemovalChanged
-			}
-			if err != nil {
-				m.store.RecordEvent(slug, "remove_error", err.Error())
-				return err
-			}
+		if confirmed != "" && confirmed != RoutedRemovalFingerprint(id) {
+			err := ErrRemovalChanged
+			m.store.RecordEvent(slug, "remove_error", err.Error())
+			return err
 		}
 		// No container of its own: its copy is the service. Its volumes stay, as a
 		// proxied copy's do (docs/proxies.md): the plan the UI asks with reads the

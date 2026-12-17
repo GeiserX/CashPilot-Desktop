@@ -418,3 +418,39 @@ func TestShutdownStopsTheRecount(t *testing.T) {
 		t.Error("a change after StopFenceRecounts started a recount")
 	}
 }
+
+// Switching from engine A to engine B must keep a newer recount on B that
+// finishes before B's first check publishes, while still rejecting late
+// recounts from retired engine A.
+func TestFenceAdoptsPendingNewEngineRecountAndRejectsRetired(t *testing.T) {
+	var f fence
+	runningA := []fenceEarner{{Slug: "earnfm", Running: true, Networks: map[string]string{"bridge": "b1"}}}
+	runningB := []fenceEarner{{Slug: "urnetwork", Running: true, Networks: map[string]string{"bridge": "b1"}}}
+	stoppedB := []fenceEarner{{Slug: "urnetwork", Running: false, Networks: map[string]string{"bridge": "b1"}}}
+
+	// Engine A is active at list 1.
+	f.setOutsideFrom("unix:///a.sock", 1, FenceModeLegacy, runningA)
+	if got := f.Status().Outside; !slices.Equal(got, []string{"earnfm"}) {
+		t.Fatalf("initial A outside = %v, want [earnfm]", got)
+	}
+	// Engine B check starts at list 2 (saw urnetwork running), then a stop on B
+	// completes a newer recount at list 3 (urnetwork stopped) before B's check
+	// publishes. A's display stays untouched until B activates.
+	f.setEarnersFrom("unix:///b.sock", 3, stoppedB)
+	if got := f.Status().Outside; !slices.Equal(got, []string{"earnfm"}) {
+		t.Fatalf("pending B recount polluted A: outside = %v", got)
+	}
+	// B's check finishes at list 2 and activates B: it adopts B's newer list 3.
+	f.setOutsideFrom("unix:///b.sock", 2, FenceModeLegacy, runningB)
+	if got := f.Status().Outside; len(got) != 0 {
+		t.Fatalf("after B activated: outside = %v, want [] (adopted post-stop recount)", got)
+	}
+	if got := f.Status().OutsideStopped; !slices.Equal(got, []string{"urnetwork"}) {
+		t.Fatalf("after B activated: outsideStopped = %v, want [urnetwork]", got)
+	}
+	// A late recount from retired engine A must not affect active engine B.
+	f.setEarnersFrom("unix:///a.sock", 4, runningA)
+	if got := f.Status().Outside; len(got) != 0 {
+		t.Fatalf("late retired-A recount polluted B: outside = %v", got)
+	}
+}

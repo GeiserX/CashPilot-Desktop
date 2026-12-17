@@ -2373,14 +2373,20 @@ func stripDockerLogHeaders(raw []byte) string {
 	}
 	var builder strings.Builder
 	for i := 0; i < len(raw); {
-		if i+8 <= len(raw) && raw[i] <= 2 {
+		if i+8 <= len(raw) && raw[i] <= 2 && raw[i+1] == 0 && raw[i+2] == 0 && raw[i+3] == 0 {
 			size := int(raw[i+4])<<24 | int(raw[i+5])<<16 | int(raw[i+6])<<8 | int(raw[i+7])
-			i += 8
-			if i+size <= len(raw) {
-				builder.Write(raw[i : i+size])
-				i += size
+			payloadStart := i + 8
+			if size >= 0 && payloadStart+size <= len(raw) {
+				builder.Write(raw[payloadStart : payloadStart+size])
+				i = payloadStart + size
 				continue
 			}
+			// Truncated multiplexed frame (e.g. LimitReader cut at maxLogBytes):
+			// keep any partial payload bytes without panicking or emitting header bytes.
+			if payloadStart < len(raw) {
+				builder.Write(raw[payloadStart:])
+			}
+			break
 		}
 		builder.WriteByte(raw[i])
 		i++

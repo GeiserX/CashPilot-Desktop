@@ -9,8 +9,10 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 
+	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
+	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
 )
 
@@ -183,5 +185,47 @@ func TestRemoveClearsTheRowOfAContainerAlreadyGone(t *testing.T) {
 				t.Fatalf("rows %+v, want the row kept: %v", deps, tc.rowStays)
 			}
 		})
+	}
+}
+
+func TestRoutedRemovalFingerprintValidation(t *testing.T) {
+	ctx := context.Background()
+	st := newTestStore(t)
+	id, err := st.InsertProxy([]byte(`{"name":"Gate","kind":"socks5","host":"203.0.113.50","port":"1080"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveProxiedCopy(slughold.MintForTest("example"), id, "example", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.SetRoute("example", id); err != nil {
+		t.Fatal(err)
+	}
+	d := harness.NewDocker()
+	t.Cleanup(d.Close)
+	t.Setenv("DOCKER_HOST", d.Host())
+	t.Setenv("DOCKER_CONTEXT", "")
+	m := NewManager(runtime.NewDockerProvider(), newRemovalCatalog(t), st)
+	if gotID, ok := m.Route("example"); !ok || gotID != id {
+		t.Fatalf("Route = (%d, %v), want (%d, true)", gotID, ok, id)
+	}
+
+	// Wrong fingerprint for routed service -> ErrRemovalChanged.
+	if err := m.RemoveConfirmed(ctx, "example", false, false, RoutedRemovalFingerprint(id+99)); !errors.Is(err, ErrRemovalChanged) {
+		t.Fatalf("wrong routed fingerprint = %v, want ErrRemovalChanged", err)
+	}
+
+	// Matching routed fingerprint succeeds when route is unchanged.
+	if err := m.RemoveConfirmed(ctx, "example", false, false, RoutedRemovalFingerprint(id)); err != nil {
+		t.Fatalf("matching routed fingerprint = %v, want nil", err)
+	}
+
+	// If the route is deleted (replaced by a direct deploy), the stale routed
+	// fingerprint must NOT bypass direct verification: it returns ErrRemovalChanged.
+	if err := st.DeleteRoute("example"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RemoveConfirmed(ctx, "example", false, false, RoutedRemovalFingerprint(id)); !errors.Is(err, ErrRemovalChanged) {
+		t.Fatalf("routed fingerprint after direct replacement = %v, want ErrRemovalChanged", err)
 	}
 }
