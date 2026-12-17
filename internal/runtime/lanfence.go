@@ -239,13 +239,11 @@ type fence struct {
 	lastList    uint64
 	shownList   uint64
 	shownEngine string
-	// pendingEngine/pendingList/pendingEarners hold the newest recount for an
-	// engine whose first full check has not yet published, so switching to that
-	// engine adopts its post-change recount without letting a retired engine's
-	// late recount affect the active engine.
-	pendingEngine  string
-	pendingList    uint64
-	pendingEarners []fenceEarner
+	// pendingRecounts holds the newest recount per non-active engine whose
+	// first full check has not yet published, so concurrent recounts from a
+	// third engine cannot overwrite a pending engine's recount before it
+	// activates.
+	pendingRecounts map[string]pendingRecount
 	// recountPending is a recount asked for before a check set the mode. The
 	// check that sets it starts the recount (setOutsideFrom).
 	recountPending bool
@@ -256,6 +254,11 @@ type fence struct {
 	// it, that a reader takes without waiting on a lookup in flight
 	// (KnownEgressIP).
 	egressKnown atomic.Value // knownEgress
+}
+
+type pendingRecount struct {
+	list    uint64
+	earners []fenceEarner
 }
 
 // FenceSetting normalises a Settings value: auto, on or off. Anything else is auto.
@@ -1113,12 +1116,12 @@ func (f *fence) setEarnersFrom(engine string, list uint64, earners []fenceEarner
 func (f *fence) keepEarnersForCheck(engine string, list uint64, earners []fenceEarner) {
 	if engine != "" && engine != f.shownEngine {
 		f.shownEngine = engine
-		if f.pendingEngine == engine && f.pendingList > list {
-			f.shownList, f.earners = f.pendingList, f.pendingEarners
+		if p, ok := f.pendingRecounts[engine]; ok && p.list > list {
+			f.shownList, f.earners = p.list, p.earners
 		} else {
 			f.shownList, f.earners = list, earners
 		}
-		f.pendingEngine, f.pendingList, f.pendingEarners = "", 0, nil
+		delete(f.pendingRecounts, engine)
 		return
 	}
 	if list < f.shownList {
@@ -1130,12 +1133,16 @@ func (f *fence) keepEarnersForCheck(engine string, list uint64, earners []fenceE
 // keepEarnersForRecount keeps earners from a recount unless it came from a
 // retired engine or started before the newest list kept for this engine.
 // When a recount arrives for another engine whose first check is still pending,
-// keep it aside so keepEarnersForCheck can adopt it once that engine activates.
+// keep it per engine so keepEarnersForCheck can adopt it once that engine
+// activates even if a third engine recounts concurrently.
 // Called with stateMu held.
 func (f *fence) keepEarnersForRecount(engine string, list uint64, earners []fenceEarner) bool {
 	if engine != "" && f.shownEngine != "" && engine != f.shownEngine {
-		if engine != f.pendingEngine || list >= f.pendingList {
-			f.pendingEngine, f.pendingList, f.pendingEarners = engine, list, earners
+		if f.pendingRecounts == nil {
+			f.pendingRecounts = map[string]pendingRecount{}
+		}
+		if prev, ok := f.pendingRecounts[engine]; !ok || list >= prev.list {
+			f.pendingRecounts[engine] = pendingRecount{list: list, earners: earners}
 		}
 		return false
 	}
