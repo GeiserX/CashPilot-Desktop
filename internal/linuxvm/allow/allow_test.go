@@ -138,11 +138,11 @@ func TestAllowlistIsStateless(t *testing.T) {
 		t.Fatalf("an allowlisted earner may not run in the VM: %v", errs)
 	}
 
-	// The negative case: URnetwork keeps its identity in a volume, and xmrig is
-	// a beta miner that asks for 3 GiB.
+	// The negative case: URnetwork keeps its identity in a volume, and xmrig
+	// asks for 3 GiB.
 	errs := stateless(cat.Get, append(slices.Clone(allow.Slugs), "urnetwork", "xmrig"))
 	text := fmt.Sprint(errs)
-	for _, want := range []string{"urnetwork: volume urnetwork-data", "xmrig: status beta", "xmrig: mem_limit 3g"} {
+	for _, want := range []string{"urnetwork: volume urnetwork-data", "xmrig: mem_limit 3g"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the check let %q through: %v", want, errs)
 		}

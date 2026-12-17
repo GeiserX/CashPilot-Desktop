@@ -16,7 +16,8 @@ import (
 )
 
 // xmrigWebSHA256 is the sha256 of services/mining/xmrig.yml in the web repository at
-// GeiserX/CashPilot 0705d440 (#1281). Only the earnings note changed.
+// GeiserX/CashPilot 7d0a57ec (#1456). Only status changed (beta to active); #1281 before
+// it changed only the earnings note.
 // The wrapper dates from 6d22f6a (#850). #847 made "Max CPU threads (%)" a real cap: the
 // entry passed only --cpu-max-threads-hint, which XMRig's arm64 build ignores and its
 // x86 build rounds, so 17% of a 6-thread machine still started 6 threads. #850 made
@@ -27,7 +28,7 @@ import (
 // host. #1163 changed only its rating block (notes, cons, review date), not the
 // wrapper. If the web entry changes again, vendor it with catalogsync, check that the
 // wrapper tests below still describe it, and update this sum in the same PR.
-const xmrigWebSHA256 = "9ca76a66a9317e927e1bc9c9d7a64592825d7fb8027615e52c02a844339b93a8"
+const xmrigWebSHA256 = "3c768f562a70696d465a627d383ed5128385f1c13c4971f7870ef3eace8a1dc6"
 
 // xmrigBinary is the image's own ENTRYPOINT (images/xmrig/Dockerfile in the web repo),
 // which the catalog's wrapper must exec.
@@ -56,7 +57,7 @@ func TestXMRigIsTheWebEntryThatCapsCPUThreads(t *testing.T) {
 	}
 	sum := sha256.Sum256(raw)
 	if got := hex.EncodeToString(sum[:]); got != xmrigWebSHA256 {
-		t.Fatalf("services/mining/xmrig.yml is not the web file at 0705d440 (sha256 %s, want %s). "+
+		t.Fatalf("services/mining/xmrig.yml is not the web file at 7d0a57ec (sha256 %s, want %s). "+
 			"Vendor it with catalogsync and check the CPU cap wrapper before updating the sum", got, xmrigWebSHA256)
 	}
 }

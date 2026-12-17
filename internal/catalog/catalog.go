@@ -119,9 +119,10 @@ type Service struct {
 	ResurrectionChecked string `json:"resurrectionChecked" yaml:"resurrection_checked"`
 	// PayoutUnverified marks a live programme nobody has proven pays out: no payout
 	// of the project's own and no independent report of one (services/_schema.yml).
-	// It is its own flag because status beta cannot say it (every mining pool is beta
-	// since mining support is new) and neither can the rating's payout_record. The
-	// web README marks the service with †; carried so this UI can say the same.
+	// It is its own flag because status beta cannot say it (a service can be beta
+	// because our integration is new, not because its payouts are unproven) and
+	// neither can the rating's payout_record. The web README marks the service
+	// with †; carried so this UI can say the same.
 	PayoutUnverified bool `json:"payoutUnverified" yaml:"payout_unverified"`
 	// CampaignEnds is the date ("YYYY-MM-DD") a time-limited provider campaign ends
 	// (onocoy's referral form). The web app only checks its shape; Desktop carries it

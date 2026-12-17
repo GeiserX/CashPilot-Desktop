@@ -19,10 +19,11 @@ import (
 // then moved from awk6-j1z0 to cashpilot-club. #1294 reworded one line of its
 // disclosure so it names unMineable instead of a plain unmineable.com link; the
 // command and the referral are unchanged. #1281 removed a monthly earnings figure.
+// #1456 (7d0a57ec) moved status from beta to active.
 // If the web entry changes, vendor it with
 // catalogsync, check the referral tests below still describe it, and update this sum
 // in the same PR.
-const unMineableWebSHA256 = "2345c645eb91a904598675bf6b27fa6e5a7750d6135726e563003d943e7a0599"
+const unMineableWebSHA256 = "bfb4d89ecbfbff9394b5c13546863f5e93f7c225ba9fb0e10cfdb5f0d5a164d2"
 
 // unMineableReferral is CashPilot's unMineable referral code. unMineable reads it
 // from the "#code" after the worker name, so every worker must carry it.
@@ -35,7 +36,7 @@ func TestUnMineableIsTheWebEntry(t *testing.T) {
 	}
 	sum := sha256.Sum256(raw)
 	if got := hex.EncodeToString(sum[:]); got != unMineableWebSHA256 {
-		t.Fatalf("services/mining/unmineable.yml is not the web file at 0705d440 (sha256 %s, want %s). "+
+		t.Fatalf("services/mining/unmineable.yml is not the web file at 7d0a57ec (sha256 %s, want %s). "+
 			"Vendor it with catalogsync and check the referral code before updating the sum", got, unMineableWebSHA256)
 	}
 }
