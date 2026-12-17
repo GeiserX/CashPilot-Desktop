@@ -1,0 +1,1 @@
+- **Dashboard and Catalog** now confirm refreshes and custom service deletions. Deploying a custom service with a data path names the attached volume. The income export link now names the guide to choosing what to count.

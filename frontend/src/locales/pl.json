@@ -2252,6 +2252,8 @@
   "main.service.removedWithData": "Usunięto {slug}, a zapisane dane wymienione w pytaniu zostały skasowane.",
   "main.service.removedWithDataFoldersKept": "Usunięto {slug}, a zapisane dane wymienione w pytaniu zostały skasowane. Foldery, których używała na tym komputerze, nie zostały ruszone.",
   "main.service.removedKeptData": "Usunięto {slug}. Te zapisane dane są nadal na tym komputerze: {volumes}. Aby je usunąć: {cli} volume rm {volumes}",
+  "main.service.removedKeptDataNoEngine": "Usunięto {slug}. Te zapisane dane nadal znajdują się w silniku kontenerów, który go uruchamiał: {volumes}. Przed usunięciem wolumenów sprawdź, na który silnik wskazuje Twoja powłoka.",
+  "main.service.removalEngine": "Silnik: {engine}. Przed uruchomieniem poleceń wolumenów upewnij się, że Twoja powłoka wskazuje ten silnik.",
   "main.service.removedUnchecked": "Usunięto {slug}. CashPilotClub nie mógł sprawdzić, które z jej wolumenów są nadal na tym komputerze. Aby je zobaczyć: {cli} volume ls",
   "main.service.cliMaybePodman": "Jeśli na tym komputerze działa Podman, wpisz podman zamiast docker.",
   "main.service.removedRouted": "Usunięto {slug}. Działała przez proxy, a usunięcie jej nigdy nie usuwa jej wolumenów, więc zapisane przez nią dane są nadal na tym komputerze. Aby wyświetlić wolumeny na tym komputerze: {cli} volume ls",

@@ -105,3 +105,46 @@ export function relativeTime(iso: string, now: number = Date.now()): string {
   if (hours < 24) return ago.format(-hours, "hour");
   return ago.format(-Math.round(hours / 24), "day");
 }
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** A time's day on this computer's calendar, YYYY-MM-DD. */
+export function localDay(d: Date): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+/** A time on this computer's clock, HH:MM:SS. */
+export function localClock(d: Date): string {
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+
+/**
+ * An RFC 3339 time as this computer's clock shows it, the way the Logs panel
+ * shows a line: HH:MM:SS today, YYYY-MM-DD HH:MM:SS on another day. Every
+ * screen that prints a time uses it, so a heartbeat and the log line next to
+ * it read in the same zone. A value that is not a time ("not connected yet")
+ * comes back as it is.
+ */
+export function localStamp(iso: string, now: Date = new Date()): string {
+  const at = /^\d{4}-\d{2}-\d{2}T/.test(iso) ? new Date(iso) : null;
+  if (!at || Number.isNaN(at.getTime())) return iso;
+  return localDay(at) === localDay(now) ? localClock(at) : `${localDay(at)} ${localClock(at)}`;
+}
+
+/**
+ * Free text, such as a tunnel's log line quoted in an error, with every RFC 3339
+ * time in it shown as localStamp shows it. A line that prints the test's local
+ * time beside a quoted "…T04:14:38Z" read as an hour apart when they were not.
+ */
+export function localStampsIn(text: string, now: Date = new Date()): string {
+  // Whole stamps only (no letter or digit right after: "…Zebra" is no time, while
+  // "…Z: refused" and "…Z." are), and
+  // only real dates: JavaScript would roll February 30 over to March 2.
+  return text.replace(/\b(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})(?!\w)/g,
+    (iso, y, mo, d, h, mi, sec) => {
+      const at = new Date(Date.UTC(+y, +mo - 1, +d, +h, +mi, +sec));
+      const real = at.getUTCFullYear() === +y && at.getUTCMonth() === +mo - 1 && at.getUTCDate() === +d
+        && at.getUTCHours() === +h && at.getUTCMinutes() === +mi && at.getUTCSeconds() === +sec;
+      return real ? localStamp(iso, now) : iso;
+    });
+}

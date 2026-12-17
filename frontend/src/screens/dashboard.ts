@@ -1,6 +1,6 @@
 // The Dashboard: the earnings, the services running here and their actions, usage,
 // reminders, backups and the wallet details.
-import { AllowServerCommandsThroughFirewall, CollectService, ConfirmStateBackup, DeployService, EnableIsolation, ExportIncomeCSV, ExportStateBackup, GetCopyLogs, GetLogs, GetUsage, IgnoreDrift, PlanServiceRemoval, ReminderAction, RemoveService, RevealWalletSeed, SetServerCommands, StartService, StartServiceCopy, StopService, StopServiceCopy, UndoStateBackup } from "../../wailsjs/go/main/App";
+import { AllowServerCommandsThroughFirewall, CollectService, ConfirmStateBackup, ContainerCLI, DeployService, EnableIsolation, ExportIncomeCSV, ExportStateBackup, GetCopyLogs, GetLogs, GetUsage, IgnoreDrift, PlanServiceRemoval, ReminderAction, RemoveServiceReport, RevealWalletSeed, SetServerCommands, StartService, StartServiceCopy, StopService, StopServiceCopy, UndoStateBackup } from "../../wailsjs/go/main/App";
 import { openWizard, render } from "../app/hooks";
 import { refreshState } from "../app/refresh";
 import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireChrome, wireShellNav, withChrome } from "../app/shell";
@@ -19,7 +19,7 @@ import { renderIncomeExport } from "../render/income_export";
 import { renderLogLines } from "../render/logs";
 import { renderJoinedBanner } from "../render/mode";
 import { renderReminders, withReminders } from "../render/reminders";
-import { deleteDataConfirmText, type RemovalChoice, removalChoice, removeConfirmText } from "../render/removal";
+import { deleteDataConfirmText, type RemovalChoice, removalChoice, removeConfirmText, removedText, volumesToCheck } from "../render/removal";
 import { renderServerCommands } from "../render/server_commands";
 import { wireServerCommandsFirewall } from "../render/server_commands_wire";
 import { renderServicesTable } from "../render/services";
@@ -28,7 +28,7 @@ import { renderStallServerNote } from "../render/stall_server";
 import { allTimeNote, totalCaption, totalText } from "../render/total";
 import { renderUsagePanel } from "../render/usage";
 import { phraseWords, renderRevealPanel, type RevealView } from "../render/wallet";
-import type { AppState, PointsBalance, Service, UsageView } from "../wails";
+import type { AppState, PointsBalance, RemovalPlan, Service, UsageView } from "../wails";
 
 let selectedService: Service | null = null;
 
@@ -97,6 +97,7 @@ export function renderDashboard(current: AppState) {
     drift: current.drift,
     driftDeploys,
     producerStates: current.producerStates,
+    balanceReaders: current.balanceReaders,
     inUse: current,
     isolation: current.isolation,
   }).concat(stallItems(current.stalls)), current.reminders);
@@ -137,7 +138,7 @@ export function renderDashboard(current: AppState) {
         </section>
 
         ${renderFenceStatusLine(current.isolation, current.runtime)}
-        ${renderAttention(attention, upCount, containers.length, completedDriftDeploys)}
+        ${renderAttention(attention, upCount, containers.length, completedDriftDeploys, current)}
         ${renderStallServerNote(current.stallsServer)}
 
         ${renderReminders(current.reminders, current.services, current)}
@@ -193,6 +194,7 @@ export function renderDashboard(current: AppState) {
               copies,
               displayCurrency: disp,
               runtime: current.runtime,
+              balanceReaders: current.balanceReaders,
             })}
           </div>
         </section>
@@ -212,7 +214,14 @@ export function renderDashboard(current: AppState) {
   wireShellNav();
   maybeResetScroll();
 
-  document.querySelector("#refresh")?.addEventListener("click", refreshState);
+  document.querySelector("#refresh")?.addEventListener("click", async () => {
+    try {
+      await refreshState(true);
+      showInfoToast(t("main.dashboard.refreshed"));
+    } catch (error) {
+      showErrorToast(String(error));
+    }
+  });
   document.querySelector("#open-wizard-empty")?.addEventListener("click", openWizard);
   document.querySelectorAll<HTMLButtonElement>("[data-chart-days]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -234,7 +243,7 @@ export function renderDashboard(current: AppState) {
   });
   document.querySelector<HTMLInputElement>("[data-server-commands-switch]")?.addEventListener("change", (event) => {
     const on = (event.target as HTMLInputElement).checked;
-    void SetServerCommands(on).then(refreshState, (error) => setOutput(t("main.serverCommands.switchFailed", {error: String(error)})));
+    void SetServerCommands(on).then(() => refreshState(), (error) => setOutput(t("main.serverCommands.switchFailed", {error: String(error)})));
   });
   wireServerCommandsFirewall(document, {
     allow: AllowServerCommandsThroughFirewall,
@@ -561,23 +570,31 @@ function drawReveal(slot: HTMLElement) {
 // When the plan cannot be read (the container is already gone, or the daemon is down)
 // the removal still goes ahead, but only ever as the safe kind: nothing can say what
 // the data is, so nothing is deleted.
-async function askAboutRemoval(slug: string, serviceName: string): Promise<RemovalChoice | null> {
-  let plan;
+//
+// The plan comes back with the answers, so the line after the removal names what was
+// really kept; null says it could not be read. cli is docker, podman, or "" when the
+// runtime did not say, for the commands the texts give.
+type RemovalAnswers = RemovalChoice & {plan: RemovalPlan | null; cli: string};
+
+async function askAboutRemoval(slug: string, serviceName: string): Promise<RemovalAnswers | null> {
+  const cli = await ContainerCLI(slug).catch(() => "");
+  let plan: RemovalPlan;
   try {
     plan = await PlanServiceRemoval(slug);
   } catch {
-    return confirm(t("main.service.removeConfirm", {name: serviceName})) ? {deleteData: false, allowCritical: false} : null;
+    // The removal keeps any saved login (services.Manager.remove).
+    return confirm(`${t("main.service.removeConfirm", {name: serviceName})}\n\n${t("removal.loginStays")}`) ? {deleteData: false, allowCritical: false, plan: null, cli} : null;
   }
-  if (!confirm(removeConfirmText(serviceName, plan))) return null;
+  if (!confirm(removeConfirmText(serviceName, plan, cli))) return null;
   const dataQuestion = deleteDataConfirmText(serviceName, plan);
-  if (!dataQuestion) return {deleteData: false, allowCritical: false};
-  return removalChoice(plan, confirm(dataQuestion));
+  if (!dataQuestion) return {deleteData: false, allowCritical: false, plan, cli};
+  return {...removalChoice(plan, confirm(dataQuestion)), plan, cli};
 }
 
 async function runServiceAction(slug: string, action: string) {
   selectedService = state?.services.find((svc) => svc.slug === slug) || null;
   try {
-    let removal: RemovalChoice | null = null;
+    let removal: RemovalAnswers | null = null;
     if (action === "remove") {
       removal = await askAboutRemoval(slug, selectedService?.name || slug);
       if (!removal) return;
@@ -601,14 +618,20 @@ async function runServiceAction(slug: string, action: string) {
       setOutput(t("main.service.started", {slug}));
     }
     if (action === "remove" && removal) {
-      await RemoveService(slug, removal.deleteData, removal.allowCritical);
+      // The fingerprint of the plan the questions named: a service that changed
+      // since is refused, so an answer never covers data it did not name. The
+      // post-removal volume check and engine identity run on the same bound engine
+      // connection under the same service lock before it is released.
+      const names = removal.plan ? volumesToCheck(removal.plan) : [];
+      const report = await RemoveServiceReport(slug, removal.deleteData, removal.allowCritical, removal.plan?.fingerprint ?? "", names, removal.plan !== null);
+      const present: string[] | null = removal.plan && report?.checked ? (report.volumesPresent ?? []) : null;
       // Refresh first, then write the message. The generic "complete" line below used
       // to land on top of this one, so the user never got to read which of the two
       // removals actually happened - the one fact they need after an irreversible act.
       await refreshState();
-      setOutput(removal.deleteData
-        ? t("main.service.removedWithData", {slug})
-        : t("main.service.removedKeptData", {slug}));
+      const cli = report?.cli || removal.cli || await ContainerCLI(slug).catch(() => "");
+      const engine = report?.engine || "";
+      setOutput(removedText(slug, removal.plan, removal.deleteData, present, cli, engine));
       return;
     }
     await refreshState();

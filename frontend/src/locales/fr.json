@@ -2252,6 +2252,8 @@
   "main.service.removedWithData": "{slug} supprimé, et les données enregistrées listées dans la question ont été supprimées.",
   "main.service.removedWithDataFoldersKept": "{slug} supprimé, et les données enregistrées listées dans la question ont été supprimées. Les dossiers qu'il utilisait sur cet ordinateur n'ont pas été touchés.",
   "main.service.removedKeptData": "{slug} supprimé. Ces données enregistrées sont toujours sur cet ordinateur : {volumes}. Pour les supprimer : {cli} volume rm {volumes}",
+  "main.service.removedKeptDataNoEngine": "{slug} a été supprimé. Ces données enregistrées sont encore sur le moteur de conteneurs qui l'a exécuté : {volumes}. Vérifiez quel moteur votre terminal cible avant de supprimer des volumes.",
+  "main.service.removalEngine": "Moteur : {engine}. Assurez-vous que votre terminal cible ce moteur avant d'exécuter des commandes de volumes.",
   "main.service.removedUnchecked": "{slug} supprimé. CashPilotClub n'a pas pu vérifier lesquels de ses volumes sont encore sur cet ordinateur. Pour les voir : {cli} volume ls",
   "main.service.cliMaybePodman": "Si cet ordinateur utilise Podman, tapez podman au lieu de docker.",
   "main.service.removedRouted": "{slug} supprimé. Il passait par un proxy, et le supprimer ne supprime jamais ses volumes, donc les données qu'il a enregistrées sont toujours sur cet ordinateur. Pour lister les volumes de cet ordinateur : {cli} volume ls",

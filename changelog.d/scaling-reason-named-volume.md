@@ -1,0 +1,1 @@
+- Fix: a service that keeps its data in a named volume, every custom service among them, is now told it runs once because two copies would share that volume. It used to say "a host directory", next to a custom service card that says it gets no host folders.

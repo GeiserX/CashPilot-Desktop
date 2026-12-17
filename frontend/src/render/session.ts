@@ -103,9 +103,10 @@ export function renderSessionDisclosure(service: Service, secureVM = false): str
 /**
  * What the card shows in place of the old install tip, for a service that needs
  * consent: the disclosure until the user accepts the current text, then the install
- * steps, the setup guide and a way to withdraw.
+ * steps, the setup guide and a way to withdraw. The install steps promise tracking
+ * only when the balance can be read (tracked, render/actions.ts tracksBalance).
  */
-export function renderSessionSlot(service: Service, consent: SessionConsent | null | undefined, secureVM = false): string {
+export function renderSessionSlot(service: Service, consent: SessionConsent | null | undefined, secureVM = false, tracked = true): string {
   const name = service.name;
   const slug = escapeHtml(service.slug);
   if (!consentIsCurrent(consent, secureVM)) {
@@ -115,7 +116,7 @@ export function renderSessionSlot(service: Service, consent: SessionConsent | nu
     return `${stale}${renderSessionDisclosure(service, secureVM)}`;
   }
   return `
-    <p class="tip" data-session-install="${slug}">${ht("session.slot.install")}</p>
+    <p class="tip" data-session-install="${slug}">${ht(tracked ? "session.slot.install" : "wizard.manualTipNoReader")}</p>
     <div class="session-accepted">
       <button class="secondary compact-btn" data-url="https://geiserx.github.io/CashPilot/guides/${slug}/">${ht("session.slot.guide")}</button>
       <span class="muted">${ht("session.slot.accepted", { name, day: consentDay(consent!) })}</span>

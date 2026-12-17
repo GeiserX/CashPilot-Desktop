@@ -25,6 +25,8 @@
 //
 //   node scripts/proxies_check.mjs      # against ./.harness-build
 
+// DI-11 needs a zone that is not UTC, so a time left in UTC shows.
+process.env.TZ = "Europe/Madrid";
 import { chosenAcks } from "../.harness-build/render/route.js";
 import { capText, fleetRedrawIsCurrent, formatGB, keepsLiveProxyEditor, PROXIES_DOCS_URL, proxyValuesFrom, renderProxiesSection, renderProxyCard, renderProxyEditor } from "../.harness-build/render/proxies.js";
 
@@ -86,8 +88,12 @@ const state = {
   tunnelImage: "drumsergio/cashpilot-tunnel:1.66.0", tunnelImageError: "",
 };
 const section = renderProxiesSection(state, null);
-check("a capped proxy cannot be picked", /<option value="3" disabled>/.test(section), section);
-check("an open proxy can be picked", /<option value="4" >/.test(section));
+check("a capped proxy cannot be picked", /<option value="3"[^>]* disabled>/.test(section), section);
+check("an open proxy can be picked", /<option value="4"[^>]*>/.test(section) && !/<option value="4"[^>]* disabled>/.test(section), section);
+const editedSection = renderProxiesSection({ ...state, proxies: [capped, { ...proxy, id: 4, name: "Open", host: "other.example.net", copies: [] }] }, null);
+const sigBefore = section.match(/<option value="4"[^>]*data-draft-sig="([^"]+)"/)?.[1] || "";
+const sigAfter = editedSection.match(/<option value="4"[^>]*data-draft-sig="([^"]+)"/)?.[1] || "";
+check("editing a proxy's endpoint changes its option route signature", sigBefore !== "" && sigAfter !== "" && sigBefore !== sigAfter, `${sigBefore} vs ${sigAfter}`);
 
 // 4. Refusals.
 check("a refused service is disabled", /<option value="mysterium" disabled>/.test(section));
@@ -152,7 +158,7 @@ for (const status of [{ kind: "busy", text: "Deploying through Gate..." }, { kin
 // 12. The owner tick.
 {
   const risky = renderProxiesSection({ ...state, candidates: [...state.candidates, { slug: "honeygain", name: "Honeygain", refusal: "", needs: ["account_risk"] }] }, null);
-  check("RULE 12: the tick is offered", /<input type="checkbox" data-proxy-ack-for="honeygain" value="account_risk">/.test(risky), risky);
+  check("RULE 12: the tick is offered", /<input type="checkbox" data-proxy-ack-for="honeygain" name="proxy-ack:honeygain:account_risk" value="account_risk">/.test(risky), risky);
   check("RULE 12: it says the account may be suspended", risky.includes("Your Honeygain account may be suspended"), risky);
   check("RULE 12: a service with no needs gets no tick", !section.includes("data-proxy-ack-for"));
   const ticks = [
@@ -170,7 +176,7 @@ for (const status of [{ kind: "busy", text: "Deploying through Gate..." }, { kin
   const bitping = { slug: "bitping", name: "Bitping", refusal: "", needs: ["net_raw"], udp: false };
   const form = renderProxiesSection({ ...state, candidates: [mysterium, bitping] }, null);
   for (const [key, words] of [["net_admin", "It holds NET_ADMIN"], ["tun_device", "this computer&#039;s /dev/net/tun"], ["no_inbound", "nobody can reach it"], ["net_raw", "It holds NET_RAW"]]) {
-    const label = form.match(new RegExp(`<label[^>]*><input type="checkbox" data-proxy-ack-for="[a-z]+" value="${key}">[^<]*</label>`))?.[0] || "";
+    const label = form.match(new RegExp(`<label[^>]*><input type="checkbox" data-proxy-ack-for="([a-z]+)" name="proxy-ack:\\1:${key}" value="${key}">[^<]*</label>`))?.[0] || "";
     check(`RULE 13: the ${key} tick is offered in its own words`, label.includes(words), label || form);
   }
   check("RULE 13: no tick shows its bare key", !/value="(net_admin|net_raw|tun_device|no_inbound)"> (net_admin|net_raw|tun_device|no_inbound)</.test(form), form);
@@ -189,6 +195,41 @@ for (const status of [{ kind: "busy", text: "Deploying through Gate..." }, { kin
   check("RULE 13: a tripped copy says its watchdog stopped it", tripped.includes("The watchdog of its tunnel stopped it") && tripped.includes("It stays stopped until you start it."), tripped);
   check("RULE 13: a tripped copy offers Start", tripped.includes('data-proxy-copy-start="3"'), tripped);
   check("RULE 13: a copy that is not tripped says nothing of a watchdog", !plain.includes("watchdog"));
+}
+
+// DI-11: a proxy test's time showed as the raw UTC stamp "…T18:07:23Z" while
+// the Logs panel shows local time. It now uses the same local clock, with the
+// day because the test may be from another day.
+{
+  const failedCard = renderProxyCard({ ...proxy, lastTest: { ok: false, at: "2025-12-15T18:07:23Z", error: "The tunnel did not reach the proxy" } });
+  check("DI-11: a failed test's time is local (Madrid 19:07:23), not the UTC stamp",
+    failedCard.includes("Last test failed 2025-12-15 19:07:23: The tunnel did not reach the proxy") && !failedCard.includes("T18:07:23Z"),
+    failedCard.match(/Last test[^<]*/)?.[0]);
+  const passedCard = renderProxyCard({ ...proxy, lastTest: { ok: true, at: "2025-12-15T18:07:23Z", error: "" } });
+  check("DI-11: a passed test's time is local too",
+    passedCard.includes("Last test passed 2025-12-15 19:07:23.") && !passedCard.includes("T18:07:23Z"),
+    passedCard.match(/Last test[^<]*/)?.[0]);
+  // The tunnel's log line quoted in the error carries its own UTC stamp. It is
+  // shown on the same local clock, so the two times on the line agree.
+  const tunnelCard = renderProxyCard({ ...proxy, lastTest: { ok: false, at: "2025-12-15T18:07:23Z",
+    error: "Tunnel log: [2025-12-15T18:06:50Z ERROR tun2proxy] #0 TCP 10.255.255.1:59120 -> 1.1.1.1:53 error \"Connection refused (os error 111)\"" } });
+  const tunnelLine = tunnelCard.match(/Last test[^<]*/)?.[0] ?? "";
+  check("a failed test's quoted tunnel log shows its time on the same local clock",
+    tunnelLine.includes("Last test failed 2025-12-15 19:07:23:") && tunnelLine.includes("[2025-12-15 19:06:50 ERROR tun2proxy]") && !/\d{2}:\d{2}:\d{2}Z/.test(tunnelLine),
+    tunnelLine);
+  // Only whole, real stamps change: a stamp run into a word, or a date that does
+  // not exist (JavaScript rolls February 30 over to March 2), stays as written.
+  for (const [label, raw] of [["a stamp run into a word", "2025-12-15T18:06:50Zebra"], ["a date that does not exist", "2025-02-30T18:06:50Z"]]) {
+    const card = renderProxyCard({ ...proxy, lastTest: { ok: false, at: "2025-12-15T18:07:23Z", error: `Tunnel log: [${raw}] refused` } });
+    const line = card.match(/Last test[^<]*/)?.[0] ?? "";
+    check(`a failed test's quoted text keeps ${label} as written`, line.includes(`[${raw}] refused`), line);
+  }
+  // A whole stamp followed by ordinary punctuation is still a time, and changes.
+  for (const [raw, shown] of [["2025-12-15T18:06:50Z: refused", "2025-12-15 19:06:50: refused"], ["2025-12-15T18:06:50Z. Retrying", "2025-12-15 19:06:50. Retrying"]]) {
+    const card = renderProxyCard({ ...proxy, lastTest: { ok: false, at: "2025-12-15T18:07:23Z", error: `Tunnel log: ${raw}` } });
+    const line = card.match(/Last test[^<]*/)?.[0] ?? "";
+    check(`a failed test's quoted "${raw}" shows on the local clock`, line.includes(shown), line);
+  }
 }
 
 if (failures) {

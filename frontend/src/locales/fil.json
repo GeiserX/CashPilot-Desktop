@@ -2252,6 +2252,8 @@
   "main.service.removedWithData": "Inalis ang {slug}, at nabura ang naka-save na data na inilista ng tanong.",
   "main.service.removedWithDataFoldersKept": "Inalis ang {slug}, at nabura ang naka-save na data na inilista ng tanong. Hindi ginalaw ang mga folder na ginamit nito sa computer na ito.",
   "main.service.removedKeptData": "Inalis ang {slug}. Nasa computer na ito pa rin ang naka-save na data na ito: {volumes}. Para burahin ito: {cli} volume rm {volumes}",
+  "main.service.removedKeptDataNoEngine": "Inalis ang {slug}. Nasa container engine na nagpatakbo nito pa rin ang naka-save na data na ito: {volumes}. Tiyakin kung aling engine ang target ng iyong shell bago magbura ng mga volume.",
+  "main.service.removalEngine": "Engine: {engine}. Tiyaking nakatutok ang iyong shell sa engine na ito bago magpatakbo ng mga volume command.",
   "main.service.removedUnchecked": "Inalis ang {slug}. Hindi nasuri ng CashPilotClub kung alin sa mga volume nito ang nasa computer na ito pa. Para makita ang mga ito: {cli} volume ls",
   "main.service.cliMaybePodman": "Kung Podman ang tumatakbo sa computer na ito, i-type ang podman sa halip na docker.",
   "main.service.removedRouted": "Inalis ang {slug}. Tumatakbo ito sa isang proxy, at hindi kailanman binubura ng pag-alis dito ang mga volume nito, kaya nasa computer na ito pa rin ang anumang data na na-save nito. Para ilista ang mga volume sa computer na ito: {cli} volume ls",

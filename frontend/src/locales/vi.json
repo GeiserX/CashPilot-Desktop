@@ -2252,6 +2252,8 @@
   "main.service.removedWithData": "Đã gỡ {slug}, và dữ liệu đã lưu mà câu hỏi liệt kê đã bị xóa.",
   "main.service.removedWithDataFoldersKept": "Đã gỡ {slug}, và dữ liệu đã lưu mà câu hỏi liệt kê đã bị xóa. Các thư mục nó dùng trên máy tính này không bị động đến.",
   "main.service.removedKeptData": "Đã gỡ {slug}. Dữ liệu đã lưu này vẫn còn trên máy tính này: {volumes}. Để xóa nó: {cli} volume rm {volumes}",
+  "main.service.removedKeptDataNoEngine": "Đã gỡ {slug}. Dữ liệu đã lưu này vẫn còn trên engine container đã chạy nó: {volumes}. Hãy xác nhận shell của bạn đang trỏ tới engine nào trước khi xóa volume.",
+  "main.service.removalEngine": "Engine: {engine}. Hãy đảm bảo shell của bạn đang trỏ tới engine này trước khi chạy lệnh volume.",
   "main.service.removedUnchecked": "Đã gỡ {slug}. CashPilotClub không kiểm tra được những volume nào của nó vẫn còn trên máy tính này. Để xem: {cli} volume ls",
   "main.service.cliMaybePodman": "Nếu máy tính này chạy Podman, hãy gõ podman thay cho docker.",
   "main.service.removedRouted": "Đã gỡ {slug}. Nó chạy qua proxy, và việc gỡ nó không bao giờ xóa các volume của nó, nên mọi dữ liệu nó đã lưu vẫn còn trên máy tính này. Để liệt kê các volume trên máy tính này: {cli} volume ls",

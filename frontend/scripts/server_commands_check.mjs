@@ -176,6 +176,11 @@ for (const leavePath of ["Leave button", "clear address"]) {
     setTimeout: () => {},
     window: {
       runtime: { EventsOnMultiple: () => {} },
+      // The dashboard reads the state again on a timer while the window is shown
+      // and when it is focused (main.ts); this check needs neither.
+      addEventListener: () => {},
+      setInterval: () => 0,
+      clearInterval: () => {},
       go: { main: { App: {
         GetAppState: async () => ({
           config: { firstRunComplete: true },

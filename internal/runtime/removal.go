@@ -363,6 +363,10 @@ func (p *DockerProvider) VolumesOnComputer(ctx context.Context, names []string) 
 		return nil, err
 	}
 	defer cli.Close()
+	return volumesOnComputerWith(ctx, cli, names)
+}
+
+func volumesOnComputerWith(ctx context.Context, cli *client.Client, names []string) ([]string, error) {
 	present := []string{}
 	seen := map[string]bool{}
 	for _, name := range names {
@@ -392,6 +396,10 @@ func (p *DockerProvider) ContainerCLI(ctx context.Context) string {
 		return ""
 	}
 	defer cli.Close()
+	return containerCLIWith(ctx, cli)
+}
+
+func containerCLIWith(ctx context.Context, cli *client.Client) string {
 	v, err := cli.ServerVersion(ctx, client.ServerVersionOptions{})
 	if err != nil {
 		return ""
@@ -400,6 +408,30 @@ func (p *DockerProvider) ContainerCLI(ctx context.Context) string {
 		return "podman"
 	}
 	return "docker"
+}
+
+// engineLabelFor describes the container engine a client targets (its context and
+// daemon endpoint when both are known, or whichever is present), so manual shell
+// commands after a removal name the exact engine that was inspected.
+func engineLabelFor(cli *client.Client) string {
+	host := ""
+	if cli != nil {
+		host = cli.DaemonHost()
+	}
+	return formatEngineLabel(dockerContext(), host)
+}
+
+func formatEngineLabel(ctxName, host string) string {
+	ctxName = strings.TrimSpace(ctxName)
+	host = strings.TrimSpace(host)
+	switch {
+	case ctxName != "" && host != "":
+		return ctxName + " (" + host + ")"
+	case host != "":
+		return host
+	default:
+		return ctxName
+	}
 }
 
 // HasCritical reports whether deleting the data would destroy something unrecoverable.

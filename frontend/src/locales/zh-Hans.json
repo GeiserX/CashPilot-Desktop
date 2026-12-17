@@ -2252,6 +2252,8 @@
   "main.service.removedWithData": "已移除 {slug}，问题中列出的已保存数据也已删除。",
   "main.service.removedWithDataFoldersKept": "已移除 {slug}，问题中列出的已保存数据也已删除。它在这台电脑上使用的文件夹没有被改动。",
   "main.service.removedKeptData": "已移除 {slug}。以下保存的数据仍在这台电脑上：{volumes}。要删除它们：{cli} volume rm {volumes}",
+  "main.service.removedKeptDataNoEngine": "已移除 {slug}。这些已保存的数据仍在运行它的容器引擎上：{volumes}。删除卷之前，请确认你的终端指向的是哪个引擎。",
+  "main.service.removalEngine": "引擎：{engine}。运行卷命令之前，请确认你的终端指向的是此引擎。",
   "main.service.removedUnchecked": "已移除 {slug}。CashPilotClub 无法检查它的哪些数据卷仍在这台电脑上。要查看它们：{cli} volume ls",
   "main.service.cliMaybePodman": "如果这台电脑运行的是 Podman，请输入 podman 而不是 docker。",
   "main.service.removedRouted": "已移除 {slug}。它通过代理运行，移除它绝不会删除它的数据卷，所以它保存的数据仍在这台电脑上。要列出这台电脑上的数据卷：{cli} volume ls",

@@ -2252,6 +2252,8 @@
   "main.service.removedWithData": "{slug} dihapus, dan data tersimpan yang disebutkan di pertanyaan sudah dihapus.",
   "main.service.removedWithDataFoldersKept": "{slug} dihapus, dan data tersimpan yang disebutkan di pertanyaan sudah dihapus. Folder yang digunakannya di komputer ini tidak disentuh.",
   "main.service.removedKeptData": "{slug} dihapus. Data tersimpan ini masih ada di komputer ini: {volumes}. Untuk menghapusnya: {cli} volume rm {volumes}",
+  "main.service.removedKeptDataNoEngine": "{slug} dihapus. Data tersimpan ini masih ada di mesin kontainer yang menjalankannya: {volumes}. Pastikan mesin mana yang ditargetkan shell Anda sebelum menghapus volume.",
+  "main.service.removalEngine": "Mesin: {engine}. Pastikan shell Anda menargetkan mesin ini sebelum menjalankan perintah volume.",
   "main.service.removedUnchecked": "{slug} dihapus. CashPilotClub tidak dapat memeriksa volume mana miliknya yang masih ada di komputer ini. Untuk melihatnya: {cli} volume ls",
   "main.service.cliMaybePodman": "Jika komputer ini menjalankan Podman, ketik podman, bukan docker.",
   "main.service.removedRouted": "{slug} dihapus. Layanan ini berjalan melalui proxy, dan menghapusnya tidak pernah menghapus volumenya, jadi data yang disimpannya masih ada di komputer ini. Untuk menampilkan daftar volume di komputer ini: {cli} volume ls",

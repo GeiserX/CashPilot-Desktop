@@ -480,7 +480,9 @@ section { margin-bottom: 28px; }
 }
 .attn-fail { border-inline-start-color: var(--error); }
 .attn-warn { border-inline-start-color: var(--warning); }
-.attn-tag { font-size: var(--fs-2); font-weight: 600; white-space: nowrap; }
+/* A tag wraps inside its fixed column: a long one ("Restarting repeatedly") printed
+   on one line ran over the service name beside it. */
+.attn-tag { font-size: var(--fs-2); font-weight: 600; min-width: 0; overflow-wrap: break-word; hyphens: auto; }
 .attn-fail .attn-tag { color: var(--error); }
 .attn-warn .attn-tag { color: var(--warning); }
 .attn-what { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -955,6 +957,9 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
 .fleet-snippets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; margin: 12px 0; }
 .snippet-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .fleet-form { display: grid; grid-template-columns: 1fr 130px 1fr 1fr auto; gap: 8px; align-items: center; margin-top: 8px; }
+/* Run a copy: service, proxy, button. The proxy needs the room of its whole name,
+   since proxies often differ only in the last digit of the address. */
+.proxy-run-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
 .fleet-list { display: grid; gap: 0; margin-top: 4px; }
 .fleet-device {
   display: grid; gap: 6px;
@@ -997,16 +1002,17 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
 }
 .wizard-category, .wizard-service { padding: 10px 12px; }
 .wizard-category:hover, .wizard-service:hover { background: var(--bg-hover); border-color: var(--border-light); }
-.wizard-category { display: grid; gap: 2px; align-content: start; min-height: 96px; }
+.wizard-category, .wizard-service { display: grid; gap: 2px; align-content: start; min-height: 96px; }
 .wizard-category span, .wizard-service span, .wizard-service small { color: var(--text-muted); font-size: var(--fs-2); }
-.wizard-category.selected, .wizard-service.selected { border-color: var(--text-primary); box-shadow: inset 2px 0 0 var(--text-primary); }
-.wizard-service { display: flex; gap: 10px; }
-.service-icon {
-  width: 28px; height: 28px; display: grid; place-items: center; flex-shrink: 0;
-  color: var(--text-primary); background: var(--bg-tertiary);
-  border: 1px solid var(--border-light); border-radius: var(--radius);
-  font-family: var(--font-mono); font-weight: 500;
+.wizard-category[aria-pressed="true"], .wizard-service[aria-pressed="true"] {
+  border-color: var(--success); background: var(--success-soft);
 }
+.wizard-service small.wizard-service-deployed { display: block; color: var(--text-primary); font-weight: 600; }
+.wizard-check {
+  display: inline-grid; place-items: center; vertical-align: middle; margin-inline-end: 6px;
+  width: 18px; height: 18px; border: 1px solid var(--border-light); border-radius: var(--radius);
+}
+[aria-pressed="true"] .wizard-check { color: var(--bg-primary); background: var(--success); }
 .wizard-setup-list { display: grid; gap: 16px; margin-top: 12px; }
 .wizard-setup-card { padding: 12px 14px; }
 .wizard-output { min-height: 0; }
@@ -1036,18 +1042,45 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
 .compose-arch { display: flex; flex-direction: row; align-items: center; gap: 6px; }
 .compose-arch select { width: auto; }
 
+/* One line always: a pill has a fixed height, and a narrow setup card's
+   overflow-wrap: anywhere split "docker" inside it. */
 .pill {
-  display: inline-flex; align-items: center; height: 22px; padding: 0 8px;
+  display: inline-flex; align-items: center; height: 22px; padding: 0 8px; flex-shrink: 0;
   color: var(--text-secondary); border: 1px solid var(--border-light); border-radius: var(--radius);
-  font-size: var(--fs-2);
+  font-size: var(--fs-2); white-space: nowrap; overflow-wrap: normal;
 }
 .grid { display: grid; gap: 16px; }
 .grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
 /* ----- Narrow windows ----- */
 @media (max-width: 1100px) {
-  .topbar { gap: 16px; }
+  .topbar { padding: 0 14px; gap: 12px; }
+  .sidebar-link { padding: 0 8px; }
   .topbar-runtime { display: none; }
+}
+@media (max-width: 980px) {
+  .topbar { padding: 0 10px; gap: 8px; }
+  .topbar-brand { font-size: var(--fs-3); gap: 6px; }
+  .topbar-right { gap: 6px; }
+  .sidebar-link { padding: 0 6px; font-size: var(--fs-2); }
+}
+@media (max-width: 899px) {
+  .topbar { height: auto; padding: 0 12px; flex-wrap: wrap; gap: 0 10px; }
+  .topbar-brand, .topbar-right { min-height: 40px; }
+  .topnav { order: 1; flex-basis: 100%; overflow-x: auto; scrollbar-width: none; }
+  .topnav::-webkit-scrollbar { display: none; }
+  .sidebar-link { min-height: 40px; margin-bottom: 0; }
+  .topnav .sidebar-link:focus-visible { outline-offset: -2px; }
+  /* The tabs are a row of their own under Alerts here, so the popover hangs from
+     the whole bar, not from the Alerts button: it opens below the tabs and never
+     covers one. Its height leaves room for the bar's two 40px rows. */
+  .notification-menu { position: static; }
+  .notification-popover {
+    inset-inline-end: 12px; max-width: calc(100% - 24px); overflow-wrap: anywhere;
+    max-height: calc(100vh - var(--titlebar-height) - 81px - 24px);
+  }
+  .gate-steps, .wizard-progress { flex-wrap: wrap; gap: 8px 16px; }
+  .wizard-step-connector { display: none; }
 }
 @media (max-width: 900px) {
   .grid.two,
@@ -1063,6 +1096,20 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
   .money-strip .stat-card-ops { margin-inline-start: 0; align-items: flex-start; text-align: start; }
   /* "+" alone; the aria-label still says "Add service". */
   .topbar-add .topbar-add-label { display: none; }
+}
+
+@media (max-width: 540px) {
+  .topbar-brand { display: none; }
+  .topbar-right { width: 100%; justify-content: space-between; }
+  .topbar-earnings { overflow: hidden; text-overflow: ellipsis; }
+  .gate-steps, .wizard-progress { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gate-step, .wizard-step-label { overflow-wrap: anywhere; }
+  .gate-actions, .page-head, .page-actions { flex-wrap: wrap; }
+  .page-content { padding-inline: 12px; }
+  .filter-tabs { max-width: 100%; overflow-x: auto; }
+  .wizard-setup-card { min-width: 0; overflow-wrap: anywhere; }
+  .compose-arch { flex-wrap: wrap; min-width: 0; }
+  .compose-arch select { max-width: 100%; }
 }
 
 /* Activity page (frontend/src/render/activity.ts) */

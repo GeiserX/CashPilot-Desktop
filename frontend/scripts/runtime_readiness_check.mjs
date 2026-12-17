@@ -35,7 +35,8 @@ class Element {
     this.innerHTML = content;
   }
   get isConnected() { return true; }
-  appendChild() {}
+  appended = [];
+  appendChild(child) { this.appended.push(child); }
   addEventListener(event, fn) { this.listeners.set(event, fn); }
   click() {
     assert.equal(this.disabled, false, "cannot click a disabled button");
@@ -108,6 +109,11 @@ async function openApp(key, initialRuntime, firstRunComplete, hostCheck, binding
   globalThis.setTimeout = (fn, ms) => { if (ms <= 1000) { now += ms; queueMicrotask(fn); } };
   globalThis.window = {
     runtime: { EventsOnMultiple: (event, fn) => events.set(event, fn) },
+    // The dashboard reads the state again on a timer while the window is shown and
+    // when it is focused (main.ts); this check drives neither.
+    addEventListener: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
     go: { main: { App: {
       GetAppState: async () => ({ config: { mode: "lead", firstRunComplete }, runtime: initialRuntime, guides: [] }),
       GetRuntimeGuides: async () => [],
@@ -216,6 +222,49 @@ async function checkCase(name, run) {
     process.exitCode = 1;
   }
 }
+
+// Read the actual toast HTML appended outside the page that refresh replaces.
+function notices() {
+  return document.body.appended.flatMap(stack => stack.appended.map(toast => toast.innerHTML)).join(" ");
+}
+
+await checkCase("manual refresh feedback", async () => {
+  let fail = false;
+  const { root } = await openApp("manual-refresh", ready, true, async () => answered, {
+    GetUsage: async () => null,
+    RefreshDeployments: async () => {
+      if (fail) throw Error("refresh offline");
+      return [];
+    },
+  });
+  assert.equal(notices(), "");
+  root.querySelector("#refresh").click();
+  await setImmediate();
+  assert.match(notices(), /Dashboard refreshed/);
+  fail = true;
+  root.querySelector("#refresh").click();
+  await setImmediate();
+  assert.match(notices(), /refresh offline/);
+  assert.equal(notices().match(/Dashboard refreshed/g).length, 1);
+});
+
+await checkCase("custom delete feedback", async () => {
+  const view = { slug: "custom-box", name: "Box", image: "box:1", env: [] };
+  let deleted = false;
+  const { root } = await openApp("delete", ready, true, async () => answered, {
+    GetUsage: async () => null,
+    ListCustomServices: async () => deleted ? [] : [view],
+    DeleteCustomService: async () => { deleted = true; },
+  });
+  globalThis.confirm = () => true;
+  root.querySelector('[data-view="catalog"]').click();
+  await setImmediate();
+  root.querySelector("[data-custom-delete]").click();
+  await setImmediate();
+  assert.ok(deleted);
+  assert.match(notices(), /Box deleted/);
+  assert.equal(root.querySelector("[data-custom-delete]"), null);
+});
 
 for (const nativeAvailable of [false, true]) {
   const name = `Docker stops before first run opens Dashboard (native apps: ${nativeAvailable})`;

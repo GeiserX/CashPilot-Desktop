@@ -37,6 +37,16 @@ export function renderHealthBadge(health: HealthScore | undefined): string {
   return `<span class="badge badge-health ${tone}" title="${escapeHtml(title)}">${escapeHtml(label)}</span>`;
 }
 
+// renderLoopBadge is the health column of a service the container runtime keeps
+// starting again (ProducerReport.looping). The score above counts no restart the
+// runtime made on its own, so beside a confirmed loop it stays a green "100" that
+// contradicts the warning. The column says the loop instead, with the check's own
+// sentences as its title.
+export function renderLoopBadge(report: ProducerReport): string {
+  const title = (report.reasons || []).filter((r) => !!r).join(" ");
+  return `<span class="badge badge-health tone-fail" title="${escapeHtml(title)}">${escapeHtml(t("attention.tag.looping"))}</span>`;
+}
+
 // ---------------------------------------------------------------------------
 // The producer badge: is it actually EARNING, as distinct from merely running?
 // ---------------------------------------------------------------------------

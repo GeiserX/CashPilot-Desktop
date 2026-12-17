@@ -2252,6 +2252,8 @@
   "main.service.removedWithData": "{slug} rimosso, e i dati salvati elencati nella domanda sono stati eliminati.",
   "main.service.removedWithDataFoldersKept": "{slug} rimosso, e i dati salvati elencati nella domanda sono stati eliminati. Le cartelle che usava su questo computer non sono state toccate.",
   "main.service.removedKeptData": "{slug} rimosso. Questi dati salvati sono ancora su questo computer: {volumes}. Per eliminarli: {cli} volume rm {volumes}",
+  "main.service.removedKeptDataNoEngine": "{slug} rimosso. Questi dati salvati sono ancora sul motore di container che lo ha eseguito: {volumes}. Verifica quale motore usa il tuo terminale prima di eliminare i volumi.",
+  "main.service.removalEngine": "Motore: {engine}. Assicurati che il tuo terminale punti a questo motore prima di eseguire comandi sui volumi.",
   "main.service.removedUnchecked": "{slug} rimosso. CashPilotClub non è riuscito a controllare quali dei suoi volumi sono ancora su questo computer. Per vederli: {cli} volume ls",
   "main.service.cliMaybePodman": "Se questo computer usa Podman, scrivi podman invece di docker.",
   "main.service.removedRouted": "{slug} rimosso. Passava da un proxy, e rimuoverlo non elimina mai i suoi volumi, quindi i dati che ha salvato sono ancora su questo computer. Per elencare i volumi su questo computer: {cli} volume ls",

@@ -13,7 +13,7 @@
 
 import type { IPScore, ProxiesState, ProxyCopyView, ProxyImportLine, ProxyImportResult, ProxyView } from "../wails";
 import { deployNotice, type DeployStatus } from "./deploy_consent.js";
-import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
+import { escapeHtml, localStamp, localStampsIn } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, raw, t } from "./i18n.js";
 import { ipBadge } from "./ipquality.js";
 import { ackText } from "./route.js";
@@ -105,8 +105,8 @@ export function renderProxyCard(p: ProxyView, blocked = ""): string {
     .join("");
   const test = p.lastTest
     ? p.lastTest.ok
-      ? `<p class="muted compact-copy">${ht("proxies.testPassed", { at: p.lastTest.at ?? "" })}</p>`
-      : `<p class="tip">${ht("proxies.testFailed", { at: p.lastTest.at ?? "", error: p.lastTest.error ?? "" })}</p>`
+      ? `<p class="muted compact-copy">${ht("proxies.testPassed", { at: localStamp(p.lastTest.at ?? "") })}</p>`
+      : `<p class="tip">${ht("proxies.testFailed", { at: localStamp(p.lastTest.at ?? ""), error: localStampsIn(p.lastTest.error ?? "") })}</p>`
     : "";
   const capped = p.cap.cappedAt ? `<p class="tip">${p.cap.capReason ? ht("proxies.stoppedReason", { reason: p.cap.capReason }) : ht("proxies.stoppedCap")}</p>` : "";
   return `
@@ -439,15 +439,18 @@ export function renderProxiesSection(state: ProxiesState, editing: ProxyView | "
     .filter((c) => !c.refusal)
     .flatMap((c) => [
       ...(c.udp ? [`<p class="muted compact-copy" data-proxy-udp-for="${escapeHtml(c.slug)}">${escapeHtml(c.name)}: ${ht("proxies.udpHint")}</p>`] : []),
-      ...(c.needs || []).map((key) => `<label class="muted compact-copy"><input type="checkbox" data-proxy-ack-for="${escapeHtml(c.slug)}" value="${escapeHtml(key)}"> ${escapeHtml(ackText(key))}</label>`),
+      ...(c.needs || []).map((key) => `<label class="muted compact-copy"><input type="checkbox" data-proxy-ack-for="${escapeHtml(c.slug)}" name="proxy-ack:${escapeHtml(c.slug)}:${escapeHtml(key)}" value="${escapeHtml(key)}"> ${escapeHtml(ackText(key))}</label>`),
     ])
     .join("");
-  const proxyOptions = proxies.map((p) => `<option value="${p.id}" ${p.cap.cappedAt ? "disabled" : ""}>${p.cap.cappedAt ? ht("proxies.proxyCapped", { name: p.name }) : escapeHtml(p.name)}</option>`).join("");
+  // Route signature on each proxy option: editing a proxy keeps its ID, so a redraw
+  // that changed its endpoint invalidates any preserved consent ticks (form_drafts.ts).
+  const routeSig = (p: ProxyView) => JSON.stringify([p.kind, p.host, p.port, p.exitNode, p.loginServer, Boolean(p.rotating)]);
+  const proxyOptions = proxies.map((p) => `<option value="${p.id}" data-draft-sig="${escapeHtml(routeSig(p))}" ${p.cap.cappedAt ? "disabled" : ""}>${p.cap.cappedAt ? ht("proxies.proxyCapped", { name: p.name }) : escapeHtml(p.name)}</option>`).join("");
   const runForm = proxies.length && candidates.some((c) => !c.refusal)
     ? `
-      <div class="fleet-form" data-proxy-run>
-        <select data-proxy-run-service>${options}</select>
-        <select data-proxy-run-proxy>${proxyOptions}</select>
+      <div class="fleet-form proxy-run-form" data-proxy-run>
+        <select data-proxy-run-service name="proxy-run-service">${options}</select>
+        <select data-proxy-run-proxy name="proxy-run-proxy">${proxyOptions}</select>
         <button class="primary compact-btn" data-proxy-run-deploy${deployStatus?.kind === "busy" || blocked ? " disabled" : ""}>${ht("proxies.runCopy")}</button>
       </div>${acks}`
     : `<p class="muted compact-copy">${proxies.length ? ht("proxies.deployFirst") : ht("proxies.addFirst")}</p>`;

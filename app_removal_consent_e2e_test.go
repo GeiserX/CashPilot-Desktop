@@ -346,3 +346,67 @@ func TestAVolumeWhoseDriverIsMissingIsNeverCountedAsGone(t *testing.T) {
 		t.Errorf("a volume whose driver is missing read as %v with no error; the banner would say its data was deleted", present)
 	}
 }
+
+// RemoveServiceReport performs removal, post-removal volume verification, CLI detection,
+// and engine identification on one bound engine connection under one service lock.
+func TestRemoveServiceReportBindsVolumeCheckAndEngineIdentity(t *testing.T) {
+	t.Run("keep data reports present volume and engine", func(t *testing.T) {
+		app := newAppUnderTest(t)
+		deployTraffmonetizer(t, app, 1)
+		plan, err := app.PlanServiceRemoval("traffmonetizer")
+		if err != nil {
+			t.Fatalf("PlanServiceRemoval: %v", err)
+		}
+		res, err := app.RemoveServiceReport("traffmonetizer", false, false, plan.Fingerprint, plan.LeftWhenKept, true)
+		if err != nil {
+			t.Fatalf("RemoveServiceReport: %v", err)
+		}
+		if !res.Checked || !slices.Equal(res.VolumesPresent, []string{tmVolume}) {
+			t.Fatalf("VolumesPresent = %v (checked=%v), want [%s]", res.VolumesPresent, res.Checked, tmVolume)
+		}
+		if res.CLI != "docker" || res.Engine == "" {
+			t.Fatalf("CLI=%q Engine=%q, want docker and non-empty engine", res.CLI, res.Engine)
+		}
+	})
+
+	t.Run("delete data reports verified absence", func(t *testing.T) {
+		app := newAppUnderTest(t)
+		deployTraffmonetizer(t, app, 1)
+		plan, err := app.PlanServiceRemoval("traffmonetizer")
+		if err != nil {
+			t.Fatalf("PlanServiceRemoval: %v", err)
+		}
+		res, err := app.RemoveServiceReport("traffmonetizer", true, false, plan.Fingerprint, plan.LeftWhenKept, true)
+		if err != nil {
+			t.Fatalf("RemoveServiceReport: %v", err)
+		}
+		if !res.Checked || len(res.VolumesPresent) != 0 || res.Engine == "" {
+			t.Fatalf("delete report = %+v, want Checked=true, empty VolumesPresent, non-empty Engine", res)
+		}
+	})
+
+	t.Run("routed removal reports engine and CLI", func(t *testing.T) {
+		app := newAppUnderTest(t)
+		id := proxiedRecord(t, app, true)
+		seedProxiedCopy(app, id, anonymousVolume(20), anonymousVolume(21))
+		plan, err := app.PlanServiceRemoval("traffmonetizer")
+		if err != nil {
+			t.Fatalf("PlanServiceRemoval: %v", err)
+		}
+		res, err := app.RemoveServiceReport("traffmonetizer", false, false, plan.Fingerprint, nil, true)
+		if err != nil {
+			t.Fatalf("RemoveServiceReport (routed): %v", err)
+		}
+		if res.CLI != "docker" || res.Engine == "" {
+			t.Fatalf("routed report = %+v, want docker and non-empty Engine", res)
+		}
+	})
+
+	t.Run("stale fingerprint refuses removal", func(t *testing.T) {
+		app := newAppUnderTest(t)
+		deployTraffmonetizer(t, app, 1)
+		if _, err := app.RemoveServiceReport("traffmonetizer", false, false, "stale-fp", []string{tmVolume}, true); err == nil {
+			t.Fatal("RemoveServiceReport with stale fingerprint succeeded, want error")
+		}
+	})
+}

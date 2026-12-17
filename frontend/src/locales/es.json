@@ -2252,6 +2252,8 @@
   "main.service.removedWithData": "{slug} se quitó, y se borraron los datos guardados que la pregunta listaba.",
   "main.service.removedWithDataFoldersKept": "{slug} se quitó, y se borraron los datos guardados que la pregunta listaba. Las carpetas que usaba en este ordenador no se tocaron.",
   "main.service.removedKeptData": "{slug} se quitó. Estos datos guardados siguen en este ordenador: {volumes}. Para borrarlos: {cli} volume rm {volumes}",
+  "main.service.removedKeptDataNoEngine": "{slug} se quitó. Estos datos guardados siguen en el motor de contenedores que lo ejecutó: {volumes}. Comprueba a qué motor apunta tu terminal antes de borrar volúmenes.",
+  "main.service.removalEngine": "Motor: {engine}. Asegúrate de que tu terminal apunte a este motor antes de ejecutar comandos de volúmenes.",
   "main.service.removedUnchecked": "{slug} se quitó. CashPilotClub no pudo comprobar cuáles de sus volúmenes siguen en este ordenador. Para verlos: {cli} volume ls",
   "main.service.cliMaybePodman": "Si este ordenador usa Podman, escribe podman en lugar de docker.",
   "main.service.removedRouted": "{slug} se quitó. Funcionaba a través de un proxy, y quitarlo nunca borra sus volúmenes, así que los datos que haya guardado siguen en este ordenador. Para listar los volúmenes de este ordenador: {cli} volume ls",

@@ -18,8 +18,9 @@
 // breakdown the facts strip shows a balance from) and returns HTML.
 
 import { credentialCheckControl } from "./credential_check.js";
-import type { CollectorField, RouteState, ScalingLimit, Service, ServiceEarning, SessionConsent, WorkerTarget } from "../wails";
+import type { CollectorField, Deployment, RouteState, ScalingLimit, Service, ServiceEarning, SessionConsent, WorkerTarget } from "../wails";
 import { accountLink, type InUse, signupLink } from "./domain.js";
+import { hasBalanceReader, tracksBalance } from "./actions.js";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht } from "./i18n.js";
 import { fieldGuidance, fieldMark, serviceFormFields } from "./fields.js";
@@ -51,6 +52,64 @@ export function wizardServiceMeta(service: Service): string {
     ? ht("main.wizard.services.residentialIpPreferred")
     : ht("main.wizard.services.residentialIp");
   return `${mode} / ${ip}`;
+}
+
+function selectionMark(selected: boolean): string {
+  return `<span class="wizard-check" aria-hidden="true">${selected ? "✓" : ""}</span>`;
+}
+
+export function categoryTile(name: string, copy: string, category: string, selected: boolean): string {
+  return `
+    <button class="wizard-category" aria-pressed="${selected}" data-category="${escapeHtml(category)}">
+      <strong>${selectionMark(selected)}${escapeHtml(name)}</strong>
+      <span>${escapeHtml(copy)}</span>
+    </button>`;
+}
+
+export function serviceTile(service: Service, selected: boolean, deployedMark = ""): string {
+  return `
+    <button class="wizard-service" aria-pressed="${selected}" data-wizard-service="${escapeHtml(service.slug)}">
+      <strong>${selectionMark(selected)}${escapeHtml(service.name)}</strong>
+      <span>${escapeHtml(service.shortDescription || service.category)}</span>
+      <small>${wizardServiceMeta(service)}</small>
+      ${deployedMark}
+    </button>`;
+}
+
+/** What says a service runs on this computer: the app state's local parts. */
+export interface DeployedHereState {
+  deployments?: readonly Pick<Deployment, "slug">[] | null;
+  copies?: Record<string, readonly unknown[] | null> | null;
+  route?: Pick<RouteState, "proxied"> | null;
+}
+
+/**
+ * Whether this computer deploys slug, running or stopped: its primary
+ * deployment, a numbered copy (which can outlive the primary), or a proxied copy
+ * whose container the runtime last saw (route.proxied). That last one covers a
+ * routed service too, which has no deployment row by design. route.running is not
+ * read: it comes from the stored copy records, which a failed replacement keeps.
+ * A remembered route with no copy is not a deployment, and other machines'
+ * services are never read here.
+ */
+export function deployedHere(slug: string, here: DeployedHereState | null | undefined): boolean {
+  if (!here) return false;
+  return Boolean(
+    here.deployments?.some((deployment) => deployment.slug === slug) ||
+      (here.copies?.[slug]?.length ?? 0) > 0 ||
+      here.route?.proxied?.[slug],
+  );
+}
+
+/**
+ * The mark on a "Select services" tile for a service this computer already
+ * deploys (deployedHere). It is words, not colour only, so a second deploy of
+ * the same service is a choice and not an accident. Empty for a service that
+ * is not deployed here.
+ */
+export function wizardServiceDeployedMark(slug: string, here: DeployedHereState | null | undefined): string {
+  if (!deployedHere(slug, here)) return "";
+  return `<small class="wizard-service-deployed">${ht("main.wizard.services.deployedHere")}</small>`;
 }
 
 /**
@@ -97,6 +156,8 @@ export function renderWizardServiceSetup(
   deployFeedback?: DeployFeedback,
   credentialChecks?: string[] | null,
   inUse?: InUse,
+  balanceReaders?: string[] | null,
+  joined?: boolean,
 ): string {
   // A custom service runs its saved definition: no credentials, no Image box.
   if (service.custom) return renderCustomServiceCard(service, scaling, instances, deployFeedback);
@@ -117,6 +178,13 @@ export function renderWizardServiceSetup(
   const externalMiner = isExternalMiner(service);
   const gated = needsSessionConsent(service);
   const consent = sessionConsent?.[service.slug];
+  // A service whose balance cannot be read gets no promise to track it: its install
+  // tip says only to install the app, and noBalanceReaderNote says what is true.
+  const tracked = tracksBalance(service.slug, balanceReaders, joined);
+  // Collect (a pool's Check pool balance) is offered only where this Desktop can
+  // read the balance. Where it cannot (joined, or no reader), Save takes its place,
+  // so a pool's address is still saved: Check pool balance used to save it first.
+  const canCollect = hasBalanceReader(service.slug, balanceReaders);
   // A gated app's setup guide is its install steps, so it leaves the signup strip and
   // shows inside the session slot once the user accepts (render/session.ts).
   return `
@@ -138,11 +206,14 @@ export function renderWizardServiceSetup(
       ${referralNote(service, used)}
       </div>
       ${ratingBlock(service)}
-      ${gated
-        ? `<div data-session-slot="${escapeHtml(service.slug)}">${renderSessionSlot(service, consent)}</div>`
-        : pool ? `<p class="tip">${ht("wizard.poolTip")}</p>`
-        : service.manualOnly && !externalMiner ? `<p class="tip">${ht("wizard.manualTip")}</p>` : ""}
+      ${gated ? `<div data-session-slot="${escapeHtml(service.slug)}">${renderSessionSlot(service, consent, false, tracked)}</div>` : ""}
+      <div data-reader-tips="${escapeHtml(service.slug)}">
+      ${gated ? ""
+        : pool ? `<p class="tip">${ht(canCollect ? "wizard.poolTip" : joined ? "wizard.poolTipJoined" : "wizard.poolTipSaveOnly")}</p>`
+        : service.manualOnly && !externalMiner ? `<p class="tip">${ht(tracked ? "wizard.manualTip" : "wizard.manualTipNoReader")}</p>` : ""}
       ${credentialHint(service)}
+      ${tracked ? "" : noBalanceReaderNote(service)}
+      </div>
       <div class="credential-grid">
         ${fields.map((item) => {
           // Guidance stays on screen under the input; only a short hint is a placeholder.
@@ -166,10 +237,10 @@ export function renderWizardServiceSetup(
       ${minerFee(service)}
       <div data-preflight-slug="${escapeHtml(service.slug)}"></div>
       ${thirdPartyAckSection(service)}
-      ${externalMiner ? "" : `<div class="actions left">
-        ${pool ? "" : `<button class="secondary" data-wizard-action="save" data-slug="${escapeHtml(service.slug)}">${ht("wizard.save")}</button>`}
+      ${externalMiner ? "" : `<div class="actions left" data-wizard-actions="${escapeHtml(service.slug)}">
+        ${pool && canCollect ? "" : `<button class="secondary" data-wizard-action="save" data-slug="${escapeHtml(service.slug)}">${ht("wizard.save")}</button>`}
         <button class="primary" data-wizard-action="deploy" data-slug="${escapeHtml(service.slug)}" ${service.manualOnly ? "disabled" : ""}>${ht("wizard.deploy")}</button>
-        <button class="secondary" data-wizard-action="collect" data-slug="${escapeHtml(service.slug)}">${pool ? ht("wizard.checkPool") : ht("wizard.collect")}</button>
+        ${canCollect ? `<button class="secondary" data-wizard-action="collect" data-slug="${escapeHtml(service.slug)}">${pool ? ht("wizard.checkPool") : ht("wizard.collect")}</button>` : ""}
       </div>`}
       ${renderDeployPanel(service.slug, deployFeedback)}
       ${composeExportControl(service)}
@@ -178,4 +249,26 @@ export function renderWizardServiceSetup(
       <div data-wallet-panel="${escapeHtml(service.slug)}"></div>
     </article>
   `;
+}
+
+// The balance of a service the backend has no reader for is never read, so the
+// dashboard will not show what it earns: said before the deploy, not after a Collect
+// that cannot work. No list (an older backend), or a joined Desktop, whose server
+// reads the balances, is unknown and says nothing (tracksBalance). The reader list
+// alone hides the card's Collect, which the backend would refuse.
+function noBalanceReaderNote(service: Service): string {
+  return `<p class="tip" data-no-balance-reader>${ht("wizard.noBalanceReader", { name: service.name })}</p>`;
+}
+
+/**
+ * The setup summary's word for a service. A manual app (a pool too) is read by the
+ * server a joined Desktop reports to, and here only when this app has its reader;
+ * a Docker service waits for Docker or is ready.
+ */
+export function wizardSummaryStatus(service: Service, dockerGap: boolean, readers?: string[] | null, joined = false): string {
+  if (service.manualOnly) {
+    if (joined) return ht("main.wizard.summary.byServer");
+    return ht(hasBalanceReader(service.slug, readers) ? "main.wizard.summary.tracking" : "main.wizard.summary.notTracked");
+  }
+  return ht(dockerGap ? "main.wizard.summary.checkDocker" : "main.wizard.summary.ready");
 }

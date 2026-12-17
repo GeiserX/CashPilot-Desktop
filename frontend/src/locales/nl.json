@@ -2252,6 +2252,8 @@
   "main.service.removedWithData": "{slug} verwijderd, en de opgeslagen gegevens die de vraag noemde zijn gewist.",
   "main.service.removedWithDataFoldersKept": "{slug} verwijderd, en de opgeslagen gegevens die de vraag noemde zijn gewist. De mappen die het op deze computer gebruikte, zijn niet aangeraakt.",
   "main.service.removedKeptData": "{slug} verwijderd. Deze opgeslagen gegevens staan nog op deze computer: {volumes}. Om ze te verwijderen: {cli} volume rm {volumes}",
+  "main.service.removedKeptDataNoEngine": "{slug} verwijderd. Deze opgeslagen gegevens staan nog op de container-engine die hem uitvoerde: {volumes}. Controleer op welke engine je shell is gericht voordat je volumes verwijdert.",
+  "main.service.removalEngine": "Engine: {engine}. Controleer of je shell op deze engine is gericht voordat je volume-opdrachten uitvoert.",
   "main.service.removedUnchecked": "{slug} verwijderd. CashPilotClub kon niet controleren welke van zijn volumes nog op deze computer staan. Om ze te zien: {cli} volume ls",
   "main.service.cliMaybePodman": "Draait deze computer Podman, typ dan podman in plaats van docker.",
   "main.service.removedRouted": "{slug} verwijderd. Het liep via een proxy, en bij het verwijderen worden de volumes nooit verwijderd, dus de opgeslagen gegevens staan nog op deze computer. Om de volumes op deze computer te tonen: {cli} volume ls",
