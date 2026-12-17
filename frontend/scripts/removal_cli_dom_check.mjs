@@ -142,7 +142,8 @@ for (const [scenario, want] of Object.entries(expected)) {
       "--dump-dom", pathToFileURL(page).href,
     ], { encoding: "utf8", timeout: 120_000, maxBuffer: 8_000_000, stdio: ["ignore", "pipe", "ignore"] });
     const raw = html.match(/<pre id="result">(.*?)<\/pre>/s)?.[1] || "{}";
-    const got = JSON.parse(raw.replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"'));
+    const entities = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"' };
+    const got = JSON.parse(raw.replace(/&(?:amp|lt|gt|quot);/g, (m) => entities[m]));
     assert.equal(got.error, undefined, got.error);
     for (const text of want.has) assert.ok(got.banner.includes(text), `the banner lacks ${JSON.stringify(text)}: ${got.banner}`);
     for (const text of want.not) assert.ok(!got.banner.includes(text), `the banner has ${JSON.stringify(text)}: ${got.banner}`);

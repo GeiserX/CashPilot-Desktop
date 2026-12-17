@@ -170,15 +170,26 @@ const row = (html, slug) => {
   check("the name is escaped", renderProvidersStep([svc("x", { name: "<b>X</b>" })], []).includes("&lt;b&gt;X&lt;/b&gt;"));
 }
 
+function stripTags(html) {
+  let out = "";
+  let inTag = false;
+  for (const ch of html) {
+    if (ch === "<") { inTag = true; continue; }
+    if (ch === ">") { inTag = false; continue; }
+    if (!inTag) out += ch;
+  }
+  return out;
+}
+
 const explained = renderProvidersStep([svc("risk", { ratingResult: {
   ...rating("D", 8, 5), max: 20, thinEvidence: true, summary: "D, 8 of 20, thin evidence: 5 of 10 criteria unchecked",
   topCons: [{ text: "Avoid <hosting>.", checkedOn: "2026-07-01" }],
 } })], []);
-const visible = explained.replace(/<[^>]*>/g, "");
+const visible = stripTags(explained);
 check("the grade reason and check date are readable without hover", visible.includes("Avoid &lt;hosting&gt;.") && visible.includes("checked 2026-07-01"));
 check("the score and localized thin evidence appear once outside the tooltip", visible.includes("8 of 20 points") &&
   visible.includes("Thin evidence: 5 criteria unchecked.") && visible.match(/thin evidence/gi)?.length === 1);
-const full = renderProvidersStep([svc("full", { ratingResult: { ...rating("A", 19), max: 20, summary: "A, 19 of 20" } })], []).replace(/<[^>]*>/g, "");
+const full = stripTags(renderProvidersStep([svc("full", { ratingResult: { ...rating("A", 19), max: 20, summary: "A, 19 of 20" } })], []));
 check("full evidence without a con has no warning or date", full.includes("19 of 20 points") && !/thin evidence|checked/i.test(full));
 
 // One form for every score in the list, whatever the evidence: a thin-evidence
@@ -187,7 +198,7 @@ const mixed = renderProvidersStep([
   svc("thin", { ratingResult: { ...rating("D", 4, 6), max: 20, thinEvidence: true, summary: "D, 4 of 20, thin evidence: 6 of 10 criteria unchecked" } }),
   svc("solid", { ratingResult: { ...rating("C", 13), max: 20, summary: "C, 13 of 20" } }),
 ], []);
-const mixedText = mixed.replace(/<[^>]*>/g, "");
+const mixedText = stripTags(mixed);
 check("every score in the list has the same form", mixedText.includes("4 of 20 points") && mixedText.includes("13 of 20 points") &&
   !/\d+\/\d+/.test(mixedText) && !mixedText.includes("C, 13 of 20"), mixedText);
 
@@ -201,7 +212,7 @@ for (const file of readdirSync(localeDir).filter((name) => name.endsWith(".json"
   setLocale(file.replace(/\.json$/, ""), JSON.parse(readFileSync(new URL(file, localeDir), "utf8")));
   const html = renderProvidersStep([svc("solid", { ratingResult: { ...rating("C", 13), max: 20, summary: "C, 13 of 20" } })], []);
   check(`in ${file} the grade line and the score are translated`, !html.includes(legend) && html.includes(t("rating.legend", { max: 20 })) &&
-    html.includes(t("rating.score", { score: 13, max: 20 })) && !html.includes("13 of 20"), html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " "));
+    html.includes(t("rating.score", { score: 13, max: 20 })) && !html.includes("13 of 20"), stripTags(html).replace(/\s+/g, " "));
 }
 setLocale("en");
 
