@@ -1,0 +1,1 @@
+- Fix: the setup page no longer offers a compose export for a custom service, which the export always refused. With a custom service on the page, the "Export all" file now holds the other services instead of failing.

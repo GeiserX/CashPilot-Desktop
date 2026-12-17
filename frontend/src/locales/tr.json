@@ -2252,6 +2252,8 @@
   "main.service.removedWithData": "{slug} kaldırıldı ve soruda listelenen kayıtlı veriler silindi.",
   "main.service.removedWithDataFoldersKept": "{slug} kaldırıldı ve soruda listelenen kayıtlı veriler silindi. Bu bilgisayarda kullandığı klasörlere dokunulmadı.",
   "main.service.removedKeptData": "{slug} kaldırıldı. Şu kayıtlı veriler hâlâ bu bilgisayarda: {volumes}. Silmek için: {cli} volume rm {volumes}",
+  "main.service.removedKeptDataNoEngine": "{slug} kaldırıldı. Bu kayıtlı veriler onu çalıştıran kapsayıcı motorunda hâlâ duruyor: {volumes}. Veri birimlerini silmeden önce kabuğunuzun hangi motoru hedeflediğini doğrulayın.",
+  "main.service.removalEngine": "Motor: {engine}. Veri birimi komutlarını çalıştırmadan önce kabuğunuzun bu motoru hedeflediğini doğrulayın.",
   "main.service.removedUnchecked": "{slug} kaldırıldı. CashPilotClub hangi birimlerinin hâlâ bu bilgisayarda olduğunu denetleyemedi. Görmek için: {cli} volume ls",
   "main.service.cliMaybePodman": "Bu bilgisayar Podman kullanıyorsa docker yerine podman yazın.",
   "main.service.removedRouted": "{slug} kaldırıldı. Bir proxy üzerinden çalışıyordu ve kaldırmak birimlerini asla silmez, bu yüzden kaydettiği veriler hâlâ bu bilgisayarda. Bu bilgisayardaki birimleri listelemek için: {cli} volume ls",

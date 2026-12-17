@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -11,6 +13,7 @@ import (
 
 	"github.com/GeiserX/CashPilot-Desktop/e2e/harness"
 	"github.com/GeiserX/CashPilot-Desktop/internal/catalog"
+	"github.com/GeiserX/CashPilot-Desktop/internal/linuxvm/allow"
 	"github.com/GeiserX/CashPilot-Desktop/internal/runtime"
 	"github.com/GeiserX/CashPilot-Desktop/internal/slughold"
 	"github.com/GeiserX/CashPilot-Desktop/internal/store"
@@ -228,4 +231,103 @@ func TestRoutedRemovalFingerprintValidation(t *testing.T) {
 	if err := m.RemoveConfirmed(ctx, "example", false, false, RoutedRemovalFingerprint(id)); !errors.Is(err, ErrRemovalChanged) {
 		t.Fatalf("routed fingerprint after direct replacement = %v, want ErrRemovalChanged", err)
 	}
+}
+
+func TestRemoveConfirmedWithReportNonBoundProvider(t *testing.T) {
+	ctx := context.Background()
+	st := newTestStore(t)
+	m := NewManager(&fakeProvider{}, newRemovalCatalog(t), st)
+
+	// Empty check list with plan -> Checked true, empty slice.
+	res, err := m.RemoveConfirmedWithReport(ctx, "example", false, false, "", nil, true)
+	if err != nil {
+		t.Fatalf("RemoveConfirmedWithReport (empty): %v", err)
+	}
+	if !res.Checked || len(res.VolumesPresent) != 0 {
+		t.Fatalf("empty report = %+v, want Checked=true and empty VolumesPresent", res)
+	}
+
+	// Non-empty check list on a provider without volumeChecker -> Checked true, empty slice.
+	res, err = m.RemoveConfirmedWithReport(ctx, "example", false, false, "", []string{"example-data"}, true)
+	if err != nil {
+		t.Fatalf("RemoveConfirmedWithReport (names): %v", err)
+	}
+	if !res.Checked || len(res.VolumesPresent) != 0 {
+		t.Fatalf("names report = %+v, want Checked=true and empty VolumesPresent", res)
+	}
+
+	// No plan -> Checked false.
+	res, err = m.RemoveConfirmedWithReport(ctx, "example", false, false, "", nil, false)
+	if err != nil {
+		t.Fatalf("RemoveConfirmedWithReport (no plan): %v", err)
+	}
+	if res.Checked {
+		t.Fatalf("no-plan report = %+v, want Checked=false", res)
+	}
+}
+
+type volumeCheckerProvider struct {
+	fakeProvider
+	present []string
+}
+
+func (p *volumeCheckerProvider) VolumesOnComputer(_ context.Context, _ []string) ([]string, error) {
+	return p.present, nil
+}
+
+func (p *volumeCheckerProvider) ContainerCLI(_ context.Context) string { return "podman" }
+
+func TestRemoveConfirmedWithReportBoundAndChecker(t *testing.T) {
+	ctx := context.Background()
+	st := newTestStore(t)
+
+	// 1. Non-bound provider that implements volumeChecker.
+	vcProv := &volumeCheckerProvider{present: []string{"example-data"}}
+	mVC := NewManager(vcProv, newRemovalCatalog(t), st)
+	res, err := mVC.RemoveConfirmedWithReport(ctx, "example", false, false, "", []string{"example-data"}, true)
+	if err != nil {
+		t.Fatalf("RemoveConfirmedWithReport (volumeChecker): %v", err)
+	}
+	if !res.Checked || !slices.Equal(res.VolumesPresent, []string{"example-data"}) || res.CLI != "podman" {
+		t.Fatalf("volumeChecker report = %+v, want Checked=true, [example-data], podman", res)
+	}
+
+	// 2. Real DockerProvider via harness: exercises OpenBound, boundInspector,
+	// EngineLabel, ContainerCLI, VolumesOnComputer, and bound==nil fallback.
+	d := harness.NewDocker()
+	t.Cleanup(d.Close)
+	t.Setenv("DOCKER_HOST", d.Host())
+	t.Setenv("DOCKER_CONTEXT", "")
+	d.Seed(harness.Container{
+		Name:  "cashpilot-example",
+		Image: "example/app:1.0.0",
+		State: "running",
+		Labels: map[string]string{
+			runtime.LabelManaged: "true",
+			runtime.LabelRuntime: allow.DesktopRuntime,
+			runtime.LabelService: "example",
+		},
+		Mounts: []harness.Mount{{Source: "example-vol", Target: "/data"}},
+	})
+	stDocker := newTestStore(t)
+	if err := stDocker.UpsertDeployment(store.Deployment{Slug: "example"}); err != nil {
+		t.Fatal(err)
+	}
+	dp := runtime.NewDockerProvider()
+	mDocker := NewManager(dp, newRemovalCatalog(t), stDocker)
+	res, err = mDocker.RemoveConfirmedWithReport(ctx, "example", false, false, "", []string{"example-vol"}, true)
+	if err != nil {
+		t.Fatalf("RemoveConfirmedWithReport (docker): %v", err)
+	}
+	if !res.Checked || !slices.Equal(res.VolumesPresent, []string{"example-vol"}) || res.CLI != "docker" || !strings.Contains(res.Engine, d.Host()) {
+		t.Fatalf("docker report = %+v, want Checked=true, [example-vol], docker, engine=%s", res, d.Host())
+	}
+
+	// 3. fillRemovalReport with bound == nil on OpenBound provider (routed path).
+	var routedRes RemovalResult
+	mDocker.fillRemovalReport(ctx, "example", nil, dp, &removalReport{out: &routedRes})
+	if routedRes.CLI != "docker" || !strings.Contains(routedRes.Engine, d.Host()) || routedRes.Checked {
+		t.Fatalf("routed fillRemovalReport = %+v, want docker, engine=%s, Checked=false", routedRes, d.Host())
+	}
+	mDocker.fillRemovalReport(ctx, "example", nil, dp, nil)
 }

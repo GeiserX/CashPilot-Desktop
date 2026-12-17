@@ -894,7 +894,28 @@ func (m *Manager) Remove(ctx context.Context, slug string, deleteData, allowCrit
 		return lockErr
 	}
 	defer releaseLock()
-	return m.remove(ctx, h, slug, deleteData, allowCritical, "", "", nil)
+	return m.remove(ctx, h, slug, deleteData, allowCritical, "", "", nil, nil)
+}
+
+// RemovalResult reports what a completed removal verified on the same engine
+// connection that performed the removal, before the service lock was released.
+type RemovalResult struct {
+	// VolumesPresent are the plan's volumes still present on the removal's
+	// engine right after removal. Checked is false when no plan was read or
+	// the post-removal check failed.
+	VolumesPresent []string `json:"volumesPresent"`
+	Checked        bool     `json:"checked"`
+	// CLI is "docker", "podman", or "" read from the removal's engine.
+	CLI string `json:"cli"`
+	// Engine identifies the container engine that performed the removal
+	// (for example, Docker context and daemon host).
+	Engine string `json:"engine"`
+}
+
+type removalReport struct {
+	checkVolumes []string
+	hasPlan      bool
+	out          *RemovalResult
 }
 
 // RemoveConfirmed is Remove of the removal the owner confirmed: confirmed is the
@@ -908,7 +929,25 @@ func (m *Manager) RemoveConfirmed(ctx context.Context, slug string, deleteData, 
 		return lockErr
 	}
 	defer releaseLock()
-	return m.remove(ctx, h, slug, deleteData, allowCritical, confirmed, "", nil)
+	return m.remove(ctx, h, slug, deleteData, allowCritical, confirmed, "", nil, nil)
+}
+
+// RemoveConfirmedWithReport removes slug like RemoveConfirmed and, on the same
+// bound engine connection under the same service lock, verifies which of
+// checkVolumes remain and records the engine's CLI and identity.
+func (m *Manager) RemoveConfirmedWithReport(ctx context.Context, slug string, deleteData, allowCritical bool, confirmed string, checkVolumes []string, hasPlan bool) (RemovalResult, error) {
+	h, releaseLock, lockErr := m.lockSlug(ctx, slug)
+	if lockErr != nil {
+		return RemovalResult{}, lockErr
+	}
+	defer releaseLock()
+	var res RemovalResult
+	err := m.remove(ctx, h, slug, deleteData, allowCritical, confirmed, "", nil, &removalReport{
+		checkVolumes: checkVolumes,
+		hasPlan:      hasPlan,
+		out:          &res,
+	})
+	return res, err
 }
 
 // ErrRemovalChanged is a removal confirmed against a plan the service no longer
@@ -992,9 +1031,9 @@ func (m *Manager) RemoveOnEngine(ctx context.Context, slug string, ref allow.Eng
 	}
 	defer releaseLock()
 	if ref.Addr == "" {
-		return m.remove(hctx, h, slug, false, false, "", gen, nil)
+		return m.remove(hctx, h, slug, false, false, "", gen, nil, nil)
 	}
-	return m.remove(hctx, h, slug, false, false, "", gen, &ref)
+	return m.remove(hctx, h, slug, false, false, "", gen, &ref, nil)
 }
 
 // ErrNotOnEngine is a removal on one engine (RemoveOnEngine) of a service
@@ -1011,10 +1050,18 @@ type engineRemover interface {
 	RemoveAllProxied(ctx context.Context, h HeldSlug, slug string) ([]string, error)
 }
 
-// remove is Remove, RemoveConfirmed when confirmed is set, and RemoveOnEngine when
-// gen is set, under slug's lock. With on, the removal goes on one session on the
-// engine on names (RemoveOnEngine).
-func (m *Manager) remove(ctx context.Context, h HeldSlug, slug string, deleteData, allowCritical bool, confirmed, gen string, on *allow.EngineRef) error {
+// boundInspector reads post-removal verification and engine identity on the
+// same bound connection that executed the removal.
+type boundInspector interface {
+	VolumesOnComputer(ctx context.Context, names []string) ([]string, error)
+	ContainerCLI(ctx context.Context) string
+	EngineLabel() string
+}
+
+// remove is Remove, RemoveConfirmed when confirmed is set, RemoveConfirmedWithReport
+// when report is non-nil, and RemoveOnEngine when gen is set, under slug's lock.
+// With on, the removal goes on one session on the engine on names (RemoveOnEngine).
+func (m *Manager) remove(ctx context.Context, h HeldSlug, slug string, deleteData, allowCritical bool, confirmed, gen string, on *allow.EngineRef, report *removalReport) error {
 	if err := m.held(h, slug); err != nil {
 		return err
 	}
@@ -1057,7 +1104,13 @@ func (m *Manager) remove(ctx context.Context, h HeldSlug, slug string, deleteDat
 			return err
 		}
 		m.store.RecordEvent(slug, "removed", fmt.Sprintf("routed copy through proxy %d", id))
-		return m.markRemoved(slug)
+		if err := m.markRemoved(slug); err != nil {
+			return err
+		}
+		if report != nil && report.out != nil {
+			m.fillRemovalReport(ctx, slug, nil, m.providerForSlug(slug), &removalReport{out: report.out})
+		}
+		return nil
 	}
 	opts := runtime.RemoveOptions{
 		DeleteData:    deleteData,
@@ -1067,10 +1120,11 @@ func (m *Manager) remove(ctx context.Context, h HeldSlug, slug string, deleteDat
 		ContainerID:   containerID,
 	}
 	provider := m.providerForSlug(slug)
-	// When verifying a removal plan or deleting data, bind planning and execution
-	// to one Docker client session so a Docker context change between PlanRemoval
-	// and Remove cannot redirect deletion to another engine.
-	if bound == nil && (deleteData || confirmed != "") {
+	// When verifying a removal plan, deleting data, or inspecting post-removal
+	// volumes, bind planning, execution, and post-removal volume checks to one
+	// Docker client session so a Docker context change cannot redirect deletion
+	// or volume verification to another engine.
+	if bound == nil && (deleteData || confirmed != "" || report != nil) {
 		if opener, ok := provider.(interface {
 			OpenBound() (runtime.Bound, func(), error)
 		}); ok {
@@ -1205,6 +1259,7 @@ func (m *Manager) remove(ctx context.Context, h HeldSlug, slug string, deleteDat
 		detail = "container and stored data removed"
 	}
 	m.store.RecordEvent(slug, "removed", detail)
+	m.fillRemovalReport(ctx, slug, bound, provider, report)
 	left := errors.Join(volumesLeft...)
 	if gen != "" {
 		// RemoveDeploymentGeneration wrote the mark with the delete.
@@ -1215,6 +1270,45 @@ func (m *Manager) remove(ctx context.Context, h HeldSlug, slug string, deleteDat
 		return errors.Join(err, left)
 	}
 	return left
+}
+
+func (m *Manager) fillRemovalReport(ctx context.Context, slug string, bound engineRemover, provider runtime.Provider, report *removalReport) {
+	if report == nil || report.out == nil {
+		return
+	}
+	if bound == nil {
+		if opener, ok := provider.(interface {
+			OpenBound() (runtime.Bound, func(), error)
+		}); ok {
+			if b, closeBound, err := opener.OpenBound(); err == nil {
+				defer closeBound()
+				bound = b
+			}
+		}
+	}
+	var checker volumeChecker
+	if insp, ok := bound.(boundInspector); ok {
+		report.out.Engine = insp.EngineLabel()
+		report.out.CLI = insp.ContainerCLI(ctx)
+		checker = insp
+	} else {
+		report.out.CLI = m.ContainerCLI(ctx, slug)
+		if vc, ok := provider.(volumeChecker); ok {
+			checker = vc
+		}
+	}
+	if !report.hasPlan {
+		return
+	}
+	if len(report.checkVolumes) == 0 || checker == nil {
+		report.out.VolumesPresent = []string{}
+		report.out.Checked = true
+		return
+	}
+	if present, err := checker.VolumesOnComputer(ctx, report.checkVolumes); err == nil {
+		report.out.VolumesPresent = present
+		report.out.Checked = true
+	}
 }
 
 // withVolumesLeft joins err with the copy volumes a removal left on disk: those

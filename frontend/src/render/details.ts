@@ -418,12 +418,21 @@ export function payoutLedger(service: Service, payouts: Payout[] | null | undefi
 }
 
 /**
+ * Whether the backend can write a compose file for the service. A manually tracked
+ * one has no container; a custom one keeps its variables encrypted in the app's
+ * database, and the backend refuses it (go.compose.custom).
+ */
+function composeExportable(service: Service): boolean {
+  return !service.manualOnly && !service.custom;
+}
+
+/**
  * The same export for everything on the page at once: one compose file holding
  * every service being set up, which is how a whole box gets stood up in one go.
  * Nothing selected means nothing to export, so the control stays away.
  */
 export function composeSelectionExport(services: Service[]): string {
-  const exportable = services.filter((service) => !service.manualOnly);
+  const exportable = services.filter(composeExportable);
   if (exportable.length === 0) return "";
   return `
     <div class="compose-export">
@@ -453,7 +462,7 @@ export function composeSelectionExport(services: Service[]): string {
  * architecture this copy of CashPilot runs on, which the backend fills in.
  */
 export function composeExportControl(service: Service): string {
-  if (service.manualOnly) return "";
+  if (!composeExportable(service)) return "";
   const slug = escapeHtml(service.slug);
   return `
     <div class="compose-export">

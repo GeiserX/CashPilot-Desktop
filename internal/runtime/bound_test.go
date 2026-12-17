@@ -142,3 +142,71 @@ func TestOpenEngineRefusals(t *testing.T) {
 		t.Fatalf("the session read %+v", s.Ref())
 	}
 }
+
+// Bound.VolumesOnComputer, Bound.ContainerCLI, and Bound.EngineLabel stay on the
+// engine OpenBound opened even after DOCKER_HOST switches to a second engine.
+func TestBoundInspectionStaysOnItsEngine(t *testing.T) {
+	a := startHarnessDocker(t)
+	b := harness.NewDocker()
+	t.Cleanup(b.Close)
+	t.Setenv("DOCKER_CONTEXT", "ctx-a")
+	a.Seed(harness.Container{
+		Name:   "cashpilot-repocket",
+		Image:  "repocket/repocket:1",
+		State:  "running",
+		Mounts: []harness.Mount{{Source: "kept-vol", Target: "/data"}},
+	})
+	p := NewDockerProvider()
+	bound, closeBound, err := p.OpenBound()
+	if err != nil {
+		t.Fatalf("OpenBound: %v", err)
+	}
+	defer closeBound()
+
+	// Switch DOCKER_HOST to engine B before inspecting volumes/CLI on bound.
+	t.Setenv("DOCKER_HOST", b.Host())
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	if label := bound.EngineLabel(); !strings.Contains(label, a.Host()) {
+		t.Fatalf("EngineLabel = %q, want host %s", label, a.Host())
+	}
+	if cli := bound.ContainerCLI(ctx); cli != "docker" {
+		t.Fatalf("ContainerCLI = %q, want docker", cli)
+	}
+	present, err := bound.VolumesOnComputer(ctx, []string{"kept-vol", "kept-vol", "missing-vol"})
+	if err != nil || !slices.Equal(present, []string{"kept-vol"}) {
+		t.Fatalf("VolumesOnComputer = %v, %v; want [kept-vol]", present, err)
+	}
+	if calls := b.Calls(); len(calls) != 0 {
+		t.Fatalf("engine B was asked %q after bound open", calls)
+	}
+	a.SetPodman(true)
+	if cli := bound.ContainerCLI(ctx); cli != "podman" {
+		t.Fatalf("ContainerCLI on podman = %q, want podman", cli)
+	}
+	a.FailVersion(true)
+	if cli := bound.ContainerCLI(ctx); cli != "" {
+		t.Fatalf("ContainerCLI on failing version = %q, want empty", cli)
+	}
+	// Unbound wrapper calls hit engine B (DOCKER_HOST).
+	if _, err := p.VolumesOnComputer(ctx, []string{"kept-vol"}); err != nil {
+		t.Fatalf("unbound VolumesOnComputer: %v", err)
+	}
+	if cli := p.ContainerCLI(ctx); cli != "docker" {
+		t.Fatalf("unbound ContainerCLI = %q, want docker", cli)
+	}
+	if got := formatEngineLabel("ctx-a", "unix:///a.sock"); got != "ctx-a (unix:///a.sock)" {
+		t.Fatalf("formatEngineLabel(both) = %q", got)
+	}
+	if got := formatEngineLabel("", "unix:///a.sock"); got != "unix:///a.sock" {
+		t.Fatalf("formatEngineLabel(host) = %q", got)
+	}
+	if got := formatEngineLabel("only-ctx", ""); got != "only-ctx" {
+		t.Fatalf("formatEngineLabel(ctx) = %q", got)
+	}
+	if got := formatEngineLabel("", ""); got != "" {
+		t.Fatalf("formatEngineLabel(empty) = %q", got)
+	}
+	_ = engineLabelFor(nil)
+}

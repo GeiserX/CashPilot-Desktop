@@ -19,8 +19,8 @@ import { codeEntryCopy } from "./details.js"; // .js so the emitted ESM resolves
 import { signupLink, type UseSnapshot, useStateOf } from "./domain.js";
 import { kindLabel } from "./catalog.js";
 import { escapeHtml } from "./format.js";
-import { gradeBadge } from "./rating.js";
-import { ht } from "./i18n.js";
+import { gradeBadge, gradeLegend, scoreText } from "./rating.js";
+import { ht, t } from "./i18n.js";
 
 export interface SignupProvider {
   service: Service;
@@ -67,7 +67,17 @@ export function signupProviders(services: Service[] | null | undefined, inUse?: 
 
 function providerRow(p: SignupProvider): string {
   const s = p.service;
-  const grade = p.grade ? gradeBadge(s.ratingResult) : "";
+  const rating = s.ratingResult;
+  const grade = p.grade ? gradeBadge(rating) : "";
+  const con = rating?.topCons?.[0];
+  // The score in the one form every screen uses (scoreText), never Go's English
+  // summary, which repeats the letter and carries its own evidence warning.
+  const explanation = grade && rating ? [
+    scoreText(rating),
+    rating.thinEvidence ? t("rating.thinEvidence", { n: rating.unknownCount }) : "",
+    con?.text,
+    con?.text && con.checkedOn ? t("rating.checked", { day: con.checkedOn }) : "",
+  ].filter(Boolean).join(" · ") : "";
   const kind = kindLabel(s.category) || s.category;
   const bonus = p.refereeBonus ? `<p class="onboarding-provider-bonus">${ht("details.bonus", { bonus: p.refereeBonus })}</p>` : "";
   const entry = (s.referral?.codeEntry || "").trim();
@@ -82,6 +92,7 @@ function providerRow(p: SignupProvider): string {
           ${grade}
           ${kind ? `<span class="badge">${escapeHtml(kind)}</span>` : ""}
         </div>
+        ${explanation ? `<p class="muted compact-copy">${escapeHtml(explanation)}</p>` : ""}
         ${bonus}
         ${code}
       </div>
@@ -99,7 +110,7 @@ function providerRow(p: SignupProvider): string {
 export function renderProvidersStep(services: Service[] | null | undefined, inUse?: UseSnapshot | string[] | null): string {
   const providers = signupProviders(services, inUse);
   const list = providers.length
-    ? `<div class="onboarding-providers" role="list">${providers.map(providerRow).join("")}</div>`
+    ? `${gradeLegend(providers.map((p) => p.service))}<div class="onboarding-providers" role="list">${providers.map(providerRow).join("")}</div>`
     : "";
   const disclosure = providers.some((p) => p.hasReferral)
     ? `<p class="muted compact-copy onboarding-providers-note">${ht("firstrun.providers.disclosure")}</p>`

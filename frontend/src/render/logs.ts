@@ -4,7 +4,7 @@
 // shown short and in local time; the full value stays in its tooltip. The web
 // dashboard shows logs the same way (CashPilot app/static/js/app.js logEntries).
 
-import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node
+import { escapeHtml, localClock, localDay } from "./format.js"; // .js so the emitted ESM resolves in Node
 import { ht } from "./i18n.js";
 
 export interface LogEntry {
@@ -17,9 +17,6 @@ export interface LogEntry {
 
 const LOG_TIME = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?(Z|[+-]\d{2}:\d{2}) ?/;
 
-const pad = (n: number) => String(n).padStart(2, "0");
-const localDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-
 /** The entries of a log text, and the width in characters of their time column. */
 export function logEntries(text: string, now: Date): {entries: LogEntry[]; width: number} {
   const parsed = String(text ?? "").replace(/\r?\n$/, "").split(/\r?\n/).map((raw) => {
@@ -27,8 +24,7 @@ export function logEntries(text: string, now: Date): {entries: LogEntry[]; width
     // Date reads at most milliseconds.
     const at = m ? new Date(`${m[1]}${(m[2] || "").slice(0, 4)}${m[3]}`) : null;
     if (!m || !at || Number.isNaN(at.getTime())) return {stamp: "", day: "", time: "", message: raw};
-    const time = `${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}`;
-    return {stamp: m[0].trim(), day: localDay(at), time, message: raw.slice(m[0].length)};
+    return {stamp: m[0].trim(), day: localDay(at), time: localClock(at), message: raw.slice(m[0].length)};
   });
   const today = localDay(now);
   const stamped = parsed.filter((e) => e.stamp);

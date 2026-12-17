@@ -19,7 +19,11 @@
 //
 //   node scripts/fleet_render_check.mjs        # against ./.harness-build
 
+// DI-11 needs a zone that is not UTC, so a time left in UTC shows. Set before
+// any Date is read; Node applies a TZ change at once.
+process.env.TZ = "Europe/Madrid";
 import { renderAccountIDs, renderFleetSection } from "../.harness-build/render/fleet.js";
+import * as fleetModule from "../.harness-build/render/fleet.js";
 import { escapeHtml, formatBalance, relativeTime } from "../.harness-build/render/format.js";
 
 let failures = 0;
@@ -204,6 +208,31 @@ check("formatBalance strips a hostile code", !formatBalance(1, '"><b>').includes
 check("formatBalance survives a non-finite amount", formatBalance(NaN, "USD").includes("0.00"));
 
 console.log(`\n${checks - failures}/${checks} checks passed`);
+// ---------------------------------------------------------------------------
+// DI-11: a device's last heartbeat showed as the raw UTC stamp
+// "2026-12-15T17:23:29Z" while the Logs panel a click away showed local
+// "18:23:12". The device line uses the Logs panel's local clock: HH:MM:SS
+// today, YYYY-MM-DD HH:MM:SS on another day. A value that is not a time
+// ("not connected yet") stays as it is.
+// ---------------------------------------------------------------------------
+{
+  const meta = fleetModule.fleetDeviceMeta ?? (() => "(fleetDeviceMeta missing)");
+  const device = { endpoint: "local", os: "linux", arch: "arm64", lastSeen: "2026-12-15T17:23:29Z" };
+  const sameDay = new Date("2026-12-15T21:00:00Z");
+  const today = meta(device, sameDay);
+  check("DI-11: today's heartbeat shows in local time (Madrid 18:23:29), not UTC",
+    today === "local · linux arm64 · 18:23:29", JSON.stringify(today));
+  check("DI-11: no raw ISO stamp is left on the device line", !/\d{4}-\d{2}-\d{2}T/.test(today), JSON.stringify(today));
+  const later = meta(device, new Date("2026-12-17T09:00:00Z"));
+  check("DI-11: an older heartbeat adds the local day, as the Logs panel does",
+    later === "local · linux arm64 · 2026-12-15 18:23:29", JSON.stringify(later));
+  const pending = meta({ endpoint: "", os: "", arch: "", lastSeen: "not connected yet" }, sameDay);
+  check("DI-11: a value that is not a time stays as it is",
+    pending === "No endpoint · unknown  · not connected yet", JSON.stringify(pending));
+  const never = meta({ endpoint: "local", os: "linux", arch: "arm64", lastSeen: "" }, sameDay);
+  check("DI-11: no heartbeat yet still says never seen", never === "local · linux arm64 · never seen", JSON.stringify(never));
+}
+
 if (failures) {
   console.error(`\n${failures} FAILED`);
   process.exit(1);

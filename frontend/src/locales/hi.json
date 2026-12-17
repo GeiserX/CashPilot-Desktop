@@ -2252,6 +2252,8 @@
   "main.service.removedWithData": "{slug} हटाया गया, और सवाल में बताया गया सहेजा गया डेटा मिटा दिया गया।",
   "main.service.removedWithDataFoldersKept": "{slug} हटाया गया, और सवाल में बताया गया सहेजा गया डेटा मिटा दिया गया। इस कंप्यूटर पर यह जिन फ़ोल्डरों का इस्तेमाल करता था, उन्हें छुआ नहीं गया।",
   "main.service.removedKeptData": "{slug} हटाया गया। यह सहेजा गया डेटा अभी भी इस कंप्यूटर पर है: {volumes}। इसे हटाने के लिए: {cli} volume rm {volumes}",
+  "main.service.removedKeptDataNoEngine": "{slug} हटाया गया। यह सहेजा गया डेटा अभी भी उसी कंटेनर इंजन पर है जिसने इसे चलाया था: {volumes}। वॉल्यूम हटाने से पहले पुष्टि करें कि आपका शेल किस इंजन को लक्षित कर रहा है।",
+  "main.service.removalEngine": "इंजन: {engine}। वॉल्यूम कमांड चलाने से पहले पुष्टि करें कि आपका शेल इसी इंजन को लक्षित कर रहा है।",
   "main.service.removedUnchecked": "{slug} हटाया गया। CashPilotClub यह जाँच नहीं सका कि इसके कौन-से वॉल्यूम अभी भी इस कंप्यूटर पर हैं। उन्हें देखने के लिए: {cli} volume ls",
   "main.service.cliMaybePodman": "अगर यह कंप्यूटर Podman चलाता है, तो docker की जगह podman लिखें।",
   "main.service.removedRouted": "{slug} हटाया गया। यह प्रॉक्सी के ज़रिए चलता था, और इसे हटाने से इसके वॉल्यूम कभी नहीं हटते, इसलिए इसका सहेजा गया डेटा अभी भी इस कंप्यूटर पर है। इस कंप्यूटर के वॉल्यूम की सूची देखने के लिए: {cli} volume ls",

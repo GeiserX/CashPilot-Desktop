@@ -2252,6 +2252,8 @@
   "main.service.removedWithData": "{slug} wurde entfernt, und die gespeicherten Daten, die die Frage aufgelistet hat, wurden gelöscht.",
   "main.service.removedWithDataFoldersKept": "{slug} wurde entfernt, und die gespeicherten Daten, die die Frage aufgelistet hat, wurden gelöscht. Die Ordner, die es auf diesem Computer benutzt hat, wurden nicht angerührt.",
   "main.service.removedKeptData": "{slug} wurde entfernt. Diese gespeicherten Daten sind noch auf diesem Computer: {volumes}. Zum Löschen: {cli} volume rm {volumes}",
+  "main.service.removedKeptDataNoEngine": "{slug} wurde entfernt. Diese gespeicherten Daten liegen noch auf der Container-Engine, die ihn ausgeführt hat: {volumes}. Prüfe, auf welche Engine deine Shell zeigt, bevor du Volumes löschst.",
+  "main.service.removalEngine": "Engine: {engine}. Prüfe, ob deine Shell diese Engine anspricht, bevor du Volume-Befehle ausführst.",
   "main.service.removedUnchecked": "{slug} wurde entfernt. CashPilotClub konnte nicht prüfen, welche seiner Volumes noch auf diesem Computer sind. Um sie zu sehen: {cli} volume ls",
   "main.service.cliMaybePodman": "Wenn auf diesem Computer Podman läuft, tippe podman statt docker.",
   "main.service.removedRouted": "{slug} wurde entfernt. Es lief über einen Proxy, und beim Entfernen werden seine Volumes nie gelöscht, also sind alle gespeicherten Daten noch auf diesem Computer. Um die Volumes auf diesem Computer aufzulisten: {cli} volume ls",

@@ -2139,6 +2139,26 @@ func (a *App) RemoveService(slug string, deleteData, allowCritical bool, confirm
 	return nil
 }
 
+// RemoveServiceReport removes slug and, on the same bound engine connection under
+// the same service lock, checks which of checkVolumes remain and reports the
+// removal's engine identity and CLI family.
+func (a *App) RemoveServiceReport(slug string, deleteData, allowCritical bool, confirmed string, checkVolumes []string, hasPlan bool) (services.RemovalResult, error) {
+	if err := a.ready(); err != nil {
+		return services.RemovalResult{}, err
+	}
+	res, err := a.services.RemoveConfirmedWithReport(a.ctx, slug, deleteData, allowCritical, confirmed, checkVolumes, hasPlan)
+	if err != nil {
+		a.emitError("remove", err)
+		var left *runtime.VolumesLeftError
+		if errors.As(err, &left) {
+			a.emitEvent("deployment:changed", slug)
+		}
+		return res, err
+	}
+	a.emitEvent("deployment:changed", slug)
+	return res, nil
+}
+
 // VolumesOnComputer are the names in names that are volumes on this computer now, so
 // the message after a removal names what really stayed rather than what the plan
 // expected.

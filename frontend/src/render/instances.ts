@@ -3,7 +3,7 @@
 //
 // The box is how many copies of the service this machine runs. It is locked at 1,
 // with the reason under it, where a second copy would earn nothing or break the first
-// (one device per IP, a host directory, a host port, a native program). Like the
+// (one device per IP, a shared volume or host directory, a host port, a native program). Like the
 // Image box, leaving it as it was sends null, which keeps the recorded count, so a
 // redeploy from a card nobody touched cannot scale a service down.
 //

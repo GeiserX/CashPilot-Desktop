@@ -2252,6 +2252,8 @@
   "main.service.removedWithData": "{slug} を削除し、確認で一覧にした保存済みデータも削除しました。",
   "main.service.removedWithDataFoldersKept": "{slug} を削除し、確認で一覧にした保存済みデータも削除しました。このコンピューターで使用していたフォルダーには触れていません。",
   "main.service.removedKeptData": "{slug} を削除しました。次の保存済みデータはまだこのコンピューターにあります: {volumes}。削除するには: {cli} volume rm {volumes}",
+  "main.service.removedKeptDataNoEngine": "{slug} を削除しました。次の保存済みデータは実行していたコンテナ エンジン上にまだ残っています: {volumes}。ボリュームを削除する前に、シェルがどのエンジンを対象にしているか確認してください。",
+  "main.service.removalEngine": "エンジン: {engine}。ボリューム コマンドを実行する前に、シェルがこのエンジンを対象にしていることを確認してください。",
   "main.service.removedUnchecked": "{slug} を削除しました。CashPilotClub は、どのボリュームがまだこのコンピューターにあるかを確認できませんでした。確認するには: {cli} volume ls",
   "main.service.cliMaybePodman": "このコンピューターで Podman を使っている場合は、docker の代わりに podman と入力してください。",
   "main.service.removedRouted": "{slug} を削除しました。プロキシ経由で動いていたため、削除してもボリュームは削除されず、保存されたデータはまだこのコンピューターにあります。このコンピューターのボリュームの一覧を表示するには: {cli} volume ls",

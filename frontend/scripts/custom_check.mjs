@@ -18,7 +18,7 @@
 //
 //   node scripts/custom_check.mjs      # against ./.harness-build
 
-import { customDefinitionFrom, keepsLiveEditor, renderCustomEditor, renderCustomServiceCard, renderCustomServicesSection, untrustedText } from "../.harness-build/render/custom.js";
+import { customDefinitionFrom, keepsLiveEditor, localDeployText, renderCustomEditor, renderCustomServiceCard, renderCustomServicesSection, untrustedText } from "../.harness-build/render/custom.js";
 const UNTRUSTED_TEXT = untrustedText();
 import { renderWizardServiceSetup } from "../.harness-build/render/wizard.js";
 import { renderCatalogTable } from "../.harness-build/render/catalog.js";
@@ -32,6 +32,13 @@ function check(name, condition, detail = "") {
   failures++;
   console.error(`FAIL  ${name}${detail ? `\n      ${detail}` : ""}`);
 }
+
+import { deployNotice } from "../.harness-build/render/deploy_consent.js";
+const deployed = (service) => deployNotice("ok", localDeployText(service));
+const attached = deployed({ custom: true, docker: { volumes: ["cashpilot-custom-box-data:/data"] } });
+check("successful deploy names the attached volume and kept data", attached.includes("cashpilot-custom-box-data") && attached.includes("data kept"));
+check("no data path makes no attachment claim", !deployed({ custom: true, docker: {} }).includes("attached"));
+check("ordinary deploy is unchanged", deployed({ docker: { volumes: ["other:/data"] } }).includes("Deployed."));
 
 const view = {
   slug: "custom-mine",

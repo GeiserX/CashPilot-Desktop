@@ -1,0 +1,1 @@
+- **Setup** shows the score and main concern beside each provider grade, every score in one form ("13 of 20 points"), and the sign-up list and the catalog say in one line what a grade is: A (best) to F, from a 20-point check of each provider. Category and service choices have checkmarks, announce their selection to screen readers and let you clear the last selection.

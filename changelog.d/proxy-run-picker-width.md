@@ -1,0 +1,1 @@
+- The proxy picker in "Run a copy through this proxy" on the Fleet page is now wide enough to show each proxy's whole name, so proxies that differ only in the last digit of their address can be told apart.

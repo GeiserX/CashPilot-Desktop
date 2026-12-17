@@ -52,11 +52,15 @@ function backupRow(row: StateBackupRow): string {
     </div>`;
 }
 
+export function pendingBackups(rows: StateBackupRow[] | null | undefined): number {
+  return (rows || []).filter((row) => row.state !== "confirmed").length;
+}
+
 /** The whole card; "" when nothing deployed keeps irreplaceable state. */
 export function renderStateBackups(rows: StateBackupRow[] | null | undefined): string {
   const list = rows || [];
   if (!list.length) return "";
-  const open = list.filter((r) => r.state !== "confirmed").length;
+  const open = pendingBackups(list);
   const body = `<div class="attn-list">${list.map(backupRow).join("")}</div>`;
   if (!open) {
     return `

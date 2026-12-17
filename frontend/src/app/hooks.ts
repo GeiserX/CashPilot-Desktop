@@ -4,11 +4,16 @@
 // The shell and the screens need to ask it to draw, to read the state again or
 // to open a view, but they cannot import main.ts without a cycle. main.ts hands
 // its functions over once at start-up, with setAppHooks, and these call them.
+import type { AppState } from "../wails";
 import type { View } from "./store";
 
 export interface AppHooks {
   render(): void;
   loadAppState(scope?: "all" | "runtime"): Promise<void>;
+  // Publish a state this screen knows before the backend's next read says it (a
+  // join that just went through). Every full read still out started before the
+  // change, so none of them may land over it; the next read may.
+  publishState(next: AppState): void;
   // Open a view from a navigation button: what a click on a tab does.
   navigate(view: View): void;
   // Read the runtime again, for the surfaces that show it.
@@ -36,6 +41,10 @@ export function render() {
 
 export function loadAppState(scope: "all" | "runtime" = "all") {
   return current().loadAppState(scope);
+}
+
+export function publishState(next: AppState) {
+  current().publishState(next);
 }
 
 export function navigate(view: View) {

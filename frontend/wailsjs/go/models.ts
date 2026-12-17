@@ -4276,6 +4276,25 @@ export namespace securevm {
 
 export namespace services {
 	
+	export class RemovalResult {
+	    volumesPresent: string[];
+	    checked: boolean;
+	    cli: string;
+	    engine: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RemovalResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.volumesPresent = source["volumesPresent"];
+	        this.checked = source["checked"];
+	        this.cli = source["cli"];
+	        this.engine = source["engine"];
+	    }
+	}
+
 	export class CustomEnv {
 	    key: string;
 	    value: string;

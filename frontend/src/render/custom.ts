@@ -19,6 +19,13 @@ import { renderDeployPanel, type DeployFeedback } from "./deploy_consent.js";
 import { ht, t } from "./i18n.js";
 import { instancesSection } from "./instances.js";
 
+// CustomAsService gives a custom data path exactly one named volume. A successful
+// deploy attaches it, whether it was newly created or kept after an earlier removal.
+export function localDeployText(service?: Service): string {
+  const volume = service?.custom && service.docker?.volumes?.[0]?.split(":")[0];
+  return volume ? t("main.deploy.attached", { volume }) : t("main.deploy.deployed");
+}
+
 /** The words every custom service carries: it is the user's image, not a reviewed one. */
 export function untrustedText(): string {
   return t("custom.untrusted");

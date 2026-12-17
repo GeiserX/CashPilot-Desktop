@@ -2252,6 +2252,8 @@
   "main.service.removedWithData": "أُزيل {slug}، وحُذفت البيانات المحفوظة التي ذكرها السؤال.",
   "main.service.removedWithDataFoldersKept": "أُزيل {slug}، وحُذفت البيانات المحفوظة التي ذكرها السؤال. لم تُمسّ المجلدات التي كان يستخدمها على هذا الكمبيوتر.",
   "main.service.removedKeptData": "أُزيل {slug}. لا تزال هذه البيانات المحفوظة على هذا الكمبيوتر: {volumes}. لحذفها: {cli} volume rm {volumes}",
+  "main.service.removedKeptDataNoEngine": "أُزيل {slug}. لا تزال هذه البيانات المحفوظة على محرك الحاويات الذي شغّله: {volumes}. تأكد من المحرك الذي يستهدفه الطرفي قبل حذف وحدات التخزين.",
+  "main.service.removalEngine": "المحرك: {engine}. تأكد من أن الطرفي يستهدف هذا المحرك قبل تشغيل أوامر وحدات التخزين.",
   "main.service.removedUnchecked": "أُزيل {slug}. تعذّر على CashPilotClub التحقق من وحدات التخزين التي لا تزال على هذا الكمبيوتر. لعرضها: {cli} volume ls",
   "main.service.cliMaybePodman": "إذا كان هذا الكمبيوتر يشغّل Podman، فاكتب podman بدلًا من docker.",
   "main.service.removedRouted": "أُزيل {slug}. كان يعمل عبر وكيل، وإزالته لا تحذف وحدات التخزين الخاصة به أبدًا، لذا لا تزال أي بيانات حفظها على هذا الكمبيوتر. لعرض وحدات التخزين على هذا الكمبيوتر: {cli} volume ls",

@@ -15,14 +15,17 @@ import (
 // own bodies, split off the client those build, and never build a client of
 // their own (TestOneDockerConstructor).
 type Bound struct {
-	p   *DockerProvider
-	cli *client.Client
+	p           *DockerProvider
+	cli         *client.Client
+	engineLabel string
 }
 
 // On is p bound to cli. It shares p's LAN fence and its replacement locks,
 // so a deploy and a bound removal of one container still wait for each
 // other.
-func (p *DockerProvider) On(cli *client.Client) Bound { return Bound{p: p, cli: cli} }
+func (p *DockerProvider) On(cli *client.Client) Bound {
+	return Bound{p: p, cli: cli, engineLabel: engineLabelFor(cli)}
+}
 
 // OpenBound opens one client on the currently resolved engine and returns a
 // Bound handle tied to that connection, plus its close function.
@@ -32,6 +35,19 @@ func (p *DockerProvider) OpenBound() (Bound, func(), error) {
 		return Bound{}, nil, err
 	}
 	return p.On(cli), func() { _ = cli.Close() }, nil
+}
+
+// EngineLabel identifies the container engine this Bound handle is connected to.
+func (b Bound) EngineLabel() string { return b.engineLabel }
+
+// VolumesOnComputer checks which of names exist on the bound engine connection.
+func (b Bound) VolumesOnComputer(ctx context.Context, names []string) ([]string, error) {
+	return volumesOnComputerWith(ctx, b.cli, names)
+}
+
+// ContainerCLI returns "docker", "podman", or "" for the bound engine connection.
+func (b Bound) ContainerCLI(ctx context.Context) string {
+	return containerCLIWith(ctx, b.cli)
 }
 
 // PlanRemoval is DockerProvider.PlanRemoval on the bound client.

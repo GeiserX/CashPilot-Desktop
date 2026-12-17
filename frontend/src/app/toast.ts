@@ -18,7 +18,8 @@ function showToast(className: string, borderVar: string, title: string, message:
   const toast = document.createElement("div");
   toast.className = className;
   toast.style.cssText = `border-inline-start-color:var(${borderVar});background:var(--bg-secondary);box-shadow:0 18px 60px rgba(0,0,0,0.45);`;
-  toast.innerHTML = `<span>${escapeHtml(title)}</span><small>${escapeHtml(message)}</small>`;
+  // pre-line: a message's own line breaks show, so a command stays on its own line.
+  toast.innerHTML = `<span>${escapeHtml(title)}</span><small style="white-space:pre-line">${escapeHtml(message)}</small>`;
   stack.appendChild(toast);
   setTimeout(() => toast.remove(), 8000);
 }

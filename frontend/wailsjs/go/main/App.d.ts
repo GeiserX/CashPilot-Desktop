@@ -43,6 +43,8 @@ export function CompleteOnboarding():Promise<void>;
 
 export function ConfirmStateBackup(arg1:string):Promise<void>;
 
+export function ContainerCLI(arg1:string):Promise<string>;
+
 export function DeleteActivityData():Promise<main.ActivityView>;
 
 export function DeleteCustomService(arg1:string):Promise<void>;
@@ -153,7 +155,9 @@ export function RemovePayout(arg1:number):Promise<void>;
 
 export function RemoveProxiedCopy(arg1:string,arg2:number):Promise<void>;
 
-export function RemoveService(arg1:string,arg2:boolean,arg3:boolean):Promise<void>;
+export function RemoveService(arg1:string,arg2:boolean,arg3:boolean,arg4:string):Promise<void>;
+
+export function RemoveServiceReport(arg1:string,arg2:boolean,arg3:boolean,arg4:string,arg5:Array<string>,arg6:boolean):Promise<services.RemovalResult>;
 
 export function ResetProxyUsage(arg1:number):Promise<Array<string>>;
 
@@ -244,3 +248,5 @@ export function TestServiceCredentials(arg1:string,arg2:Record<string, string>):
 export function UndoStateBackup(arg1:string):Promise<void>;
 
 export function UnfinishedRestores():Promise<Array<main.UnfinishedRestore>>;
+
+export function VolumesOnComputer(arg1:string,arg2:Array<string>):Promise<Array<string>>;

@@ -25,6 +25,8 @@ setLocale("en");
   assert.match(html, /max="2026-03-10"/);
   assert.match(html, /<option value="EUR" selected>EUR<\/option>/);
   assert.match(html, /<option value="USD">USD<\/option>/);
+  assert.match(html, />Read the guide to choosing what to count<\/button>/);
+  assert.doesNotMatch(html, /Count one or the other/);
   assert.match(html, /data-url="https:\/\/geiserx\.github\.io\/CashPilot\/income-export\/#choose-an-accounting-basis"/);
 }
 

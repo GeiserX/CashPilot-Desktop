@@ -8,8 +8,10 @@
 //
 // Pure: takes plain state, returns HTML.
 
+import { hasBalanceReader } from "./actions.js";
 import { deployNotice, type DeployStatus } from "./deploy_consent.js";
-import type { FenceStatus, HealthScore, ProducerReport, Service, ServiceCopy } from "../wails";
+import { pendingBackups } from "./backups.js";
+import type { AppState, FenceStatus, HealthScore, ProducerReport, Service, ServiceCopy } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { accountLink, type UseSnapshot, useStateOf } from "./domain.js";
 import { ht, t } from "./i18n.js";
@@ -32,6 +34,11 @@ export interface AttentionInput {
   inUse?: UseSnapshot | string[] | null;
   /** The LAN fence: which earners can reach the LAN, and whether the fence holds. */
   isolation?: FenceStatus | null;
+  /**
+   * AppState.balanceReaders: Retry is a Collect, so a platform not on the list (any,
+   * on a joined Desktop, whose list is empty) offers none. No list keeps Retry.
+   */
+  balanceReaders?: string[] | null;
 }
 
 export interface AttentionItem {
@@ -145,20 +152,45 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
       blocked: native ? undefined : blockedNote || undefined,
     });
   };
-  for (const dep of input.deployments) down(dep.slug, dep.name, dep.status, 1, dep.runtime === "native");
+  // A service the container runtime keeps starting again, from the same answer its
+  // health badge reads (producerStates[slug].looping): ONE row, saying why in the
+  // fixed sentences the check wrote, never the app's own log line. It stands in for
+  // the first copy's container-state row and the unstable row, which would each be a
+  // second card for the same loop; the loop shows whatever the crash count is.
+  const looping = new Map(
+    Object.values(input.producerStates || {})
+      .filter((r) => r && r.looping && !disabled.has(r.slug))
+      .map((r) => [r.slug, r] as const)
+  );
+  for (const [slug, report] of looping) {
+    items.push({
+      level: "fail",
+      tag: t("attention.tag.looping"),
+      what: nameOf(slug),
+      why: (report.reasons || []).map((r) => escapeHtml(r)).join(" "),
+      actions: `<button class="btn btn-ghost btn-sm" data-row-action="logs" data-slug="${escapeHtml(slug)}">${ht("attention.logs")}</button>`,
+    });
+  }
+
+  for (const dep of input.deployments) {
+    if (!looping.has(dep.slug)) down(dep.slug, dep.name, dep.status, 1, dep.runtime === "native");
+  }
   for (const list of Object.values(input.copies || {})) {
     for (const copy of list) down(copy.slug, copy.name, copy.status, copy.instance);
   }
 
   for (const dep of input.deployments) {
     const crashes = input.health?.[dep.slug]?.crashes ?? 0;
-    if (crashes >= 3 && !disabled.has(dep.slug)) {
+    if (crashes >= 3 && !disabled.has(dep.slug) && !looping.has(dep.slug)) {
       items.push({ level: "warn", tag: t("attention.tag.unstable"), what: nameOf(dep.slug), why: ht("attention.crashes", { n: crashes }), actions: "" });
     }
   }
 
   for (const record of input.earnings) {
     if (!record.error || disabled.has(record.platform)) continue;
+    const retry = hasBalanceReader(record.platform, input.balanceReaders)
+      ? `<button class="btn btn-ghost btn-sm" data-row-action="collect" data-slug="${escapeHtml(record.platform)}">${ht("attention.retry")}</button>`
+      : "";
     if (record.errorKind === "unread") {
       // The login worked; nothing here could read the figure (no node of this
       // service runs on this machine). New credentials would not help.
@@ -167,7 +199,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
         tag: t("attention.tag.noNodeRead"),
         what: nameOf(record.platform),
         why: escapeHtml(record.error),
-        actions: `<button class="btn btn-ghost btn-sm" data-row-action="collect" data-slug="${escapeHtml(record.platform)}">${ht("attention.retry")}</button>`,
+        actions: retry,
       });
       continue;
     }
@@ -179,7 +211,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
       // A timeout or a provider outage clears on a retry; a rejected login needs
       // the credentials. A shape error means the provider's page or sign-in flow
       // changed or blocked automatic sign-in, so changing credentials will not help.
-      actions: `<button class="btn btn-ghost btn-sm" data-row-action="collect" data-slug="${escapeHtml(record.platform)}">${ht("attention.retry")}</button>${
+      actions: `${retry}${
         known(record.platform) && record.errorKind !== "shape"
           ? `\n        <button class="btn btn-ghost btn-sm" data-open-service="${escapeHtml(record.platform)}">${ht("attention.fixCredentials")}</button>`
           : ""
@@ -272,7 +304,16 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
  * The whole block. `up` and `total` are the container counts for the all-clear
  * line, so a quiet list still says what it checked.
  */
-export function renderAttention(items: AttentionItem[], up: number, total: number, completedDeploys: DeployStatus[] = []): string {
+export function renderAttention(items: AttentionItem[], up: number, total: number, completedDeploys: DeployStatus[] = [],
+  dashboard?: Pick<AppState, "notifications" | "stateBackups">,
+): string {
+  const alerts = dashboard?.notifications?.length || 0;
+  const backups = pendingBackups(dashboard?.stateBackups);
+  const summary = [
+    alerts && !total ? ht("services.empty.title") : "",
+    alerts ? `${ht("main.alerts.title")} ${alerts}` : "",
+    backups ? `${ht("backups.title")} ${backups}` : "",
+  ].filter(Boolean).join(" · ");
   const rows = items.map((i) => `
     <div class="attn-row attn-${i.level}">
       <span class="attn-tag">${escapeHtml(i.tag)}</span>
@@ -289,6 +330,7 @@ export function renderAttention(items: AttentionItem[], up: number, total: numbe
       </div>
       ${items.length
         ? `<div class="attn-list">${rows}</div>`
+        : summary ? `<p class="text-warn">${summary}</p>`
         : `<p class="attn-clear">${ht("attention.allClear", { up, total })}</p>`}
       ${completedDeploys.length ? `<div class="drift-deploy-results">${completedDeploys.map((result) => deployNotice(result.kind, result.text)).join("")}</div>` : ""}
     </section>

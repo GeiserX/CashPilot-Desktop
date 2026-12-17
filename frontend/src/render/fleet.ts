@@ -6,9 +6,19 @@
 //
 // Pure: takes a FleetView, returns an HTML string, touches no global.
 
-import type { AccountBalance, FleetView } from "../wails";
-import { escapeHtml, formatBalance, relativeTime } from "./format.js";  // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
-import { ht, raw } from "./i18n.js";
+import type { AccountBalance, FleetDevice, FleetView } from "../wails";
+import { escapeHtml, formatBalance, localStamp, relativeTime } from "./format.js";  // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
+import { ht, raw, t } from "./i18n.js";
+
+/**
+ * A Fleet device's line under its name: endpoint, system, and its last
+ * heartbeat on this computer's clock (localStamp), as the Logs panel shows
+ * times. Returns escaped HTML.
+ */
+export function fleetDeviceMeta(device: Pick<FleetDevice, "endpoint" | "os" | "arch" | "lastSeen">, now: Date = new Date()): string {
+  const seen = device.lastSeen ? localStamp(device.lastSeen, now) : t("main.fleet.device.neverSeen");
+  return `${escapeHtml(device.endpoint || t("main.fleet.device.noEndpoint"))} · ${escapeHtml(device.os || t("main.fleet.device.unknownOs"))} ${escapeHtml(device.arch || "")} · ${escapeHtml(seen)}`;
+}
 
 /**
  * Render the paired server's account-level figures.

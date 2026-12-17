@@ -1,0 +1,1 @@
+- **Before you deploy** limits a clean result to this computer. It flags unrated or low-rated providers, thin evidence, missing details and unchecked custom images.

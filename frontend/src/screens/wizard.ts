@@ -12,6 +12,7 @@ import { credentialCheckTone, credentialEdits, renderCredentialCheck } from "../
 import { wireWalletCopy } from "../app/wallet_copy";
 import { kindLabel, wizardCategoryChoices, wizardCategoryCopy } from "../render/catalog";
 import { cancelledText, type DeployAnswer, deployErrorText, type DeployFeedback, type DeployStatus, renderDeployFeedback, runCheckedDeploy } from "../render/deploy_consent";
+import { localDeployText } from "../render/custom";
 import { composeSelectionExport, deviceLinkText, deviceLinkValues, payoutLedger, renderPayoutFacts } from "../render/details";
 import { serviceFormFields } from "../render/fields";
 import { escapeHtml, formatBalance } from "../render/format";
@@ -23,9 +24,10 @@ import { routeChoice, routedDeployText, runRouteDeploy, wizardAfterNav } from ".
 import { thirdPartyAckGiven } from "../render/third_party";
 import { type PhrasePanelView, phraseWords, pickPositions, renderPhrasePanel, seedFileVar, walletChoiceRefusal, walletDeployAnswer, wordsMatch } from "../render/wallet";
 import { runWorkerDeploy, whereChoice, workerDeployText } from "../render/where";
-import { renderWizardServiceSetup, wizardServiceMeta } from "../render/wizard";
+import { categoryTile, renderWizardServiceSetup, serviceTile, wizardServiceDeployedMark, wizardSummaryStatus } from "../render/wizard";
 import type { AdminStep, AppState, CredentialCheckResult, Deployment, PreflightReport, RouteState, Service, WalletChoice, WorkerTarget } from "../wails";
 import { useStateOf } from "../render/domain";
+import { hasBalanceReader } from "../render/actions";
 
 export let wizardStep = 1;
 
@@ -87,7 +89,7 @@ function wizardFeedback(slug: string): DeployFeedback | undefined {
 }
 
 function wizardCard(service: Service): string {
-  return renderWizardServiceSetup(service, state?.collectorFields, state?.hostname, state?.summary?.breakdown, deploymentOf(service.slug)?.customImage, state?.scaling?.[service.slug], deploymentOf(service.slug)?.instances, state?.route, wizardRouteDrafts[service.slug], state?.config?.sessionConsent, Boolean(deploymentOf(service.slug)), state?.workerTargets, wizardWhereDrafts[service.slug], wizardFeedback(service.slug), state?.credentialChecks, useStateOf(state, service.slug));
+  return renderWizardServiceSetup(service, state?.collectorFields, state?.hostname, state?.summary?.breakdown, deploymentOf(service.slug)?.customImage, state?.scaling?.[service.slug], deploymentOf(service.slug)?.instances, state?.route, wizardRouteDrafts[service.slug], state?.config?.sessionConsent, Boolean(deploymentOf(service.slug)), state?.workerTargets, wizardWhereDrafts[service.slug], wizardFeedback(service.slug), state?.credentialChecks, useStateOf(state, service.slug), state?.balanceReaders, Boolean(state?.pairing));
 }
 
 /**
@@ -96,18 +98,62 @@ function wizardCard(service: Service): string {
  * daily reward and the note next to Deploy. The inputs are not touched, so what the
  * user typed stays.
  */
-/** Every open card's provider links, after the in-use read changed (main.ts). */
-export function redrawWizardLinksAll() {
-  for (const card of document.querySelectorAll<HTMLElement>("[data-form-slug]")) redrawWizardLinks(card.dataset.formSlug || "");
+/**
+ * Every open card's provider links, after the in-use read changed (main.ts). With
+ * readers, also what follows which balances this Desktop reads (a join, a leave):
+ * the tips, a consented app's install line, and the action row's Save and Collect,
+ * so a pool's Check pool balance turns into Save.
+ */
+export function redrawWizardLinksAll(readers = false) {
+  for (const card of document.querySelectorAll<HTMLElement>("[data-form-slug]")) {
+    const slug = card.dataset.formSlug || "";
+    redrawWizardLinks(slug);
+    if (readers) {
+      redrawWizardParts(slug, [`[data-reader-tips]`, `[data-session-install]`]);
+      syncWizardActions(slug);
+    }
+  }
+}
+
+// The action row is never replaced: its buttons carry their click listeners, and
+// the preflight holds the Deploy button to enable it. A Save or Collect that is no
+// longer offered goes; one that is now offered is added and wired.
+function syncWizardActions(slug: string) {
+  const row = document.querySelector<HTMLElement>(`[data-wizard-actions="${CSS.escape(slug)}"]`);
+  const service = state?.services?.find((item) => item.slug === slug);
+  if (!row || !service) return;
+  const fresh = document.createElement("div");
+  fresh.innerHTML = wizardCard(service);
+  const want = fresh.querySelector<HTMLElement>("[data-wizard-actions]");
+  if (!want) return;
+  const deploy = row.querySelector<HTMLButtonElement>('[data-wizard-action="deploy"]');
+  for (const action of ["save", "collect"]) {
+    const have = row.querySelector<HTMLButtonElement>(`[data-wizard-action="${action}"]`);
+    const next = want.querySelector<HTMLButtonElement>(`[data-wizard-action="${action}"]`);
+    if (have && !next) {
+      have.remove();
+    } else if (!have && next) {
+      if (action === "save") {
+        if (deploy) deploy.before(next); else row.prepend(next);
+      } else if (deploy) deploy.after(next); else row.append(next);
+      wireWizardAction(next);
+    } else if (have && next) {
+      have.textContent = next.textContent;
+    }
+  }
 }
 
 function redrawWizardLinks(slug: string) {
+  redrawWizardParts(slug, [`[data-link-parts]`, `[data-daily-reward]`, `[data-deploy-panel]`]);
+}
+
+function redrawWizardParts(slug: string, parts: string[]) {
   const card = document.querySelector<HTMLElement>(`[data-form-slug="${CSS.escape(slug)}"]`);
   const service = state?.services?.find((item) => item.slug === slug);
   if (!card || !service) return;
   const fresh = document.createElement("div");
   fresh.innerHTML = wizardCard(service);
-  for (const selector of [`[data-link-parts]`, `[data-daily-reward]`, `[data-deploy-panel]`]) {
+  for (const selector of parts) {
     const now = card.querySelector(selector);
     const next = fresh.querySelector(selector);
     if (now && next && !(selector === "[data-deploy-panel]" && isConsentPanelActive(now))) now.replaceWith(next);
@@ -125,7 +171,7 @@ export function openWizard(input?: string | Event) {
   wizardRouteDrafts = {};
   wizardWhereDrafts = {};
   const service = state?.services.find((svc) => svc.slug === slug);
-  wizardCategories = service ? [service.category] : [];
+  wizardCategories = service ? [service.category] : wizardCategoryChoices(state?.services || []).slice(0, 1);
   render();
 }
 
@@ -137,9 +183,6 @@ export function renderSetupWizard(current: AppState) {
     .map((input) => [wizardInputKey(input), { value: input.value, edited: input.dataset.edited }]));
   const services = current.services || [];
   const categories = wizardCategoryChoices(services);
-  if (wizardCategories.length === 0 && categories.length > 0) {
-    wizardCategories = [categories[0]];
-  }
   const filtered = services.filter((svc) => wizardCategories.includes(svc.category));
   const selectedServices = services.filter((svc) => wizardSelected.includes(svc.slug));
   root.innerHTML = withChrome(`
@@ -158,7 +201,7 @@ export function renderSetupWizard(current: AppState) {
         </section>
         <div class="wizard-footer">
           <button class="secondary" id="wizard-prev" ${wizardStep === 1 ? "disabled" : ""}>${ht("main.wizard.back")}</button>
-          <button class="primary" id="wizard-next">${wizardStep === 4 ? ht("main.wizard.goToDashboard") : wizardStep === 3 ? ht("main.wizard.toSummary") : ht("main.wizard.next")}</button>
+          <button class="primary" id="wizard-next" ${(wizardStep === 1 && !wizardCategories.length) || (wizardStep === 2 && !wizardSelected.length) ? "disabled" : ""}>${wizardStep === 4 ? ht("main.wizard.goToDashboard") : wizardStep === 3 ? ht("main.wizard.toSummary") : ht("main.wizard.next")}</button>
         </div>
       </main>
         ${pageFoot()}
@@ -218,20 +261,7 @@ export function renderSetupWizard(current: AppState) {
       wizardWhereDrafts[select.dataset.wizardWhere || ""] = whereChoice(select.value);
     });
   });
-  document.querySelectorAll<HTMLButtonElement>("[data-wizard-action]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const slug = button.dataset.slug || "";
-      const action = button.dataset.wizardAction || "";
-      if (action === "deploy") {
-        const where = button.closest("[data-form-slug]")?.querySelector<HTMLSelectElement>("[data-wizard-where]");
-        const workerId = whereChoice(where?.value);
-        const refusal = missingWizardWorker(workerId);
-        where?.setCustomValidity(refusal);
-        if (refusal) where?.reportValidity();
-      }
-      void runWizardAction(slug, action);
-    });
-  });
+  document.querySelectorAll<HTMLButtonElement>("[data-wizard-action]").forEach(wireWizardAction);
   document.querySelectorAll<HTMLButtonElement>("[data-credential-check]").forEach((button) => {
     const slug = button.dataset.credentialCheck || "";
     drawWizardCheck(slug);
@@ -355,12 +385,9 @@ function renderWizardCategories(categories: string[]) {
     <h2>${ht("main.wizard.categories.title")}</h2>
     <p class="muted">${ht("main.wizard.categories.lede")}</p>
     <div class="wizard-category-grid">
-      ${categories.map((category) => `
-        <button class="wizard-category ${wizardCategories.includes(category) ? "selected" : ""}" data-category="${category}">
-          <strong>${escapeHtml(wizardCategoryName(category))}</strong>
-          <span>${escapeHtml(wizardCategoryCopy(category))}</span>
-        </button>
-      `).join("")}
+      ${categories.map((category) => categoryTile(
+        wizardCategoryName(category), wizardCategoryCopy(category), category, wizardCategories.includes(category),
+      )).join("")}
     </div>
   `;
 }
@@ -376,16 +403,7 @@ function renderWizardServices(services: Service[]) {
     <h2>${ht("main.wizard.services.title")}</h2>
     <p class="muted">${ht("main.wizard.services.lede")}</p>
     <div class="wizard-service-grid">
-      ${services.map((service) => `
-        <button class="wizard-service ${wizardSelected.includes(service.slug) ? "selected" : ""}" data-wizard-service="${escapeHtml(service.slug)}">
-          <div class="service-icon">${escapeHtml(service.name[0] || "?")}</div>
-          <div>
-            <strong>${escapeHtml(service.name)}</strong>
-            <span>${escapeHtml(service.shortDescription || service.category)}</span>
-            <small>${wizardServiceMeta(service)}</small>
-          </div>
-        </button>
-      `).join("") || `<p class="muted">${ht("main.wizard.services.none")}</p>`}
+      ${services.map((service) => serviceTile(service, wizardSelected.includes(service.slug), wizardServiceDeployedMark(service.slug, state))).join("") || `<p class="muted">${ht("main.wizard.services.none")}</p>`}
     </div>
   `;
 }
@@ -417,7 +435,7 @@ function renderWizardSummary(services: Service[]) {
 export function wizardSummaryServices(services: Service[]) {
   return services.map((service) => {
     const gap = state && wizardWhereDrafts[service.slug] == null && localDockerGap(service, state.runtime);
-    const status = service.manualOnly ? ht("main.wizard.summary.tracking") : gap ? ht("main.wizard.summary.checkDocker") : ht("main.wizard.summary.ready");
+    const status = wizardSummaryStatus(service, Boolean(gap), state?.balanceReaders, Boolean(state?.pairing));
     return `<div class="earning-chip"><span>${escapeHtml(service.name)}</span><strong>${status}</strong><small>${escapeHtml(service.category)}</small></div>`;
   }).join("");
 }
@@ -467,6 +485,10 @@ function closeWizard() {
 
 // A click on a tab starts the wizard over, at the step wizardAfterNav says.
 export function resetWizardForNav(view: View) {
+  // Default only on entry. Redrawing after the last deselection must keep it off.
+  if (view === "wizard" && !wizardCategories.length) {
+    wizardCategories = wizardCategoryChoices(state?.services || []).slice(0, 1);
+  }
   ({ step: wizardStep, drafts: wizardRouteDrafts } = wizardAfterNav(view, wizardStep));
   wizardWhereDrafts = {};
 }
@@ -539,7 +561,7 @@ async function hydrateWizardPreflight(service: Service) {
     const worker = whereChoice(select?.value);
     const gap = localDockerGap(service, state.runtime);
     if (deploy) deploy.disabled = service.manualOnly || (worker === null && !!gap);
-    slot.innerHTML = renderPreflight(report, worker, gap);
+    slot.innerHTML = renderPreflight(report, worker, gap, service);
     slot.querySelector('[data-view="runtime"]')?.addEventListener("click", () => {
       ({ step: wizardStep, drafts: wizardRouteDrafts } = wizardAfterNav("runtime", wizardStep));
       wizardWhereDrafts = {};
@@ -652,6 +674,21 @@ function firstInvalidWizardInput(slug: string): HTMLInputElement | null {
   return null;
 }
 
+function wireWizardAction(button: HTMLButtonElement) {
+  button.addEventListener("click", () => {
+    const slug = button.dataset.slug || "";
+    const action = button.dataset.wizardAction || "";
+    if (action === "deploy") {
+      const where = button.closest("[data-form-slug]")?.querySelector<HTMLSelectElement>("[data-wizard-where]");
+      const workerId = whereChoice(where?.value);
+      const refusal = missingWizardWorker(workerId);
+      where?.setCustomValidity(refusal);
+      if (refusal) where?.reportValidity();
+    }
+    void runWizardAction(slug, action);
+  });
+}
+
 async function runWizardAction(slug: string, action: string) {
   const output = document.querySelector<HTMLPreElement>(`[data-output-slug="${slug}"]`);
   const workerId = action === "deploy" ? readWizardWhere(slug) : null;
@@ -674,8 +711,11 @@ async function runWizardAction(slug: string, action: string) {
     return;
   }
   if (action !== "save" && action !== "collect") return;
+  // The backend refuses a Collect for a service it has no balance reader for, and the
+  // card hides the button then. A card drawn before the list arrived still only saves.
+  const collect = action === "collect" && hasBalanceReader(slug, state?.balanceReaders);
   const { values, secretKeys, typedSecrets } = readWizardForm(slug);
-  const pool = action === "collect" ? state?.services?.find((service) => service.slug === slug && service.collector?.accrual === "pool") : undefined;
+  const pool = collect ? state?.services?.find((service) => service.slug === slug && service.collector?.accrual === "pool") : undefined;
   const card = pool ? output?.closest(".wizard-setup-card") : null;
   const facts = card?.querySelector<HTMLElement>("[data-payout-facts]");
   const controls = card?.querySelectorAll<HTMLInputElement | HTMLButtonElement>('[data-wizard-env], [data-wizard-action="collect"]');
@@ -691,7 +731,9 @@ async function runWizardAction(slug: string, action: string) {
       delete feedback.retrySecret;
       setWizardDeployFeedback(slug, feedback);
     }
-    if (action === "save") {
+    // The save can outlast a join: the server reads the balances from then on, and
+    // the backend refuses a Collect here, so only the save is done.
+    if (!collect || !hasBalanceReader(slug, state?.balanceReaders)) {
       if (output) output.textContent = t("main.wizard.credentialsSaved");
       // A save can put a service in use (an account saved for a node), so the
       // card's links follow the backend's new answer.
@@ -888,7 +930,8 @@ async function deployFromCard(
     instancesInput.value = String(deployment.instances || 1);
     instancesInput.dataset.initial = String(deployment.instances || 1);
   }
-  return { kind: "ok", text: t("main.deploy.deployed"), followUp };
+  const service = state?.services?.find((item) => item.slug === slug);
+  return { kind: "ok", text: localDeployText(service), followUp };
 }
 
 // After a deploy: read the state again and redraw the card's links from it.
