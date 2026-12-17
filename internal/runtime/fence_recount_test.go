@@ -435,10 +435,13 @@ func TestFenceAdoptsPendingNewEngineRecountAndRejectsRetired(t *testing.T) {
 	}
 	// Engine B check starts at list 2 (saw urnetwork running), then a stop on B
 	// completes a newer recount at list 3 (urnetwork stopped) before B's check
-	// publishes. A's display stays untouched until B activates.
+	// publishes. A concurrent recount from a third engine C at list 4 must not
+	// overwrite B's pending recount, and A's display stays untouched until B
+	// activates.
 	f.setEarnersFrom("unix:///b.sock", 3, stoppedB)
+	f.setEarnersFrom("unix:///c.sock", 4, runningA)
 	if got := f.Status().Outside; !slices.Equal(got, []string{"earnfm"}) {
-		t.Fatalf("pending B recount polluted A: outside = %v", got)
+		t.Fatalf("pending B/C recount polluted A: outside = %v", got)
 	}
 	// B's check finishes at list 2 and activates B: it adopts B's newer list 3.
 	f.setOutsideFrom("unix:///b.sock", 2, FenceModeLegacy, runningB)
@@ -449,7 +452,7 @@ func TestFenceAdoptsPendingNewEngineRecountAndRejectsRetired(t *testing.T) {
 		t.Fatalf("after B activated: outsideStopped = %v, want [urnetwork]", got)
 	}
 	// A late recount from retired engine A must not affect active engine B.
-	f.setEarnersFrom("unix:///a.sock", 4, runningA)
+	f.setEarnersFrom("unix:///a.sock", 5, runningA)
 	if got := f.Status().Outside; len(got) != 0 {
 		t.Fatalf("late retired-A recount polluted B: outside = %v", got)
 	}
