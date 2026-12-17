@@ -20,16 +20,17 @@ import (
 // that was a Kryptex pool page, where a visitor could sign up without the referral,
 // is now another reference page or left out. #1321 updated a rating source on
 // kryptex-quantus. #1431 added only referral.account_group: kryptex to the Kryptex
-// files. If a web entry changes, vendor it with catalogsync, check the
+// files. #1456 (7d0a57ec) moved every mining entry from status: beta to status: active.
+// If a web entry changes, vendor it with catalogsync, check the
 // tests below still describe it, and update its sum in the same PR.
 var gpuMinerWebSHA256 = map[string]string{
-	"srbminer-multi":    "01f077cee4391d7da51c6d9dfccc58a024d142aefbf26f454070f13a28694936",
-	"kryptex-pearl":     "ccd1977ece45c3b32959ed26bed28c3c07016993df6c10d54909ce8c87cfb38b",
-	"kryptex-quantus":   "cffcf0a9de4debf5c5fbe2faea6d6f9abd4f8794170e327ac8da77bb3bde08ee",
-	"kryptex-ravencoin": "5a691420aa3f821c0e4ad6071de2fab956f4837e2e2c8ce1b9da319c09033ef6",
-	"kryptex-ergo":      "102671a36734d57d9a247d458ca1efbdd6a7563636c19ab6a8d299315df39903",
-	"kryptex-xelis":     "c1b441ff542dd3fad545e2a00a7b9d6ffc3c9f775ea35c10848e9121669c64fc",
-	"kryptex-quai":      "991a9f13e3c33edf5c4c9123402f6c443d987c7061c36548b5073ddd8aff3031",
+	"srbminer-multi":    "af53ea5859ca9dbb47c35b3c165caf9d514734129c503cd06c0694c62b081d1b",
+	"kryptex-pearl":     "a9ae5df57f478c9049b89cab496c7140dbdcdf6452bf3d5db2b16e52f07747d4",
+	"kryptex-quantus":   "2410bcc16f6b2c32c3c1f40b5ff8b8a4a3bfc8e1474d71b67cbe58fe42fa28af",
+	"kryptex-ravencoin": "751484744fe0fc94f46e9430efb4557343ff4669f8c9398b29ab02bd0aeff15c",
+	"kryptex-ergo":      "ee98e546aefdc262493cdf75f8390c168810f0c4e0c3a001e8a1d0affa61da4e",
+	"kryptex-xelis":     "acbbb2ae88b4775421a9ba4a4faaafeec870824fa900202296f2cadb5932cab0",
+	"kryptex-quai":      "0b81d7ff8956f0c10c6dae37eaf72e869fc75331e0aef6d1e8f2176367842f1c",
 }
 
 func TestGPUMinersAreTheWebFiles(t *testing.T) {

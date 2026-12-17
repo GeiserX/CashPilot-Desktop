@@ -2,7 +2,7 @@
 
 > Some catalog links are affiliate/referral links -- see [Disclosure](#disclosure).
 
-CashPilotClub bundles a catalog of 66 passive-income services, 39 active and 27 in beta, across multiple categories (the catalog also carries 12 retired entries, which the app hides and refuses to deploy). A representative selection is shown below.
+CashPilotClub bundles a catalog of 66 passive-income services, 58 active and 8 in beta, across multiple categories (the catalog also carries 12 retired entries, which the app hides and refuses to deploy). A representative selection is shown below.
 
 ## Before you start: how bandwidth-sharing works
 
@@ -98,19 +98,19 @@ GPU-intensive computing services. Requires compatible hardware.
 | [Flux](https://runonflux.io) | ✅ | ❌ | 220GB | Crypto (FLUX) | Active |
 | [Golem Network](https://golem.network) | ✅ | ❌ | 20GB | Crypto (GLM) | Active |
 | [io.net](https://io.net) | ✅ | ✅ | N/A | Crypto (IO) | Active |
-| [Kryptex Pool (Conflux)](https://pool.kryptex.com/?ref=2444cca8) | — | ✅ | N/A | BTC balance in your Kryptex account | Beta |
-| [Kryptex Pool (Ergo)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Beta |
-| [Kryptex Pool (Ethereum Classic)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Beta |
-| [Kryptex Pool (Nexa)](https://pool.kryptex.com/?ref=2444cca8) | — | ✅ | N/A | BTC balance in your Kryptex account | Beta |
-| [Kryptex Pool (Pearl)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Beta |
-| [Kryptex Pool (Quai)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | QUAI paid to your own wallet | Beta |
-| [Kryptex Pool (Quantus)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Beta |
-| [Kryptex Pool (Ravencoin)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Beta |
-| [Kryptex Pool (Tari Cuckaroo29)](https://pool.kryptex.com/?ref=2444cca8) | — | ✅ | N/A | BTC balance in your Kryptex account | Beta |
-| [Kryptex Pool (Xelis)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Beta |
+| [Kryptex Pool (Conflux)](https://pool.kryptex.com/?ref=2444cca8) | — | ✅ | N/A | BTC balance in your Kryptex account | Active |
+| [Kryptex Pool (Ergo)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Active |
+| [Kryptex Pool (Ethereum Classic)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Active |
+| [Kryptex Pool (Nexa)](https://pool.kryptex.com/?ref=2444cca8) | — | ✅ | N/A | BTC balance in your Kryptex account | Active |
+| [Kryptex Pool (Pearl)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Active |
+| [Kryptex Pool (Quai)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | QUAI paid to your own wallet | Active |
+| [Kryptex Pool (Quantus)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Active |
+| [Kryptex Pool (Ravencoin)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Active |
+| [Kryptex Pool (Tari Cuckaroo29)](https://pool.kryptex.com/?ref=2444cca8) | — | ✅ | N/A | BTC balance in your Kryptex account | Active |
+| [Kryptex Pool (Xelis)](https://pool.kryptex.com/?ref=2444cca8) | ✅ | ✅ (NVIDIA) | N/A | BTC balance in your Kryptex account | Active |
 | [Nosana](https://nosana.com) | ✅ | ✅ | 50GB | Crypto (NOS) | Active |
 | [Salad](https://salad.io) | ✅ | ✅ | N/A | PayPal, Gift Cards | Active |
-| [SRBMiner-Multi (GPU mining)](https://github.com/doktor83/SRBMiner-Multi/releases) | ✅ | ✅ (NVIDIA) | N/A | Crypto (PRL, ZANO or RVN), paid by your pool | Beta |
+| [SRBMiner-Multi (GPU mining)](https://github.com/doktor83/SRBMiner-Multi/releases) | ✅ | ✅ (NVIDIA) | N/A | Crypto (PRL, ZANO or RVN), paid by your pool | Active |
 | [Vast.ai](https://cloud.vast.ai/?ref_id=452772) | ✅ | ✅ | 100GB | Wise, PayPal, Stripe | Active |
 
 > **Note:** Earnings vary widely by location, hardware, and demand.

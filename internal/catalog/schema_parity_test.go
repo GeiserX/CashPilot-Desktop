@@ -427,9 +427,9 @@ func TestBatchEarnersCarryTheirQuietDays(t *testing.T) {
 }
 
 // TestPayoutUnverifiedParses: the web catalog marks a live programme nobody has proven
-// pays out with `payout_unverified` (the README's †). Status beta cannot say it — every
-// mining pool is beta since mining support is new — so the flag must survive the decode.
-// IdlePay carries it on the real catalog.
+// pays out with `payout_unverified` (the README's †). Status beta cannot say it — a
+// service can be beta because our integration is new, not because its payouts are
+// unproven — so the flag must survive the decode. IdlePay carries it on the real catalog.
 func TestPayoutUnverifiedParses(t *testing.T) {
 	cat := realCatalog(t)
 
