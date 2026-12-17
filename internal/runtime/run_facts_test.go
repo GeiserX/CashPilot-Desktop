@@ -218,3 +218,39 @@ func TestTailLogLinesKeepsOnlyLastLines(t *testing.T) {
 		t.Errorf("unexpected tail window: len=%d", len(got))
 	}
 }
+
+func TestStripDockerLogHeadersTruncatedFrameDoesNotPanic(t *testing.T) {
+	// Complete frame "ok\n" followed by an 8-byte header with non-zero length
+	// cut right after the header (the exact boundary LimitReader can hit).
+	complete := []byte{1, 0, 0, 0, 0, 0, 0, 3, 'o', 'k', '\n'}
+	danglingHeader := []byte{1, 0, 0, 0, 0, 0, 0, 10}
+	if got := stripDockerLogHeaders(append(append([]byte{}, complete...), danglingHeader...)); got != "ok\n" {
+		t.Fatalf("dangling header = %q, want %q", got, "ok\\n")
+	}
+	// Truncated mid-payload keeps the available payload bytes without header bytes.
+	partial := []byte{2, 0, 0, 0, 0, 0, 0, 10, 'e', 'r', 'r'}
+	if got := stripDockerLogHeaders(append(append([]byte{}, complete...), partial...)); got != "ok\nerr" {
+		t.Fatalf("partial payload = %q, want %q", got, "ok\\nerr")
+	}
+}
+
+func TestRunFactsPreservesStatusWhenDaemonClockAhead(t *testing.T) {
+	future := time.Now().Add(5 * time.Second).UTC().Format(time.RFC3339Nano)
+	f := &fakeRunFacts{
+		items: []container.Summary{{ID: "skew1", Names: []string{"/cashpilot-skew"}, State: container.StateRunning, Labels: managed("skew")}},
+		byID: map[string]container.InspectResponse{
+			"skew1": {
+				ID:           "skew1",
+				RestartCount: 4,
+				State:        &container.State{Status: container.StateRunning, Running: true, StartedAt: future},
+			},
+		},
+	}
+	got, err := runFacts(context.Background(), f)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("runFacts with ahead daemon clock = %+v, %v; want 1 fact", got, err)
+	}
+	if got[0].Status != "running" || got[0].RestartCount != 4 || !got[0].ReadAt.Before(got[0].StartedAt) {
+		t.Fatalf("skew fact = %+v, want running, 4 restarts, ReadAt < StartedAt", got[0])
+	}
+}

@@ -2099,9 +2099,15 @@ func (a *App) PlanServiceRemoval(slug string) (runtime.RemovalPlan, error) {
 		return runtime.RemovalPlan{}, err
 	}
 	// A routed service has no container of its own to read, and its removal keeps
-	// its volumes whatever is answered (Manager.remove), so its plan says only that.
-	if _, routed := a.services.Route(slug); routed {
-		return runtime.RemovalPlan{Slug: slug, Name: slug, Routed: true}, nil
+	// its volumes whatever is answered (Manager.remove), so its plan carries a
+	// routed fingerprint distinct from the "" no-plan fallback.
+	if id, routed := a.services.Route(slug); routed {
+		return runtime.RemovalPlan{
+			Slug:        slug,
+			Name:        slug,
+			Routed:      true,
+			Fingerprint: services.RoutedRemovalFingerprint(id),
+		}, nil
 	}
 	return a.services.PlanRemoval(a.ctx, slug)
 }
