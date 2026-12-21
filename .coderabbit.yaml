@@ -9,7 +9,7 @@ reviews:
   sequence_diagrams: false
   suggested_reviewers: false
   auto_review:
-    enabled: true
+    enabled: false
     drafts: false
     auto_pause_after_reviewed_commits: 0
     ignore_title_keywords:
