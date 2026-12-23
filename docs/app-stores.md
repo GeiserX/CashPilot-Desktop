@@ -83,4 +83,4 @@ The store listings say "CashPilotClub Desktop". The identifiers stay as they are
 - **Flathub.** Apps must build from source with no network access during the build, and must ask for the minimum permissions. CashPilotClub Desktop needs the Docker socket and host services, which give it the same power as host root: https://docs.flathub.org/docs/for-app-authors/requirements
 - **Snap.** The `docker` interface is reserved, and classic confinement needs manual approval.
 
-Packages also exist only for Macs (Homebrew), Windows x64 (winget) and x86_64 Linux (AUR). The release also makes Arm64 builds for Windows and Linux, but `render.sh` renders each package from a published release, and none had those files yet when they were added. The winget manifest can take an arm64 installer, and the AUR package an aarch64 source, once a release has them.
+Packages also exist only for Macs (Homebrew), Windows x64 (winget) and x86_64 Linux (AUR). No release has Arm64 files for Windows or Linux, and none are planned for the first CashPilotClub Desktop 4.0. If a later release has them, the winget manifest can take an arm64 installer, and the AUR package an aarch64 source.
