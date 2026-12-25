@@ -49,8 +49,8 @@ cashout:
   currency: USD
   notes: ""
 
-# No android, on purpose: Titan's Android guide is open only for China. Read
-# docs/discontinued-services.md#titan-network-on-android before you add it.
+# No android, on purpose: Titan's Android guide is open only for China. Before you add it, read
+# https://github.com/GeiserX/CashPilot/blob/main/docs/discontinued-services.md#titan-network-on-android
 platforms: [browser-extension, windows, macos, linux]
 
 collector:
