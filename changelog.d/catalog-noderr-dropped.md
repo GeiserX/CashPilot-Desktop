@@ -1,0 +1,1 @@
+- The catalog no longer offers Noderr Micronodes. Static analysis of its Android app 2.6.1 found functions that Noderr's website does not explain, such as automated account creation and reading Google verification codes from SMS.
