@@ -2,7 +2,7 @@
 
 > Some catalog links are affiliate/referral links -- see [Disclosure](#disclosure).
 
-CashPilotClub bundles a catalog of 66 passive-income services, 58 active and 8 in beta, across multiple categories (the catalog also carries 12 retired entries, which the app hides and refuses to deploy). A representative selection is shown below.
+CashPilotClub bundles a catalog of 65 passive-income services, 58 active and 7 in beta, across multiple categories (the catalog also carries 13 retired entries, which the app hides and refuses to deploy). A representative selection is shown below.
 
 ## Before you start: how bandwidth-sharing works
 
