@@ -35,7 +35,6 @@ Services CashPilotClub can deploy and manage automatically via Docker containers
 | [ProxyBase Markets](https://proxybase.xyz/console?ref=cashpilot) | ✅ | ✅ | Unlimited | Undocumented | Crypto (USDC) |
 | [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ) | ✅ | ✅ | Unlimited | Undocumented | Crypto, PayPal |
 | [ProxyRack](https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn) | ✅ | ✅ | 500 | Undocumented | PayPal, Gift cards, Bank |
-| [Repocket](https://link.repocket.com/b1zM) | ✅ | ❌ | Undocumented | Undocumented | Gift Cards, Crypto |
 | [Storj](https://storj.dev/node/get-started/setup) | ✅ | ✅ | Unlimited | Undocumented \*\* | Crypto (STORJ) |
 | [Traffmonetizer](https://traffmonetizer.io/?aff=2111758) | ✅ | ✅ \*\*\* | Unlimited | Unlimited | Crypto (USDT), bank transfer |
 | [unMineable (CPU mining, paid in your coin)](https://unmineable.com/?ref=cashpilot-club) | ✅ | ✅ \*\*\*\* | No account | Undocumented | Crypto (the coin you pick) |
