@@ -1,0 +1,1 @@
+- The catalog no longer offers Nodepay. Its Android app only sends you to the website, its iPhone app is no longer in the App Store, and its announcements channel now promotes games where you deposit NC. If you recorded Nodepay in the app, its record and history stay.
