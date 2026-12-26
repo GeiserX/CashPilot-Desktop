@@ -1,0 +1,1 @@
+- The catalog no longer offers Titan Network's Android app, because Titan's own guide opens it only for China. Titan stays in the catalog for its browser extension.

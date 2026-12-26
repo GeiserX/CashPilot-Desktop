@@ -2,7 +2,7 @@
 
 > Some catalog links are affiliate/referral links -- see [Disclosure](#disclosure).
 
-CashPilotClub bundles a catalog of 65 passive-income services, 58 active and 7 in beta, across multiple categories (the catalog also carries 13 retired entries, which the app hides and refuses to deploy). A representative selection is shown below.
+CashPilotClub bundles a catalog of 64 passive-income services, 58 active and 6 in beta, across multiple categories (the catalog also carries 14 retired entries, which the app hides and refuses to deploy). A representative selection is shown below.
 
 ## Before you start: how bandwidth-sharing works
 
@@ -74,7 +74,6 @@ CashPilotClub does not deploy these services as Docker containers. On a Mac with
 | [Gradient Network](https://app.gradient.network/signup?referralCode=YSKMY7) | ✅ | ❌ | Unlimited | 1 | Crypto (GRADIENT) | Broken: node rewards ended August 2025 |
 | [Grass](https://app.grass.io/register?referralCode=kn8FNEPnUr2tMqE) | ✅ | ❌ | Unlimited | 1 | Crypto (GRASS) | Active |
 | [Helium](https://helium.com) | ✅ | ❌ | Unlimited | 1 | Crypto (HNT) | Active |
-| [Nodepay](https://nodepay.ai/ref/0wzzyznen64j9zx) | ✅ | Undocumented | Undocumented | Undocumented | Crypto (NC) | Beta |
 | [Nodle](https://join.nodle.com/p/YDFoLA4iO08LI7igSskPjw) | ✅ | ✅ | Unlimited | 1 | Crypto (NODL) | Active |
 | [PassiveApp](https://passiveapp.com/i/bqpC4M) | ✅ | ❌ | Unlimited | 1 | Crypto, PayPal | Active |
 | [Sentinel dVPN](https://sentinel.co) | ✅ | ✅ | Unlimited | 1 | Crypto (DVPN) | Active |
