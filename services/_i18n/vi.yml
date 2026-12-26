@@ -2308,12 +2308,6 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
   source: "8d61a71de590"
-nodepay.daily_reward.what:
-  text: "Điểm danh hằng ngày trong ứng dụng Nodepay."
-  source: "5d284d5194d1"
-nodepay.daily_reward.how:
-  text: "Mở ứng dụng Nodepay và hoàn tất điểm danh hằng ngày."
-  source: "14b23e661d9d"
 nodepay.referral.bonus.referrer:
   text: "Không công bố"
   source: "93cfc7b8043f"

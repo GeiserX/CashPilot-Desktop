@@ -2308,12 +2308,6 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
-nodepay.daily_reward.what:
-  text: "Daily check-in sa Nodepay app."
-  source: "5d284d5194d1"
-nodepay.daily_reward.how:
-  text: "Buksan ang Nodepay app at kumpletuhin ang daily check-in."
-  source: "14b23e661d9d"
 nodepay.referral.bonus.referrer:
   text: "Walang nakalathala"
   source: "93cfc7b8043f"

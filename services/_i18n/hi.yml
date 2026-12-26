@@ -2308,12 +2308,6 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "अभी तय नहीं: CashPilot ने अभी तक यह नहीं जाँचा है कि यह सेवा आपकी कमाई कहाँ रखती है।"
   source: "8d61a71de590"
-nodepay.daily_reward.what:
-  text: "Nodepay ऐप में रोज़ाना चेक-इन।"
-  source: "5d284d5194d1"
-nodepay.daily_reward.how:
-  text: "Nodepay ऐप खोलें और रोज़ाना चेक-इन पूरा करें।"
-  source: "14b23e661d9d"
 nodepay.referral.bonus.referrer:
   text: "कुछ प्रकाशित नहीं"
   source: "93cfc7b8043f"

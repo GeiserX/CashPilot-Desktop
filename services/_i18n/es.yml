@@ -2308,12 +2308,6 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "Aún sin determinar: CashPilot todavía no ha comprobado dónde guarda este servicio tus ganancias."
   source: "8d61a71de590"
-nodepay.daily_reward.what:
-  text: "Check-in diario en la app de Nodepay."
-  source: "5d284d5194d1"
-nodepay.daily_reward.how:
-  text: "Abre la app de Nodepay y completa el check-in diario."
-  source: "14b23e661d9d"
 nodepay.referral.bonus.referrer:
   text: "Nada publicado"
   source: "93cfc7b8043f"

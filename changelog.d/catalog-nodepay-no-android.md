@@ -1,0 +1,1 @@
+- The catalog no longer offers Nodepay's Android app or its daily check-in, because the app only shows a notice that sends you to the website. Nodepay stays in the catalog for its website.

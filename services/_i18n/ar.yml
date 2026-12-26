@@ -2308,12 +2308,6 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "لم يُحدَّد بعد: لم يتحقق CashPilot بعد من المكان الذي تحتفظ فيه هذه الخدمة بأرباحك."
   source: "8d61a71de590"
-nodepay.daily_reward.what:
-  text: "تسجيل حضور يومي في تطبيق Nodepay."
-  source: "5d284d5194d1"
-nodepay.daily_reward.how:
-  text: "افتح تطبيق Nodepay وأكمل تسجيل الحضور اليومي."
-  source: "14b23e661d9d"
 nodepay.referral.bonus.referrer:
   text: "لا شيء منشور"
   source: "93cfc7b8043f"

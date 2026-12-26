@@ -2308,12 +2308,6 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "Пока не определено: CashPilot ещё не проверил, где этот сервис хранит ваш заработок."
   source: "8d61a71de590"
-nodepay.daily_reward.what:
-  text: "Ежедневный чек-ин в приложении Nodepay."
-  source: "5d284d5194d1"
-nodepay.daily_reward.how:
-  text: "Откройте приложение Nodepay и выполните ежедневный чек-ин."
-  source: "14b23e661d9d"
 nodepay.referral.bonus.referrer:
   text: "Ничего не опубликовано"
   source: "93cfc7b8043f"

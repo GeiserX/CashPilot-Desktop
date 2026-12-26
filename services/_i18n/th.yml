@@ -2308,12 +2308,6 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "ยังไม่ได้ระบุ: CashPilot ยังไม่ได้ตรวจสอบว่าบริการนี้เก็บรายได้ของคุณไว้ที่ใด"
   source: "8d61a71de590"
-nodepay.daily_reward.what:
-  text: "เช็กอินรายวันในแอป Nodepay"
-  source: "5d284d5194d1"
-nodepay.daily_reward.how:
-  text: "เปิดแอป Nodepay แล้วเช็กอินรายวันให้เสร็จ"
-  source: "14b23e661d9d"
 nodepay.referral.bonus.referrer:
   text: "ไม่มีการเผยแพร่"
   source: "93cfc7b8043f"

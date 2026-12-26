@@ -2308,12 +2308,6 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "尚未确定：CashPilot 尚未核实此服务把你的收益存放在哪里。"
   source: "8d61a71de590"
-nodepay.daily_reward.what:
-  text: "在 Nodepay 应用中每日签到。"
-  source: "5d284d5194d1"
-nodepay.daily_reward.how:
-  text: "打开 Nodepay 应用并完成每日签到。"
-  source: "14b23e661d9d"
 nodepay.referral.bonus.referrer:
   text: "未公布"
   source: "93cfc7b8043f"

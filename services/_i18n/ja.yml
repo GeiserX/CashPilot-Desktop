@@ -2308,12 +2308,6 @@ nodepay.cashout.notes:
 nodepay.payout.notes:
   text: "まだ確定していません。このサービスが収益をどこで保管しているかを、CashPilot はまだ確認していません。"
   source: "8d61a71de590"
-nodepay.daily_reward.what:
-  text: "Nodepay アプリでの毎日のチェックインです。"
-  source: "5d284d5194d1"
-nodepay.daily_reward.how:
-  text: "Nodepay アプリを開き、毎日のチェックインを完了してください。"
-  source: "14b23e661d9d"
 nodepay.referral.bonus.referrer:
   text: "公表なし"
   source: "93cfc7b8043f"
