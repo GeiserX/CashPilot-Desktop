@@ -18,6 +18,7 @@
 >
 > - **New versions:** the [CashPilot releases page](https://github.com/GeiserX/CashPilot/releases)
 > - **Move from 2.x to 4.0:** the [upgrade steps](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#cashpilotclub-desktop-moves-into-this-release)
+> - **Stay on 2.3.0 for now** if you use the Secure VM, commands from your server, services through a proxy, or backups of a service's data. Version 4.0.0 [does not have them yet](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#what-the-desktop-app-cannot-do-yet).
 > - **Bugs and ideas:** [CashPilot issues](https://github.com/GeiserX/CashPilot/issues)
 >
 > This repository is archived and read-only. Version 2.3.0 is the last one here and gets no more fixes. Its downloads stay available. The rest of this page describes 2.x.

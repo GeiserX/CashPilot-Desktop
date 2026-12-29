@@ -50,4 +50,4 @@ Use Settings > Apps > Installed apps, as for any app. The uninstaller removes th
 
 **Where can I ask a question or talk to other users?**
 
-Ask in [GitHub Discussions](https://github.com/GeiserX/CashPilot/discussions) or on the [CashPilotClub Discord](https://discord.gg/UzsZYAh2yk). Report a bug in the [Desktop issues](https://github.com/GeiserX/CashPilot-Desktop/issues).
+Ask in [GitHub Discussions](https://github.com/GeiserX/CashPilot/discussions) or on the [CashPilotClub Discord](https://discord.gg/UzsZYAh2yk). Report a bug in the [CashPilot issues](https://github.com/GeiserX/CashPilot/issues).
