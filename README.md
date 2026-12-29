@@ -13,15 +13,22 @@
 
 <p align="center"><strong>Every earner, every box, one view.</strong><br><a href="https://cashpilot.club">cashpilot.club</a> · <a href="https://x.com/CashPilotClub">@CashPilotClub on X</a> · <a href="https://discord.gg/UzsZYAh2yk">Discord</a> · <a href="https://github.com/GeiserX/CashPilot/discussions">Discussions</a></p>
 
-> CashPilot is now **CashPilotClub**. Only the name changed: your install, your data and the download links stay the same.
+> [!IMPORTANT]
+> **CashPilotClub Desktop moved to [GeiserX/CashPilot](https://github.com/GeiserX/CashPilot).** From version 4.0.0 on, the desktop app and the server share one repository and one version number.
+>
+> - **New versions:** the [CashPilot releases page](https://github.com/GeiserX/CashPilot/releases)
+> - **Move from 2.x to 4.0:** the [upgrade steps](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#cashpilotclub-desktop-moves-into-this-release)
+> - **Bugs and ideas:** [CashPilot issues](https://github.com/GeiserX/CashPilot/issues)
+>
+> This repository is archived and read-only. Version 2.3.0 is the last one here and gets no more fixes. Its downloads stay available. The rest of this page describes 2.x.
 
-CashPilotClub Desktop is CashPilotClub as a desktop app for macOS (Apple silicon; Intel from the next release), Windows and Linux. It deploys and tracks the software that earns from your spare bandwidth, compute and disk (bandwidth sharing, DePIN nodes, crypto mining, GPU compute and storage). CashPilotClub can fence the apps it runs off your home network, so they reach the internet and nothing else. It runs as the full CashPilotClub dashboard (Run everything here) or as one more box in a CashPilotClub fleet you already have (Join my CashPilotClub). Earners with a container image run in Docker or Podman, and the app tracks the browser-extension and desktop-only ones.
+CashPilotClub Desktop is CashPilotClub as a desktop app for macOS (Apple silicon; Intel from 4.0.0), Windows and Linux. It deploys and tracks the software that earns from your spare bandwidth, compute and disk (bandwidth sharing, DePIN nodes, crypto mining, GPU compute and storage). CashPilotClub can fence the apps it runs off your home network, so they reach the internet and nothing else. It runs as the full CashPilotClub dashboard (Run everything here) or as one more box in a CashPilotClub fleet you already have (Join my CashPilotClub). Earners with a container image run in Docker or Podman, and the app tracks the browser-extension and desktop-only ones.
 
 <p align="center">
   <img src="docs/images/screenshots/02-dashboard.png" alt="CashPilotClub Desktop dashboard" width="80%">
 </p>
 
-CashPilotClub Desktop does not update itself: get new versions from the [releases page](https://github.com/GeiserX/CashPilot-Desktop/releases). The Release badge above shows the latest version. What changed in each major version, and the steps to upgrade: [UPGRADING.md](UPGRADING.md).
+CashPilotClub Desktop does not update itself: get new versions from the [CashPilot releases page](https://github.com/GeiserX/CashPilot/releases). The Release badge above shows the last 2.x version. What changed in each major version, and the steps to upgrade: [UPGRADING.md](UPGRADING.md).
 
 ## Features
 
@@ -34,16 +41,16 @@ CashPilotClub Desktop does not update itself: get new versions from the [release
 - **Proxied copies** -- Run extra copies through a SOCKS5, HTTP CONNECT or Tailscale exit-node proxy, so one computer earns on several IPs ([docs](docs/proxies.md))
 - **Node identities kept safe** -- Removing a service keeps its data, and encrypted backups take one click ([docs](docs/backup.md))
 - **Provider grades** -- Every catalog provider gets a letter grade on the web app's published criteria ([how we grade](https://geiserx.github.io/CashPilot/ratings/))
-- **Secure VM** -- An opt-in VM for desktop-only earners, fenced off your files and home network, with the fence proven before it goes online. The Mac Secure VM shipped in v2.1.0, and in v2.3.0, the current release, the Mac is the only platform that has it. It needs a Mac with Apple silicon, macOS 26 or newer and 16 GB of memory installed. Install needs about 65 GB of free disk (60 GiB), which includes the 20 GB macOS download; after that the VM's disk grows as it fills, up to 80 GB. Windows 11 Pro (Hyper-V) and Linux (an x86_64 computer with KVM and systemd) are on main for the next release, which has no date yet ([docs](docs/secure-vm.md))
+- **Secure VM** -- An opt-in VM for desktop-only earners, fenced off your files and home network, with the fence proven before it goes online. The Mac Secure VM shipped in v2.1.0, and in v2.3.0, the last 2.x release, the Mac is the only platform that has it. It needs a Mac with Apple silicon, macOS 26 or newer and 16 GB of memory installed. Install needs about 65 GB of free disk (60 GiB), which includes the 20 GB macOS download; after that the VM's disk grows as it fills, up to 80 GB. No 2.x release has it for Windows or Linux ([docs](docs/secure-vm.md))
 - **Secure storage** -- Credentials encrypted at rest with AES-256-GCM and the master key in the OS keychain; the macOS build is signed and notarized by Apple
 
 ## Quick start
 
-1. Download the app from the [latest release](https://github.com/GeiserX/CashPilot-Desktop/releases/latest). Docker or Podman must be installed; the wizard helps if it is missing.
-   - **CashPilotClub Desktop for Windows**: the installer, `CashPilot-Desktop-windows-amd64-setup.exe`. It installs for your account with no admin prompt and adds an uninstaller to Settings > Apps. The portable `CashPilot-Desktop-windows-amd64.exe` runs from any folder and installs nothing. Both use the same data. From the next release on, an Arm PC (Snapdragon) gets its own files: `CashPilot-Desktop-windows-arm64-setup.exe` and `CashPilot-Desktop-windows-arm64.exe`.
+1. For a new install, get the newest version from the [CashPilot releases page](https://github.com/GeiserX/CashPilot/releases). The files below are for the [last 2.x release](https://github.com/GeiserX/CashPilot-Desktop/releases/latest). Docker or Podman must be installed; the wizard helps if it is missing.
+   - **CashPilotClub Desktop for Windows**: the installer, `CashPilot-Desktop-windows-amd64-setup.exe`. It installs for your account with no admin prompt and adds an uninstaller to Settings > Apps. The portable `CashPilot-Desktop-windows-amd64.exe` runs from any folder and installs nothing. Both use the same data.
      The Windows build is not code-signed yet. SmartScreen may warn: choose More info, then Run anyway. Smart App Control (Windows 11) may block CashPilotClub if Microsoft's cloud check cannot confirm it is safe. It has no exception for one app: the [details](docs/secure-vm.md#the-windows-download-is-not-code-signed) say what you can do then. Check the file against the release's `SHA256SUMS` ([details](docs/secure-vm.md#the-windows-download-is-not-code-signed)).
-   - **CashPilotClub Desktop for macOS**: `CashPilot-Desktop-darwin-arm64.zip` for Apple silicon (M1 or newer). It needs macOS 12 or newer. There is no Intel build in the current release (v2.3.0). The next release adds `CashPilot-Desktop-darwin-amd64.zip` for an Intel Mac; it is already built from `main`, but no release has it yet, and the next release has no date yet. To hear when it is out, choose **Watch > Custom > Releases** on this repository's GitHub page.
-   - **CashPilotClub Desktop for Linux**: `CashPilot-Desktop-linux-amd64.tar.gz`, for x64. From the next release on, `CashPilot-Desktop-linux-arm64.tar.gz` is for Arm64 (`uname -m` says `aarch64`).
+   - **CashPilotClub Desktop for macOS**: `CashPilot-Desktop-darwin-arm64.zip` for Apple silicon (M1 or newer). It needs macOS 12 or newer. There is no 2.x build for an Intel Mac.
+   - **CashPilotClub Desktop for Linux**: `CashPilot-Desktop-linux-amd64.tar.gz`, for x64.
 2. Launch the app and pick how it runs: **Run everything here** (it collects your earnings and shows the dashboard) or **Join my CashPilotClub** (paste the block from your CashPilotClub's Fleet page, Add a box; the app tests the connection before it saves anything).
 3. Browse the service catalog, deploy containers, and watch earnings from the dashboard or the tray.
 

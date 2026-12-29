@@ -1,5 +1,7 @@
 # Upgrading CashPilotClub Desktop
 
+**To move from 2.x to 4.0, follow the [upgrade steps in GeiserX/CashPilot](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#cashpilotclub-desktop-moves-into-this-release).** The desktop app lives there now. This page covers the versions up to 2.3.0.
+
 Each major release has a section here, newest first: what changed, then the steps to upgrade. Every change is in the [changelog](CHANGELOG.md).
 
 ## 2.0
