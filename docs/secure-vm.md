@@ -2,7 +2,7 @@
 
 The Secure VM is a separate Windows 11 PC inside your PC, for earners that run only as desktop apps. A network fence keeps it off your files, your home network and the logins CashPilotClub keeps. CashPilotClub proves the fence before the VM goes online, and a guard keeps it cut off when the fence changes.
 
-**Not in a release yet.** In v2.3.0, the current release, the Security page has no Secure VM on Windows. This page describes the Windows Secure VM on main, which comes with the next release. That release has no date yet. To hear when it is out, choose **Watch > Custom > Releases** on the repository's GitHub page.
+**Not in any 2.x release.** This page describes code that no release from this repository has: in v2.3.0, the last one, the Security page has no Secure VM on Windows. The desktop app moved to [GeiserX/CashPilot](https://github.com/GeiserX/CashPilot), and its version 4.0.0 [does not have the Secure VM yet](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#what-the-desktop-app-cannot-do-yet). To hear about new versions, choose **Watch > Custom > Releases** there.
 
 It is opt-in. Open **Security** in CashPilotClub Desktop. Install, Verify and Remove are one click each, and each one shows one Windows permission prompt.
 

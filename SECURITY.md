@@ -6,8 +6,8 @@
 
 Instead, please use GitHub's private vulnerability reporting:
 
-1. Go to the **Security** tab of this repository
-2. Click **"Report a vulnerability"**
+1. Open [a private report in GeiserX/CashPilot](https://github.com/GeiserX/CashPilot/security/advisories/new). This repository is archived.
+2. Say that it is about the desktop app
 3. Fill out the form with details
 
 I will respond within **48 hours** and work with you to understand and address the issue.
@@ -22,7 +22,7 @@ I will respond within **48 hours** and work with you to understand and address t
 
 ## Supported Versions
 
-Only the latest version receives security updates. Please always use the most recent release.
+The 2.x versions in this repository get no more security updates. Use the newest release from [GeiserX/CashPilot](https://github.com/GeiserX/CashPilot/releases).
 
 ## Security Best Practices for Contributors
 
